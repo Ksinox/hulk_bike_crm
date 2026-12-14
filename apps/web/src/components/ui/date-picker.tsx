@@ -176,6 +176,10 @@ function formatRuInput(v: string): string {
     }
   }
 
+  return groupDateDigits(raw);
+}
+
+function groupDateDigits(raw: string): string {
   if (raw.length <= 2) return raw;
   if (raw.length <= 4) return `${raw.slice(0, 2)}.${raw.slice(2)}`;
   return `${raw.slice(0, 2)}.${raw.slice(2, 4)}.${raw.slice(4)}`;
@@ -297,11 +301,16 @@ export function DatePicker({
           id={id}
           type="text"
           inputMode="numeric"
+          aria-invalid={onInputValidityChange && text.length === 10 && !ruToIso(text) ? true : undefined}
           disabled={disabled}
           value={text}
           placeholder={placeholder}
           onChange={(e) => {
-            const formatted = formatRuInput(e.target.value);
+            // В расчёте возврата нельзя молча подменять неверный день
+            // последним днём месяца. Оператор должен исправить ввод сам.
+            const formatted = onInputValidityChange
+              ? groupDateDigits(e.target.value.replace(/\D/g, "").slice(0, 8))
+              : formatRuInput(e.target.value);
             setText(formatted);
             onInputValidityChange?.(ruToIso(formatted) !== null);
             // Когда ввод стал полным DD.MM.YYYY (10 символов) — фиксируем
