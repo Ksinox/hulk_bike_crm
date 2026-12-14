@@ -210,11 +210,7 @@ export function PaymentAcceptDialog({
   // v0.9.3: меню «простить просрочку» (по клику) в режиме завершения.
   const [forgiveMenuOpen, setForgiveMenuOpen] = useState(false);
 
-  // ── Мобильный пошаговый мастер завершения (3 шага) ──
-  //  0 — приёмка (Цел/Ущерб по позициям; «Ущерб» → полноэкранный пикер),
-  //  1 — счёт (просрочка+прощение, зачёт залога, долги, итого),
-  //  2 — оплата (нативная клавиатура «платит сейчас» + способ → Завершить).
-  // Десктоп использует прежний двухколоночный completingPanel без изменений.
+  // На телефоне — осмотр и расчёт, на планшете и компьютере они рядом.
   const isMobile = useIsMobile();
   /**
    * Планшет — не «телефон пошире» и не сжатый компьютер: у него своя
@@ -312,13 +308,16 @@ export function PaymentAcceptDialog({
     rental.endPlanned,
     paymentDateIso,
   );
-  const overdueDaysCount = isBackdated
+  // Досрочную сдачу могут оформить позже плановой даты. Время между
+  // фактической сдачей и вводом в CRM не является просрочкой.
+  const returnedOnTime = completing && intake.returnDate <= rental.endPlanned.slice(0, 10).split(".").reverse().join("-");
+  const overdueDaysCount = returnedOnTime ? 0 : isBackdated
     ? realOverdueDaysAsOf
     : debt?.overdueDays ?? 0;
-  const overdueDaysBalanceRaw = isBackdated
+  const overdueDaysBalanceRaw = returnedOnTime ? 0 : isBackdated
     ? overdueDaysCount * dailyRateBase
     : debt?.overdueDaysBalance ?? 0;
-  const overdueFineBalanceRaw = isBackdated
+  const overdueFineBalanceRaw = returnedOnTime ? 0 : isBackdated
     ? overdueDaysCount * fineDailyRate
     : debt?.overdueFineBalance ?? 0;
   // Партия 23.10: ущерб — не долг аренды. Он ведётся делом в «Должниках»
@@ -580,14 +579,14 @@ export function PaymentAcceptDialog({
   const parkingSessionsList = parkingQ.sessions;
   const quoteQ = useQuery({
     queryKey: ["return-quote", rental.id, intake.returnDate],
-    enabled: completing && !!intake.returnDate,
+    enabled: completing && intake.dateValid,
     queryFn: () => api.get<{ days: number; credit: number; planned: string; paid: number }>(
       `/api/rentals/${rental.id}/return-quote?date=${intake.returnDate}`,
     ),
     staleTime: 0,
     retry: 1,
   });
-  const quote = quoteQ.data;
+  const quote = intake.dateValid ? quoteQ.data : undefined;
   const earlyCredit = quote?.credit ?? 0;
   const unpaidParking = unpaidParkingTotal(parkingSessionsList);
   const unpaidParkingDays = parkingSessionsList
@@ -1127,7 +1126,7 @@ export function PaymentAcceptDialog({
     const ops: Op[] = [];
     // Пункт 8: при раздельной оплате принятые деньги — два источника
     // с разными методами (нал + безнал); иначе один, как раньше.
-    const distributableCash = Math.max(0, splitCash - parkingDue);
+    const distributableCash = completing ? Math.max(0, splitCash - parkingDue) : splitCash;
     const acceptedFunding: { amount: number; method: PaymentMethod }[] =
       splitValid
         ? [
@@ -1338,8 +1337,7 @@ export function PaymentAcceptDialog({
       if (parkingPayNow > 0 && !completing) {
         await api.post(`/api/rentals/${rental.id}/parking/pay`, {
           amount: parkingPayNow,
-          method: splitValid ? "mixed" : payMethod === "transfer" ? "transfer" : "cash",
-          ...(splitValid ? { cashAmount: Math.min(splitCash, parkingPayNow) } : {}),
+          method: payMethod === "transfer" ? "transfer" : "cash",
         });
       }
       const acceptedForDistribute = Math.max(
@@ -1879,9 +1877,9 @@ export function PaymentAcceptDialog({
   // денег к приёму нет (чистый возврат), но заблокирована пока не
   // приняты все позиции; способ оплаты обязателен только при accepted>0.
   const quoteIssue = !completing ? null :
-    intake.returnDate > todayIso || intake.returnDate < rental.start.slice(0, 10).split(".").reverse().join("-") ? "Проверьте дату возврата" :
+    !intake.dateValid ? "Проверьте дату возврата" :
     quoteQ.isError || parkingQ.isError || debtQ.isError || paymentsQ.isError ? "Расчёт недоступен. Обновите карточку" :
-    !quote || parkingQ.isPending || debtQ.isPending || paymentsQ.isPending ? "Проверяем расчёт…" :
+    !quote || quoteQ.isFetching || parkingQ.isPending || debtQ.isPending || paymentsQ.isPending ? "Проверяем расчёт…" :
     parkingSessionsList.some(p => p.status === "active" || p.endDate > intake.returnDate) ?
       "Сначала завершите паркинг и проверьте дату сдачи" :
     quote.days > 0 && pendingRent > 0 ? "Сначала сверьте неоплаченные дни аренды" : null;
@@ -3461,7 +3459,7 @@ export function PaymentAcceptDialog({
       {quote && quote.days > 0 && (
         <div className="space-y-2 border-b border-border pb-3">
           <h3 className="text-sm font-bold">Досрочный возврат</h3>
-          <div className="flex items-center justify-between gap-2 text-muted">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-muted">
             <span>Сдача {intake.returnDate.split("-").reverse().join(".")}</span>
             <span>План {quote.planned.split("-").reverse().join(".")}</span>
           </div>
@@ -3476,7 +3474,7 @@ export function PaymentAcceptDialog({
       )}
       {parkingDue > 0 && (
         <div className="space-y-1">
-          <div className="flex justify-between gap-2 font-semibold"><span>Паркинг</span><span className="tabular-nums">{money(parkingDue)}</span></div>
+          <div className="flex justify-between gap-2 font-semibold"><span>Неоплаченный паркинг</span><span className="tabular-nums">{money(parkingDue)}</span></div>
           {parkingSessionsList.filter(p => p.amount > p.paidAmount).map(p => (
             <p key={p.id} className="text-xs text-muted">
               {p.startDate.slice(5).split("-").reverse().join(".")}–{p.endDate.slice(5).split("-").reverse().join(".")} · {p.freeFirstDay && "1-й день бесплатно · "}
@@ -3494,9 +3492,16 @@ export function PaymentAcceptDialog({
             </div>
           )}
           <div className="flex items-baseline justify-between gap-2 font-bold">
-            <span>Принять от клиента</span><span className="font-display text-xl tabular-nums">{money(amountDueNow)}</span>
+            <span>{parkingDue > 0 && parkingDue === amountDueNow ? "Принять за паркинг" : "Принять от клиента"}</span><span className="font-display text-xl tabular-nums">{money(amountDueNow)}</span>
           </div>
-          {earlyCredit > 0 && <p className="text-xs text-muted">Остаток за прокат сохраняется на балансе клиента. Наличными не выдаём.</p>}
+          {earlyCredit > 0 && <p className="text-xs text-muted">Остаток за прокат сохранится на балансе клиента.</p>}
+          {!intake.hasDamage && depositForZachet > 0 &&
+            payments.some(p => p.rentalId === rental.id && p.type === "deposit" && p.paid) &&
+            !payments.some(p => p.rentalId === rental.id && p.type === "refund") && (
+              <div className="flex justify-between gap-2 border-t border-border pt-2">
+                <span>Возврат залога отдельно</span><b className="tabular-nums">{money(depositForZachet)}</b>
+              </div>
+            )}
         </div>
       )}
     </div>
@@ -3535,8 +3540,8 @@ export function PaymentAcceptDialog({
         </button>
       </div>
 
-      {/* Тело — две колонки. Скроллится ЦЕЛИКОМ (низ панели прибит ниже),
-          колонки равной высоты (счёт «дотягивается» до приёмки). */}
+      {/* Кнопка завершения всегда доступна внизу,
+          на широком экране каждая колонка прокручивается отдельно. */}
       <div className="flex min-h-0 flex-col overflow-y-auto scrollbar-thin md:flex-row md:items-stretch md:overflow-hidden">
         {/* ЛЕВО — приёмка */}
         <div className="border-b border-border px-5 py-4 md:w-[52%] md:shrink-0 md:overflow-y-auto md:border-b-0 md:border-r">
@@ -3899,7 +3904,7 @@ export function PaymentAcceptDialog({
           >
             <Check size={16} />{" "}
             {amountDueNow > 0
-              ? `Завершить и принять ${fmt(amountDueNow)} ₽`
+              ? `Завершить и принять ${fmt(amountDueNow)} ₽${amountDueNow === parkingDue ? " за паркинг" : ""}`
               : "Завершить аренду"}
           </button>
         </div>
@@ -3946,8 +3951,8 @@ export function PaymentAcceptDialog({
   // (как в утверждённом макете), а не колонка/драйвер на всю высоту. Растёт
   // вниз с числом позиций; лёгкий бэкдроп (не тёмный) — фон остаётся читаем.
   // ===================== МОБИЛЬНЫЙ МАСТЕР ЗАВЕРШЕНИЯ =====================
-  if (completing && isMobile) {
-    const cTitles = ["Приёмка", "Расчёт", "Завершение"];
+  if (completing && isPhoneWidth) {
+    const cTitles = ["Приёмка", "Расчёт"];
     const cAnim = cStepDir === "fwd" ? "animate-wz-fwd" : "animate-wz-back";
     const noDebt = !(
       hasOverdue ||
@@ -3990,14 +3995,14 @@ export function PaymentAcceptDialog({
               </div>
             </div>
             <div className="text-[11px] font-semibold text-muted-2">
-              {cStep + 1}/3
+              {cStep + 1}/{cTitles.length}
             </div>
           </div>
           {/* PROGRESS */}
           <div className="h-1 w-full bg-border">
             <div
               className="h-full bg-blue-600 transition-all duration-300"
-              style={{ width: `${((cStep + 1) / 3) * 100}%` }}
+              style={{ width: `${((cStep + 1) / cTitles.length) * 100}%` }}
             />
           </div>
           <div className="px-4 pb-1 pt-3">
@@ -4230,13 +4235,7 @@ export function PaymentAcceptDialog({
                     </div>
                   </div>
                 )}
-              </div>
-            )}
 
-            {/* ----- ШАГ 2: оплата ----- */}
-            {cStep === 2 && (
-              <div className="flex flex-col gap-3 pt-1">
-                {returnSummary}
                 {totalDebt > 0 && (
                   <>
                     <button
@@ -4285,9 +4284,9 @@ export function PaymentAcceptDialog({
 
           {/* FOOTER */}
           <div className="border-t border-border bg-surface px-4 py-3 pb-[max(env(safe-area-inset-bottom),0.75rem)]">
-            {(cStep === 0 ? intake.blockedReason : cStep === 1 ? quoteIssue : returnHint) && (
+            {(cStep === 0 ? intake.blockedReason : returnHint) && (
               <p role="status" className="mb-2 text-center text-[13px] font-semibold text-orange-ink">
-                {cStep === 0 ? intake.blockedReason : cStep === 1 ? quoteIssue : returnHint}
+                {cStep === 0 ? intake.blockedReason : returnHint}
               </p>
             )}
             <div className="flex gap-2">
@@ -4300,11 +4299,11 @@ export function PaymentAcceptDialog({
                   Назад
                 </button>
               )}
-              {cStep < 2 ? (
+              {cStep === 0 ? (
                 <button
                   type="button"
                   onClick={() => goCStep(cStep + 1)}
-                  disabled={cStep === 0 ? intake.blocked : !!quoteIssue}
+                  disabled={intake.blocked}
                   className="h-12 flex-[2] rounded-2xl bg-blue-600 text-[15px] font-bold text-white transition-transform active:scale-[0.98] disabled:opacity-50"
                 >
                   Далее
@@ -4478,7 +4477,7 @@ export function PaymentAcceptDialog({
   // На мобиле — ТОТ ЖЕ функционал, что на десктопе, просто разбит на экраны:
   // Долг → Продление → Оплата. Вся логика/сабмит общие (тот же extendOn,
   // extendInplaceAsync, distribute, источники) — отличается только вёрстка.
-  if (isMobile) {
+  if (isMobile && !completing) {
     // Умные шаги: показываем только применимые (нет долга → без «Долга»;
     // аренда не активна → без «Продления»). «Оплата» — всегда последняя.
     // Правки 7.0 (паритет с компьютером): при просрочке первый шаг — дата

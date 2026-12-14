@@ -208,6 +208,8 @@ type DatePickerProps = {
    * анкеты на телефоне/планшете: календарь закрывал поле). Календарь — по значку.
    */
   typeOnly?: boolean;
+  /** Позволяет заблокировать отправку, пока в поле неполная или неверная дата. */
+  onInputValidityChange?: (valid: boolean) => void;
   /**
    * id следующего поля для автофокуса после полного ввода даты.
    * Аналогично паре «серия → номер» в паспортных полях: ввёл DD.MM.YYYY
@@ -229,6 +231,7 @@ export function DatePicker({
   maxDate,
   nextFieldId,
   typeOnly = false,
+  onInputValidityChange,
 }: DatePickerProps) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState(isoToRu(value));
@@ -276,7 +279,18 @@ export function DatePicker({
     today(getLocalTimeZone());
 
   return (
-    <div ref={wrapperRef} className={cn("relative", className)}>
+    <div ref={wrapperRef} className={cn("relative", className)}
+      onKeyDown={(e) => {
+        if (open && e.key === "Escape") {
+          e.stopPropagation();
+          setOpen(false);
+          inputRef.current?.focus();
+        }
+      }}
+      onBlur={(e) => {
+        if (typeOnly && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+      }}
+    >
       <div className="relative">
         <input
           ref={inputRef}
@@ -289,6 +303,7 @@ export function DatePicker({
           onChange={(e) => {
             const formatted = formatRuInput(e.target.value);
             setText(formatted);
+            onInputValidityChange?.(ruToIso(formatted) !== null);
             // Когда ввод стал полным DD.MM.YYYY (10 символов) — фиксируем
             // значение через onChange и переключаемся на nextField, как
             // в паре «серия / номер паспорта». Если nextFieldId не задан —
@@ -348,7 +363,10 @@ export function DatePicker({
               maxValue={isoToCalendarDate(maxDate ?? null) ?? undefined}
               onChange={(d) => {
                 if (d) {
-                  onChange(calendarDateToIso(d as CalendarDate));
+                  const next = calendarDateToIso(d as CalendarDate);
+                  setText(isoToRu(next));
+                  onInputValidityChange?.(true);
+                  onChange(next);
                   setOpen(false);
                 }
               }}

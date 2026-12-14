@@ -103,6 +103,9 @@ export function useReturnIntake(rental: Rental, enabled: boolean) {
   >({});
   const [pickerTarget, setPickerTarget] = useState<PickerTarget>(null);
   const [returnDate, setReturnDate] = useState<string>(() => isoToday());
+  const [dateComplete, setDateComplete] = useState(true);
+  const dateValid = dateComplete && !!returnDate && returnDate <= isoToday()
+    && returnDate >= rental.start.slice(0, 10).split(".").reverse().join("-");
   const [mileageAtReturn, setMileageAtReturn] = useState<string>("");
   /**
    * Баг 13.10: пробег меньше записанного раньше молча отбрасывался сервером
@@ -218,7 +221,7 @@ export function useReturnIntake(rental: Rental, enabled: boolean) {
   // Правка 2.3 (26.08): пробег при возврате обязателен — без него
   // не бьётся статистика износа и интервалы замены масла.
   const mileageMissing = !mileageAtReturn.trim();
-  const mileageNum = Number(mileageAtReturn);
+  const mileageNum = /^\d+$/.test(mileageAtReturn) ? Number(mileageAtReturn) : NaN;
   /** Больше миллиона км у мопеда не бывает — это лишние цифры. */
   const mileageTooBig = !mileageMissing && mileageNum > MAX_MILEAGE;
   /** Введено меньше записанного: либо опечатка сейчас, либо ошибка в системе. */
@@ -236,7 +239,7 @@ export function useReturnIntake(rental: Rental, enabled: boolean) {
     mileageNum - currentMileage > BIG_JUMP_KM;
   const blockedReason =
     !allDecided ? "Проверьте скутер и всю экипировку" :
-    !returnDate ? "Укажите дату возврата" :
+    !dateValid ? "Проверьте дату возврата" :
     rental.scooterId != null && !scooter ? "Не удалось получить пробег. Обновите карточку" :
     mileageMissing ? "Укажите фактический пробег" :
     mileageTooBig || !Number.isInteger(mileageNum) || mileageNum < 0 ? "Проверьте пробег" :
@@ -324,6 +327,8 @@ export function useReturnIntake(rental: Rental, enabled: boolean) {
     setPickerTarget,
     returnDate,
     setReturnDate,
+    dateValid,
+    setDateComplete,
     mileageAtReturn,
     setMileageAtReturn,
     mileageCorrection,
@@ -441,6 +446,87 @@ export function ReturnIntakeSection({ intake }: { intake: ReturnIntake }) {
 
   return (
     <div className="space-y-4">
+      {/* Дата возврата + пробег — в один ряд */}
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label htmlFor="return-date" className="text-[13px] font-semibold text-ink">
+            Дата возврата
+          </label>
+          <DatePicker
+            id="return-date"
+            typeOnly
+            onInputValidityChange={intake.setDateComplete}
+            value={returnDate || null}
+            onChange={(v) => setReturnDate(v ?? "")}
+            minDate={minReturnDate}
+            maxDate={todayIso}
+            className="mt-1 [&_input]:h-10"
+            clearable={false}
+          />
+        </div>
+        <div>
+          <label htmlFor="return-mileage" className="text-[13px] font-semibold text-ink">Пробег, км</label>
+          <input id="return-mileage" inputMode="numeric" required
+            value={mileageAtReturn}
+            onChange={(e) => {
+              const raw = e.target.value.replace(/\s/g, "");
+              setMileageCorrection(false);
+              setMileageAtReturn(raw);
+            }}
+            placeholder="С одометра"
+            className="mt-1 h-10 w-full rounded-[10px] border border-border bg-surface px-3 text-sm tabular-nums outline-none focus:border-blue-600" />
+        </div>
+      </div>
+      <div className="text-[12px] leading-snug text-muted">
+          {currentMileage != null && (
+            intake.scooter?.mileageNeedsCheck
+              ? <span className="font-semibold text-orange-ink">{currentMileage ? `Сверьте с одометром. В базе ${fmt(currentMileage)} км.` : "Пробег не указан. Снимите показание с одометра."}</span>
+              : <span>В базе {fmt(currentMileage)} км</span>
+          )}
+          {mileageTooBig ? (
+            <div className="mt-1 text-[11px] font-semibold text-red-ink">
+              Больше {MAX_MILEAGE.toLocaleString("ru-RU")} км — проверьте, нет ли
+              лишних цифр
+            </div>
+          ) : currentMileage != null && !intake.scooter?.mileageNeedsCheck &&
+            mileageAtReturn &&
+            Number(mileageAtReturn) > currentMileage ? (
+            <div
+              className={cn(
+                "mt-1 text-[11px] font-semibold",
+                mileageBigJump ? "text-orange-ink" : "text-green-ink",
+              )}
+            >
+              + {(Number(mileageAtReturn) - currentMileage).toLocaleString("ru-RU")} км
+              {mileageBigJump && " — большой скачок. Сверьте номер скутера и показание."}
+            </div>
+          ) : null}
+      </div>
+
+      {/* Баг 13.10: раньше меньший пробег молча отбрасывался («изменение
+          игнорируется» мелким шрифтом) — оператор думал, что записал, а в
+          системе оставалась старая цифра. Теперь это явный выбор: либо
+          поправить ввод, либо отметить, что прежний пробег был ошибкой. */}
+      {mileageLower && currentMileage != null && (
+        <div className="rounded-[12px] border border-orange-300 bg-orange-soft/30 px-3 py-2.5">
+          <div className="text-[12.5px] font-semibold text-orange-ink">
+            В системе записано {currentMileage.toLocaleString("ru-RU")} км — больше, чем
+            вы ввели.
+          </div>
+          <div className="mt-0.5 text-[12px] leading-snug text-ink-2">
+            {storedMileageAbsurd
+              ? "Похоже, прежнее значение — опечатка (лишние цифры). Если на одометре правда столько, сколько вы ввели, — отметьте исправление."
+              : "Проверьте одометр. Если в системе была ошибка, отметьте исправление — пробег перезапишется, в хронологии останется запись было → стало."}
+          </div>
+          <CheckBox
+            className="mt-1.5"
+            checked={mileageCorrection}
+            onChange={setMileageCorrection}
+            label={`Это исправление — записать ${Number(mileageAtReturn).toLocaleString("ru-RU")} км`}
+          />
+        </div>
+      )}
+
       {/* Карточки приёмки */}
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -528,84 +614,6 @@ export function ReturnIntakeSection({ intake }: { intake: ReturnIntake }) {
           </div>
         )}
       </div>
-
-      {/* Дата возврата + пробег — в один ряд */}
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label htmlFor="return-date" className="text-[13px] font-semibold text-ink">
-            Дата возврата
-          </label>
-          <DatePicker
-            id="return-date"
-            value={returnDate || null}
-            onChange={(v) => setReturnDate(v ?? "")}
-            minDate={minReturnDate}
-            maxDate={todayIso}
-            className="mt-1"
-            clearable={false}
-          />
-        </div>
-        <div>
-          <label htmlFor="return-mileage" className="text-[13px] font-semibold text-ink">Пробег, км</label>
-          <input id="return-mileage" inputMode="numeric" required
-            value={mileageAtReturn}
-            onChange={(e) => {
-              setMileageCorrection(false);
-              setMileageAtReturn(e.target.value.replace(/\D/g, ""));
-            }}
-            placeholder="С одометра"
-            className="mt-1 h-10 w-full rounded-[10px] border border-border bg-surface px-3 text-sm tabular-nums outline-none focus:border-blue-600" />
-        </div>
-      </div>
-      <div className="text-[12px] leading-snug text-muted">
-          {currentMileage != null && (
-            intake.scooter?.mileageNeedsCheck
-              ? <span className="font-semibold text-orange-ink">{currentMileage ? `Сверьте с одометром. В базе ${fmt(currentMileage)} км.` : "Пробег не указан. Снимите показание с одометра."}</span>
-              : <span>В базе {fmt(currentMileage)} км</span>
-          )}
-          {mileageTooBig ? (
-            <div className="mt-1 text-[11px] font-semibold text-red-ink">
-              Больше {MAX_MILEAGE.toLocaleString("ru-RU")} км — проверьте, нет ли
-              лишних цифр
-            </div>
-          ) : currentMileage != null && !intake.scooter?.mileageNeedsCheck &&
-            mileageAtReturn &&
-            Number(mileageAtReturn) > currentMileage ? (
-            <div
-              className={cn(
-                "mt-1 text-[11px] font-semibold",
-                mileageBigJump ? "text-orange-ink" : "text-green-ink",
-              )}
-            >
-              + {(Number(mileageAtReturn) - currentMileage).toLocaleString("ru-RU")} км
-              {mileageBigJump && " — большой скачок. Сверьте номер скутера и показание."}
-            </div>
-          ) : null}
-      </div>
-
-      {/* Баг 13.10: раньше меньший пробег молча отбрасывался («изменение
-          игнорируется» мелким шрифтом) — оператор думал, что записал, а в
-          системе оставалась старая цифра. Теперь это явный выбор: либо
-          поправить ввод, либо отметить, что прежний пробег был ошибкой. */}
-      {mileageLower && currentMileage != null && (
-        <div className="rounded-[12px] border border-orange-300 bg-orange-soft/30 px-3 py-2.5">
-          <div className="text-[12.5px] font-semibold text-orange-ink">
-            В системе записано {currentMileage.toLocaleString("ru-RU")} км — больше, чем
-            вы ввели.
-          </div>
-          <div className="mt-0.5 text-[12px] leading-snug text-ink-2">
-            {storedMileageAbsurd
-              ? "Похоже, прежнее значение — опечатка (лишние цифры). Если на одометре правда столько, сколько вы ввели, — отметьте исправление."
-              : "Проверьте одометр. Если в системе была ошибка, отметьте исправление — пробег перезапишется, в хронологии останется запись было → стало."}
-          </div>
-          <CheckBox
-            className="mt-1.5"
-            checked={mileageCorrection}
-            onChange={setMileageCorrection}
-            label={`Это исправление — записать ${Number(mileageAtReturn).toLocaleString("ru-RU")} км`}
-          />
-        </div>
-      )}
 
       {/* Пункт 4: обязательная причина возврата. */}
       <ReturnReasonPicker
