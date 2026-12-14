@@ -1,3 +1,5 @@
+import { useMemo } from "react";
+import { clientRentalHistory } from "../clientRentalHistory";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { ApiRental, ListResponse, ScooterBaseStatus } from "./types";
@@ -33,6 +35,17 @@ export function useApiRentalsArchived() {
         .get<ListResponse<ApiRental>>("/api/rentals/archived")
         .then((r) => r.items),
   });
+}
+
+/** Пока архив не загрузился, отсутствие выдачи ещё нельзя считать черновиком. */
+export function useClientRentalHistory(clientId: number | null | undefined) {
+  const live = useApiRentals();
+  const archive = useApiRentalsArchived();
+  const rows = useMemo(
+    () => clientRentalHistory(clientId, live.data ?? [], archive.data ?? []),
+    [clientId, live.data, archive.data],
+  );
+  return { rows, ready: live.isSuccess && archive.isSuccess };
 }
 
 /**

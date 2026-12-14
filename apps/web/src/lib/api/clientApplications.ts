@@ -172,8 +172,7 @@ export function useDeleteApplication() {
 
 /**
  * Очистить «предзаявку на аренду» (requestedModel/Days/EquipmentIds/
- * StartDate). Зовём после создания аренды из префилла (чтобы черновик не
- * висел в карточке клиента) или по кнопке «Удалить» в карточке клиента.
+ * StartDate) только по явной команде «Удалить» в карточке клиента.
  */
 export function useClearRentalDraft() {
   const qc = useQueryClient();

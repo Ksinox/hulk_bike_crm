@@ -9,6 +9,7 @@ import {
   rentalsKeys,
   useApiRentals,
   useApiRentalsArchived,
+  useClientRentalHistory,
 } from "@/lib/api/rentals";
 import { useApiScooters } from "@/lib/api/scooters";
 import { paymentsKeys, useApiPayments } from "@/lib/api/payments";
@@ -836,11 +837,12 @@ export function useScooterRentalHistory(scooter: {
 }
 
 export function useRentalsByClient(clientId: number): Rental[] {
-  const rentals = useRentals();
-  return useMemo(
-    () => rentals.filter((r) => r.clientId === clientId),
-    [rentals, clientId],
-  );
+  const { rows } = useClientRentalHistory(clientId);
+  const { data: scooters } = useApiScooters();
+  return useMemo(() => {
+    const byId = new Map((scooters ?? []).map((s) => [s.id, s] as const));
+    return rows.map((r) => adaptRental(r, byId));
+  }, [rows, scooters]);
 }
 
 export function getActiveRentalByClient(

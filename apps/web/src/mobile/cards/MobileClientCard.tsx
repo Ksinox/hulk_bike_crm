@@ -36,6 +36,8 @@ import { ClientPhoto } from "@/pages/clients/ClientPhoto";
 import { EntityNotes } from "@/components/EntityNotes";
 import { CreateDealMenu } from "@/pages/clients/CreateDealMenu";
 import { useActivityTimeline } from "@/lib/api/activity";
+import { pendingRentalDraft } from "@/lib/clientRentalHistory";
+import { useClientRentalHistory } from "@/lib/api/rentals";
 import { useClientStats } from "@/lib/useClientStats";
 import { ActivityTimelineSection } from "@/pages/rentals/ActivityTimelineSection";
 import { useDashboardDrawer } from "@/pages/dashboard/DashboardDrawer";
@@ -123,16 +125,10 @@ export function MobileClientCard({
   const unreachable = useClientUnreachable(client.id);
   const applicationsQ = useApplicationsByClient(client.id);
   const sourceApplication = applicationsQ.data?.[0] ?? null;
-  // Предзаявка на аренду из заявки (клиент создан, аренду не дооформили).
-  const rentalDraftApp =
-    sourceApplication &&
-    (sourceApplication.requestedModel != null ||
-      sourceApplication.requestedDays != null ||
-      (sourceApplication.requestedEquipmentIds?.length ?? 0) > 0 ||
-      sourceApplication.requestedStartDate != null)
-      ? sourceApplication
-      : null;
-  const [rentalDraftOpen, setRentalDraftOpen] = useState(false);
+  const history = useClientRentalHistory(client.id);
+  const rentalDraftApp = pendingRentalDraft(sourceApplication, history.ready ? history.rows : undefined);
+  // Во время выдачи инвалидация может прийти до onCreated. Держим форму до её закрытия.
+  const [openedDraftId, setOpenedDraftId] = useState<number | null>(null);
   const clearDraftMut = useClearRentalDraft();
   const removeRentalDraft = async () => {
     if (!rentalDraftApp) return;
@@ -415,7 +411,7 @@ export function MobileClientCard({
             <div className="mt-2.5 flex gap-2">
               <button
                 type="button"
-                onClick={() => setRentalDraftOpen(true)}
+                onClick={() => setOpenedDraftId(rentalDraftApp.id)}
                 className="flex flex-[2] items-center justify-center gap-1.5 rounded-xl bg-green py-2.5 text-[13px] font-bold text-white active:scale-[0.99]"
               >
                 <Bike size={15} /> Оформить аренду
@@ -572,17 +568,16 @@ export function MobileClientCard({
 
       {/* Продолжение оформления аренды из предзаявки (NewRentalModal
           адаптивна под телефон). После создания гасим черновик. */}
-      {rentalDraftOpen && rentalDraftApp && (
+      {sourceApplication && openedDraftId === sourceApplication.id && (
         <NewRentalModal
           initialClientId={client.id}
-          initialModelFilter={rentalDraftApp.requestedModel ?? undefined}
-          initialDays={rentalDraftApp.requestedDays ?? undefined}
-          initialEquipmentIds={rentalDraftApp.requestedEquipmentIds ?? undefined}
-          initialStart={rentalDraftApp.requestedStartDate ?? undefined}
-          onClose={() => setRentalDraftOpen(false)}
+          initialModelFilter={sourceApplication.requestedModel ?? undefined}
+          initialDays={sourceApplication.requestedDays ?? undefined}
+          initialEquipmentIds={sourceApplication.requestedEquipmentIds ?? undefined}
+          initialStart={sourceApplication.requestedStartDate ?? undefined}
+          onClose={() => setOpenedDraftId(null)}
           onCreated={() => {
-            setRentalDraftOpen(false);
-            clearDraftMut.mutate(rentalDraftApp.id);
+            setOpenedDraftId(null);
             toast.success("Аренда создана");
           }}
         />
