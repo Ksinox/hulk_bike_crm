@@ -5,6 +5,7 @@ import {
   type ChangelogEntry,
 } from "@/data/changelog";
 import { releases } from "@/data/releases";
+import { CompletedStages } from "@/pages/progress/ProgressBoard";
 import { ReleaseCard } from "@/pages/whats-new/ReleaseCard";
 import { markChangelogSeen } from "@/pages/whats-new/useUnreadChangelog";
 import { cn } from "@/lib/utils";
@@ -46,7 +47,8 @@ export function MobileWhatsNew() {
     <div className="flex flex-col gap-5">
       <style>{`@keyframes wnFadeUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}`}</style>
 
-      {/* Релизы по версиям — крупные «было→стало» + полный список (адаптив). */}
+      <CompletedStages />
+      <h2 className="mt-3 font-display text-[18px] font-bold text-ink">Выпуски CRM</h2>
       {releases.map((r, i) => (
         <ReleaseCard key={r.version} release={r} current={i === 0} />
       ))}
