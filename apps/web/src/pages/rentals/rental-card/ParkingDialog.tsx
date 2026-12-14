@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeftRight, Banknote, CalendarDays, Split, Wallet } from "lucide-react";
 import { dayCount, dayLabel, dayOfWeek, money, planDate, plus, rangeLabel } from "./parkingDates";
 import { focusRing, Outcome, ParkingPanel, ParkingSubmit, ReturnDate, secondary } from "./ParkingPanel";
@@ -131,6 +131,10 @@ export function ParkingDrawer({
   };
 
   const collectNow = amount > 0 && (isSettle || payNow);
+  const paymentFields = useRef<HTMLFieldSetElement>(null);
+  useEffect(() => {
+    if (payNow || method === "mixed") paymentFields.current?.scrollIntoView({ block: "nearest" });
+  }, [payNow, method]);
   const invalidSplit = collectNow && method === "mixed" && (cashPart <= 0 || cashPart >= amount);
   const outsidePlan = !isSettle && (openEnded ? startIso : endIso) > planned;
   const title = isSettle ? "Оплата паркинга" : openEnded ? "Паркинг до снятия" : "Паркинг на период";
@@ -218,7 +222,7 @@ export function ParkingDrawer({
         </fieldset>
       )}
       {collectNow && (
-        <fieldset className="min-w-0 space-y-2.5">
+        <fieldset ref={paymentFields} className="min-w-0 scroll-mb-4 space-y-2.5">
           <legend className="font-semibold">Способ оплаты</legend>
           <div className={cn("grid gap-2", depositBalance > 0 ? "grid-cols-2" : "grid-cols-3")}>
             {methods.map(({ id, label, Icon }) => (
