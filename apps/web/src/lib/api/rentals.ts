@@ -45,7 +45,7 @@ export function useClientRentalHistory(clientId: number | null | undefined) {
     () => clientRentalHistory(clientId, live.data ?? [], archive.data ?? []),
     [clientId, live.data, archive.data],
   );
-  return { rows, ready: live.isSuccess && archive.isSuccess };
+  return { rows, ready: live.isSuccess && archive.isSuccess, failed: live.isError || archive.isError };
 }
 
 /**
