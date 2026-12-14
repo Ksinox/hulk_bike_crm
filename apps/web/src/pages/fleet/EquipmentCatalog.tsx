@@ -16,7 +16,7 @@ import { fileUrl } from "@/lib/files";
 import { AvatarUpload } from "./AvatarUpload";
 import { confirmDialog } from "@/lib/toast";
 
-export function EquipmentCatalog() {
+export function EquipmentCatalog({ embedded = false }: { embedded?: boolean }) {
   const { data: items = [], isLoading, isError, refetch } = useApiEquipment();
   const [editing, setEditing] = useState<ApiEquipmentItem | null>(null);
   const [addOpen, setAddOpen] = useState(false);
@@ -33,14 +33,14 @@ export function EquipmentCatalog() {
   return (
     <div className="flex min-w-0 flex-col gap-4 pb-8">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold text-ink">Склад</h1>
+        <h1 className="text-xl font-bold text-ink">{embedded ? "Экипировка" : "Склад"}</h1>
         <button type="button" onClick={() => setAddOpen(true)}
           className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-blue px-4 text-sm font-bold text-white hover:bg-blue-700">
           <Plus size={16} /> Добавить модель
         </button>
       </div>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-base font-bold">Экипировка</h2>
+        {!embedded && <h2 className="text-base font-bold">Экипировка</h2>}
         <span className="text-sm text-muted" role="status">{isLoading ? "Считаем остатки…" :
           "Моделей " + items.length + " · Выдано " + items.reduce((a, v) => a + v.issued, 0) + " шт."}</span>
       </div>
@@ -313,7 +313,7 @@ function EquipmentFormModal({
               onClick={submit}
               disabled={!canSave || pending}
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-bold transition-colors",
+                "inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-bold transition-colors",
                 !canSave || pending
                   ? "cursor-not-allowed bg-surface-soft text-muted-2"
                   : "bg-ink text-white hover:bg-blue-600",
