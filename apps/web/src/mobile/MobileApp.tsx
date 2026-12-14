@@ -209,7 +209,7 @@ function MobilePage({
     case "clients":
       return <MobileClients />;
     case "warehouse":
-      return <EquipmentCatalog />;
+      return <EquipmentCatalog embedded />;
     case "fleet":
       return <MobileScooters />;
     case "applications":

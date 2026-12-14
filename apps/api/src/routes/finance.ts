@@ -68,6 +68,10 @@ async function anchors(): Promise<BillingAnchorRow[]> {
   }));
 }
 
+function businessDate(at = new Date()): Date {
+  return parseISO(at.toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" }));
+}
+
 function parseISO(s: string): Date {
   const [y, m, d] = s.split("-").map(Number);
   return new Date(y!, (m ?? 1) - 1, d ?? 1);
@@ -105,7 +109,7 @@ function keysBack(from: Date, n: number, a: BillingAnchorRow[]): string[] {
  */
 async function materialize(periodKey: string, a: BillingAnchorRow[]): Promise<void> {
   const { from } = boundsOf(periodKey, a);
-  if (parseISO(periodKey).getTime() > Date.now()) return;
+  if (periodKey > toISODate(businessDate())) return;
 
   const templates = await db
     .select()
@@ -138,7 +142,7 @@ async function materialize(periodKey: string, a: BillingAnchorRow[]): Promise<vo
     .from(financePeople)
     .where(and(eq(financePeople.active, true), isNull(financePeople.archivedAt)));
   for (const p of people) {
-    if (periodKey < keyOf(p.createdAt, a)) continue;
+    if (periodKey < keyOf(businessDate(p.createdAt), a)) continue;
     await db
       .insert(financePayroll)
       .values({
@@ -160,7 +164,7 @@ async function materialize(periodKey: string, a: BillingAnchorRow[]): Promise<vo
 // Не удаляем историю и никогда не прячем записи с ручными изменениями.
 async function actualPayroll(items: (typeof financePayroll.$inferSelect)[], a: BillingAnchorRow[]) {
   const people = await db.select().from(financePeople);
-  const started = new Map(people.map(p => [p.id, keyOf(p.createdAt, a)]));
+  const started = new Map(people.map(p => [p.id, keyOf(businessDate(p.createdAt), a)]));
   return items.filter(row => !row.personId || row.periodKey >= (started.get(row.personId) ?? "") ||
     row.createdAt.getTime() !== row.updatedAt.getTime() || row.salesBase || row.salesBonus || row.note);
 }
@@ -319,7 +323,7 @@ export async function financeRoutes(app: FastifyInstance) {
     "/entries",
     async (req) => {
     const a = await anchors();
-    const periodKey = req.query.period ?? keyOf(new Date(), a);
+    const periodKey = req.query.period ?? keyOf(businessDate(), a);
     const back = Math.min(36, Math.max(1, Number(req.query.back ?? 13)));
     // Свой диапазон дат (правка 20.09): смотрим «за своё», а не только за
     // расчётный период. Разворачиваем постоянные издержки во всех периодах,
@@ -581,7 +585,7 @@ export async function financeRoutes(app: FastifyInstance) {
     if (!parsed.success) return reply.code(400).send({ error: "bad_request" });
     const [row] = await db.insert(financeRecurring).values(parsed.data).returning();
     const a = await anchors();
-    await materialize(keyOf(new Date(), a), a);
+    await materialize(keyOf(businessDate(), a), a);
     await logActivity(req, {
       entity: "finance",
       entityId: row!.id,
@@ -611,7 +615,7 @@ export async function financeRoutes(app: FastifyInstance) {
       .where(eq(financeRecurring.id, id))
       .returning();
     const a = await anchors();
-    const cur = keyOf(new Date(), a);
+    const cur = keyOf(businessDate(), a);
     const patch: Record<string, unknown> = { updatedAt: new Date() };
     if (parsed.data.name !== undefined) patch.name = parsed.data.name;
     if (parsed.data.amount !== undefined) patch.amount = parsed.data.amount;
@@ -691,7 +695,7 @@ export async function financeRoutes(app: FastifyInstance) {
     if (same) return reply.code(409).send({ error: "duplicate", message: "Сотрудник уже в ФОТ. Для тёзки добавьте фамилию." });
     const [row] = await db.insert(financePeople).values(parsed.data).returning();
     const a = await anchors();
-    await materialize(keyOf(new Date(), a), a);
+    await materialize(keyOf(businessDate(), a), a);
     await logActivity(req, {
       entity: "finance",
       entityId: row!.id,
@@ -737,7 +741,7 @@ export async function financeRoutes(app: FastifyInstance) {
     // иначе расход продолжает считать зарплату уволенному. Прошлые периоды не
     // трогаем: там деньги уже были выплачены.
     const a = await anchors();
-    const cur = keyOf(new Date(), a);
+    const cur = keyOf(businessDate(), a);
     await db
       .delete(financePayroll)
       .where(and(eq(financePayroll.personId, id), gte(financePayroll.periodKey, cur)));
@@ -771,9 +775,9 @@ export async function financeRoutes(app: FastifyInstance) {
               .where(inArray(financePayroll.periodKey, keys))
               .orderBy(asc(financePayroll.id))
           : [];
-        return { items: await actualPayroll(items.filter(r => r.periodKey >= req.query.from!), a), periodKey: keys[0] ?? keyOf(new Date(), a) };
+        return { items: await actualPayroll(items.filter(r => r.periodKey >= req.query.from!), a), periodKey: keys[0] ?? keyOf(businessDate(), a) };
       }
-      const periodKey = req.query.period ?? keyOf(new Date(), a);
+      const periodKey = req.query.period ?? keyOf(businessDate(), a);
       await materialize(periodKey, a);
       const items = await db
         .select()

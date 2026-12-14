@@ -172,8 +172,7 @@ export function FinanceOverview({
   );
 }
 
-const palette = ["var(--color-blue-600)", "var(--color-emerald-500)", "var(--color-amber-500)",
-  "var(--color-violet-500)", "var(--color-rose-500)", "var(--color-cyan-500)", "var(--color-orange-500)"];
+const palette = ["blue-600", "green", "orange", "purple", "red", "ink-2", "purple-ink"].map(token => "hsl(var(--" + token + "))");
 function Breakdown({
   title,
   hint,
