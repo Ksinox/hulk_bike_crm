@@ -1,3 +1,4 @@
+import { detailedApproval } from "@/lib/directorGate";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, KeyRound, Loader2, ShieldCheck, X } from "lucide-react";
@@ -208,7 +209,7 @@ function ApprovalCard({ r }: { r: ApprovalRequest }) {
       </div>
 
       <div className="px-4 py-4">
-        {r.action.startsWith("parking_") && facts.length > 0 ? <>
+        {detailedApproval(r.action) && facts.length > 0 ? <>
           <h3 className="mb-1 text-[15px] font-bold text-ink">{r.summary}</h3>
           <ParkingFacts facts={facts} />
           {notes.map((note, i) => <p key={i} className="mt-1 text-sm text-ink-2">{note}</p>)}

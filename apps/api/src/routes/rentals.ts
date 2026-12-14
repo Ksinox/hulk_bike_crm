@@ -52,7 +52,7 @@ function pickRateByPeriod(
 }
 import { logActivity } from "../services/activityLog.js";
 import type { DiffPayload } from "../services/activityLog.js";
-import { requireDirectorApproval } from "./approvals.js";
+import { keyRequired, requireDirectorApproval } from "./approvals.js";
 import { ensureRepairJobForScooter } from "./repair-jobs.js";
 import {
   briefPayment,
@@ -1657,7 +1657,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         .from(scooters).where(eq(scooters.id, cur.scooterId)) : [];
       const next = d.scooterNextStatus ?? "rental_pool";
       const move = sc && sc.baseStatus !== next && cur?.scooterId;
-      if (d.parkingPayment?.amount) {
+      if (d.parkingPayment?.amount && await keyRequired("parking_paid")) {
         const { amount, cash } = d.parkingPayment;
         if (!await requireDirectorApproval(app, req, reply, "parking_paid", async () => ({
           summary: `Закрыть аренду #${id} и принять за паркинг ${parkingMoney(amount)}`,
@@ -5335,10 +5335,11 @@ export async function rentalsRoutes(app: FastifyInstance) {
         .send({ error: "validation", issues: parsed.error.issues });
     }
     const target = parsed.data.target ?? "all";
-    const [rental] = await db
+    return db.transaction(async (tx) => {
+    const [rental] = await tx
       .select()
       .from(rentals)
-      .where(eq(rentals.id, id));
+      .where(eq(rentals.id, id)).for("update");
     if (!rental) return reply.code(404).send({ error: "not found" });
     const overdueDays = calcOverdueDays(rental.endPlannedAt, rental.status);
     const { daysCharge, fineCharge, totalCharge } = overdueComponents(
@@ -5353,7 +5354,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         .send({ error: "no_overdue", message: "Нет начисленной просрочки." });
     }
     // Подсчитаем уже списанное по компонентам, чтобы не списать дважды.
-    const events = await db
+    const events = await tx
       .select()
       .from(debtEntries)
       .where(eq(debtEntries.rentalId, id));
@@ -5401,7 +5402,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
     const userId = req.user?.userId ?? null;
     let userName = "система";
     if (userId) {
-      const [u] = await db
+      const [u] = await tx
         .select({ name: usersTable.name })
         .from(usersTable)
         .where(eq(usersTable.id, userId));
@@ -5433,7 +5434,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       const newEnd = new Date(
         rental.endPlannedAt.getTime() + daysToAdd * 86_400_000,
       );
-      await db
+      await tx
         .update(rentals)
         .set({
           endPlannedAt: newEnd,
@@ -5451,6 +5452,16 @@ export async function rentalsRoutes(app: FastifyInstance) {
       return { shift: 0, newStatus: null };
     };
 
+    const approve = (days: number, fine: number) => requireDirectorApproval(app, req, reply,
+      target === "fine" || !days ? "fine_forgive" : "debt_forgive", () => ({
+        summary: "Списание по аренде №" + id + " на " + (days + fine).toLocaleString("ru-RU") + " ₽",
+        facts: [
+          { label: "Аренда", value: "№" + id },
+          { label: "Долг за дни", from: daysRemaining + " ₽", to: (daysRemaining - days) + " ₽" },
+          { label: "Штраф", from: fineRemaining + " ₽", to: (fineRemaining - fine) + " ₽" },
+          { label: "Причина", value: parsed.data.comment || "Не указана" },
+        ],
+      }));
     if (target === "fine") {
       if (fineRemaining <= 0) {
         return reply.code(400).send({
@@ -5470,7 +5481,8 @@ export async function rentalsRoutes(app: FastifyInstance) {
               parsed.data.daysCount * Math.max(1, fineDailyRateLocal),
             )
           : fineRemaining;
-      const [row] = await db
+      if (!await approve(0, fineAmount)) return;
+      const [row] = await tx
         .insert(debtEntries)
         .values({
           rentalId: id,
@@ -5502,8 +5514,8 @@ export async function rentalsRoutes(app: FastifyInstance) {
         diff: {
           fine: {
             label: "Штраф",
-            from: fineAmount,
-            to: 0,
+            from: fineRemaining,
+            to: fineLeftAfter,
             kind: "money",
           },
         },
@@ -5533,19 +5545,6 @@ export async function rentalsRoutes(app: FastifyInstance) {
               parsed.data.daysCount * Math.max(1, dailyRate),
             )
           : daysRemaining;
-      const [row] = await db
-        .insert(debtEntries)
-        .values({
-          rentalId: id,
-          kind: "overdue_days_forgive",
-          amount: requestedAmount,
-          comment: parsed.data.comment ?? null,
-          createdByUserId: userId,
-          createdByName: userName,
-          appliedToEndPlanned: true, // v0.4.56: применяем сразу
-        })
-        .returning();
-      // Сдвигаем endPlanned пропорционально прощённой части.
       const daysToShift = Math.floor(requestedAmount / Math.max(1, dailyRate));
       // v0.4.73: при прощении дней автоматически прощаем штраф за эти
       // же дни. Бизнес-логика: «снять день» = «этот день не считать»,
@@ -5558,9 +5557,23 @@ export async function rentalsRoutes(app: FastifyInstance) {
         fineRemaining,
         daysToShift * fineDailyRate,
       );
+      if (!await approve(requestedAmount, fineToForgive)) return;
+      const [row] = await tx
+        .insert(debtEntries)
+        .values({
+          rentalId: id,
+          kind: "overdue_days_forgive",
+          amount: requestedAmount,
+          comment: parsed.data.comment ?? null,
+          createdByUserId: userId,
+          createdByName: userName,
+          appliedToEndPlanned: true, // v0.4.56: применяем сразу
+        })
+        .returning();
+      // Сдвигаем endPlanned пропорционально прощённой части.
       let autoFineRow: { id: number } | undefined;
       if (fineToForgive > 0) {
-        const [r2] = await db
+        const [r2] = await tx
           .insert(debtEntries)
           .values({
             rentalId: id,
@@ -5606,14 +5619,15 @@ export async function rentalsRoutes(app: FastifyInstance) {
         diff: {
           debt: {
             label: "Долг по дням",
-            from: requestedAmount,
-            to: 0,
+            from: daysRemaining,
+            to: remainAfter,
             kind: "money",
           },
+          fine: { label: "Штраф", from: fineRemaining, to: fineAfter, kind: "money" },
           overdueDays: {
             label: "Дней просрочки",
-            from: daysToShift,
-            to: 0,
+            from: overdueDays,
+            to: Math.max(0, overdueDays - daysToShift),
             kind: "number",
             suffix: "дн",
           },
@@ -5634,9 +5648,10 @@ export async function rentalsRoutes(app: FastifyInstance) {
         .code(400)
         .send({ error: "already_zero", message: "Долг по просрочке уже 0." });
     }
+    if (!await approve(daysRemaining, fineRemaining)) return;
     const inserted: typeof events = [];
     if (daysRemaining > 0) {
-      const [row] = await db
+      const [row] = await tx
         .insert(debtEntries)
         .values({
           rentalId: id,
@@ -5651,7 +5666,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       if (row) inserted.push(row);
     }
     if (fineRemaining > 0) {
-      const [row] = await db
+      const [row] = await tx
         .insert(debtEntries)
         .values({
           rentalId: id,
@@ -5683,7 +5698,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       entity: "rental",
       entityId: id,
       action: "debt_overdue_forgiven",
-      summary: `Сброшена просрочка ${total} ₽ (дни ${daysRemaining} + штраф ${fineRemaining}) по аренде #${id}${parsed.data.comment ? `: ${parsed.data.comment}` : ""}${finalShiftAll > 0 ? ` · endPlanned +${finalShiftAll} дн` : ""}${finalStatusAll ? ", статус → active" : ""}`,
+      summary: `Списан долг за просрочку ${total} ₽ (дни ${daysRemaining} + штраф ${fineRemaining}) по аренде #${id}${parsed.data.comment ? `: ${parsed.data.comment}` : ""}${finalShiftAll > 0 ? ` · срок продлён на ${finalShiftAll} дн` : ""}${finalStatusAll ? ", статус → active" : ""}`,
       meta: {
         daysShift: finalShiftAll,
         newStatus: finalStatusAll,
@@ -5709,6 +5724,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       daysShift: finalShiftAll,
       newStatus: finalStatusAll,
     };
+    });
   });
 
   /** Удаление события долга — для случаев когда оператор ошибся

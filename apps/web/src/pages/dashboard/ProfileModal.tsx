@@ -1,3 +1,4 @@
+import { DirectorRules } from "./DirectorRules";
 import { useEffect, useState } from "react";
 import { Check, Eye, EyeOff, Loader2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -151,7 +152,7 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
             </div>
           </Section>
 
-          {(me?.role === "director" || me?.role === "creator") && <RentalContactSettings />}
+          {(me?.role === "director" || me?.role === "creator") && <><RentalContactSettings /><DirectorRules /></>}
 
           {/* Пароль. 14.09: сотруднику пароль задаёт директор — сам он его
               не меняет, поэтому вместо формы короткое пояснение. */}
