@@ -46,7 +46,7 @@ import {
 import { cn } from "@/lib/utils";
 import { CheckBox } from "@/components/ui/picker";
 import { toast, confirmDialog } from "@/lib/toast";
-import { toastRentalDone } from "./rentalUndo";
+import { dismissParkingNotice, toastRentalDone } from "./rentalUndo";
 import { api, ApiError } from "@/lib/api";
 import {
   useApiClients,
@@ -202,6 +202,9 @@ export function PaymentAcceptDialog({
   // Хук владеет состоянием приёмки. enabled=completing — при обычном
   // приёме оплаты запросов не делает и отдаёт пустую приёмку.
   const intake = useReturnIntake(rental, completing);
+  useLayoutEffect(() => {
+    if (completing) dismissParkingNotice(rental.id);
+  }, [completing, rental.id]);
   // Зачёт залога в счёт ущерба: по умолчанию весь применимый залог идёт
   // в ущерб (переключатель «вернуть залог клиенту»).
   const [returnDepositInstead, setReturnDepositInstead] = useState(false);

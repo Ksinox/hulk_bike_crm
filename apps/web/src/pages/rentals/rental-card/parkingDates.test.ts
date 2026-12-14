@@ -14,7 +14,8 @@ describe("Периоды паркинга в карточке аренды", () 
     expect(lastParkingDay({ ...paid, prepaid: false, endDate: "2026-12-10" }, "2026-12-22")).toBe("2026-12-16");
   });
   it("различает активную паузу, ошибочную дату и отменённый период", () => {
-    const ended = { days: 3, status: "ended" as const, endDate: "2026-12-13" };
+    const ended = { days: 3, status: "ended" as const, startDate: "2026-12-11", endDate: "2026-12-13" };
+    expect(parkingConflict([{ ...ended, status: "active" }], "2026-12-10")).toContain("запланированный");
     expect(parkingConflict([ended], "2026-12-12")).toContain("13.12.2026");
     expect(parkingConflict([ended], "2026-12-13")).toBeNull();
     expect(parkingConflict([{ ...ended, days: 0 }], "2026-12-11")).toBeNull();

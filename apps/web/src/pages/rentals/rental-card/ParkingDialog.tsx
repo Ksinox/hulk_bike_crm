@@ -114,12 +114,13 @@ export function ParkingDrawer({
       });
       onCreated?.(session.id);
       if (collect && amount > 0) {
-        toastRentalDone(rental, "Паркинг оплачен", `${safeDays} дн · ${amount} ₽`);
+        toastRentalDone(rental, "Паркинг оплачен", `${safeDays} дн · ${amount} ₽`, { parking: true });
       } else {
         toastRentalDone(
           rental,
           "Паркинг поставлен",
           free ? "Без начислений" : openEnded ? "До снятия, максимум 7 дней" : amount > 0 ? `${amount} ₽ — в долг` : `${safeDays} дн`,
+          { parking: true },
         );
       }
       onClose();

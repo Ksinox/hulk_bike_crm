@@ -52,6 +52,15 @@ export async function undoLastRentalAction(
   }
 }
 
+// При переходе прямо из постановки на паркинг в приёмку вместо быстрого
+// отката есть явная отмена периода в форме. Остальные уведомления не трогаем.
+const parkingNotices = new Map<number, string>();
+export function dismissParkingNotice(rentalId: number) {
+  const id = parkingNotices.get(rentalId);
+  if (id) toast.dismiss(id);
+  parkingNotices.delete(rentalId);
+}
+
 /**
  * ЕДИНАЯ точка для тостов об успешной откатываемой операции по аренде.
  * Вместо `toast.success(title, message)` — `toastRentalDone(rental, title,
@@ -61,12 +70,18 @@ export function toastRentalDone(
   rental: RollbackRentalRef,
   title: string,
   message?: string,
-  opts?: { kind?: "success" | "info" | "warn" | "error" },
+  opts?: { kind?: "success" | "info" | "warn" | "error"; parking?: boolean },
 ): void {
-  toast.action({
+  if (opts?.parking) dismissParkingNotice(rental.id);
+  const clearNotice = () => {
+    if (parkingNotices.get(rental.id) === id) parkingNotices.delete(rental.id);
+  };
+  const id = toast.action({
     kind: opts?.kind,
     title,
     message,
-    onAction: () => undoLastRentalAction(rental),
+    onAction: () => { clearNotice(); return undoLastRentalAction(rental); },
+    onExpire: opts?.parking ? clearNotice : undefined,
   });
+  if (opts?.parking) parkingNotices.set(rental.id, id);
 }

@@ -49,9 +49,11 @@ export function lastParkingDay(s: Pick<ParkingSession, "startDate" | "endDate" |
   return returned < s.startDate ? null : returned < end ? returned : end;
 }
 
-export function parkingConflict(sessions: Pick<ParkingSession, "days" | "endDate" | "status">[], date: string) {
+export function parkingConflict(sessions: Pick<ParkingSession, "days" | "startDate" | "endDate" | "status">[], date: string) {
   const latest = sessions.reduce((last, s) =>
     s.status === "ended" && s.days > 0 && s.endDate > last ? s.endDate : last, "");
   if (latest > date) return "Возврат возможен с " + ru(latest) + ". Проверьте дату сдачи с учётом завершённого паркинга.";
-  return sessions.some(s => s.status === "active") ? "Завершите или отмените паркинг" : null;
+  const active = sessions.filter(s => s.status === "active");
+  if (!active.length) return null;
+  return active.every(s => s.startDate > date) ? "Отмените запланированный паркинг" : "Завершите или отмените паркинг";
 }
