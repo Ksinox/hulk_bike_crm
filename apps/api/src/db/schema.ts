@@ -2765,6 +2765,7 @@ export const financeCategories = pgTable("finance_categories", {
   kind: text("kind").notNull(),
   name: text("name").notNull(),
   /** Постоянная статья: аренда помещения, связь, коммунальные. */
+  monthlyBudget: integer("monthly_budget"),
   fixed: boolean("fixed").notNull().default(false),
   sortOrder: integer("sort_order").notNull().default(0),
   archivedAt: timestamp("archived_at", { withTimezone: true }),

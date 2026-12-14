@@ -109,19 +109,19 @@ export function DateInput({
 }
 
 /**
- * Выбор статьи — плитками, а не выпадающим списком.
+ * Выбор категории — плитками, а не выпадающим списком.
  *
  * Нативный `<select>` в CRM не используем: он рисуется системой и выбивается
  * из оформления, а на телефоне открывает колесо во весь экран. Плитки видно
  * целиком, попадать по ним пальцем удобно, а рядом живёт кнопка «своя
- * статья» — новую статью заводят прямо здесь, не уходя из формы.
+ * категория» — новую категорию заводят прямо здесь, не уходя из формы.
  */
 export function Chips<T extends string | number>({
   options,
   value,
   onChange,
   onAdd,
-  addLabel = "Своя статья",
+  addLabel = "Своя категория",
 }: {
   options: { id: T; label: string; hint?: string }[];
   value: T | null;
@@ -163,7 +163,7 @@ export function Chips<T extends string | number>({
             <input
               autoFocus
               value={draft}
-              placeholder="Название статьи"
+              placeholder="Название категории"
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") void commit();

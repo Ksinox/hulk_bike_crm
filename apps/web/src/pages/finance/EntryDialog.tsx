@@ -6,7 +6,6 @@ import {
   Check,
   CornerDownLeft,
   Pencil,
-  Plus,
   Trash2,
   X,
 } from "lucide-react";
@@ -28,7 +27,7 @@ import { Btn, MoneyInput } from "./ui";
  *
  * Флоу без мыши:
  *   «Добавить» → поле активно → печатаешь → Enter → сумма → Enter →
- *   статья цифрой 1…9 → строка падает ВНИЗ ОКНА в список пачки,
+ *   категория цифрой 1…9 → строка падает ВНИЗ ОКНА в список пачки,
  *   поле снова активно. Набрал сколько нужно — «Записать все строки»,
  *   и они разом уходят в раздел.
  *
@@ -106,7 +105,7 @@ export function EntryDialog({
   onAddCategory: (name: string) => Promise<number | null>;
   onClose: () => void;
 }) {
-  /** Палец: крупные кнопки, без цифровых подсказок к статьям. */
+  /** Палец: крупные кнопки, без цифровых подсказок к категориям. */
   const isMobile = useIsMobile();
   /**
    * Раскладка окна: на телефоне — лист снизу во весь экран, на планшете и
@@ -118,21 +117,26 @@ export function EntryDialog({
   const word = kind === "income" ? "приход" : "расход";
 
   const [draft, setDraft] = useState<EntryDraft>(
-    edit ?? { categoryId: cats[0]?.id ?? null, name: "", amount: 0, at: todayISO(bounds.from, bounds.to) },
+    edit ?? { categoryId: null, name: "", amount: 0, at: todayISO(bounds.from, bounds.to) },
   );
   const [rows, setRows] = useState<EntryRow[]>([]);
-  const [step, setStep] = useState<Step>("name");
-  const [catIndex, setCatIndex] = useState(0);
+  const [step, setStep] = useState<Step>("category");
+  const [catIndex, setCatIndex] = useState(-1);
   const [dateOpen, setDateOpen] = useState(false);
   const [addingCat, setAddingCat] = useState(false);
   const [catDraft, setCatDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
 
+  const choose = (categoryId?: number | null) => {
+    if (!categoryId) return;
+    setDraft(old => ({ ...old, categoryId }));
+    setStep("name");
+  };
   const total = rows.reduce((s, r) => s + r.amount, 0);
   const catName = (id: number | null) => cats.find((c) => c.id === id)?.name;
 
-  /* ── клавиатура: Esc закрывает, на шаге статьи работают цифры ── */
+  /* ── клавиатура: Esc закрывает, на шаге категории работают цифры ── */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !addingCat) {
@@ -147,17 +151,17 @@ export function EntryDialog({
   useEffect(() => {
     if (step !== "category" || addingCat) return;
     let armed = false;
-    // Тот самый Enter, которым пришли с суммы, не должен выбрать статью.
+    // Тот самый Enter, которым пришли с суммы, не должен выбрать категорию.
     const arm = window.setTimeout(() => {
       armed = true;
     }, 160);
     const onKey = (e: KeyboardEvent) => {
-      if (!armed) return;
+      if (!armed || (e.key === "Enter" && e.target instanceof HTMLButtonElement)) return;
       if (/^[1-9]$/.test(e.key)) {
         const c = cats[Number(e.key) - 1];
         if (c) {
           e.preventDefault();
-          commit({ ...draft, categoryId: c.id });
+          choose(c.id);
         }
         return;
       }
@@ -167,12 +171,9 @@ export function EntryDialog({
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
         setCatIndex((i) => Math.max(0, i - 1));
-      } else if (e.key === "Backspace" || e.key === "ArrowUp") {
-        e.preventDefault();
-        setStep("amount");
       } else if (e.key === "Enter") {
         e.preventDefault();
-        commit({ ...draft, categoryId: cats[catIndex]?.id ?? draft.categoryId });
+        choose(cats[catIndex]?.id ?? draft.categoryId);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -185,7 +186,7 @@ export function EntryDialog({
   useEffect(() => {
     if (step !== "category") return;
     const i = cats.findIndex((c) => c.id === draft.categoryId);
-    setCatIndex(i >= 0 ? i : 0);
+    setCatIndex(i);
   }, [step]);
 
   const close = () => {
@@ -200,6 +201,8 @@ export function EntryDialog({
 
   /** Строка готова: правку сохраняем, новую — кладём в пачку. */
   const commit = async (d: EntryDraft) => {
+    if (!d.categoryId) { setStep("category"); return; }
+    if (!d.amount || d.amount < 0) { toast.error("Укажите сумму"); setStep("amount"); return; }
     const name = d.name.trim();
     if (!name) {
       toast.error("Напишите, за что", "Например «Масло 10W-40»");
@@ -208,14 +211,15 @@ export function EntryDialog({
     }
     if (edit && onSaveEdit) {
       setBusy(true);
-      await onSaveEdit({ ...d, name, id: edit.id });
-      setBusy(false);
+      try { await onSaveEdit({ ...d, name, id: edit.id }); }
+      catch { toast.error("Операция не изменена"); return; }
+      finally { setBusy(false); }
       onClose();
       return;
     }
     setRows((r) => [...r, { ...d, name, key: `${Date.now()}-${r.length}` }]);
-    setDraft({ categoryId: d.categoryId, name: "", amount: 0, at: d.at });
-    setStep("name");
+    setDraft({ categoryId: null, name: "", amount: 0, at: d.at });
+    setStep("category");
     // Новая строка внизу списка — показываем её.
     window.setTimeout(() => listRef.current?.scrollTo({ top: 999999, behavior: "smooth" }), 60);
   };
@@ -223,12 +227,13 @@ export function EntryDialog({
   const submitAll = async () => {
     if (!rows.length || !onSubmitBatch) return;
     setBusy(true);
-    await onSubmitBatch(rows.map(({ key: _key, ...r }) => r));
-    setBusy(false);
+    try { await onSubmitBatch(rows.map(({ key: _key, ...r }) => r)); }
+    catch { toast.error("Операции не записаны"); return; }
+    finally { setBusy(false); }
     onClose();
   };
 
-  const stepNo = step === "name" ? 1 : step === "amount" ? 2 : 3;
+  const stepNo = step === "category" ? 1 : step === "name" ? 2 : 3;
 
   const body = (
     <div
@@ -263,16 +268,16 @@ export function EntryDialog({
       {/* ── шаги ── */}
       <div className="border-b border-border px-4 py-3">
         <div className="mb-2 flex flex-wrap items-center gap-1.5">
-          <Crumb label={draft.name || "наименование"} filled={!!draft.name} onClick={() => setStep("name")} />
+          <Crumb
+            label={catName(draft.categoryId) ?? "категория"}
+            filled={!!catName(draft.categoryId)}
+            onClick={() => setStep("category")}
+          />
+          <Crumb label={draft.name || "наименование"} filled={!!draft.name} onClick={() => setStep(draft.categoryId ? "name" : "category")} />
           <Crumb
             label={draft.amount ? fmtMoney(draft.amount) : "сумма"}
             filled={draft.amount > 0}
-            onClick={() => setStep("amount")}
-          />
-          <Crumb
-            label={catName(draft.categoryId) ?? "статья"}
-            filled={!!catName(draft.categoryId)}
-            onClick={() => setStep("category")}
+            onClick={() => setStep(!draft.categoryId ? "category" : draft.name.trim() ? "amount" : "name")}
           />
           <button
             type="button"
@@ -345,7 +350,7 @@ export function EntryDialog({
                 value={draft.amount}
                 autoFocus
                 onChange={(v) => setDraft({ ...draft, amount: v })}
-                onEnter={() => setStep("category")}
+                onEnter={() => !busy && commit(draft)}
                 className="h-12 text-[18px]"
                 placeholder="Сколько"
               />
@@ -354,8 +359,8 @@ export function EntryDialog({
               <Btn className="h-12" onClick={() => setStep("name")}>
                 <ArrowLeft size={15} /> Назад
               </Btn>
-              <Btn tone="primary" className="h-12 flex-1" onClick={() => setStep("category")}>
-                Далее <CornerDownLeft size={15} />
+              <Btn tone="primary" className="h-12 flex-1" disabled={busy} onClick={() => commit(draft)}>
+                {edit ? "Сохранить" : "В список"} <Check size={15} />
               </Btn>
             </div>
           </div>
@@ -364,20 +369,14 @@ export function EntryDialog({
         {step === "category" && (
           <div>
             <div className="mb-1.5 text-[12px] text-muted">
-              {isMobile
-                ? edit
-                  ? "Выберите статью"
-                  : "Статья — и строка встанет в список ниже"
-                : edit
-                  ? "Статья: цифра, ← → и Enter или мышкой"
-                  : "Статья: цифра, ← → и Enter — строка встанет в список ниже"}
+              {isMobile ? "Выберите категорию" : "Выберите категорию мышью или клавишами 1–9"}
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               {cats.map((c, i) => (
                 <button
                   key={c.id}
                   type="button"
-                  onClick={() => commit({ ...draft, categoryId: c.id })}
+                  onClick={() => choose(c.id)}
                   className={cn(
                     "inline-flex h-11 items-center gap-1.5 rounded-xl px-3 text-[13px] font-semibold transition-colors",
                     i === catIndex
@@ -402,7 +401,7 @@ export function EntryDialog({
                 <input
                   autoFocus
                   value={catDraft}
-                  placeholder="Название статьи"
+                  placeholder="Название категории"
                   onChange={(e) => setCatDraft(e.target.value)}
                   onKeyDown={async (e) => {
                     if (e.key === "Enter") {
@@ -412,7 +411,7 @@ export function EntryDialog({
                       const id = await onAddCategory(name);
                       setCatDraft("");
                       setAddingCat(false);
-                      if (id) commit({ ...draft, categoryId: id });
+                      if (id) choose(id);
                     }
                     if (e.key === "Escape") {
                       e.preventDefault();
@@ -427,30 +426,11 @@ export function EntryDialog({
                   onClick={() => setAddingCat(true)}
                   className="inline-flex h-11 items-center rounded-xl border border-dashed border-border px-3 text-[13px] font-semibold text-muted hover:border-ink hover:text-ink"
                 >
-                  + Своя статья
+                  + Своя категория
                 </button>
               )}
             </div>
-            <div className="mt-2 flex gap-2">
-              <Btn className="h-11" onClick={() => setStep("amount")}>
-                <ArrowLeft size={15} /> Назад
-              </Btn>
-              <Btn
-                tone="primary"
-                className="h-11 flex-1 sm:flex-none"
-                onClick={() => commit(draft)}
-              >
-                {edit ? (
-                  <>
-                    <Check size={16} /> Сохранить
-                  </>
-                ) : (
-                  <>
-                    <Plus size={16} /> В список
-                  </>
-                )}
-              </Btn>
-            </div>
+
           </div>
         )}
       </div>
@@ -479,7 +459,7 @@ export function EntryDialog({
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-[14px] font-semibold text-ink">{r.name}</div>
                     <div className="truncate text-[11.5px] text-muted">
-                      {catName(r.categoryId) ?? "без статьи"} · {dateLabel(r.at)}
+                      {catName(r.categoryId) ?? "без категории"} · {dateLabel(r.at)}
                     </div>
                   </div>
                   <span className="shrink-0 whitespace-nowrap font-display text-[15px] font-bold tabular-nums text-ink">

@@ -16,6 +16,7 @@ import { api } from "@/lib/api";
 export type FinanceKind = "income" | "expense";
 
 export type FinanceCategory = {
+  monthlyBudget: number | null;
   id: number;
   kind: FinanceKind;
   name: string;
@@ -230,6 +231,7 @@ export function useDeleteFinanceRecurring() {
 }
 
 export type CategoryInput = {
+  monthlyBudget?: number | null;
   kind: FinanceKind;
   name: string;
   fixed?: boolean;

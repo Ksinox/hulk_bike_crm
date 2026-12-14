@@ -1,3 +1,5 @@
+import { PieChart, Pie, Cell } from "recharts";
+import { BudgetLine } from "./BudgetLine";
 import { useMemo } from "react";
 import { cn } from "@/lib/utils";
 import type { FinanceCategory, FinanceEntry } from "@/lib/api/finance";
@@ -9,7 +11,7 @@ import { EmptyHint, SectionCard } from "./ui";
  *
  * Три ответа на одном экране:
  *   • откуда пришли деньги и какое направление тянет выручку;
- *   • куда они ушли и какая статья съедает больше всех;
+ *   • куда они ушли и какая категория съедает больше всех;
  *   • как это выглядит в динамике — столбики по периодам.
  *
  * Доли и стрелки считаются к прошлому периоду: «стало хуже/лучше» важнее
@@ -29,6 +31,7 @@ export function FinanceOverview({
   categories,
   periods,
   payrollTotal,
+  prevPayroll,
   payrollByPeriod = {},
   onOpenTab,
 }: {
@@ -39,6 +42,7 @@ export function FinanceOverview({
   categories: FinanceCategory[];
   periods: string[];
   payrollTotal: number;
+  prevPayroll: number;
   /** ФОТ по периодам — чтобы столбик расхода совпадал с плиткой. */
   payrollByPeriod?: Record<string, number>;
   onOpenTab: (t: FinanceTab) => void;
@@ -48,7 +52,7 @@ export function FinanceOverview({
     for (const e of list) {
       if (e.kind !== kind) continue;
       const cat = categories.find((c) => c.id === e.categoryId);
-      const name = cat?.name ?? "Без статьи";
+      const name = cat?.name ?? "Без категории";
       const cur = rows.get(name) ?? { name, sum: 0, fixed: cat?.fixed ?? false };
       cur.sum += e.amount;
       rows.set(name, cur);
@@ -60,6 +64,7 @@ export function FinanceOverview({
   const incomePrev = byCat("income", prevEntries);
   const expense = byCat("expense", entries);
   const expensePrev = byCat("expense", prevEntries);
+  if (prevPayroll > 0) expensePrev.unshift({ name: "ФОТ", sum: prevPayroll, fixed: true });
   if (payrollTotal > 0) expense.unshift({ name: "ФОТ", sum: payrollTotal, fixed: true });
 
   const incomeSum = income.reduce((s, r) => s + r.sum, 0);
@@ -132,6 +137,13 @@ export function FinanceOverview({
         </SectionCard>
       )}
 
+      {categories.some(c => c.kind === "expense" && c.monthlyBudget != null) &&
+        <SectionCard title="Бюджет по категориям" hint="Лимит на каждый расчётный месяц. Учитываются расходы за выбранные даты.">
+          <div className="grid gap-x-6 gap-y-4 xl:grid-cols-2">
+            {categories.filter(c => c.kind === "expense" && c.monthlyBudget != null).map(c =>
+              <BudgetLine key={c.id} category={c} entries={entries} showName />)}
+          </div>
+        </SectionCard>}
       <div className="grid gap-3 lg:grid-cols-2">
         <Breakdown
           title="Откуда пришло"
@@ -147,7 +159,7 @@ export function FinanceOverview({
           hint={
             fixedSum > 0
               ? `Постоянных издержек ${fmtMoney(fixedSum)} — ${Math.round((fixedSum / Math.max(1, expenseSum)) * 100)}% расхода`
-              : "Статьи по доле в расходе"
+              : "Категории по доле в расходе"
           }
           rows={expense}
           prev={expensePrev}
@@ -160,6 +172,8 @@ export function FinanceOverview({
   );
 }
 
+const palette = ["var(--color-blue-600)", "var(--color-emerald-500)", "var(--color-amber-500)",
+  "var(--color-violet-500)", "var(--color-rose-500)", "var(--color-cyan-500)", "var(--color-orange-500)"];
 function Breakdown({
   title,
   hint,
@@ -195,7 +209,16 @@ function Breakdown({
         <EmptyHint text="Движений нет." />
       ) : (
         <div className="flex flex-col gap-2">
-          {rows.map((r) => {
+          {total > 0 && <div className="relative mx-auto flex h-44 w-44 items-center justify-center" aria-hidden="true">
+            <PieChart width={176} height={176}>
+              <Pie data={rows} dataKey="sum" nameKey="name" innerRadius={62} outerRadius={85}
+                startAngle={90} endAngle={-270} isAnimationActive={false} strokeWidth={2}>
+                {rows.map((r, i) => <Cell key={r.name} fill={palette[i % palette.length]} />)}
+              </Pie>
+            </PieChart>
+            <span className="pointer-events-none absolute text-[13px] font-bold tabular-nums">{fmtMoney(total)}</span>
+          </div>}
+          {rows.map((r, index) => {
             const share = total > 0 ? Math.round((r.sum / total) * 100) : 0;
             const was = prev.find((p) => p.name === r.name)?.sum ?? 0;
             const delta = was > 0 ? Math.round(((r.sum - was) / was) * 100) : null;
@@ -204,7 +227,8 @@ function Breakdown({
               <div key={r.name} className="min-w-0">
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="flex min-w-0 items-center gap-1.5">
-                    <span className="truncate text-[13.5px] font-semibold text-ink">{r.name}</span>
+                    <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: palette[index % palette.length] }} />
+                    <span className="break-words text-[13.5px] font-semibold text-ink">{r.name}</span>
                     {r.fixed && (
                       <span className="shrink-0 rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
                         пост.
@@ -222,7 +246,7 @@ function Breakdown({
                         "block h-full rounded-full",
                         tone === "income" ? "bg-emerald-500" : "bg-red-400",
                       )}
-                      style={{ width: `${Math.max(2, share)}%` }}
+                      style={{ width: share + "%", backgroundColor: palette[index % palette.length] }}
                     />
                   </div>
                   <span className="w-9 shrink-0 text-right text-[11.5px] font-semibold text-muted-2">

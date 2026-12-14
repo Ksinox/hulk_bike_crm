@@ -52,7 +52,7 @@ const TABS: { id: FinanceTab; label: string; icon: typeof Wallet }[] = [
   { id: "expense", label: "Расход", icon: ArrowDownRight },
   { id: "recurring", label: "Постоянные", icon: Repeat },
   { id: "payroll", label: "ФОТ", icon: UsersRound },
-  { id: "categories", label: "Статьи", icon: Tags },
+  { id: "categories", label: "Категории", icon: Tags },
 ];
 
 export const fmtMoney = (n: number): string => `${Math.round(n).toLocaleString("ru-RU")} ₽`;
@@ -174,7 +174,9 @@ export function Finance({ embedded = false }: { embedded?: boolean } = {}) {
   const profit = income - expense;
   const marginPct = income > 0 ? Math.round((profit / income) * 100) : 0;
   const prevIncome = sum(prevEntries, "income");
-  const prevExpense = sum(prevEntries, "expense");
+  const { data: previousPayroll = [] } = useFinancePayrollRange(prev.from, prev.to);
+  const prevPayroll = previousPayroll.reduce((s, r) => s + r.salary + r.salesBonus, 0);
+  const prevExpense = sum(prevEntries, "expense") + prevPayroll;
   const prevProfit = prevIncome - prevExpense;
 
   /** Ряд разделов блока: сверху на компьютере, снизу на планшете. */
@@ -274,6 +276,7 @@ export function Finance({ embedded = false }: { embedded?: boolean } = {}) {
           categories={categories}
           periods={(entriesData?.periods ?? []).slice(0, compact ? 6 : 13)}
           payrollTotal={payrollTotal}
+          prevPayroll={prevPayroll}
           payrollByPeriod={payrollByPeriod}
           onOpenTab={setTab}
         />

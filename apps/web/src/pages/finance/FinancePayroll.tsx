@@ -77,6 +77,10 @@ export function FinancePayroll({
       toast.error("Нужно имя", "Например «Кирилл»");
       return;
     }
+    if (people.some(p => p.name.trim().toLowerCase() === name.toLowerCase())) {
+      toast.error("Сотрудник уже в ФОТ", "Для тёзки добавьте фамилию.");
+      return;
+    }
     await createPerson.mutateAsync({
       name,
       role: adding.role.trim() || null,

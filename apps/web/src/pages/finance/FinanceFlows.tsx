@@ -24,12 +24,12 @@ import { EntryDialog, plural, type EntryDraft } from "./EntryDialog";
  *
  * Как устроен ввод (правки заказчика 20.09 по UX):
  *   • порядок полей = порядок мысли: что → сколько → когда. Наименование
- *     пишут руками, поэтому оно самое широкое; статью выбирают плитками.
+ *     пишут руками, поэтому оно самое широкое; категорию выбирают плитками.
  *   • кнопка «Сохранить» стоит сразу за последним полем, а не в другом углу
  *     экрана — не нужно вести мышь через всю форму.
  *   • наименования запоминаются: в следующий раз то же самое предлагается
  *     подсказкой, как цвет в карточке техники.
- *   • новая статья заводится прямо в форме, не уходя в справочник.
+ *   • новая категория заводится прямо в форме, не уходя в справочник.
  *
  * Править можно всё: строка открывается теми же полями, удаление мягкое —
  * в тосте десять секунд живёт «Отменить».
@@ -162,7 +162,7 @@ export function FinanceFlows({
           onSubmitBatch={submitBatch}
           onAddCategory={async (name) => {
             const r = await addCategory.mutateAsync({ kind, name });
-            toast.success("Статья добавлена", name);
+            toast.success("Категория добавлена", name);
             return r.item?.id ?? null;
           }}
           onClose={() => setDialog(null)}
@@ -188,7 +188,7 @@ export function FinanceFlows({
                   "grid grid-cols-[52px_1fr_auto] items-center gap-2 rounded-xl border border-border bg-white px-3 py-2.5 sm:grid-cols-[64px_minmax(0,1fr)_210px_140px_auto]",
                   // Планшет стоя: пять колонок не помещаются — наименование
                   // сжималось до «Масл…». Возвращаем телефонную раскладку:
-                  // статья под наименованием, кнопки отдельной строкой.
+                  // категория под наименованием, кнопки отдельной строкой.
                   tabletLayout && "portrait:grid-cols-[52px_1fr_auto]",
                 )}
               >
@@ -201,7 +201,7 @@ export function FinanceFlows({
                       tabletLayout && "portrait:!flex",
                     )}
                   >
-                    {cat?.name ?? "без статьи"}
+                    {cat?.name ?? "без категории"}
                     {e.source === "recurring" && <Repeat size={11} className="text-blue-600" />}
                   </div>
                 </div>
@@ -211,7 +211,7 @@ export function FinanceFlows({
                     tabletLayout && "portrait:!hidden",
                   )}
                 >
-                  <span className="truncate">{cat?.name ?? "без статьи"}</span>
+                  <span className="truncate">{cat?.name ?? "без категории"}</span>
                   {e.source === "recurring" && (
                     <span
                       title="Постоянная издержка — появляется каждый период сама"
