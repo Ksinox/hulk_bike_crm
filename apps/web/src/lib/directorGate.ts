@@ -33,7 +33,7 @@ export const ACTION_META: Record<
   parking_set: { title: "Поставить на паркинг", generic: "Аренда приостановится на выбранные дни." },
   parking_paid: { title: "Оплатить паркинг", generic: "Изменится сумма долга за паркинг." },
   parking_ended: { title: "Завершить паркинг", generic: "Период и стоимость паркинга будут пересчитаны." },
-  parking_forgiven: { title: "Простить паркинг", generic: "Изменится плата за паркинг. Срок аренды сохранится." },
+  parking_forgiven: { title: "Стоимость паркинга", generic: "Изменится плата за паркинг. Срок аренды сохранится." },
   parking_deleted: { title: "Отменить паркинг", generic: "Срок возврата будет пересчитан." },
   parking_rollback: { title: "Отменить операцию паркинга", generic: "Будет восстановлено предыдущее состояние." },
   rental_delete: {

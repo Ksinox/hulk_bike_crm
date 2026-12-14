@@ -52,7 +52,7 @@ const range = (s: Pick<Session,"startDate"|"days"|"endDate">) => s.days === 0
   ? `с ${ru(s.startDate)} · 0 дн.` : `${ru(s.startDate)}–${ru(s.endDate)} · ${s.days} дн.`;
 const plan = (r: Rental, delta: number) => new Date(r.endPlannedAt.getTime() + delta * DAY);
 const terms = (s: Pick<Session,"waiver"|"ratePerDay"|"freeFirstDay">) =>
-  s.waiver === "full" ? "Весь паркинг прощён" : s.waiver === "balance" ? "Остаток прощён" :
+  s.waiver === "full" ? "Бесплатно весь период" : s.waiver === "balance" ? "Долг списан, внесённая оплата сохранена" :
   !s.ratePerDay ? "Бесплатно весь период" :
   `${rub(s.ratePerDay)}/день${s.freeFirstDay ? ", первый день бесплатно" : " с первого дня"}`;
 const state = (s: Session) => ({
@@ -231,7 +231,8 @@ export async function parkingRoutes(app: FastifyInstance) {
       const title = d.free ? "Бесплатный паркинг" : endDate ? "Паркинг на период" : "Паркинг до снятия";
       const extra = [
         ...(!endDate ? [{ label: "Лимит", value: `до ${ru(last)} включительно (7 дней)` }] : []),
-        ...(d.payment ? [{ label: "Принять сразу", value: rub(amount) + " " + splitMethodText(amount, d.payment.method, d.payment.cashAmount) }] : []),
+        ...(d.payment ? [{ label: "Принять сразу", value: rub(amount) + " " + splitMethodText(amount, d.payment.method, d.payment.cashAmount) }]
+          : endDate && amount > 0 ? [{ label: "Оплата", value: "Позже, к оплате " + rub(amount) }] : []),
       ];
       if (!await requireDirectorApproval(app, req, reply, "parking_set", () => ({
         summary: `${title} · аренда #${r.id}`,
@@ -297,14 +298,17 @@ export async function parkingRoutes(app: FastifyInstance) {
       const refund = d.mode === "full" ? s.paidAmount : 0;
       const paidAmount = s.paidAmount - refund;
       const patch = { waiver: d.mode, amount: paidAmount, paidAmount };
-      const title = d.mode === "balance" ? "Прощён остаток за паркинг" : "Паркинг прощён полностью";
+      const title = refund ? "Паркинг стал бесплатным, оплата возвращена на депозит"
+        : d.mode === "balance" ? "Списан остаток долга за паркинг" : "Списан долг за паркинг, весь период бесплатный";
+      const summary = refund ? "Сделать паркинг бесплатным и вернуть " + rub(refund) + " на депозит"
+        : "Списать долг за паркинг " + rub(due(s));
       const extra = [
-        { label: "Списать долг", value: rub(due(s)) },
+        ...(due(s) ? [{ label: "Списать долг", value: rub(due(s)) }] : []),
         ...(s.status === "active" && !s.prepaid ? [{ label: "До снятия", value: "Без новых начислений" }] : []),
         ...(d.reason ? [{ label: "Причина", value: d.reason }] : []),
       ];
       if (!await requireDirectorApproval(app, req, reply, "parking_forgiven", () => ({
-        summary: d.mode === "balance" ? "Простить остаток за паркинг" : "Простить весь паркинг",
+        summary,
         facts: [...breakdown(r, { ...s, ...patch }, 0, s, refund), ...extra],
       }))) return;
       const [updated] = await tx.update(parkingSessions).set(patch).where(eq(parkingSessions.id, s.id)).returning();

@@ -37,7 +37,7 @@ export function ParkingActions({ rental, session: s, banner = false }: Props & {
       )}
       {!banner && canForgive && (
         <button type="button" onClick={() => setAction("forgive")} className={cn(secondary, "text-ink-2 hover:bg-surface-soft")}>
-          <Gift size={15}/>Простить паркинг
+          <Gift size={15}/>Сделать паркинг бесплатным
         </button>
       )}
       {action === "pay" && due > 0 && <ParkingDrawer rental={rental} startIso={s.startDate} days={s.days}
@@ -58,7 +58,7 @@ export function ParkingActions({ rental, session: s, banner = false }: Props & {
         </div>
         <div className="text-right">
           <div className={cn("font-bold tabular-nums", due > 0 ? "text-red-ink" : "text-green-ink")}>
-            {s.waiver ? s.waiver === "full" ? "Прощён полностью" : "Остаток прощён" :
+            {s.waiver ? s.waiver === "full" ? "Бесплатно" : "Долг списан" :
               !s.ratePerDay ? "Бесплатно" : due ? "Долг " + money(due) : s.amount ? "Оплачено " + money(s.paidAmount) : "0 ₽"}
           </div>
           {s.paidAmount > 0 && (due > 0 || s.waiver) && <p className="mt-1 text-muted">Внесено {money(s.paidAmount)}</p>}
@@ -119,7 +119,7 @@ export function ParkingAtSettlement({ rental, session: s }: Props) {
   if (s.waiver) return (
     <p role="status" className="flex items-center gap-2 text-[13px] font-semibold text-green-ink">
       <Check size={16} className="shrink-0" />
-      {s.waiver === "full" ? "Паркинг " + period + " прощён полностью" : "Долг за паркинг " + period + " прощён"}
+      {s.waiver === "full" ? "Паркинг " + period + " · бесплатно" : "Долг за паркинг " + period + " списан"}
     </p>
   );
   return (
@@ -133,7 +133,7 @@ export function ParkingAtSettlement({ rental, session: s }: Props) {
         </p>
       </div>
       <button type="button" className={cn(secondary, "bg-surface")} onClick={() => setOpen(true)}>
-        <Gift size={15}/>Простить паркинг
+        <Gift size={15}/>Сделать паркинг бесплатным
       </button>
       {open && <ParkingChange rental={rental} session={s} action="forgive" onClose={() => setOpen(false)} atReturn />}
     </div>
@@ -153,7 +153,8 @@ function ParkingChange({ rental, session: s, action, onClose, atReturn }: Props 
   const forgive = useForgiveParking();
   const busy = end.isPending || cancel.isPending || forgive.isPending;
   const [error, setError] = useState("");
-  const title = action === "resume" ? "Возобновить аренду" : action === "forgive" ? "Простить паркинг" : "Отменить паркинг";
+  const title = action === "resume" ? "Возобновить аренду" : action === "cancel" ? "Отменить паркинг"
+    : "Сделать паркинг бесплатным";
   const { days, amount } = action === "resume" ? resumeQuote(s, resume) :
     { days: action === "cancel" ? 0 : s.days, amount: action === "forgive" && mode === "balance" ? s.paidAmount : 0 };
   const refund = Math.max(0, s.paidAmount - amount);
@@ -169,7 +170,8 @@ function ParkingChange({ rental, session: s, action, onClose, atReturn }: Props 
       else await forgive.mutateAsync({ session: s, mode, reason });
       const message = refund ? "На депозит +" + money(refund) : "Возврат " + ru(newPlan);
       if (action === "resume") toastRentalDone(rental, "Аренда возобновлена с " + ru(resume), message);
-      else if (!atReturn) toast.success(action === "cancel" ? "Паркинг отменён" : "Паркинг прощён", message);
+      else if (!atReturn) toast.success(action === "cancel" ? "Паркинг отменён"
+        : mode === "balance" ? "Долг за паркинг списан" : "Паркинг стал бесплатным", message);
       onClose();
     } catch (e) {
       if (e instanceof ApiError && e.status === 428) return;
@@ -180,7 +182,8 @@ function ParkingChange({ rental, session: s, action, onClose, atReturn }: Props 
   const left = Math.max(0, amount - s.paidAmount);
   const cta = action === "resume" ? "Возобновить с " + dayLabel(resume)
     : action === "cancel" ? title
-    : mode === "balance" ? "Простить остаток " + money(due) : "Простить весь паркинг";
+    : refund && due ? "Списать долг и вернуть " + money(refund) + " на депозит"
+    : refund ? "Вернуть " + money(refund) + " на депозит" : "Списать долг " + money(due);
   return (
     <ParkingPanel rental={rental} title={title} busy={busy} onClose={onClose} error={error}
       footer={<ParkingSubmit label={cta} busy={busy} onClick={submit} />}>
@@ -210,7 +213,7 @@ function ParkingChange({ rental, session: s, action, onClose, atReturn }: Props 
                   {mode === v && <Check size={14} strokeWidth={3} />}
                 </span>
                 <span>
-                  <span className="block font-bold">{v === "balance" ? "Простить только долг" : "Простить весь паркинг"}</span>
+                  <span className="block font-bold">{v === "balance" ? "Списать только долг" : "Сделать паркинг бесплатным"}</span>
                   <span className="mt-0.5 block text-[13px] text-ink-2">
                     {money(s.paidAmount)} {v === "balance" ? "останутся в счёт паркинга" : "вернутся на депозит клиента"}
                   </span>
@@ -233,14 +236,16 @@ function ParkingChange({ rental, session: s, action, onClose, atReturn }: Props 
         {action === "forgive" && due > 0 &&
           <div className="flex justify-between"><span>Списать долг</span><strong>{money(due)}</strong></div>}
         <hr className="border-border-strong" />
-        {refund > 0 ? <Outcome label="На депозит клиента" detail="Доплата не нужна" credit value={"+" + money(refund)} />
+        {refund > 0 ? <Outcome label="На депозит клиента" detail={action === "forgive" ? "Без выдачи наличных" : "Доплата не нужна"} credit value={"+" + money(refund)} />
           : <Outcome label="Останется к оплате" value={money(left)} credit={!left} />}
       </div>
       {action === "forgive" && (
         <div>
           <p className="text-[13px] text-muted">
-            {atReturn ? "После подтверждения директора долг спишется сразу. Плановая дата возврата останется прежней. Аренду нужно завершить отдельно."
-              : <>Вернуть скутер нужно {ru(plan)}. Срок аренды не изменится.{s.status === "active" && " Новых начислений за этот паркинг не будет."}</>}
+            {mode === "full" ? "После подтверждения директора весь период станет бесплатным." : "Директор подтверждает списание только долга."}
+            {" "}Плановая дата возврата останется прежней — {ru(plan)}.
+            {atReturn && " Аренду нужно завершить отдельно."}
+            {s.status === "active" && !s.prepaid && " Новых начислений за этот паркинг не будет."}
           </p>
           <details className="group mt-1">
             <summary className={cn(secondary, "-ml-2 list-none cursor-pointer [&::-webkit-details-marker]:hidden")}>

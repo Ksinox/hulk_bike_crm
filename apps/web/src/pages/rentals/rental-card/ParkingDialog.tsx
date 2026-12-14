@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeftRight, Banknote, CalendarDays, KeyRound, Split, Wallet } from "lucide-react";
+import { ArrowLeftRight, Banknote, CalendarDays, Split, Wallet } from "lucide-react";
 import { dayCount, dayLabel, dayOfWeek, money, planDate, plus, rangeLabel } from "./parkingDates";
 import { focusRing, Outcome, ParkingPanel, ParkingSubmit, ReturnDate, secondary } from "./ParkingPanel";
 import { cn } from "@/lib/utils";
@@ -45,6 +45,7 @@ export function ParkingDrawer({
   const create = useCreateParking();
   const pay = usePayParking();
   const [free, setFree] = useState(false);
+  const [payNow, setPayNow] = useState(false);
   const [freeFirstDay, setFreeFirstDay] = useState(true);
   const [method, setMethod] = useState<"cash" | "transfer" | "deposit" | "mixed">("cash");
   const [cashPart, setCashPart] = useState(0);
@@ -119,7 +120,7 @@ export function ParkingDrawer({
         toastRentalDone(
           rental,
           "Паркинг поставлен",
-          free ? "Без начислений" : openEnded ? "До снятия, максимум 7 дней" : amount > 0 ? `${amount} ₽ — в долг` : `${safeDays} дн`,
+          free ? "Без начислений" : openEnded ? "До снятия, максимум 7 дней" : amount > 0 ? `${money(amount)} · оплата позже` : `${safeDays} дн`,
           { parking: true },
         );
       }
@@ -129,10 +130,12 @@ export function ParkingDrawer({
     }
   };
 
-  const invalidSplit = amount > 0 && method === "mixed" && (cashPart <= 0 || cashPart >= amount);
+  const collectNow = amount > 0 && (isSettle || payNow);
+  const invalidSplit = collectNow && method === "mixed" && (cashPart <= 0 || cashPart >= amount);
   const outsidePlan = !isSettle && (openEnded ? startIso : endIso) > planned;
   const title = isSettle ? "Оплата паркинга" : openEnded ? "Паркинг до снятия" : "Паркинг на период";
-  const label = amount ? "Принять " + money(amount) : free ? "Поставить бесплатно" : "Поставить на паркинг";
+  const label = collectNow ? "Принять " + money(amount) : amount ? "Поставить с оплатой позже"
+    : free ? "Поставить бесплатно" : "Поставить на паркинг";
   const rate = PARKING_RATE_PER_DAY;
   const last = plus(startIso, PARKING_MAX_DAYS - 1);
   const chargeDays = safeDays - Number(freeFirstDay);
@@ -150,10 +153,10 @@ export function ParkingDrawer({
     <ParkingPanel rental={rental} title={title} inline={inline} busy={busy} onClose={onClose}
       error={outsidePlan ? "Период выходит за срок аренды. Выберите другие даты." : error}
       footer={<div className="flex flex-col gap-1">
-        <ParkingSubmit label={label} busy={busy} disabled={invalidSplit || outsidePlan} onClick={() => submit(true)} />
-        {amount > 0 && (
+        <ParkingSubmit label={label} busy={busy} disabled={invalidSplit || outsidePlan} onClick={() => submit(collectNow)} />
+        {isSettle && amount > 0 && (
           <button type="button" onClick={() => submit(false)} disabled={busy || outsidePlan} className={secondary}>
-            {!isSettle && <KeyRound size={15} />}{isSettle ? "Оплатить позже" : "Поставить в долг"}
+            Оплатить позже
           </button>
         )}
       </div>}>
@@ -183,8 +186,8 @@ export function ParkingDrawer({
         )}
       </section>
       {!isSettle && <div className="divide-y divide-border border-y border-border">
-        <ParkingSwitch label="Бесплатный паркинг" checked={free} onChange={setFree} />
-        {!free && <ParkingSwitch label="Первый день бесплатно" checked={freeFirstDay} onChange={setFreeFirstDay} />}
+        <ParkingSwitch label="Бесплатный паркинг" checked={free} onChange={v => { setFree(v); setPayNow(false); }} />
+        {!free && <ParkingSwitch label="Первый день бесплатно" checked={freeFirstDay} onChange={v => { setFreeFirstDay(v); setPayNow(false); }} />}
       </div>}
       <div aria-live="polite" className="space-y-3 rounded-xl bg-surface-soft p-3.5 text-[13px]">
         {!isSettle && (openEnded
@@ -198,7 +201,23 @@ export function ParkingDrawer({
           detail={isSettle ? undefined : formula} value={money(openEnded && !free ? rate : amount)}
           credit={amount === 0 && (!openEnded || free)} />
       </div>
-      {amount > 0 && (
+      {!isSettle && amount > 0 && (
+        <fieldset className="space-y-2">
+          <legend className="font-semibold">Когда принять оплату?</legend>
+          <div className="grid grid-cols-2 rounded-xl bg-surface-soft p-1">
+            {[false, true].map(now => (
+              <button type="button" key={String(now)} aria-pressed={payNow === now} disabled={busy}
+                onClick={() => { setPayNow(now); setError(""); }}
+                className={cn(focusRing, "min-h-11 rounded-lg text-sm font-semibold",
+                  payNow === now ? "bg-surface text-blue-700 shadow-card-sm" : "text-ink-2 hover:text-blue-700")}>
+                {now ? "Сейчас" : "Позже"}
+              </button>
+            ))}
+          </div>
+          {!payNow && <p className="text-[13px] text-muted">Сумма останется в долге за паркинг. Оплату можно принять, когда клиент приедет.</p>}
+        </fieldset>
+      )}
+      {collectNow && (
         <fieldset className="min-w-0 space-y-2.5">
           <legend className="font-semibold">Способ оплаты</legend>
           <div className={cn("grid gap-2", depositBalance > 0 ? "grid-cols-2" : "grid-cols-3")}>
