@@ -64,6 +64,9 @@ import {
   useArchivedRentals,
   prepareCompletion,
 } from "./rentalsStore";
+import { ReturnSteps, ReturnFooter } from "./ReturnSteps";
+import { ReturnParking } from "./ReturnParking";
+import { parkingConflict } from "./rental-card/parkingDates";
 import { useReturnIntake, ReturnIntakeSection, ReturnDamagePicker } from "./returnIntake";
 import {
   useCreateDamageReport,
@@ -180,7 +183,7 @@ export function PaymentAcceptDialog({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") requestClose();
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector('[aria-label="Подтверждение директора"], [data-return-damage]')) requestClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -209,13 +212,8 @@ export function PaymentAcceptDialog({
   // v0.9.3: меню «простить просрочку» (по клику) в режиме завершения.
   const [forgiveMenuOpen, setForgiveMenuOpen] = useState(false);
 
-  // На телефоне — осмотр и расчёт, на планшете и компьютере они рядом.
+  // На всех экранах одни шаги приёмки. У телефона своя компоновка счёта.
   const isMobile = useIsMobile();
-  /**
-   * Планшет — не «телефон пошире» и не сжатый компьютер: у него своя
-   * раскладка. Экран большой, поэтому мастер идёт во весь экран и в две
-   * колонки — всё видно сразу, без прокрутки и без окна по центру.
-   */
   const isPhoneWidth = useIsPhoneWidth();
   const tabletLayout = isMobile && !isPhoneWidth;
   const [cStep, setCStep] = useState(0);
@@ -576,16 +574,23 @@ export function PaymentAcceptDialog({
   // оператор включил его оплату (по умолчанию да, когда есть паркинг).
   const parkingQ = useRentalParking(rental.id);
   const parkingSessionsList = parkingQ.sessions;
+  const parkIssue = completing && intake.dateValid ? parkingConflict(parkingSessionsList, intake.returnDate) : null;
+  const detailsIssue = !intake.dateValid ? "Проверьте дату возврата" :
+    parkingQ.isError ? "Не удалось проверить паркинг. Обновите карточку" :
+    parkingQ.isPending ? "Проверяем паркинг…" : parkIssue || intake.detailsIssue;
+  useEffect(() => {
+    if (completing && cStep > 0 && parkIssue) setCStep(0);
+  }, [completing, cStep, parkIssue]);
   const quoteQ = useQuery({
     queryKey: ["return-quote", rental.id, intake.returnDate],
-    enabled: completing && intake.dateValid,
+    enabled: completing && intake.dateValid && !parkIssue && !parkingQ.isPending,
     queryFn: () => api.get<{ days: number; credit: number; planned: string; paid: number }>(
       `/api/rentals/${rental.id}/return-quote?date=${intake.returnDate}`,
     ),
     staleTime: 0,
     retry: 1,
   });
-  const quote = intake.dateValid ? quoteQ.data : undefined;
+  const quote = intake.dateValid && !parkIssue && !quoteQ.isFetching ? quoteQ.data : undefined;
   const earlyCredit = quote?.credit ?? 0;
   const unpaidParking = unpaidParkingTotal(parkingSessionsList);
   const unpaidParkingDays = parkingSessionsList
@@ -1833,9 +1838,8 @@ export function PaymentAcceptDialog({
   const quoteIssue = !completing ? null :
     !intake.dateValid ? "Проверьте дату возврата" :
     quoteQ.isError || parkingQ.isError || debtQ.isError || paymentsQ.isError ? "Расчёт недоступен. Обновите карточку" :
-    !quote || quoteQ.isFetching || parkingQ.isPending || debtQ.isPending || paymentsQ.isPending ? "Проверяем расчёт…" :
-    parkingSessionsList.some(p => p.status === "active" || (p.days > 0 && p.endDate > intake.returnDate)) ?
-      "Сначала завершите паркинг и проверьте дату сдачи" :
+    parkIssue ? parkIssue :
+    !quote || parkingQ.isFetching || debtQ.isFetching || paymentsQ.isFetching ? "Проверяем расчёт…" :
     quote.days > 0 && pendingRent > 0 ? "Сначала сверьте неоплаченные дни аренды" : null;
   const paymentHint = accepted > 0 && method === null && !splitValid
     ? splitMode ? "Укажите обе части оплаты" : "Выберите способ оплаты" : null;
@@ -1843,7 +1847,7 @@ export function PaymentAcceptDialog({
     saving || !!quoteIssue ||
     (ignoring && extDays <= 0) ||
     (accepted > 0 && method === null && !splitValid) ||
-    (completing ? intake.blocked : totalReceived <= 0 && !forgiveDebt);
+    (completing ? cStep !== 2 || intake.blocked : totalReceived <= 0 && !forgiveDebt);
 
   /**
    * Пункт 8 (переработано по фидбэку 24.08): выбор способа оплаты — ТРИ
@@ -3409,12 +3413,18 @@ export function PaymentAcceptDialog({
   const money = (amount: number) => `${fmt(amount)} ₽`;
   const returnSummary = (
     <div aria-live="polite" className="mb-3 space-y-3 text-[13px] text-ink">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+        <div className="min-w-0">
+          <div className="font-semibold">Сдача {intake.returnDate.split("-").reverse().join(".")} · {fmt(Number(intake.mileageAtReturn))} км</div>
+          <p className="mt-1 break-words text-ink-2">{intake.returnReason}</p>
+        </div>
+        <button type="button" className="min-h-11 px-1 text-[13px] font-semibold text-blue-700" disabled={saving} onClick={() => goCStep(0)}>Изменить</button>
+      </div>
       {quoteIssue && <p className="font-semibold text-orange-ink">{quoteIssue}</p>}
       {quote && quote.days > 0 && (
         <div className="space-y-2 border-b border-border pb-3">
-          <h3 className="text-sm font-bold">Досрочный возврат</h3>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-muted">
-            <span>Сдача {intake.returnDate.split("-").reverse().join(".")}</span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold">Досрочный возврат</h3>
             <span>План {quote.planned.split("-").reverse().join(".")}</span>
           </div>
           <div className="flex justify-between gap-2">
@@ -3461,13 +3471,18 @@ export function PaymentAcceptDialog({
     </div>
   );
 
+  const stepProps = { index: cStep, go: goCStep, intake, detailsIssue, busy: saving || !!intake.pickerTarget };
+  const returnSteps = <ReturnSteps {...stepProps} />;
+  const returnFields = <ReturnIntakeSection intake={intake} step={cStep}
+    parking={<ReturnParking rental={rental} sessions={parkingSessionsList} date={intake.dateValid ? intake.returnDate : ""} />} />;
+  const returnFooter = <ReturnFooter {...stepProps} hint={returnHint} disabled={submitDisabled}
+    close={requestClose} submit={submit} amount={amountDueNow} parkingOnly={amountDueNow === parkingDue} />;
+
   const completingPanel = (
     <div
+      role="dialog" aria-modal="true" aria-label="Завершение аренды"
       className={cn(
-        // v0.9.4: компактная карточка по ВЫСОТЕ КОНТЕНТА (как в макете) —
-        // не на всю высоту вьюпорта. Растёт вниз с числом позиций, до 88vh,
-        // дальше тело скроллится. Низ (К приёму/Завершить) всегда прибит.
-        "flex max-h-[88vh] w-full flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-card-lg",
+        "flex max-h-[calc(100dvh-48px)] w-full flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-card-lg",
         closing && "opacity-0 transition-opacity duration-150",
       )}
     >
@@ -3485,26 +3500,14 @@ export function PaymentAcceptDialog({
             {scooterModelName(rental.scooter)}
           </div>
         </div>
-        <button
-          type="button"
-          onClick={requestClose}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted hover:bg-border hover:text-ink"
-        >
-          <X size={16} />
+        <button type="button" onClick={requestClose} aria-label="Закрыть окно возврата" disabled={saving}
+          className="flex size-11 shrink-0 items-center justify-center rounded-full text-muted hover:bg-surface-soft hover:text-ink">
+          <X size={18} />
         </button>
       </div>
-
-      {/* Кнопка завершения всегда доступна внизу,
-          на широком экране каждая колонка прокручивается отдельно. */}
-      <div className="flex min-h-0 flex-col overflow-y-auto scrollbar-thin md:flex-row md:items-stretch md:overflow-hidden">
-        {/* ЛЕВО — приёмка */}
-        <div className="border-b border-border px-5 py-4 md:w-[52%] md:shrink-0 md:overflow-y-auto md:border-b-0 md:border-r">
-          <ReturnIntakeSection intake={intake} />
-        </div>
-
-        {/* ПРАВО — счёт */}
-        <div className="min-w-0 flex-1 bg-surface-soft px-5 py-4 md:overflow-y-auto">
-          <div className="mb-3 text-sm font-bold text-ink">Расчёт при возврате</div>
+      {returnSteps}
+      <div key={cStep} className={cn("min-h-0 overflow-y-auto overscroll-contain px-6 pb-5 pt-1 scrollbar-thin", cStep === 2 && "bg-surface-soft pt-4")}>
+        {cStep < 2 ? returnFields : <>
           {returnSummary}
           {damageDebtorsNote}
 
@@ -3832,37 +3835,9 @@ export function PaymentAcceptDialog({
             </label>
           )}
           {amountDueNow > 0 && <div className="mt-4">{renderPayMethods({ dense: true })}</div>}
-        </div>
+        </>}
       </div>
-      <div className="shrink-0 border-t border-border bg-surface px-5 py-3">
-        {returnHint && <p role="status" className="mb-2 text-right text-[13px] font-semibold text-orange-ink">{returnHint}</p>}
-        {/* Кнопка действия */}
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={requestClose}
-            className="h-12 shrink-0 rounded-full border border-border bg-white px-4 text-[13px] font-semibold text-muted-2 hover:bg-surface-soft hover:text-ink-2"
-          >
-            Отмена
-          </button>
-          <button
-            type="button"
-            onClick={submit}
-            disabled={submitDisabled}
-            className={cn(
-              "inline-flex h-12 flex-1 items-center justify-center gap-1.5 rounded-full text-[14.5px] font-bold text-white",
-              submitDisabled
-                ? "cursor-not-allowed bg-surface text-muted-2"
-                : "bg-orange hover:bg-orange-ink",
-            )}
-          >
-            <Check size={16} />{" "}
-            {amountDueNow > 0
-              ? `Завершить и принять ${fmt(amountDueNow)} ₽${amountDueNow === parkingDue ? " за паркинг" : ""}`
-              : "Завершить аренду"}
-          </button>
-        </div>
-      </div>
+      {returnFooter}
     </div>
   );
 
@@ -3906,7 +3881,6 @@ export function PaymentAcceptDialog({
   // вниз с числом позиций; лёгкий бэкдроп (не тёмный) — фон остаётся читаем.
   // ===================== МОБИЛЬНЫЙ МАСТЕР ЗАВЕРШЕНИЯ =====================
   if (completing && isPhoneWidth) {
-    const cTitles = ["Приёмка", "Расчёт"];
     const cAnim = cStepDir === "fwd" ? "animate-wz-fwd" : "animate-wz-back";
     const noDebt = !(
       hasOverdue ||
@@ -3928,13 +3902,14 @@ export function PaymentAcceptDialog({
     return (
       <>
         {actPreview}
-        <div className="fixed inset-0 z-[100] flex flex-col bg-surface lg:items-center lg:bg-ink/45 lg:backdrop-blur-sm animate-fade-in">
+        <div role="dialog" aria-label="Завершение аренды" aria-modal="true" className="fixed inset-0 z-[100] flex flex-col bg-surface lg:items-center lg:bg-ink/45 lg:backdrop-blur-sm animate-fade-in">
           {/* Планшет: мастер колонкой по центру (mobile/tablet.ts). */}
           <div className={TABLET_WIZARD_PANEL}>
           {/* HEADER */}
           <div className="flex items-center gap-2 border-b border-border bg-surface-soft px-3 py-2.5">
             <button
               type="button"
+              aria-label={cStep === 0 ? "Закрыть окно возврата" : "На предыдущий шаг"} disabled={saving}
               onClick={cStep === 0 ? requestClose : () => goCStep(cStep - 1)}
               className="flex h-9 w-9 items-center justify-center rounded-full text-ink-2 active:bg-border"
             >
@@ -3948,33 +3923,10 @@ export function PaymentAcceptDialog({
                 {scooterModelName(rental.scooter)}
               </div>
             </div>
-            <div className="text-[11px] font-semibold text-muted-2">
-              {cStep + 1}/{cTitles.length}
-            </div>
           </div>
-          {/* PROGRESS */}
-          <div className="h-1 w-full bg-border">
-            <div
-              className="h-full bg-blue-600 transition-all duration-300"
-              style={{ width: `${((cStep + 1) / cTitles.length) * 100}%` }}
-            />
-          </div>
-          <div className="px-4 pb-1 pt-3">
-            <div className="text-[12px] font-bold uppercase tracking-wider text-blue-700">
-              Шаг {cStep + 1} · {cTitles[cStep]}
-            </div>
-          </div>
-
-          {/* BODY */}
-          <div
-            key={cStep}
-            className={cn("flex-1 overflow-y-auto px-4 pb-3", cAnim)}
-          >
-            {/* ----- ШАГ 0: приёмка ----- */}
-            {cStep === 0 && <ReturnIntakeSection intake={intake} />}
-
-            {/* ----- ШАГ 1: счёт ----- */}
-            {cStep === 1 && (
+          {returnSteps}
+          <div key={cStep} className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4 motion-reduce:animate-none", cAnim, cStep === 2 && "bg-surface-soft pt-2")}>
+            {cStep < 2 ? returnFields : (
               <div className="flex flex-col gap-3 pt-1">
                 {damageDebtorsNote}
                 {crossDebtTotal > 0 && (
@@ -4236,52 +4188,7 @@ export function PaymentAcceptDialog({
             )}
           </div>
 
-          {/* FOOTER */}
-          <div className="border-t border-border bg-surface px-4 py-3 pb-[max(env(safe-area-inset-bottom),0.75rem)]">
-            {(cStep === 0 ? intake.blockedReason : returnHint) && (
-              <p role="status" className="mb-2 text-center text-[13px] font-semibold text-orange-ink">
-                {cStep === 0 ? intake.blockedReason : returnHint}
-              </p>
-            )}
-            <div className="flex gap-2">
-              {cStep > 0 && (
-                <button
-                  type="button"
-                  onClick={() => goCStep(cStep - 1)}
-                  className="h-12 flex-1 rounded-2xl bg-surface-soft text-[15px] font-semibold text-ink-2 transition-transform active:scale-[0.98]"
-                >
-                  Назад
-                </button>
-              )}
-              {cStep === 0 ? (
-                <button
-                  type="button"
-                  onClick={() => goCStep(cStep + 1)}
-                  disabled={intake.blocked}
-                  className="h-12 flex-[2] rounded-2xl bg-blue-600 text-[15px] font-bold text-white transition-transform active:scale-[0.98] disabled:opacity-50"
-                >
-                  Далее
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={submit}
-                  disabled={submitDisabled}
-                  className={cn(
-                    "inline-flex h-12 flex-[2] items-center justify-center gap-1.5 rounded-2xl text-[15px] font-bold text-white transition-transform active:scale-[0.98]",
-                    submitDisabled
-                      ? "bg-surface-soft text-muted-2"
-                      : "bg-orange",
-                  )}
-                >
-                  <Check size={16} />{" "}
-                  {amountDueNow > 0
-                    ? `Завершить · ${fmt(amountDueNow)} ₽`
-                    : "Завершить аренду"}
-                </button>
-              )}
-            </div>
-          </div>
+          {returnFooter}
 
           {/* Нижний лист «простить просрочку» */}
           {forgiveMenuOpen && hasOverdue && (
@@ -4422,7 +4329,7 @@ export function PaymentAcceptDialog({
           )}
           </div>
         </div>
-        <ReturnDamagePicker intake={intake} />
+        {intake.pickerTarget && <div data-return-damage><ReturnDamagePicker intake={intake} /></div>}
       </>
     );
   }
@@ -5255,8 +5162,10 @@ export function PaymentAcceptDialog({
             className="my-auto flex w-full flex-col items-stretch gap-3 md:w-auto md:flex-row md:items-start md:justify-center"
             onClick={(e) => e.stopPropagation()}
           >
-            <ReturnDamagePicker intake={intake} />
-            <div className="w-full min-w-0 md:w-[min(900px,calc(100vw-48px))]">{completingPanel}</div>
+            {intake.pickerTarget && <div data-return-damage className="max-[1199px]:fixed max-[1199px]:inset-0 max-[1199px]:z-[130] max-[1199px]:grid max-[1199px]:place-items-center max-[1199px]:bg-ink/40 max-[1199px]:px-3">
+              <ReturnDamagePicker intake={intake} />
+            </div>}
+            <div className="w-full min-w-0 md:w-[min(700px,calc(100vw-48px))]">{completingPanel}</div>
           </div>
         </div>
       </>

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { todayMsk as isoToday } from "./rental-card/parkingDates";
 import { scooterModelName } from "@/components/ScooterName";
 import { Bike, Image as ImageIcon, X, Plus, Minus, Search, ChevronLeft, Pencil, CheckCircle2, Camera } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -34,11 +35,6 @@ import { TABLET_WIZARD_PANEL } from "@/mobile/tablet";
 
 function fmt(n: number) {
   return n.toLocaleString("ru-RU");
-}
-
-function isoToday(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 /** v0.4.57: ISO yyyy-mm-dd → DD.MM.YYYY (формат inspection.dateActual). */
@@ -237,18 +233,20 @@ export function useReturnIntake(rental: Rental, enabled: boolean) {
     !storedMileageAbsurd &&
     currentMileage != null &&
     mileageNum - currentMileage > BIG_JUMP_KM;
-  const blockedReason =
-    !allDecided ? "Проверьте скутер и всю экипировку" :
+  const detailsIssue =
     !dateValid ? "Проверьте дату возврата" :
     rental.scooterId != null && !scooter ? "Не удалось получить пробег. Обновите карточку" :
     mileageMissing ? "Укажите фактический пробег" :
     mileageTooBig || !Number.isInteger(mileageNum) || mileageNum < 0 ? "Проверьте пробег" :
     mileageNeedsDecision ? "Подтвердите исправление пробега" :
-    !returnReason?.trim() ? "Выберите причину возврата" :
+    !returnReason?.trim() ? "Выберите причину возврата" : null;
+  const inspectionIssue =
+    !allDecided ? "Проверьте скутер и всю экипировку" :
     (cardStates[scooterCard] === "problem" && !linesFilled(scooterDamages)) ||
       !allEquipmentProblemsFilled ? "Заполните сведения об ущербе" :
     rental.scooterId != null && scooterNextStatus === "repair" && !breakdownReason ?
       "Укажите причину ремонта" : null;
+  const blockedReason = detailsIssue || inspectionIssue;
   const blocked = !!blockedReason;
 
   // v0.6.1: при появлении ущерба и если оператор не трогал dropdown —
@@ -364,6 +362,8 @@ export function useReturnIntake(rental: Rental, enabled: boolean) {
     hasDamage,
     blocked,
     blockedReason,
+    detailsIssue,
+    inspectionIssue,
     mileageMissing,
     mileageTooBig,
     mileageLower,
@@ -393,7 +393,11 @@ function damageSummary(lines: DamageLine[]): string | undefined {
  * v0.9: блок приёмки позиций — карточки (скутер + экипировка), дата/пробег,
  * судьба скутера, пикер ущерба. Без сводки по залогу (она в расчёте дровера).
  */
-export function ReturnIntakeSection({ intake }: { intake: ReturnIntake }) {
+export function ReturnIntakeSection({ intake, step, parking }: {
+  intake: ReturnIntake;
+  step?: number;
+  parking?: ReactNode;
+}) {
   const {
     rental,
     cardStates,
@@ -445,9 +449,9 @@ export function ReturnIntakeSection({ intake }: { intake: ReturnIntake }) {
   const todayIso = isoToday();
 
   return (
-    <div className="space-y-4">
-      {/* Дата возврата + пробег — в один ряд */}
-      <div className="grid grid-cols-2 gap-3">
+    <div className="space-y-5">
+      {step !== 1 && <>
+      <div className="grid grid-cols-2 gap-3 sm:gap-5">
         <div>
           <label htmlFor="return-date" className="text-[13px] font-semibold text-ink">
             Дата возврата
@@ -460,13 +464,17 @@ export function ReturnIntakeSection({ intake }: { intake: ReturnIntake }) {
             onChange={(v) => setReturnDate(v ?? "")}
             minDate={minReturnDate}
             maxDate={todayIso}
-            className="mt-1 [&_input]:h-10"
+            className="mt-1.5 [&_input]:h-12 [&_input]:text-base"
             clearable={false}
           />
+          <p className={cn("mt-1.5 text-xs", intake.dateValid ? "text-muted" : "font-semibold text-red-ink")}>
+            {intake.dateValid ? "По плану " + rental.endPlanned.slice(0, 10) : "От выдачи до сегодняшнего дня"}
+          </p>
         </div>
         <div>
-          <label htmlFor="return-mileage" className="text-[13px] font-semibold text-ink">Пробег, км</label>
-          <input id="return-mileage" inputMode="numeric" required
+          <label htmlFor="return-mileage" className="text-[13px] font-semibold text-ink">Пробег, км <span className="text-red-ink">*</span></label>
+          <input id="return-mileage" inputMode="numeric" required aria-describedby="mileage-tip"
+            aria-invalid={!intake.mileageMissing && (mileageTooBig || !/^\d+$/.test(mileageAtReturn))}
             value={mileageAtReturn}
             onChange={(e) => {
               const raw = e.target.value.replace(/\s/g, "");
@@ -474,16 +482,18 @@ export function ReturnIntakeSection({ intake }: { intake: ReturnIntake }) {
               setMileageAtReturn(raw);
             }}
             placeholder="С одометра"
-            className="mt-1 h-10 w-full rounded-[10px] border border-border bg-surface px-3 text-sm tabular-nums outline-none focus:border-blue-600" />
-        </div>
-      </div>
-      <div className="text-[12px] leading-snug text-muted">
+            className={cn("mt-1.5 h-12 w-full rounded-[10px] border px-3 text-base tabular-nums outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100",
+              intake.mileageMissing ? "border-amber-400 bg-amber-50 placeholder:text-amber-800" : "border-border-strong bg-surface aria-invalid:border-red")} />
+          <div id="mileage-tip" className="mt-1.5 text-xs leading-snug text-muted">
+          {intake.mileageMissing && <span className="font-semibold text-orange-ink sm:after:content-['·'] sm:after:mx-1 max-sm:block">Обязательно</span>}
           {currentMileage != null && (
             intake.scooter?.mileageNeedsCheck
               ? <span className="font-semibold text-orange-ink">{currentMileage ? `Сверьте с одометром. В базе ${fmt(currentMileage)} км.` : "Пробег не указан. Снимите показание с одометра."}</span>
               : <span>В базе {fmt(currentMileage)} км</span>
           )}
-          {mileageTooBig ? (
+          {!intake.mileageMissing && !/^\d+$/.test(mileageAtReturn) ? (
+            <p className="mt-1 font-semibold text-red-ink">Введите целое число километров</p>
+          ) : mileageTooBig ? (
             <div className="mt-1 text-[11px] font-semibold text-red-ink">
               Больше {MAX_MILEAGE.toLocaleString("ru-RU")} км — проверьте, нет ли
               лишних цифр
@@ -501,6 +511,8 @@ export function ReturnIntakeSection({ intake }: { intake: ReturnIntake }) {
               {mileageBigJump && " — большой скачок. Сверьте номер скутера и показание."}
             </div>
           ) : null}
+          </div>
+        </div>
       </div>
 
       {/* Баг 13.10: раньше меньший пробег молча отбрасывался («изменение
@@ -527,6 +539,11 @@ export function ReturnIntakeSection({ intake }: { intake: ReturnIntake }) {
         </div>
       )}
 
+      {parking}
+      <ReturnReasonPicker value={returnReason} onChange={setReturnReason} />
+      </>}
+
+      {step !== 0 && <>
       {/* Карточки приёмки */}
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -615,13 +632,6 @@ export function ReturnIntakeSection({ intake }: { intake: ReturnIntake }) {
         )}
       </div>
 
-      {/* Пункт 4: обязательная причина возврата. */}
-      <ReturnReasonPicker
-        dropdown
-        value={returnReason}
-        onChange={setReturnReason}
-      />
-
       {/* v0.6.1: выбор статуса скутера после завершения */}
       {rental.scooterId != null && (
         <div>
@@ -686,6 +696,7 @@ export function ReturnIntakeSection({ intake }: { intake: ReturnIntake }) {
         </div>
       )}
 
+      </>}
       {/* Пикер ущерба рендерится РЯДОМ с окном завершения (см.
           <ReturnDamagePicker> в PaymentAcceptDialog), а не поверх него. */}
     </div>
@@ -797,7 +808,7 @@ export function ReturnItemCard({
         onClick={onSetOk}
         className={cn(
           "flex-1 font-semibold transition-colors",
-          "min-h-10 text-[12px]",
+          "min-h-11 text-[13px]",
           okActive
             ? "bg-green-soft text-green-ink"
             : "bg-surface text-ink-2 hover:bg-emerald-50",
@@ -811,7 +822,7 @@ export function ReturnItemCard({
         onClick={onSetProblem}
         className={cn(
           "flex-1 border-l border-border font-semibold transition-colors",
-          "min-h-10 text-[12px]",
+          "min-h-11 text-[13px]",
           problemActive
             ? "bg-orange-500 text-white"
             : "bg-surface text-ink-2 hover:bg-orange-soft/40",

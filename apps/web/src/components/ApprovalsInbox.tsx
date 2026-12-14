@@ -12,6 +12,7 @@ import {
 import { ACTION_META, type BriefFact } from "@/lib/directorGate";
 import { toast } from "@/lib/toast";
 import { OperationBrief } from "./OperationBrief";
+import { ParkingFacts } from "./ParkingFacts";
 
 /**
  * «Ждут вашего решения» — запросы сотрудников директору.
@@ -207,7 +208,11 @@ function ApprovalCard({ r }: { r: ApprovalRequest }) {
       </div>
 
       <div className="px-4 py-4">
-        <OperationBrief big title={meta?.title} summary={r.summary} facts={facts} notes={notes} warn={meta?.warn} />
+        {r.action.startsWith("parking_") && facts.length > 0 ? <>
+          <h3 className="mb-1 text-[15px] font-bold text-ink">{r.summary}</h3>
+          <ParkingFacts facts={facts} />
+          {notes.map((note, i) => <p key={i} className="mt-1 text-sm text-ink-2">{note}</p>)}
+        </> : <OperationBrief big title={meta?.title} summary={r.summary} facts={facts} notes={notes} warn={meta?.warn} />}
       </div>
 
       {error && (

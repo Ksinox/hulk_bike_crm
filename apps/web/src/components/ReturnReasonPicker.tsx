@@ -22,14 +22,12 @@ export function ReturnReasonPicker({
   value,
   onChange,
   compact = false,
-  dropdown = false,
   kind = "return",
 }: {
   value: string | null;
   onChange: (reason: string | null) => void;
   /** Плотный режим для мобильного мастера. */
   compact?: boolean;
-  dropdown?: boolean;
   /**
    * 22.10: «breakdown» — справочник поломок (замена «Поломка», сдача в
    * ремонт). Механика та же: чипы, «свой вариант» с сохранением в список.
@@ -52,10 +50,9 @@ export function ReturnReasonPicker({
           removeMsg: (r: string) => `«${r}» больше не будет предлагаться при закрытии аренды.`,
           placeholder: "Например: переехал в другой город",
         };
-  const [manage, setManage] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
   const [customText, setCustomText] = useState("");
-  const [saveToList, setSaveToList] = useState(!dropdown);
+  const [saveToList, setSaveToList] = useState(kind === "breakdown");
 
   const applyCustom = () => {
     const text = customText.trim();
@@ -81,33 +78,8 @@ export function ReturnReasonPicker({
 
   const customSelected = !!value && !reasons.includes(value);
 
-  if (dropdown && !manage && !customOpen) {
-    return (
-      <div>
-        <div className="mb-1 flex items-center justify-between">
-          <label htmlFor="return-reason" className="text-[13px] font-semibold text-ink">{TXT.title}</label>
-          <button type="button" onClick={() => setManage(true)} className="text-xs font-semibold text-blue-700">Изменить список</button>
-        </div>
-        <select id="return-reason" required className="h-11 w-full rounded-xl border border-border bg-surface px-3 text-sm text-ink"
-          value={value ?? ""}
-          onChange={e => {
-            if (e.target.value === "__custom__") {
-              setCustomText(customSelected ? value ?? "" : "");
-              setCustomOpen(true);
-              onChange(null);
-            } else onChange(e.target.value || null);
-          }}>
-          <option value="">Выберите причину</option>
-          {customSelected && <option>{value}</option>}
-          {reasons.map(r => <option key={r}>{r}</option>)}
-          <option value="__custom__">Свой вариант…</option>
-        </select>
-      </div>
-    );
-  }
   return (
-    <div>
-      {dropdown && <button type="button" className="mb-2 text-sm font-semibold text-blue-700" onClick={() => {setManage(false); setCustomOpen(false);}}>К списку причин</button>}
+    <div role="group" aria-label={TXT.title}>
       <div
         className={cn(
           "flex items-center gap-1.5",
@@ -116,8 +88,8 @@ export function ReturnReasonPicker({
       >
         <span
           className={cn(
-            "font-bold uppercase tracking-wider text-muted-2",
-            compact ? "text-[10.5px]" : "text-[11px]",
+            kind === "return" ? "text-[13px] font-semibold text-ink" : "text-[11px] font-bold uppercase tracking-wider text-muted-2",
+            compact && "text-[10.5px]",
           )}
         >
           {TXT.title}
@@ -127,18 +99,19 @@ export function ReturnReasonPicker({
         </span>
       </div>
 
-      <div className={dropdown && customOpen ? "hidden" : "flex flex-wrap gap-1.5"}>
+      <div className="flex flex-wrap gap-1.5">
         {reasons.map((r) => {
           const active = value === r;
           const isCustomReason = !defaultReasons(kind).includes(r);
           return (
-            <span key={r} className="group/chip relative inline-flex">
+            <span key={r} className="group/chip relative inline-flex max-w-full">
               <button
                 type="button"
-                onClick={() => onChange(active ? null : r)}
+                aria-pressed={active}
+                onClick={() => { setCustomOpen(false); onChange(active ? null : r); }}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full border px-3 text-[12.5px] font-semibold transition-colors",
-                  compact ? "h-9" : "h-10",
+                  "inline-flex max-w-full items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12.5px] [overflow-wrap:anywhere] font-semibold transition-colors",
+                  compact ? "min-h-9" : kind === "return" ? "min-h-11" : "min-h-10",
                   active
                     ? "border-blue-500 bg-blue-600 text-white"
                     : "border-border bg-surface text-ink-2 hover:border-blue-300 hover:bg-blue-50/50",
@@ -171,8 +144,8 @@ export function ReturnReasonPicker({
               setCustomOpen(true);
             }}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-full border border-blue-500 bg-blue-600 px-3 text-[12.5px] font-semibold text-white",
-              compact ? "h-9" : "h-10",
+              "inline-flex max-w-full items-center gap-1.5 rounded-full border py-1.5 [overflow-wrap:anywhere] border-blue-500 bg-blue-600 px-3 text-[12.5px] font-semibold text-white",
+              compact ? "min-h-9" : kind === "return" ? "min-h-11" : "min-h-10",
             )}
           >
             <Check size={13} />
@@ -181,10 +154,11 @@ export function ReturnReasonPicker({
         ) : (
           <button
             type="button"
-            onClick={() => setCustomOpen((v) => !v)}
+            aria-expanded={customOpen}
+            onClick={() => { if (!customOpen) onChange(null); setCustomOpen((v) => !v); }}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-full border border-dashed border-border px-3 text-[12.5px] font-semibold text-muted transition-colors hover:border-blue-300 hover:text-blue-700",
-              compact ? "h-9" : "h-10",
+              "inline-flex items-center gap-1.5 rounded-full border border-dashed border-border-strong px-3 text-[12.5px] font-semibold text-ink-2 transition-colors hover:border-blue-300 hover:text-blue-700",
+              compact ? "min-h-9" : kind === "return" ? "min-h-11" : "min-h-10",
             )}
           >
             <Plus size={13} /> Свой вариант
