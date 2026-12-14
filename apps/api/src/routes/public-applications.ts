@@ -1,3 +1,5 @@
+import { appSettings } from "../db/schema.js";
+import { CONTACTS_KEY, readContacts } from "../services/rentalContacts.js";
 import type { FastifyInstance } from "fastify";
 import { randomBytes } from "node:crypto";
 import { and, eq } from "drizzle-orm";
@@ -122,6 +124,14 @@ async function authorizeByToken(applicationId: number, token: string | undefined
 }
 
 export async function publicApplicationsRoutes(app: FastifyInstance) {
+  // Общедоступны только три поля анкеты, без автора и остальных настроек CRM.
+  app.get("/rental-contacts", async (_req, reply) => {
+    const [row] = await db.select({ value: appSettings.value }).from(appSettings)
+      .where(eq(appSettings.key, CONTACTS_KEY));
+    reply.header("Cache-Control", "no-store");
+    return readContacts(row?.value);
+  });
+
   /* POST /api/public/applications
    * Создаёт черновик. Honeypot-поле непустое → возвращаем фейк-id (бот не поймёт).
    * Лимит на IP щедрый: за NAT/Wi-Fi точкой кафе/офиса могут быть десятки клиентов. */
