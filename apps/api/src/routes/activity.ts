@@ -158,7 +158,7 @@ export async function activityRoutes(app: FastifyInstance) {
         .select()
         .from(activityLog)
         .where(whereCond)
-        .orderBy(desc(activityLog.createdAt))
+        .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
         .limit(limit)
         .offset(offset),
       db
@@ -327,7 +327,9 @@ export async function activityRoutes(app: FastifyInstance) {
         .select()
         .from(activityLog)
         .where(and(or(...orParts), isNotNull(activityLog.entityId)))
-        .orderBy(desc(activityLog.createdAt))
+        // Постановка и оплата в одной транзакции имеют одинаковое время.
+        // При откате последним должен идти платёж, как при проверке по id в rentals.
+        .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
         .limit(limit);
       // Доп.инфа в meta — добавим связанный rentalId/scooterId/clientId
       // на клиенте по контексту, тут отдаём как есть.
