@@ -4,6 +4,7 @@ export type ParkingSelection = {
   startIso: string;
   days: number;
   onEditDates: () => void;
+  onCreated: (sessionId: number) => void;
 };
 
 const DAY = 86_400_000;

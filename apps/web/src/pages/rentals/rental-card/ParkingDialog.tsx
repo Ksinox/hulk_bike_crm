@@ -27,9 +27,11 @@ export function ParkingDrawer({
   settle,
   openEnded = false,
   onEditDates,
+  onCreated,
 }: {
   openEnded?: boolean;
   onEditDates?: () => void;
+  onCreated?: (sessionId: number) => void;
   rental: Rental;
   startIso: string;
   days: number;
@@ -103,13 +105,14 @@ export function ParkingDrawer({
         onClose();
         return;
       }
-      await create.mutateAsync({
+      const { session } = await create.mutateAsync({
         rentalId: rental.id,
         startDate: startIso,
         endDate: openEnded ? undefined : endIso,
         freeFirstDay, free,
         payment: collect && amount > 0 ? { amount, method, cashAmount: method === "mixed" ? cashPart : undefined } : undefined,
       });
+      onCreated?.(session.id);
       if (collect && amount > 0) {
         toastRentalDone(rental, "Паркинг оплачен", `${safeDays} дн · ${amount} ₽`);
       } else {

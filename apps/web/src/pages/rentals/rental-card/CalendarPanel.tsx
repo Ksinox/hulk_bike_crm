@@ -207,6 +207,7 @@ export function CalendarPanel({
   const { sessions } = useRentalParking(rental.id);
   const [openEnded, setOpenEnded] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [createdParkingId, setCreatedParkingId] = useState<number | null>(null);
   const [parkingMode, setParkingMode] = useState(false);
   const [draftStart, setDraftStart] = useState<string | null>(null);
   // Конец выбранного периода (фиксируется 2-м кликом, жёлтым) + наведённая
@@ -457,6 +458,21 @@ export function CalendarPanel({
   const liveEnd = draftStart && (draftEnd ?? parkingHoverEnd);
   const liveDays = draftStart && liveEnd ? distance(draftStart, liveEnd) + 1 : 0;
 
+  // После сохранения показываем новый период выше уведомления об отмене.
+  // Ждём обновления данных и закрытия расчёта в боковой панели.
+  useEffect(() => {
+    if (createdParkingId == null || parkingMode || openEnded || editMode) return;
+    const saved = sessions.find(s => s.id === createdParkingId);
+    if (!saved) return;
+    const row = panel.current?.querySelector<HTMLElement>(`[data-parking-start="${saved.startDate}"]`);
+    if (!row && !historyOpen) {
+      setHistoryOpen(true);
+      return;
+    }
+    row?.scrollIntoView({ block: "center", inline: "nearest" });
+    setCreatedParkingId(null);
+  }, [createdParkingId, sessions, parkingMode, openEnded, editMode, historyOpen]);
+
   const revealCalendar = () => {
     const grid = panel.current?.querySelector<HTMLElement>("[data-date][tabindex='0']");
     grid?.focus({ preventScroll: true });
@@ -482,6 +498,7 @@ export function CalendarPanel({
     setParkingHoverEnd(null);
     const selection = {
       startIso: draftStart, days: distance(draftStart, iso) + 1,
+      onCreated: setCreatedParkingId,
       onEditDates: () => {
         startOver(null, true);
         requestAnimationFrame(revealCalendar);
@@ -540,7 +557,7 @@ export function CalendarPanel({
       }}
       className={cn("scroll-mt-24 rounded-2xl bg-surface border border-border shadow-card-sm p-4", parkingMode && "max-[380px]:p-3")}>
       {openEnded && <ParkingDrawer rental={rental} startIso={todayMsk()}
-        days={1} openEnded onClose={() => setOpenEnded(false)} />}
+        days={1} openEnded onCreated={setCreatedParkingId} onClose={() => setOpenEnded(false)} />}
       {localPeriod && (
         <ParkingDrawer
           rental={rental}
