@@ -234,14 +234,19 @@ export function useReturnIntake(rental: Rental, enabled: boolean) {
     !storedMileageAbsurd &&
     currentMileage != null &&
     mileageNum - currentMileage > BIG_JUMP_KM;
-  const blocked =
-    !allDecided ||
-    mileageMissing ||
-    mileageTooBig ||
-    mileageNeedsDecision ||
+  const blockedReason =
+    !allDecided ? "Проверьте скутер и всю экипировку" :
+    !returnDate ? "Укажите дату возврата" :
+    rental.scooterId != null && !scooter ? "Не удалось получить пробег. Обновите карточку" :
+    mileageMissing ? "Укажите фактический пробег" :
+    mileageTooBig || !Number.isInteger(mileageNum) || mileageNum < 0 ? "Проверьте пробег" :
+    mileageNeedsDecision ? "Подтвердите исправление пробега" :
+    !returnReason?.trim() ? "Выберите причину возврата" :
     (cardStates[scooterCard] === "problem" && !linesFilled(scooterDamages)) ||
-    !allEquipmentProblemsFilled ||
-    (rental.scooterId != null && scooterNextStatus === "repair" && !breakdownReason);
+      !allEquipmentProblemsFilled ? "Заполните сведения об ущербе" :
+    rental.scooterId != null && scooterNextStatus === "repair" && !breakdownReason ?
+      "Укажите причину ремонта" : null;
+  const blocked = !!blockedReason;
 
   // v0.6.1: при появлении ущерба и если оператор не трогал dropdown —
   // подсказываем «В ремонт».
@@ -353,6 +358,7 @@ export function useReturnIntake(rental: Rental, enabled: boolean) {
     equipmentDamageTotal,
     hasDamage,
     blocked,
+    blockedReason,
     mileageMissing,
     mileageTooBig,
     mileageLower,
@@ -437,42 +443,23 @@ export function ReturnIntakeSection({ intake }: { intake: ReturnIntake }) {
     <div className="space-y-4">
       {/* Карточки приёмки */}
       <div className="space-y-2.5">
-        {/* v0.9.5: прогресс приёмки — индикатор «N / M проверено» + полоска,
-            синяя пока идёт, эмеральд + «готово» когда все позиции решены. */}
-        <div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-2">
-              Приёмка позиций
-            </span>
-            <span className="flex items-center gap-1 text-[11px] font-semibold tabular-nums">
-              {allChecked ? (
-                <span className="inline-flex animate-pop-in items-center gap-1 text-emerald-600">
-                  <CheckCircle2 size={13} /> готово
-                </span>
-              ) : (
-                <span className="text-muted-2/70">
-                  <span className="text-ink">{decidedCount}</span> / {positionCount}{" "}
-                  проверено
-                </span>
-              )}
-            </span>
-          </div>
-          <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-border/60">
-            <div
-              className={cn(
-                "h-full rounded-full transition-all duration-300 ease-out",
-                allChecked ? "bg-emerald-500" : "bg-blue-600",
-              )}
-              style={{
-                width: `${positionCount ? (decidedCount / positionCount) * 100 : 0}%`,
-              }}
-            />
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-ink">Осмотр · {decidedCount} из {positionCount}</h3>
+          {!allChecked && (
+            <button type="button" className="min-h-10 rounded-xl bg-blue-50 px-3 text-[13px] font-semibold text-blue-700 hover:bg-blue-100"
+              onClick={() => setCardStates(s => ({
+                ...Object.fromEntries([scooterCard, ...intake.equipmentCards].map(key => [key, "ok" as const])),
+                ...s,
+              }))}>
+              {anyDamage ? "Остальное в порядке" : "Всё без ущерба"}
+            </button>
+          )}
+          {allChecked && <span className="inline-flex items-center gap-1 text-[13px] font-semibold text-green-ink"><CheckCircle2 size={15} /> Проверено</span>}
         </div>
         {/* Скутер — основная позиция, во всю ширину */}
         <ReturnItemCard
-          title={scooterModelName(rental.scooter)}
-          subtitle={scooterModel?.name ?? scooterModelName(rental.scooter)}
+          title={`${scooterModel?.name ?? scooterModelName(rental.scooter)}${intake.scooter?.rentalSlot ? ` №${intake.scooter.rentalSlot}` : ""}`}
+          subtitle={intake.scooter?.uid ? `ID ${intake.scooter.uid}` : undefined}
           imageUrl={scooterAvatar}
           fallbackIcon="scooter"
           state={scooterState}
@@ -488,9 +475,9 @@ export function ReturnIntakeSection({ intake }: { intake: ReturnIntake }) {
           }}
           onEditProblem={() => setPickerTarget({ kind: "scooter" })}
         />
-        {/* Экипировка — компактная сетка 2 колонки */}
+        {/* Экипировка */}
         {equipmentList.length > 0 && (
-          <div className="grid grid-cols-2 gap-2">
+          <div className="divide-y divide-border">
             {equipmentList.map((eq, i) => {
               const key = `equipment-${i}` as CardKey;
               const lines = equipmentDamages[key] ?? [];
@@ -506,7 +493,7 @@ export function ReturnIntakeSection({ intake }: { intake: ReturnIntake }) {
                   key={key}
                   title={eq.name}
                   subtitle={
-                    eq.price && eq.price > 0 ? `${fmt(eq.price)} ₽` : "бесплатно"
+                    eq.price && eq.price > 0 ? `${fmt(eq.price)} ₽` : undefined
                   }
                   imageUrl={eqAvatar}
                   fallbackIcon="equipment"
@@ -545,10 +532,11 @@ export function ReturnIntakeSection({ intake }: { intake: ReturnIntake }) {
       {/* Дата возврата + пробег — в один ряд */}
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-2">
+          <label htmlFor="return-date" className="text-[13px] font-semibold text-ink">
             Дата возврата
           </label>
           <DatePicker
+            id="return-date"
             value={returnDate || null}
             onChange={(v) => setReturnDate(v ?? "")}
             minDate={minReturnDate}
@@ -558,47 +546,29 @@ export function ReturnIntakeSection({ intake }: { intake: ReturnIntake }) {
           />
         </div>
         <div>
-          <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-2">
-            Пробег, км{" "}
-            {currentMileage != null && (
-              <span className="normal-case text-muted-2/70">
-                · было {currentMileage.toLocaleString("ru-RU")}
-              </span>
-            )}{" "}
-            <span
-              className={cn(
-                "normal-case",
-                mileageAtReturn.trim()
-                  ? "text-muted-2/70"
-                  : "font-bold text-red-ink",
-              )}
-            >
-              обязательно
-            </span>
-          </label>
-          <input
-            type="number"
-            min={0}
+          <label htmlFor="return-mileage" className="text-[13px] font-semibold text-ink">Пробег, км</label>
+          <input id="return-mileage" inputMode="numeric" required
             value={mileageAtReturn}
-            onChange={(e) => setMileageAtReturn(e.target.value)}
-            placeholder={
-              currentMileage != null
-                ? `${currentMileage.toLocaleString("ru-RU")}`
-                : "—"
-            }
-            className={cn(
-              "mt-1 h-9 w-full rounded-[10px] border bg-surface px-3 text-[13px] tabular-nums outline-none focus:border-blue-600",
-              mileageAtReturn.trim()
-                ? "border-border"
-                : "border-red-ink/40 bg-red-soft/30",
-            )}
-          />
+            onChange={(e) => {
+              setMileageCorrection(false);
+              setMileageAtReturn(e.target.value.replace(/\D/g, ""));
+            }}
+            placeholder="С одометра"
+            className="mt-1 h-10 w-full rounded-[10px] border border-border bg-surface px-3 text-sm tabular-nums outline-none focus:border-blue-600" />
+        </div>
+      </div>
+      <div className="text-[12px] leading-snug text-muted">
+          {currentMileage != null && (
+            intake.scooter?.mileageNeedsCheck
+              ? <span className="font-semibold text-orange-ink">{currentMileage ? `Сверьте с одометром. В базе ${fmt(currentMileage)} км.` : "Пробег не указан. Снимите показание с одометра."}</span>
+              : <span>В базе {fmt(currentMileage)} км</span>
+          )}
           {mileageTooBig ? (
             <div className="mt-1 text-[11px] font-semibold text-red-ink">
               Больше {MAX_MILEAGE.toLocaleString("ru-RU")} км — проверьте, нет ли
               лишних цифр
             </div>
-          ) : currentMileage != null &&
+          ) : currentMileage != null && !intake.scooter?.mileageNeedsCheck &&
             mileageAtReturn &&
             Number(mileageAtReturn) > currentMileage ? (
             <div
@@ -608,11 +578,9 @@ export function ReturnIntakeSection({ intake }: { intake: ReturnIntake }) {
               )}
             >
               + {(Number(mileageAtReturn) - currentMileage).toLocaleString("ru-RU")} км
-              за аренду
-              {mileageBigJump && " — много для одной аренды, проверьте цифры"}
+              {mileageBigJump && " — большой скачок. Сверьте номер скутера и показание."}
             </div>
           ) : null}
-        </div>
       </div>
 
       {/* Баг 13.10: раньше меньший пробег молча отбрасывался («изменение
@@ -641,6 +609,7 @@ export function ReturnIntakeSection({ intake }: { intake: ReturnIntake }) {
 
       {/* Пункт 4: обязательная причина возврата. */}
       <ReturnReasonPicker
+        dropdown
         value={returnReason}
         onChange={setReturnReason}
       />
@@ -648,8 +617,8 @@ export function ReturnIntakeSection({ intake }: { intake: ReturnIntake }) {
       {/* v0.6.1: выбор статуса скутера после завершения */}
       {rental.scooterId != null && (
         <div>
-          <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-2">
-            Что делать со скутером?
+          <label className="text-[13px] font-semibold text-ink">
+            Куда отправить скутер
           </label>
           <div className="mt-1">
             <Picker
@@ -805,47 +774,42 @@ export function ReturnItemCard({
   const isCompact = size === "compact";
   const okActive = state === "ok";
   const problemActive = state === "problem";
-  const tone =
-    okActive
-      ? "border-emerald-300 bg-emerald-50/40"
-      : problemActive
-        ? "border-orange-300 bg-orange-soft/25"
-        : "border-border bg-surface hover:border-blue-300";
-
   // v0.9.3: сегментированный переключатель состояния (единый контрол, а не
   // две обведённые кнопки) — аккуратнее (по утверждённому макету).
   const segment = (
     <div
       className={cn(
-        "flex overflow-hidden rounded-lg border border-border",
+        "flex w-[140px] shrink-0 overflow-hidden rounded-xl border border-border",
         isCompact ? "text-[11px]" : "text-[12.5px]",
       )}
     >
       <button
         type="button"
+        aria-pressed={okActive} aria-label={`${title} — без ущерба`}
         onClick={onSetOk}
         className={cn(
           "flex-1 font-semibold transition-colors",
-          isCompact ? "py-1.5" : "py-2",
+          "min-h-10 text-[12px]",
           okActive
-            ? "bg-emerald-500 text-white"
+            ? "bg-green-soft text-green-ink"
             : "bg-surface text-ink-2 hover:bg-emerald-50",
         )}
       >
-        {isCompact ? "ОК" : "Без ущерба"}
+        Норма
       </button>
       <button
         type="button"
+        aria-pressed={problemActive} aria-label={`${title} — ущерб`}
         onClick={onSetProblem}
         className={cn(
           "flex-1 border-l border-border font-semibold transition-colors",
-          isCompact ? "py-1.5" : "py-2",
+          "min-h-10 text-[12px]",
           problemActive
             ? "bg-orange-500 text-white"
             : "bg-surface text-ink-2 hover:bg-orange-soft/40",
         )}
       >
-        {isCompact ? "Ущерб" : "Есть ущерб"}
+        Ущерб
       </button>
     </div>
   );
@@ -866,54 +830,21 @@ export function ReturnItemCard({
     </button>
   );
 
-  // Компактная карточка (экипировка) — без фото, плотная сетка 2-в-ряд.
-  if (isCompact) {
-    return (
-      <div className={cn("rounded-xl border p-2.5 transition-colors", tone)}>
-        <div className="truncate text-[12.5px] font-semibold leading-tight text-ink">
-          {title}
-        </div>
-        {subtitle && (
-          <div className="truncate text-[10.5px] text-muted-2">{subtitle}</div>
-        )}
-        <div className="mt-2">{segment}</div>
-        {chip}
-      </div>
-    );
-  }
-
-  // Крупная карточка (скутер) — с фото.
   return (
-    <div className={cn("rounded-xl border p-3 transition-colors", tone)}>
-      <div className="flex items-center gap-2.5">
-        <div
-          className={cn(
-            "flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg ring-1",
-            okActive
-              ? "ring-emerald-200 bg-emerald-50"
-              : problemActive
-                ? "ring-orange-200 bg-orange-soft/40"
-                : "ring-border bg-surface-soft",
-          )}
-        >
-          {imageUrl ? (
-            <img src={imageUrl} alt="" className="h-full w-full bg-white object-contain" />
-          ) : fallbackIcon === "scooter" ? (
-            <Bike size={24} className="text-muted-2" strokeWidth={1.5} />
-          ) : (
-            <ImageIcon size={20} className="text-muted-2" strokeWidth={1.5} />
-          )}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[14px] font-semibold leading-tight text-ink">
-            {title}
+    <div className="py-1">
+      <div className="flex items-center justify-between gap-2">
+        {!isCompact && (
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center">
+            {imageUrl ? <img src={imageUrl} alt="" className="h-full w-full object-contain" />
+              : fallbackIcon === "scooter" ? <Bike size={22} /> : <ImageIcon size={20} />}
           </div>
-          {subtitle && (
-            <div className="truncate text-[11px] text-muted-2">{subtitle}</div>
-          )}
+        )}
+        <div className="min-w-0 flex-1">
+          <div className="break-words text-[13px] font-semibold leading-tight text-ink">{title}</div>
+          {subtitle && <div className="text-xs text-muted">{subtitle}</div>}
         </div>
+        {segment}
       </div>
-      <div className="mt-2.5">{segment}</div>
       {chip}
     </div>
   );

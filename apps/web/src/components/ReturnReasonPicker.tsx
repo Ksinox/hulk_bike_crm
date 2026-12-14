@@ -22,12 +22,14 @@ export function ReturnReasonPicker({
   value,
   onChange,
   compact = false,
+  dropdown = false,
   kind = "return",
 }: {
   value: string | null;
   onChange: (reason: string | null) => void;
   /** Плотный режим для мобильного мастера. */
   compact?: boolean;
+  dropdown?: boolean;
   /**
    * 22.10: «breakdown» — справочник поломок (замена «Поломка», сдача в
    * ремонт). Механика та же: чипы, «свой вариант» с сохранением в список.
@@ -50,9 +52,10 @@ export function ReturnReasonPicker({
           removeMsg: (r: string) => `«${r}» больше не будет предлагаться при закрытии аренды.`,
           placeholder: "Например: переехал в другой город",
         };
+  const [manage, setManage] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
   const [customText, setCustomText] = useState("");
-  const [saveToList, setSaveToList] = useState(true);
+  const [saveToList, setSaveToList] = useState(!dropdown);
 
   const applyCustom = () => {
     const text = customText.trim();
@@ -78,8 +81,33 @@ export function ReturnReasonPicker({
 
   const customSelected = !!value && !reasons.includes(value);
 
+  if (dropdown && !manage && !customOpen) {
+    return (
+      <div>
+        <div className="mb-1 flex items-center justify-between">
+          <label htmlFor="return-reason" className="text-[13px] font-semibold text-ink">{TXT.title}</label>
+          <button type="button" onClick={() => setManage(true)} className="text-xs font-semibold text-blue-700">Изменить список</button>
+        </div>
+        <select id="return-reason" required className="h-11 w-full rounded-xl border border-border bg-surface px-3 text-sm text-ink"
+          value={value ?? ""}
+          onChange={e => {
+            if (e.target.value === "__custom__") {
+              setCustomText(customSelected ? value ?? "" : "");
+              setCustomOpen(true);
+              onChange(null);
+            } else onChange(e.target.value || null);
+          }}>
+          <option value="">Выберите причину</option>
+          {customSelected && <option>{value}</option>}
+          {reasons.map(r => <option key={r}>{r}</option>)}
+          <option value="__custom__">Свой вариант…</option>
+        </select>
+      </div>
+    );
+  }
   return (
     <div>
+      {dropdown && <button type="button" className="mb-2 text-sm font-semibold text-blue-700" onClick={() => {setManage(false); setCustomOpen(false);}}>К списку причин</button>}
       <div
         className={cn(
           "flex items-center gap-1.5",
@@ -99,7 +127,7 @@ export function ReturnReasonPicker({
         </span>
       </div>
 
-      <div className="flex flex-wrap gap-1.5">
+      <div className={dropdown && customOpen ? "hidden" : "flex flex-wrap gap-1.5"}>
         {reasons.map((r) => {
           const active = value === r;
           const isCustomReason = !defaultReasons(kind).includes(r);

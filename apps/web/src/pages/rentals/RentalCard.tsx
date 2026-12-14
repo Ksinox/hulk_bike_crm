@@ -96,6 +96,7 @@ import {
 import { useRentalParking, useEndParking } from "@/lib/api/parking";
 import { RentalActionsMenu, type MenuAction } from "./RentalActionsMenu";
 import {
+  rollbackCompletion,
   computeCurrentPeriod,
   getRentalChainIds,
   patchRental,
@@ -1093,12 +1094,12 @@ export function RentalCard({
       const okRevert = await confirmDialog({
         title: "Перевести аренду в активную?",
         message:
-          "Перевести завершённую аренду обратно в активную? Будет снят флаг возврата залога и удалена запись приёмки.",
+          "Перевести завершённую аренду обратно в активную? Отменятся приёмка, возврат залога и зачисление за неиспользованные дни.",
         confirmText: "Перевести",
       });
       if (!okRevert) return;
       try {
-        await api.post(`/api/rentals/${rental.id}/revert-completion`, {});
+        await rollbackCompletion(rental.id);
         toast.success(
           "Аренда возвращена в активные",
           "Завершение откатано — можно продолжать работу.",

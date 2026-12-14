@@ -75,6 +75,9 @@ export type ReturnInspection = {
    */
   mileageCorrection?: boolean;
   expectedScooterId?: number | null;
+  earlyCredit?: number;
+  expectedClientId?: number;
+  parkingPayment?: { amount: number; cash: number };
 };
 
 type State = {
@@ -134,6 +137,8 @@ function invAll() {
   // 13.10: завершение/замена меняют у техники статус и пробег — перечитываем
   // список сразу, а не через 30 секунд фонового обновления.
   queryClient.invalidateQueries({ queryKey: ["scooters"] });
+  queryClient.invalidateQueries({ queryKey: ["clients"] });
+  queryClient.invalidateQueries({ queryKey: ["return-quote"] });
 }
 function logErr(op: string) {
   return (e: unknown) => console.error(`[${op}]`, e);
@@ -289,8 +294,6 @@ export function completeRentalNoDamage(
   scooterNextStatus?: ScooterNextStatus,
 ): Promise<void> {
   // Локально кешируем inspection (сервер хранит в returnInspections — приходит отдельным запросом, но для UI нужен synchronous hook)
-  state.inspections = new Map(state.inspections).set(id, inspection);
-  emit();
   return api
     .post(`/api/rentals/${id}/complete`, {
       dateActual: toIsoDay(inspection.dateActual),
@@ -299,12 +302,19 @@ export function completeRentalNoDamage(
       depositReturned: inspection.depositReturned,
       mileageAtReturn: inspection.mileage,
       expectedScooterId: inspection.expectedScooterId,
+      earlyCredit: inspection.earlyCredit,
+      expectedClientId: inspection.expectedClientId,
+      parkingPayment: inspection.parkingPayment,
       ...(inspection.mileageCorrection ? { mileageCorrection: true } : {}),
       ...(inspection.returnReason ? { returnReason: inspection.returnReason } : {}),
       ...(inspection.breakdownReason ? { breakdownReason: inspection.breakdownReason } : {}),
       ...(scooterNextStatus ? { scooterNextStatus } : {}),
     })
-    .then(invAll)
+    .then(() => {
+      state.inspections = new Map(state.inspections).set(id, inspection);
+      emit();
+      invAll();
+    })
     .catch((e) => {
       logErr("completeRentalNoDamage")(e);
       throw e;
@@ -318,8 +328,6 @@ export function completeRentalWithDamage(
   note?: string,
   scooterNextStatus?: ScooterNextStatus,
 ): Promise<void> {
-  state.inspections = new Map(state.inspections).set(id, inspection);
-  emit();
   return api
     .post(`/api/rentals/${id}/complete`, {
       dateActual: toIsoDay(inspection.dateActual),
@@ -330,12 +338,17 @@ export function completeRentalWithDamage(
       damageNotes: note ?? inspection.damageNotes ?? null,
       mileageAtReturn: inspection.mileage,
       expectedScooterId: inspection.expectedScooterId,
+      earlyCredit: inspection.earlyCredit,
+      expectedClientId: inspection.expectedClientId,
+      parkingPayment: inspection.parkingPayment,
       ...(inspection.mileageCorrection ? { mileageCorrection: true } : {}),
       ...(inspection.returnReason ? { returnReason: inspection.returnReason } : {}),
       ...(inspection.breakdownReason ? { breakdownReason: inspection.breakdownReason } : {}),
       ...(scooterNextStatus ? { scooterNextStatus } : {}),
     })
     .then(() => {
+      state.inspections = new Map(state.inspections).set(id, inspection);
+      emit();
       queryClient.invalidateQueries({ queryKey: ["incidents"] });
       invAll();
     })

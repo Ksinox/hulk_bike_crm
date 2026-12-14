@@ -831,6 +831,7 @@ function CompletedPreview() {
       <Row label="Аренда" before="завершена" after="снова активная" />
       <Row label="Возврат залога" before="оформлен" after="отменить" />
       <Row label="Скутер" before="свободен" after="занят арендой" accent />
+      <p className="text-xs text-muted">Зачисление за неиспользованные дни спишется с депозита. Полученная оплата паркинга сохранится.</p>
     </div>
   );
 }

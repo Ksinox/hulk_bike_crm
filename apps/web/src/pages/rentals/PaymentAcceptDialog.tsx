@@ -23,7 +23,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { scooterModelName } from "@/components/ScooterName";
 import { createPortal } from "react-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
   Lock,
@@ -191,7 +191,8 @@ export function PaymentAcceptDialog({
   const { data: clients = [] } = useApiClients();
   const client = clients.find((c) => c.id === rental.clientId);
   const depositBalance = client?.depositBalance ?? 0;
-  const { data: payments = [] } = useApiPayments();
+  const paymentsQ = useApiPayments();
+  const payments = paymentsQ.data ?? [];
   const debtQ = useRentalDebt(rental.id);
   const debt = debtQ.data;
 
@@ -575,7 +576,19 @@ export function PaymentAcceptDialog({
   );
   // v0.8.0: паркинг — неоплаченный остаток входит в «К приёму», если
   // оператор включил его оплату (по умолчанию да, когда есть паркинг).
-  const { sessions: parkingSessionsList } = useRentalParking(rental.id);
+  const parkingQ = useRentalParking(rental.id);
+  const parkingSessionsList = parkingQ.sessions;
+  const quoteQ = useQuery({
+    queryKey: ["return-quote", rental.id, intake.returnDate],
+    enabled: completing && !!intake.returnDate,
+    queryFn: () => api.get<{ days: number; credit: number; planned: string; paid: number }>(
+      `/api/rentals/${rental.id}/return-quote?date=${intake.returnDate}`,
+    ),
+    staleTime: 0,
+    retry: 1,
+  });
+  const quote = quoteQ.data;
+  const earlyCredit = quote?.credit ?? 0;
   const unpaidParking = unpaidParkingTotal(parkingSessionsList);
   const unpaidParkingDays = parkingSessionsList
     .filter((s) => s.amount > s.paidAmount)
@@ -894,7 +907,7 @@ export function PaymentAcceptDialog({
   const [splitMode, setSplitMode] = useState(false);
   const [splitCashStr, setSplitCashStr] = useState("");
 
-  const accepted = Number(acceptedStr.replace(/\D/g, "")) || 0;
+  const accepted = completing ? remainingAfterSecurity : Number(acceptedStr.replace(/\D/g, "")) || 0;
   const splitCash = Math.min(
     accepted,
     Number(splitCashStr.replace(/\D/g, "")) || 0,
@@ -1114,12 +1127,13 @@ export function PaymentAcceptDialog({
     const ops: Op[] = [];
     // Пункт 8: при раздельной оплате принятые деньги — два источника
     // с разными методами (нал + безнал); иначе один, как раньше.
+    const distributableCash = Math.max(0, splitCash - parkingDue);
     const acceptedFunding: { amount: number; method: PaymentMethod }[] =
       splitValid
         ? [
-            { amount: Math.min(splitCash, acceptedAvail), method: "cash" },
+            { amount: Math.min(distributableCash, acceptedAvail), method: "cash" },
             {
-              amount: acceptedAvail - Math.min(splitCash, acceptedAvail),
+              amount: acceptedAvail - Math.min(distributableCash, acceptedAvail),
               method: "transfer",
             },
           ]
@@ -1176,7 +1190,7 @@ export function PaymentAcceptDialog({
   };
 
   const submit = async () => {
-    if (saving) return;
+    if (saving || (completing && submitDisabled)) return;
     // v0.9: способ оплаты обязателен, когда реально принимаем деньги от
     // клиента (accepted>0). Без осознанного выбора нал/безнал не проводим —
     // иначе статистика по способам будет неверной.
@@ -1317,10 +1331,15 @@ export function PaymentAcceptDialog({
         parkingDue,
         Math.max(0, accepted - topupAmount),
       );
-      if (parkingPayNow > 0) {
+      const parkingPayment = {
+        amount: parkingPayNow,
+        cash: splitValid ? Math.min(splitCash, parkingPayNow) : payMethod === "transfer" ? 0 : parkingPayNow,
+      };
+      if (parkingPayNow > 0 && !completing) {
         await api.post(`/api/rentals/${rental.id}/parking/pay`, {
           amount: parkingPayNow,
-          method: payMethod === "transfer" ? "transfer" : "cash",
+          method: splitValid ? "mixed" : payMethod === "transfer" ? "transfer" : "cash",
+          ...(splitValid ? { cashAmount: Math.min(splitCash, parkingPayNow) } : {}),
         });
       }
       const acceptedForDistribute = Math.max(
@@ -1592,6 +1611,9 @@ export function PaymentAcceptDialog({
               damageNotes: "",
               mileage,
               expectedScooterId: rental.scooterId ?? null,
+              earlyCredit,
+              expectedClientId: rental.clientId,
+              parkingPayment,
               mileageCorrection: intake.mileageCorrectionForApi(),
             },
             0,
@@ -1610,6 +1632,9 @@ export function PaymentAcceptDialog({
               depositReturned: true,
               mileage,
               expectedScooterId: rental.scooterId ?? null,
+              earlyCredit,
+              expectedClientId: rental.clientId,
+              parkingPayment,
               mileageCorrection: intake.mileageCorrectionForApi(),
             },
             scooterNext,
@@ -1646,7 +1671,10 @@ export function PaymentAcceptDialog({
         // отката передаём явно «completed».
         const doneRef = { id: rental.id, status: "completed" as const };
         const softLeft = Math.max(debtRemainAfter, underpay);
-        if (softLeft > 0) {
+        if (earlyCredit > 0) {
+          toastRentalDone(doneRef, "Аренда завершена",
+            `На депозит зачислено ${fmt(earlyCredit)} ₽.${softLeft ? ` Долг ${fmt(softLeft)} ₽.` : ""}`);
+        } else if (softLeft > 0) {
           toastRentalDone(
             doneRef,
             "Аренда завершена",
@@ -1850,8 +1878,17 @@ export function PaymentAcceptDialog({
   // Этап 2: блокировка кнопки. В завершении кнопка активна, даже если
   // денег к приёму нет (чистый возврат), но заблокирована пока не
   // приняты все позиции; способ оплаты обязателен только при accepted>0.
+  const quoteIssue = !completing ? null :
+    intake.returnDate > todayIso || intake.returnDate < rental.start.slice(0, 10).split(".").reverse().join("-") ? "Проверьте дату возврата" :
+    quoteQ.isError || parkingQ.isError || debtQ.isError || paymentsQ.isError ? "Расчёт недоступен. Обновите карточку" :
+    !quote || parkingQ.isPending || debtQ.isPending || paymentsQ.isPending ? "Проверяем расчёт…" :
+    parkingSessionsList.some(p => p.status === "active" || p.endDate > intake.returnDate) ?
+      "Сначала завершите паркинг и проверьте дату сдачи" :
+    quote.days > 0 && pendingRent > 0 ? "Сначала сверьте неоплаченные дни аренды" : null;
+  const paymentHint = accepted > 0 && method === null && !splitValid
+    ? splitMode ? "Укажите обе части оплаты" : "Выберите способ оплаты" : null;
   const submitDisabled =
-    saving ||
+    saving || !!quoteIssue ||
     (ignoring && extDays <= 0) ||
     (accepted > 0 && method === null && !splitValid) ||
     (completing ? intake.blocked : totalReceived <= 0 && !forgiveDebt);
@@ -3416,6 +3453,55 @@ export function PaymentAcceptDialog({
       </div>
     ) : null;
 
+  const returnHint = intake.blockedReason || quoteIssue || paymentHint;
+  const money = (amount: number) => `${fmt(amount)} ₽`;
+  const returnSummary = (
+    <div aria-live="polite" className="mb-3 space-y-3 text-[13px] text-ink">
+      {quoteIssue && <p className="font-semibold text-orange-ink">{quoteIssue}</p>}
+      {quote && quote.days > 0 && (
+        <div className="space-y-2 border-b border-border pb-3">
+          <h3 className="text-sm font-bold">Досрочный возврат</h3>
+          <div className="flex items-center justify-between gap-2 text-muted">
+            <span>Сдача {intake.returnDate.split("-").reverse().join(".")}</span>
+            <span>План {quote.planned.split("-").reverse().join(".")}</span>
+          </div>
+          <div className="flex justify-between gap-2">
+            <span>Оплачено за прокат</span><b className="tabular-nums">{money(quote.paid)}</b>
+          </div>
+          <div className="flex justify-between gap-2">
+            <span>Осталось {quote.days} дн.{earlyCredit > 0 && earlyCredit % quote.days === 0 && quote.paid === rental.sum ? ` × ${money(earlyCredit / quote.days)}` : ""}</span>
+            <b className="tabular-nums">{money(earlyCredit)}</b>
+          </div>
+        </div>
+      )}
+      {parkingDue > 0 && (
+        <div className="space-y-1">
+          <div className="flex justify-between gap-2 font-semibold"><span>Паркинг</span><span className="tabular-nums">{money(parkingDue)}</span></div>
+          {parkingSessionsList.filter(p => p.amount > p.paidAmount).map(p => (
+            <p key={p.id} className="text-xs text-muted">
+              {p.startDate.slice(5).split("-").reverse().join(".")}–{p.endDate.slice(5).split("-").reverse().join(".")} · {p.freeFirstDay && "1-й день бесплатно · "}
+              {Math.max(0, p.days - Number(p.freeFirstDay))} дн. × {money(p.ratePerDay)}
+              {p.paidAmount > 0 && ` · внесено ${money(p.paidAmount)}`}
+            </p>
+          ))}
+        </div>
+      )}
+      {!quoteIssue && quote && (
+        <div className="space-y-2 rounded-xl bg-surface p-3">
+          {earlyCredit > 0 && (
+            <div className="flex justify-between gap-2 text-sm font-bold text-green-ink">
+              <span>На депозит клиента</span><span className="tabular-nums">+{money(earlyCredit)}</span>
+            </div>
+          )}
+          <div className="flex items-baseline justify-between gap-2 font-bold">
+            <span>Принять от клиента</span><span className="font-display text-xl tabular-nums">{money(amountDueNow)}</span>
+          </div>
+          {earlyCredit > 0 && <p className="text-xs text-muted">Остаток за прокат сохраняется на балансе клиента. Наличными не выдаём.</p>}
+        </div>
+      )}
+    </div>
+  );
+
   const completingPanel = (
     <div
       className={cn(
@@ -3436,9 +3522,7 @@ export function PaymentAcceptDialog({
             {`Завершение аренды · #${String(rental.id).padStart(4, "0")}`}
           </div>
           <div className="mt-0.5 truncate text-[11.5px] leading-snug text-muted">
-            {(rental as { clientName?: string }).clientName
-              ? `${(rental as { clientName?: string }).clientName} · `
-              : ""}
+            {client?.name ? `${client.name} · ` : ""}
             {scooterModelName(rental.scooter)}
           </div>
         </div>
@@ -3453,17 +3537,16 @@ export function PaymentAcceptDialog({
 
       {/* Тело — две колонки. Скроллится ЦЕЛИКОМ (низ панели прибит ниже),
           колонки равной высоты (счёт «дотягивается» до приёмки). */}
-      <div className="flex min-h-0 flex-col overflow-y-auto scrollbar-thin md:flex-row md:items-stretch">
+      <div className="flex min-h-0 flex-col overflow-y-auto scrollbar-thin md:flex-row md:items-stretch md:overflow-hidden">
         {/* ЛЕВО — приёмка */}
-        <div className="border-b border-border px-4 py-4 md:w-1/2 md:shrink-0 md:border-b-0 md:border-r">
+        <div className="border-b border-border px-5 py-4 md:w-[52%] md:shrink-0 md:overflow-y-auto md:border-b-0 md:border-r">
           <ReturnIntakeSection intake={intake} />
         </div>
 
         {/* ПРАВО — счёт */}
-        <div className="flex-1 bg-surface-soft px-4 py-4">
-          <div className="mb-3 text-[11px] font-semibold uppercase tracking-wider text-muted-2">
-            Счёт к закрытию
-          </div>
+        <div className="min-w-0 flex-1 bg-surface-soft px-5 py-4 md:overflow-y-auto">
+          <div className="mb-3 text-sm font-bold text-ink">Расчёт при возврате</div>
+          {returnSummary}
           {damageDebtorsNote}
 
           {/* Сквозной долг с прошлых аренд — отдельный поток оплаты */}
@@ -3527,7 +3610,7 @@ export function PaymentAcceptDialog({
           )}
 
           {/* Чек этой аренды */}
-          {hasOverdue || intake.hasDamage || otherExistingDebt > 0 ? (
+          {hasOverdue || intake.hasDamage || otherExistingDebt > 0 || pendingSwapFee > 0 ? (
             <div className="overflow-hidden rounded-xl border border-border bg-surface">
               {/* Просрочка + прощение по клику */}
               {hasOverdue && (
@@ -3753,7 +3836,7 @@ export function PaymentAcceptDialog({
                   эмеральд + чип «закрыт» когда всё погашено/прощено. */}
               <div className="flex items-baseline justify-between border-t border-dashed border-muted-2/40 bg-surface-soft/70 px-3.5 py-3">
                 <span className="flex items-center gap-1.5 text-[11.5px] font-bold uppercase tracking-wide text-muted-2">
-                  Итого долг
+                  {parkingDue > 0 ? "Без паркинга" : "Итого долг"}
                   {totalDebt === 0 && (
                     <span className="inline-flex animate-pop-in items-center gap-0.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9.5px] font-bold normal-case tracking-normal text-emerald-700">
                       <CheckCircle2 size={10} /> закрыт
@@ -3777,63 +3860,23 @@ export function PaymentAcceptDialog({
                 </span>
               </div>
             </div>
-          ) : (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 px-3.5 py-3 text-[12.5px] text-emerald-700">
-              Долгов нет — аренда закроется без оплаты.
-            </div>
+          ) : null}
+          {totalDebt > 0 && (
+            <label className="mt-3 block text-[13px] font-semibold text-ink">
+              В счёт долга{parkingDue > 0 && " без паркинга"}, ₽
+              <input aria-label="Сумма в счёт долга" inputMode="numeric"
+                value={debtPayStr === "" ? String(paidDebtNow) : debtPayStr}
+                onFocus={e => e.target.select()}
+                onChange={e => setDebtPayStr(e.target.value.replace(/\D/g, ""))}
+                className="mt-1 h-11 w-full rounded-xl border border-border bg-surface px-3 text-base tabular-nums" />
+              {isPartialDebt && <span className="text-orange-ink">Останется долг {money(debtRemainAfter)}</span>}
+            </label>
           )}
+          {amountDueNow > 0 && <div className="mt-4">{renderPayMethods({ dense: true })}</div>}
         </div>
       </div>
-
-      {/* НИЗ — приём оплаты: «платит сейчас» крупно (именно это число вводим),
-          справочно «к оплате», затем способ, затем кнопка. */}
-      <div className="shrink-0 border-t border-border bg-surface px-5 py-3.5">
-        {totalDebt > 0 && (
-          <div className="mb-3 flex flex-wrap items-end justify-between gap-x-5 gap-y-3">
-            {/* Главный ввод — сколько клиент вносит сейчас */}
-            <div>
-              <div className="flex items-baseline gap-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-muted-2">
-                  Клиент платит сейчас
-                </span>
-                <span className="text-[11px] text-muted-2">
-                  из {fmt(totalDebt)} ₽ к оплате
-                </span>
-              </div>
-              <div className="mt-1 flex items-baseline gap-1.5">
-                <input
-                  inputMode="numeric"
-                  value={debtPayStr === "" ? String(paidDebtNow) : debtPayStr}
-                  onFocus={(e) => e.target.select()}
-                  onChange={(e) => setDebtPayStr(e.target.value.replace(/\D/g, ""))}
-                  className="w-[148px] rounded-xl border-2 border-blue-200 bg-blue-soft/15 px-3 py-1 text-right font-display text-[26px] font-extrabold tabular-nums text-blue-700 outline-none focus:border-blue-500"
-                />
-                <span className="font-display text-[19px] font-extrabold text-blue-700">
-                  ₽
-                </span>
-              </div>
-              <div className="mt-1 text-[11.5px]">
-                {isPartialDebt ? (
-                  <>
-                    <span className="font-semibold text-orange-ink">
-                      останется долгом {fmt(debtRemainAfter)} ₽
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setDebtPayStr("")}
-                      className="ml-1.5 font-semibold text-blue-600 underline"
-                    >
-                      платит всё
-                    </button>
-                  </>
-                ) : (
-                  <span className="text-green-ink">полное закрытие долга</span>
-                )}
-              </div>
-            </div>
-            {renderPayMethods({ dense: true })}
-          </div>
-        )}
+      <div className="shrink-0 border-t border-border bg-surface px-5 py-3">
+        {returnHint && <p role="status" className="mb-2 text-right text-[13px] font-semibold text-orange-ink">{returnHint}</p>}
         {/* Кнопка действия */}
         <div className="flex items-center gap-2">
           <button
@@ -3904,7 +3947,7 @@ export function PaymentAcceptDialog({
   // вниз с числом позиций; лёгкий бэкдроп (не тёмный) — фон остаётся читаем.
   // ===================== МОБИЛЬНЫЙ МАСТЕР ЗАВЕРШЕНИЯ =====================
   if (completing && isMobile) {
-    const cTitles = ["Приёмка", "Счёт", "Оплата"];
+    const cTitles = ["Приёмка", "Расчёт", "Завершение"];
     const cAnim = cStepDir === "fwd" ? "animate-wz-fwd" : "animate-wz-back";
     const noDebt = !(
       hasOverdue ||
@@ -4039,11 +4082,8 @@ export function PaymentAcceptDialog({
                   </div>
                 )}
 
-                {noDebt ? (
-                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 px-4 py-5 text-center text-[14px] font-medium text-emerald-700">
-                    Долгов нет — аренда закроется без оплаты.
-                  </div>
-                ) : (
+                {returnSummary}
+                {!noDebt && (
                   <div className="overflow-hidden rounded-2xl border border-border bg-surface">
                     {hasOverdue && (
                       <div className="px-3.5 py-3">
@@ -4165,7 +4205,7 @@ export function PaymentAcceptDialog({
                     )}
                     <div className="flex items-baseline justify-between border-t border-dashed border-muted-2/40 bg-surface-soft/70 px-3.5 py-3">
                       <span className="flex items-center gap-1.5 text-[11.5px] font-bold uppercase tracking-wide text-muted-2">
-                        Итого долг
+                        {parkingDue > 0 ? "Без паркинга" : "Итого долг"}
                         {totalDebt === 0 && (
                           <span className="inline-flex animate-pop-in items-center gap-0.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9.5px] font-bold normal-case tracking-normal text-emerald-700">
                             <CheckCircle2 size={10} /> закрыт
@@ -4196,7 +4236,8 @@ export function PaymentAcceptDialog({
             {/* ----- ШАГ 2: оплата ----- */}
             {cStep === 2 && (
               <div className="flex flex-col gap-3 pt-1">
-                {totalDebt > 0 ? (
+                {returnSummary}
+                {totalDebt > 0 && (
                   <>
                     <button
                       type="button"
@@ -4205,7 +4246,7 @@ export function PaymentAcceptDialog({
                     >
                       <div className="flex items-center justify-between">
                         <span className="text-[12px] font-bold uppercase tracking-wider text-muted-2">
-                          Клиент платит сейчас
+                          {parkingDue > 0 ? "В счёт долга без паркинга" : "Клиент платит сейчас"}
                         </span>
                         <Pencil size={14} className="text-blue-600" />
                       </div>
@@ -4235,19 +4276,20 @@ export function PaymentAcceptDialog({
                         </span>
                       )}
                     </div>
-                    {renderPayMethods()}
                   </>
-                ) : (
-                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 px-4 py-5 text-center text-[14px] font-medium text-emerald-700">
-                    Долгов нет — аренда закроется без оплаты.
-                  </div>
                 )}
+                {amountDueNow > 0 && renderPayMethods()}
               </div>
             )}
           </div>
 
           {/* FOOTER */}
           <div className="border-t border-border bg-surface px-4 py-3 pb-[max(env(safe-area-inset-bottom),0.75rem)]">
+            {(cStep === 0 ? intake.blockedReason : cStep === 1 ? quoteIssue : returnHint) && (
+              <p role="status" className="mb-2 text-center text-[13px] font-semibold text-orange-ink">
+                {cStep === 0 ? intake.blockedReason : cStep === 1 ? quoteIssue : returnHint}
+              </p>
+            )}
             <div className="flex gap-2">
               {cStep > 0 && (
                 <button
@@ -4262,7 +4304,7 @@ export function PaymentAcceptDialog({
                 <button
                   type="button"
                   onClick={() => goCStep(cStep + 1)}
-                  disabled={cStep === 0 && intake.blocked}
+                  disabled={cStep === 0 ? intake.blocked : !!quoteIssue}
                   className="h-12 flex-[2] rounded-2xl bg-blue-600 text-[15px] font-bold text-white transition-transform active:scale-[0.98] disabled:opacity-50"
                 >
                   Далее
@@ -5261,7 +5303,7 @@ export function PaymentAcceptDialog({
             onClick={(e) => e.stopPropagation()}
           >
             <ReturnDamagePicker intake={intake} />
-            <div className="w-full max-w-[760px]">{completingPanel}</div>
+            <div className="w-full min-w-0 md:w-[min(900px,calc(100vw-48px))]">{completingPanel}</div>
           </div>
         </div>
       </>
