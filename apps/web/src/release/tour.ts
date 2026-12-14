@@ -1617,6 +1617,53 @@ const RELEASE_2_1_1: ReleaseTourConfig = {
   ],
 };
 
+const frames212 = (name: string) => {
+  const base = "/release/2.1.2/" + name;
+  return {
+    audience: "all" as const,
+    devices: ["desktop", "phone"] as TourDevice[],
+    before: { desktop: base + "-was.png", phone: base + "-was.png" },
+    img: { desktop: base + ".png", phone: base + ".png" },
+    imgPos: { desktop: "center center", phone: "center center" },
+  };
+};
+
+const RELEASE_2_1_2: ReleaseTourConfig = {
+  version: "2.1.2",
+  label: "2.1.2",
+  major: false,
+  date: "2026-12-15",
+  subtitle: "Продления и заметки после обновления CRM.",
+  items: [
+    {
+      id: "extensions-212",
+      kind: "changed",
+      title: "У каждого продления своя оплата",
+      route: "rentals",
+      headline: "Если клиент дважды продлил аренду на одну и ту же сумму, долг за второй период останется виден после обновления CRM.",
+      why: "Раньше система могла принять новое начисление за копию предыдущего платежа.",
+      points: [
+        "В примере клиент оплатил только первое продление",
+        "За второе по-прежнему нужно принять 1 200 ₽",
+      ],
+      ...frames212("extensions"),
+    },
+    {
+      id: "stickers-212",
+      kind: "changed",
+      title: "Старые заметки не возвращаются",
+      route: "rentals",
+      headline: "После обновления CRM на карточке больше не появятся стикеры из старых записей о замене скутера.",
+      why: "Чтобы на карточке оставались только актуальные напоминания.",
+      points: [
+        "Удалённые стикеры не прикрепятся снова",
+        "Откреплённые заметки остаются в разделе «Заметки»",
+      ],
+      ...frames212("stickers"),
+    },
+  ],
+};
+
 /** Все выпуски с показом — от старого к новому. */
 export const RELEASE_TOURS: ReleaseTourConfig[] = [
   RELEASE_2_0,
@@ -1628,6 +1675,7 @@ export const RELEASE_TOURS: ReleaseTourConfig[] = [
   RELEASE_2_0_11,
   RELEASE_2_1,
   RELEASE_2_1_1,
+  RELEASE_2_1_2,
 ];
 
 /** Последний выпуск — для «кто посмотрел» и меток. */
