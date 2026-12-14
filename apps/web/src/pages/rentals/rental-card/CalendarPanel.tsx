@@ -451,18 +451,23 @@ export function CalendarPanel({
   const choosingAgain = useRef(false);
   const panel = useRef<HTMLDivElement>(null);
   const parkingTrigger = useRef<HTMLButtonElement>(null);
-  const selectingEnd = draftStart && !draftEnd;
+  const selectingEnd = draftStart !== null && !draftEnd;
   const selFrom = selectingEnd ? draftStart : startIso;
-  const selTo = selectingEnd ? latestEnd(draftStart, parkingOccupiedRanges) : null;
+  const selTo = selectingEnd && draftStart ? latestEnd(draftStart, parkingOccupiedRanges) : null;
   const liveEnd = draftStart && (draftEnd ?? parkingHoverEnd);
   const liveDays = draftStart && liveEnd ? distance(draftStart, liveEnd) + 1 : 0;
 
-  const startOver = (first: string | null = null) => {
+  const revealCalendar = () => {
+    const grid = panel.current?.querySelector<HTMLElement>("[data-date][tabindex='0']");
+    grid?.focus({ preventScroll: true });
+    panel.current?.scrollIntoView({ block: "start" });
+  };
+  const startOver = (first: string | null = null, closeQuote = !!draftEnd) => {
     setDraftStart(first);
     setDraftEnd(null);
     setParkingHoverEnd(null);
     setLocalPeriod(null);
-    if (draftEnd && onParkingCancel && onParkingPeriod) {
+    if (closeQuote && onParkingCancel && onParkingPeriod) {
       choosingAgain.current = true;
       onParkingCancel();
     }
@@ -478,20 +483,9 @@ export function CalendarPanel({
     const selection = {
       startIso: draftStart, days: distance(draftStart, iso) + 1,
       onEditDates: () => {
-        setDraftStart(null);
-        setDraftEnd(null);
-        setParkingHoverEnd(null);
-        setLocalPeriod(null);
-        if (onParkingPeriod && onParkingCancel) {
-          choosingAgain.current = true;
-          onParkingCancel();
-        }
-        requestAnimationFrame(() => {
-          const grid = panel.current?.querySelector<HTMLElement>("[data-date][tabindex='0']");
-          grid?.focus({ preventScroll: true });
-          panel.current?.scrollIntoView({ block: "nearest" });
-        });
-      }
+        startOver(null, true);
+        requestAnimationFrame(revealCalendar);
+      },
     };
     if (onParkingPeriod) onParkingPeriod(selection);
     else setLocalPeriod(selection);
@@ -499,9 +493,7 @@ export function CalendarPanel({
 
   useEffect(() => {
     if (!parkingMode) return;
-    const frame = requestAnimationFrame(() => {
-      panel.current?.scrollIntoView({ block: "nearest" });
-    });
+    const frame = requestAnimationFrame(revealCalendar);
     return () => cancelAnimationFrame(frame);
   }, [parkingMode]);
 
@@ -546,7 +538,7 @@ export function CalendarPanel({
         if (parkingMode) exitParking();
         requestAnimationFrame(() => parkingTrigger.current?.focus());
       }}
-      className="rounded-2xl bg-surface border border-border shadow-card-sm p-4">
+      className="scroll-mt-24 rounded-2xl bg-surface border border-border shadow-card-sm p-4">
       {openEnded && <ParkingDrawer rental={rental} startIso={todayMsk()}
         days={1} openEnded onClose={() => setOpenEnded(false)} />}
       {localPeriod && (
@@ -640,6 +632,7 @@ export function CalendarPanel({
           </button>
           <button type="button" onClick={() => {
             setParkingMenuOpen(false);
+            parkingTrigger.current?.focus({ preventScroll: true });
             setOpenEnded(true);
           }} className={cn(focusRing, "flex flex-col gap-1 rounded-xl border border-border-strong px-3 py-2.5 text-left hover:bg-surface-soft")}>
             <span className="flex items-center gap-2 text-sm font-bold"><Clock3 size={17}/>До снятия</span>
@@ -648,22 +641,22 @@ export function CalendarPanel({
         </div>
       )}
       {parkingMode && (
-        <div className="mb-3 flex min-h-16 items-center justify-between gap-2 rounded-xl bg-yellow-100 px-3 py-2 text-yellow-950">
+        <div className="mb-3 flex min-h-16 items-center justify-between gap-1 rounded-xl bg-yellow-100 px-3 py-2 text-yellow-950">
           <div className="min-w-0" aria-live="polite">
             <div className="text-sm font-bold">
               {draftStart && liveEnd ? rangeLabel(draftStart, liveEnd) + " · " + dayCount(liveDays)
-                : draftStart ? "С " + dayLabel(draftStart) + " · выберите конец" : "Выберите первый день"}
+                : draftStart ? "Начало " + dayLabel(draftStart) : "Выберите первый день"}
             </div>
             <div className="mt-0.5 text-xs text-yellow-900">
-              {draftEnd ? "Даты включены в паркинг"
-                : liveDays ? "Первый день бесплатно, далее " + money(PARKING_RATE_PER_DAY) + " в день"
-                : draftStart && selTo ? "По " + dayLabel(selTo) + " включительно"
-                : "Затем последний день паркинга, до " + PARKING_MAX_DAYS + " дней"}
+              {draftEnd ? "Даты выбраны"
+                : liveDays ? liveDays === 1 ? "Первый день бесплатно" : "1 день бесплатно · " + (liveDays - 1) + " × " + money(PARKING_RATE_PER_DAY)
+                : draftStart && selTo ? "Последний день не позже " + dayLabel(selTo)
+                : "Затем последний, максимум " + PARKING_MAX_DAYS + " дней"}
             </div>
           </div>
-          {liveDays > 0 && !draftEnd && <b className="shrink-0 text-lg tabular-nums">{money(parkingAmount(liveDays))}</b>}
+          {liveDays > 0 && !draftEnd && <b className="ml-auto shrink-0 text-lg tabular-nums">{money(parkingAmount(liveDays))}</b>}
           {draftStart && <button type="button" className={cn(focusRing, "grid size-11 shrink-0 place-items-center rounded-lg hover:bg-yellow-200")}
-            onClick={() => startOver()} title="Выбрать заново" aria-label="Выбрать заново"><RotateCcw size={17}/></button>}
+            onClick={() => { startOver(); requestAnimationFrame(revealCalendar); }} title="Выбрать заново" aria-label="Выбрать заново"><RotateCcw size={17}/></button>}
         </div>
       )}
 
@@ -843,7 +836,7 @@ export function CalendarPanel({
           календарь на ВСЮ ширину, легенда СТРОКОЙ снизу. */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
         {/* Мобайл: выдано / возврат — компактной строкой над календарём. */}
-        <div className="flex items-center justify-between gap-3 rounded-xl bg-surface-soft px-3.5 py-2.5 sm:hidden">
+        <div className={cn("flex items-center justify-between gap-3 rounded-xl bg-surface-soft px-3.5 py-2.5 sm:hidden", parkingMode && "hidden")}>
           <div className="text-[12px]">
             <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-2">
               Выдано
@@ -919,7 +912,7 @@ export function CalendarPanel({
         </div>
 
         {/* Мобайл: легенда — строкой (с переносом) под календарём. */}
-        <div className="flex flex-wrap gap-x-4 gap-y-1.5 border-t border-border pt-3 text-[11.5px] text-muted-2 sm:hidden">
+        <div className={cn("flex flex-wrap gap-x-4 gap-y-1.5 border-t border-border pt-3 text-[11.5px] text-muted-2 sm:hidden", parkingMode && "hidden")}>
           <CalendarLegend
             isOverdue={isOverdue}
             showParking={parkingMode || sessions.length > 0}

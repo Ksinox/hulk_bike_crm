@@ -54,7 +54,7 @@ export function ParkingActions({ rental, session: s, banner = false }: Props & {
             <SquareParking size={16} className={active ? "text-yellow-700" : "text-muted"}/>
             {active ? future ? "Паркинг запланирован" : "На паркинге" : "Паркинг завершён"}
           </div>
-          <p className="mt-1 text-muted">{active && !s.prepaid ? "С " + dayLabel(s.startDate) + " · до снятия" : rangeLabel(s.startDate, s.endDate) + " · " + dayCount(s.days)}</p>
+          <p className="mt-1 text-muted">{active && !s.prepaid ? "С " + dayLabel(s.startDate) + " · до снятия" : rangeLabel(s.startDate, s.endDate) + (s.endDate.slice(0, 4) !== todayMsk().slice(0, 4) && s.startDate.slice(0, 4) === s.endDate.slice(0, 4) ? " " + s.endDate.slice(0, 4) : "") + " · " + dayCount(s.days)}</p>
         </div>
         <div className="text-right">
           <div className={cn("font-bold tabular-nums", due > 0 ? "text-red-ink" : "text-green-ink")}>
@@ -73,11 +73,12 @@ function ResumeDates({ session: s, value, onChange }: { session: ParkingSession;
   const today = todayMsk();
   const last = s.prepaid ? s.endDate : plus(s.startDate, PARKING_MAX_DAYS - 1);
   const latest = plus(last < today ? last : today, 1);
-  const count = Math.min(PARKING_MAX_DAYS + 1, distance(s.startDate, last > latest && s.prepaid ? last : latest) + 1);
+  const showUntil = s.prepaid && last > latest ? last : latest;
+  const count = Math.min(PARKING_MAX_DAYS + 1, distance(s.startDate, showUntil) + 1);
   return (
     <fieldset className="min-w-0">
       <legend className="text-sm font-bold">Первый день поездок</legend>
-      <div className="mt-3 grid gap-y-1" style={{ gridTemplateColumns: "repeat(" + count + ", minmax(0, 1fr))" }}>
+      <div className={cn("mt-3 grid gap-y-2", count === 8 && "max-[385px]:!grid-cols-4", count === 7 && "max-[340px]:!grid-cols-4")} style={{ gridTemplateColumns: "repeat(" + count + ", minmax(0, 1fr))" }}>
         {Array.from({ length: count }, (_, n) => {
           const iso = plus(s.startDate, n);
           const selected = iso === value;
@@ -184,7 +185,7 @@ function ParkingChange({ rental, session: s, action, onClose }: Props & { action
                 <span>
                   <span className="block font-bold">{v === "balance" ? "Простить только долг" : "Простить весь паркинг"}</span>
                   <span className="mt-0.5 block text-[13px] text-ink-2">
-                    {money(s.paidAmount)} {v === "balance" ? "останутся в оплате паркинга" : "вернутся на депозит клиента"}
+                    {money(s.paidAmount)} {v === "balance" ? "останутся в счёт паркинга" : "вернутся на депозит клиента"}
                   </span>
                 </span>
               </span>
@@ -210,9 +211,9 @@ function ParkingChange({ rental, session: s, action, onClose }: Props & { action
       </div>
       {action === "forgive" && (
         <div>
-          <p className="text-[13px] text-muted">Дата возврата останется прежней, {ru(plan)}.{s.status === "active" && " Новых начислений за этот паркинг не будет."}</p>
+          <p className="text-[13px] text-muted">Вернуть скутер нужно {ru(plan)}. Срок аренды не изменится.{s.status === "active" && " Новых начислений за этот паркинг не будет."}</p>
           <details className="group mt-1">
-            <summary className={cn(secondary, "-ml-3 list-none cursor-pointer [&::-webkit-details-marker]:hidden")}>
+            <summary className={cn(secondary, "-ml-2 list-none cursor-pointer [&::-webkit-details-marker]:hidden")}>
               <ChevronDown size={16} className="group-open:rotate-180"/>Причина для журнала
             </summary>
             <textarea value={reason} onChange={e => setReason(e.target.value)} maxLength={300} rows={2}

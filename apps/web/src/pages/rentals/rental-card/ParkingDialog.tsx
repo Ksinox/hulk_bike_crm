@@ -131,8 +131,8 @@ export function ParkingDrawer({
   const rate = PARKING_RATE_PER_DAY;
   const last = plus(startIso, PARKING_MAX_DAYS - 1);
   const chargeDays = safeDays - Number(freeFirstDay);
-  const formula = free ? "Весь период бесплатно" : openEnded
-    ? freeFirstDay ? "Первый день бесплатно" : "С первого дня"
+  const formula = free ? undefined : openEnded
+    ? freeFirstDay ? "Со второго дня" : "С первого дня"
     : chargeDays ? dayCount(chargeDays) + " × " + money(rate) : "Первый день бесплатно";
   const methods = [
     { id: "cash", label: "Наличные", Icon: Banknote },
@@ -158,17 +158,17 @@ export function ParkingDrawer({
             <p className="text-[13px] text-muted">{openEnded ? "До " + dayLabel(last) + " включительно · максимум 7 дней" : dayCount(safeDays) + " паркинга"}</p>
           </div>
           {onEditDates && !isSettle && !openEnded &&
-            <button type="button" disabled={busy} className={cn(secondary, "-mr-2")} onClick={onEditDates}>
+            <button type="button" disabled={busy} className={cn(secondary, "px-1.5")} onClick={onEditDates}>
               <CalendarDays size={16}/>Изменить даты
             </button>}
         </div>
-        {!isSettle && !openEnded && (
+        {!isSettle && !openEnded && safeDays > 1 && (
           <div className="mt-3 flex overflow-hidden rounded-xl bg-yellow-100 text-center text-yellow-950">
             {Array.from({ length: safeDays }, (_, i) => {
               const iso = plus(startIso, i);
               const cost = free || (!i && freeFirstDay) ? 0 : rate;
               return <div key={iso} className="min-w-0 flex-1 border-r border-white/70 py-2 last:border-0">
-                <div className="text-xs font-medium capitalize text-yellow-900">{dayOfWeek(iso)}</div>
+                <div className="text-xs font-semibold capitalize text-yellow-900">{dayOfWeek(iso)}</div>
                 <div className="text-lg font-bold tabular-nums">{Number(iso.slice(-2))}</div>
                 <div className={cn("text-xs font-semibold tabular-nums", !cost && "text-green-ink")}>{money(cost)}</div>
               </div>;
@@ -182,10 +182,13 @@ export function ParkingDrawer({
       </div>}
       <div aria-live="polite" className="space-y-3 rounded-xl bg-surface-soft p-3.5 text-[13px]">
         {!isSettle && (openEnded
-          ? <p>Каждый день паркинга сдвигает возврат скутера на сутки.{!free && " Оплата при снятии."}</p>
+          ? <div className="space-y-2">
+              <ReturnDate from={planned} to={plus(planned, 1)} />
+              <p className="text-xs text-muted">Каждый следующий день паркинга сдвинет возврат ещё на сутки.{!free && " Оплата при снятии."}</p>
+            </div>
           : <ReturnDate from={planned} to={plus(planned, safeDays)} />)}
         {!isSettle && <hr className="border-border-strong" />}
-        <Outcome label={isSettle ? "К оплате" : openEnded && !free ? "Стоимость в день" : "За весь период"}
+        <Outcome label={isSettle ? "К оплате" : openEnded && !free ? "Ставка в день" : "За весь период"}
           detail={isSettle ? undefined : formula} value={money(openEnded && !free ? rate : amount)}
           credit={amount === 0 && (!openEnded || free)} />
       </div>

@@ -20,7 +20,12 @@ export function ParkingFacts({ facts, journal = false }: { facts: BriefFact[]; j
             <dt className={cn("min-w-0 [overflow-wrap:anywhere]", !credit && "text-muted")}>{label}</dt>
             <dd className={cn("min-w-0 [overflow-wrap:anywhere]", !wide && "ml-auto text-right",
               credit ? (journal ? "text-sm" : "font-display text-xl") : "font-semibold")}>
-              {change?.length === 2 ? (
+              {change?.length === 2 && wide ? (
+                <span className="grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-1">
+                  <span className="font-normal text-muted">Было</span><span className="font-medium text-muted">{change[0]}</span>
+                  <span className="font-normal">Стало</span><span>{change[1]}</span>
+                </span>
+              ) : change?.length === 2 ? (
                 <span className={cn("flex flex-wrap items-center gap-x-1.5 gap-y-0.5", !wide && "justify-end")}>
                   <span className="font-medium text-muted">{change[0]}</span>
                   <ArrowRight size={14} className="shrink-0 text-muted" aria-label="изменится на"/>
