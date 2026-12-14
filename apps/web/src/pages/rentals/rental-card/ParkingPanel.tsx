@@ -26,9 +26,17 @@ export function ParkingPanel({ rental, title, inline, busy, onClose, children, f
     panel.current?.focus({ preventScroll: true });
     return () => { if (trigger instanceof HTMLElement) trigger.focus({ preventScroll: true }); };
   }, [inline]);
+  // Пока директор отвечает, кнопка отправки отключена и браузер сбрасывает фокус.
+  const wasBusy = useRef(busy);
+  useEffect(() => {
+    if (wasBusy.current && !busy && document.activeElement === document.body) {
+      panel.current?.focus({ preventScroll: true });
+    }
+    wasBusy.current = busy;
+  }, [busy]);
 
   const surface = (
-    <aside ref={panel} tabIndex={-1} aria-label={title} aria-modal={inline ? undefined : true}
+    <aside ref={panel} tabIndex={-1} aria-label={title} aria-modal={inline ? undefined : true} data-parking-panel
       role={inline ? "region" : "dialog"}
       className={cn("flex w-full min-h-0 flex-col overflow-hidden bg-surface text-ink outline-none",
         inline ? "h-full rounded-2xl border border-border" : "max-h-[96dvh] max-w-[480px] rounded-t-2xl shadow-card-lg sm:rounded-2xl")}

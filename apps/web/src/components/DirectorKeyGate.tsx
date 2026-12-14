@@ -97,7 +97,7 @@ function DirectorKeyDialog({
   // Режим ожидания подтверждения директором (запрос отправлен).
   const [waitingId, setWaitingId] = useState<number | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  useEffect(() => inputRef.current?.focus(), [codeMode, isDirector]);
+  useEffect(() => inputRef.current?.focus(), [codeMode, isDirector, waitingId]);
   useEffect(() => {
     if (!parking) return;
     const previous = document.activeElement;
@@ -394,6 +394,7 @@ function DirectorKeyDialog({
               </div>
               <button
                 type="button"
+                autoFocus={parking}
                 onClick={cancel}
                 className="flex h-11 w-full items-center justify-center rounded-2xl bg-surface-soft text-[13.5px] font-bold text-muted transition-colors hover:bg-border/60"
               >

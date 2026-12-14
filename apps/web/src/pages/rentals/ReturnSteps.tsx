@@ -1,3 +1,4 @@
+import { useEffect, useRef, type KeyboardEvent } from "react";
 import { Check, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ReturnIntake } from "./returnIntake";
@@ -14,7 +15,21 @@ type Props = {
 
 const titles = ["Возврат", "Осмотр", "Расчёт"];
 
+export function keepReturnFocus(e: KeyboardEvent<HTMLDivElement>) {
+  if (e.key !== "Tab" || e.defaultPrevented || !e.currentTarget.contains(e.target as Node)) return;
+  const controls = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(
+    "button, input, select, textarea, a[href], [tabindex], summary",
+  )).filter(el => el.tabIndex >= 0 && !el.matches(":disabled") && el.getClientRects().length);
+  const first = controls.at(0), last = controls.at(-1);
+  if (first && last && e.target === (e.shiftKey ? first : last)) {
+    e.preventDefault();
+    (e.shiftKey ? last : first).focus();
+  }
+}
+
 export function ReturnSteps({ index, go, intake, busy, detailsIssue }: Props) {
+  const activeStep = useRef<HTMLButtonElement>(null);
+  useEffect(() => { activeStep.current?.focus({ preventScroll: true }); }, [index]);
   const hints = [
     detailsIssue ? "Дата, пробег и причина" : Number(intake.mileageAtReturn).toLocaleString("ru-RU") + " км",
     intake.decidedCount ? "Проверено " + intake.decidedCount + " из " + intake.positionCount : "Скутер и экипировка",
@@ -25,7 +40,7 @@ export function ReturnSteps({ index, go, intake, busy, detailsIssue }: Props) {
       const current = i === index;
       const done = i === 0 ? !detailsIssue : i === 1 && !intake.inspectionIssue;
       const locked = i > 0 && !!detailsIssue || i === 2 && !!intake.inspectionIssue;
-      return <button key={title} type="button" aria-current={current ? "step" : undefined} disabled={busy || locked}
+      return <button key={title} ref={current ? activeStep : null} type="button" aria-current={current ? "step" : undefined} disabled={busy || locked}
         onClick={() => { if (!current) go(i); }}
         className={cn(focusRing, "flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl border p-1.5 text-center sm:min-h-[76px] sm:flex-row sm:justify-start sm:gap-2.5 sm:p-3 sm:text-left",
           current ? "border-blue-600 bg-blue-50 text-blue-800" : "border-border bg-surface text-ink enabled:hover:bg-surface-soft disabled:bg-surface-soft disabled:text-muted")}>

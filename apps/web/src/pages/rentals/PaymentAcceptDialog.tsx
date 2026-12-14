@@ -64,7 +64,7 @@ import {
   useArchivedRentals,
   prepareCompletion,
 } from "./rentalsStore";
-import { ReturnSteps, ReturnFooter } from "./ReturnSteps";
+import { keepReturnFocus, ReturnSteps, ReturnFooter } from "./ReturnSteps";
 import { ReturnParking } from "./ReturnParking";
 import { parkingConflict } from "./rental-card/parkingDates";
 import { useReturnIntake, ReturnIntakeSection, ReturnDamagePicker } from "./returnIntake";
@@ -183,7 +183,7 @@ export function PaymentAcceptDialog({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector('[aria-label="Подтверждение директора"], [data-return-damage]')) requestClose();
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector('[aria-label="Подтверждение директора"], [data-return-damage], [data-parking-panel][aria-modal]')) requestClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -3483,7 +3483,7 @@ export function PaymentAcceptDialog({
 
   const completingPanel = (
     <div
-      role="dialog" aria-modal="true" aria-label="Завершение аренды"
+      role="dialog" aria-modal="true" aria-label="Завершение аренды" onKeyDown={keepReturnFocus}
       className={cn(
         "flex max-h-[calc(100dvh-48px)] w-full flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-card-lg",
         closing && "opacity-0 transition-opacity duration-150",
@@ -3905,7 +3905,7 @@ export function PaymentAcceptDialog({
     return (
       <>
         {actPreview}
-        <div role="dialog" aria-label="Завершение аренды" aria-modal="true" className="fixed inset-0 z-[100] flex flex-col bg-surface lg:items-center lg:bg-ink/45 lg:backdrop-blur-sm animate-fade-in">
+        <div role="dialog" aria-label="Завершение аренды" aria-modal="true" onKeyDown={keepReturnFocus} className="fixed inset-0 z-[100] flex flex-col bg-surface lg:items-center lg:bg-ink/45 lg:backdrop-blur-sm animate-fade-in">
           {/* Планшет: мастер колонкой по центру (mobile/tablet.ts). */}
           <div className={TABLET_WIZARD_PANEL}>
           {/* HEADER */}
