@@ -42,3 +42,16 @@ export function resumeQuote(s: Pick<ParkingSession, "startDate" | "freeFirstDay"
   const amount = s.waiver === "full" ? 0 : s.waiver ? Math.min(s.paidAmount, nominal) : nominal;
   return { days, amount };
 }
+
+// Сдача в последний день стоянки отличается от выезда в этот день.
+export function lastParkingDay(s: Pick<ParkingSession, "startDate" | "endDate" | "prepaid">, returned: string) {
+  const end = s.prepaid ? s.endDate : plus(s.startDate, PARKING_MAX_DAYS - 1);
+  return returned < s.startDate ? null : returned < end ? returned : end;
+}
+
+export function parkingConflict(sessions: Pick<ParkingSession, "days" | "endDate" | "status">[], date: string) {
+  const latest = sessions.reduce((last, s) =>
+    s.status === "ended" && s.days > 0 && s.endDate > last ? s.endDate : last, "");
+  if (latest > date) return "Возврат возможен с " + ru(latest) + ". Проверьте дату сдачи с учётом завершённого паркинга.";
+  return sessions.some(s => s.status === "active") ? "Завершите или отмените паркинг" : null;
+}

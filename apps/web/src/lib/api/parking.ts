@@ -128,10 +128,11 @@ export function useEndParking() {
   const invalidate = useInvalidateParking();
   return useMutation({
     // refund — излишек предоплаты при раннем возврате (упал на депозит клиента).
-    mutationFn: (args: { rentalId: number; sessionId: number; resumeDate: string }) =>
+    mutationFn: (args: { rentalId: number; sessionId: number } &
+        ({ resumeDate: string } | { lastParkingDate: string; returnDate: string })) =>
       api.post<{ session: ParkingSession; refund?: number }>(
         `/api/rentals/${args.rentalId}/parking/${args.sessionId}/end`,
-        { resumeDate: args.resumeDate },
+        "resumeDate" in args ? { resumeDate: args.resumeDate } : { lastParkingDate: args.lastParkingDate, returnDate: args.returnDate },
       ),
     onSuccess: invalidate,
   });
@@ -141,7 +142,7 @@ export function useDeleteParking() {
   const invalidate = useInvalidateParking();
   return useMutation({
     mutationFn: (args: { rentalId: number; sessionId: number }) =>
-      api.delete<{ ok: true }>(
+      api.delete<{ ok: true; refund: number }>(
         `/api/rentals/${args.rentalId}/parking/${args.sessionId}`,
       ),
     onSuccess: invalidate,

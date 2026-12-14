@@ -1,10 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { dayCount, distance, latestEnd, plus, rangeLabel, resumeQuote } from "./parkingDates";
+import { dayCount, distance, lastParkingDay, latestEnd, parkingConflict, plus, rangeLabel, resumeQuote } from "./parkingDates";
 import { parkingAmount } from "@/lib/api/parking";
 
 const session = { startDate: "2026-12-10", ratePerDay: 250, freeFirstDay: true, paidAmount: 1500, waiver: null };
 
 describe("Периоды паркинга в карточке аренды", () => {
+  it("при сдаче последний день входит в паузу, будущий период можно только отменить", () => {
+    const paid = { ...session, prepaid: true, endDate: "2026-12-16" };
+    expect(lastParkingDay(paid, "2026-12-09")).toBeNull();
+    expect(lastParkingDay(paid, "2026-12-19")).toBe(paid.endDate);
+    const last = lastParkingDay(paid, "2026-12-13")!;
+    expect(resumeQuote(paid, plus(last, 1))).toEqual({ days: 4, amount: 750 });
+    expect(lastParkingDay({ ...paid, prepaid: false, endDate: "2026-12-10" }, "2026-12-22")).toBe("2026-12-16");
+  });
+  it("различает активную паузу, ошибочную дату и отменённый период", () => {
+    const ended = { days: 3, status: "ended" as const, endDate: "2026-12-13" };
+    expect(parkingConflict([ended], "2026-12-12")).toContain("13.12.2026");
+    expect(parkingConflict([ended], "2026-12-13")).toBeNull();
+    expect(parkingConflict([{ ...ended, days: 0 }], "2026-12-11")).toBeNull();
+    expect(parkingConflict([{ ...ended, status: "active" }], "2026-12-15")).toContain("Завершите");
+  });
   it("выбирает до семи дней с переходом между годами", () => {
     expect(latestEnd("2026-12-30", [], "2027-01-12")).toBe("2027-01-05");
     expect(rangeLabel("2026-12-30", "2027-01-05")).toBe("30.12.2026 – 05.01.2027");
