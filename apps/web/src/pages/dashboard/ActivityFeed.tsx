@@ -301,6 +301,7 @@ const JOURNAL_CATEGORIES: { key: string; label: string }[] = [
   { key: "created", label: "Создание" },
   { key: "payment", label: "Платежи" },
   { key: "extend", label: "Продления" },
+  { key: "parking", label: "Паркинг" },
   { key: "swap", label: "Замена скутера" },
   { key: "equipment", label: "Экипировка" },
   { key: "damage", label: "Ущерб и долги" },

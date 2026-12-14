@@ -552,7 +552,7 @@ async function applyToRentDebt(
         });
         await logActivity(req, { entity: "rental", entityId: rid, action: "parking_paid",
           summary: `Паркинг по делу ${d.caseNumber} · ${method === "cash" ? "наличными" : "переводом"} · ${periods.join(", ")} · подтверждено директором`,
-          meta: { parking: { amount: parkTaken }, parkingTitle: "Оплата паркинга в «Должниках»",
+          meta: { directorApproved: true, parking: { amount: parkTaken }, parkingTitle: "Оплата паркинга в «Должниках»",
             parkingFacts: periods.map(value => ({ label: d.caseNumber, value })), confirmed: "Подтверждено директором" },
         }, tx);
         parts.push(`паркинг ${parkTaken.toLocaleString("ru-RU")} ₽`);

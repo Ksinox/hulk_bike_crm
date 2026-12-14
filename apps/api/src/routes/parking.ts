@@ -105,7 +105,7 @@ async function record(tx: Tx, req: FastifyRequest | null, r: Rental, s: Session,
   await logActivity(req, {
     entity: "rental", entityId: r.id, action,
     summary: [title, ...facts.map(f => f.label + " " + f.value), confirmed].join(" · "),
-    meta: { sessionId: s.id, clientId: r.clientId, parking: state(s), before: prev && state(prev),
+    meta: { directorApproved: !!req, sessionId: s.id, clientId: r.clientId, parking: state(s), before: prev && state(prev),
       delta, refund, endBefore: day(r.endPlannedAt), endAfter: day(plan(r, delta)),
       parkingTitle: title, parkingFacts: facts, confirmed, ...meta },
   }, tx);
@@ -162,7 +162,7 @@ async function collect(tx: Tx, req: FastifyRequest, r: Rental, sessions: Session
   const title = `Оплата паркинга · ${rub(p.amount)} ${splitMethodText(p.amount, p.method, p.cashAmount)}`;
   await logActivity(req, { entity: "rental", entityId: r.id, action: "parking_paid",
     summary: `${title} · аренда #${r.id} · ${parts.map(f => f.label + " " + f.value).join(" · ")} · подтверждено директором`,
-    meta: { parking: { amount: p.amount }, parkingTitle: title, parkingFacts: parts, method: p.method, allocations, confirmed: "Подтверждено директором" },
+    meta: { directorApproved: true, parking: { amount: p.amount }, parkingTitle: title, parkingFacts: parts, method: p.method, allocations, confirmed: "Подтверждено директором" },
   }, tx);
 }
 

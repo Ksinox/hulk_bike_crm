@@ -35,6 +35,9 @@ function categoryCondition(cat: string): SQL | undefined {
       return and(eq(E, "rental"), eq(A, "created"));
     case "payment":
       return or(ilike(A, "%payment%"), ilike(A, "%paid%"), eq(A, "debt_payment"));
+    case "parking":
+      return or(ilike(A, "parking%"), sql`${activityLog.meta}->>'kind' LIKE 'parking%'`,
+        sql`${activityLog.meta}->>'type' = 'parking'`);
     case "extend":
       return ilike(A, "%extend%");
     case "swap":
@@ -47,7 +50,7 @@ function categoryCondition(cat: string): SQL | undefined {
         ilike(A, "%damage%"),
         ilike(A, "%debt%"),
         ilike(A, "%overdue%"),
-        ilike(A, "%forgiv%"),
+        and(ilike(A, "%forgiv%"), sql`${A} <> 'parking_forgiven'`),
       );
     case "complete":
       return or(ilike(A, "%complet%"), ilike(A, "%status%"));
@@ -112,6 +115,7 @@ export async function activityRoutes(app: FastifyInstance) {
         .enum([
           "created",
           "payment",
+          "parking",
           "extend",
           "swap",
           "equipment",

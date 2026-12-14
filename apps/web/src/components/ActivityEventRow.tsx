@@ -311,6 +311,15 @@ function buildActivitySummary(
 
   // ── Паркинг ──
   if (action.includes("parking")) {
+    const details = readRecord(item.meta);
+    if (typeof details?.parkingTitle === "string" && Array.isArray(details.parkingFacts)) {
+      const extras = details.parkingFacts.flatMap(f => {
+        const fact = readRecord(f);
+        return fact?.label && fact.value ? [String(fact.label) + " " + String(fact.value)] : [];
+      });
+      if (typeof details.confirmed === "string") extras.push(details.confirmed);
+      return { title: details.parkingTitle, change: null, extras };
+    }
     const p = readRecord(readRecord(item.meta)?.parking);
     const short = (s: unknown) => {
       const m = String(s ?? "").match(/^(\d{4})-(\d{2})-(\d{2})$/);

@@ -1741,7 +1741,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
               const title = `При сдаче принято за паркинг ${parkingMoney(due)} · наличные ${cash} ₽, перевод ${due - cash} ₽`;
               await logActivity(req, { entity: "rental", entityId: id, action: "parking_paid",
                 summary: `${title} · аренда #${id} · ${paid.map(f => f.label).join(", ")} · подтверждено директором`,
-                meta: { parking: { amount: due }, parkingTitle: title, parkingFacts: paid, confirmed: "Подтверждено директором" },
+                meta: { directorApproved: true, parking: { amount: due }, parkingTitle: title, parkingFacts: paid, confirmed: "Подтверждено директором" },
               }, tx);
             }
           }
@@ -3103,7 +3103,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           entityId: id,
           action: "payment_rolled_back",
           summary: `Откат оплаты паркинга ${summary} — снято ${out.amount.toLocaleString("ru-RU")} ₽, долг по паркингу снова открыт`,
-          meta: { paymentId, kind: "parking" },
+          meta: { paymentId, kind: "parking", directorApproved: true },
           diff: {
             payment: {
               label: "Снято",
