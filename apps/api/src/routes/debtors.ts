@@ -414,12 +414,30 @@ async function applyToDamageReport(
  * ручной долг → неоплаченная аренда → паркинг. Деньги попадают в выручку
  * платежами аренды. Возвращает, сколько разложено по аренде.
  */
+// В «Должниках» те же платежи погашают сначала ручной долг и прокат.
+// До первой записи согласуем платёж, если у дела есть долг за паркинг.
+async function confirmDebtParking(app: FastifyInstance, req: FastifyRequest, reply: import("fastify").FastifyReply,
+  d: typeof debtors.$inferSelect, amount: number) {
+  if (d.type !== "rental_overdue" || !d.relatedRentalId || d.damageReportId || d.buyoutDealId || amount <= 0) return "skip";
+  const ss = await db.select().from(parkingSessions).where(eq(parkingSessions.rentalId, d.relatedRentalId));
+  const open = ss.filter(s => s.amount > s.paidAmount);
+  if (!open.length) return "skip";
+  const ok = await requireDirectorApproval(app, req, reply, "parking_paid", () => ({
+    summary: "Принять платёж по делу с паркингом " + d.caseNumber,
+    facts: [{ label: "Аренда", value: "#" + d.relatedRentalId }, { label: "Всего вносит", value: amount + " ₽" },
+      ...open.map(s => ({ label: s.startDate + " – " + s.endDate, value: (s.amount - s.paidAmount) + " ₽ за паркинг" })),
+      { label: "Порядок", value: "Сначала ручной долг и аренда, затем паркинг" }],
+  }));
+  return ok ? "approved" : "denied";
+}
+
 async function applyToRentDebt(
   req: FastifyRequest,
   d: typeof debtors.$inferSelect,
   amount: number,
   method: "transfer" | "cash",
   paidAt: Date,
+  parkingApproved: boolean,
 ): Promise<number> {
   if (
     d.type !== "rental_overdue" ||
@@ -429,118 +447,130 @@ async function applyToRentDebt(
   )
     return 0;
   const rid = d.relatedRentalId;
-  const userId = req.user?.userId ?? null;
-  const note = `Принято в «Должниках» · ${d.caseNumber}`;
-  let left = amount;
-  const parts: string[] = [];
+  return db.transaction(async tx => {
+    await tx.select({ id: rentals.id }).from(rentals).where(eq(rentals.id, rid)).for("update");
+    const userId = req.user?.userId ?? null;
+    const note = `Принято в «Должниках» · ${d.caseNumber}`;
+    let left = amount;
+    const parts: string[] = [];
 
-  // 1. Ручной долг
-  const ents = await db.select().from(debtEntries).where(eq(debtEntries.rentalId, rid));
-  const manualBal = Math.max(
-    0,
-    ents.filter((e) => e.kind === "manual_charge").reduce((s, e) => s + e.amount, 0) -
-      ents.filter((e) => e.kind === "manual_forgive").reduce((s, e) => s + e.amount, 0),
-  );
-  const m = Math.min(left, manualBal);
-  if (m > 0) {
-    const [entry] = await db
-      .insert(debtEntries)
-      .values({ rentalId: rid, kind: "manual_forgive", amount: m, comment: note, createdByUserId: userId })
-      .returning();
-    await db.insert(payments).values({
-      rentalId: rid,
-      type: "rent",
-      amount: m,
-      method,
-      paid: true,
-      paidAt,
-      receivedByUserId: userId,
-      note: `Оплата ручного долга · ${note}`,
-      rollbackSnapshot: { kind: "payment", payKind: "manual", debtEntryId: entry?.id } as unknown as object,
-    });
-    left -= m;
-    parts.push(`ручной долг ${m.toLocaleString("ru-RU")} ₽`);
-  }
-
-  // 2. Неоплаченная аренда (строки по порядку; частично — делим строку)
-  const unpaid = await db
-    .select()
-    .from(payments)
-    .where(and(eq(payments.rentalId, rid), eq(payments.type, "rent"), eq(payments.paid, false)))
-    .orderBy(asc(payments.id));
-  let rentTaken = 0;
-  for (const row of unpaid) {
-    if (left <= 0) break;
-    if (left >= row.amount) {
-      await db
-        .update(payments)
-        .set({ paid: true, paidAt, method, receivedByUserId: userId, note: row.note ? `${row.note} · ${note}` : note })
-        .where(eq(payments.id, row.id));
-      left -= row.amount;
-      rentTaken += row.amount;
-    } else {
-      await db.update(payments).set({ amount: row.amount - left }).where(eq(payments.id, row.id));
-      await db.insert(payments).values({
+    // 1. Ручной долг
+    const ents = await tx.select().from(debtEntries).where(eq(debtEntries.rentalId, rid));
+    const manualBal = Math.max(
+      0,
+      ents.filter((e) => e.kind === "manual_charge").reduce((s, e) => s + e.amount, 0) -
+        ents.filter((e) => e.kind === "manual_forgive").reduce((s, e) => s + e.amount, 0),
+    );
+    const m = Math.min(left, manualBal);
+    if (m > 0) {
+      const [entry] = await tx
+        .insert(debtEntries)
+        .values({ rentalId: rid, kind: "manual_forgive", amount: m, comment: note, createdByUserId: userId })
+        .returning();
+      await tx.insert(payments).values({
         rentalId: rid,
         type: "rent",
-        amount: left,
+        amount: m,
         method,
         paid: true,
         paidAt,
-        scheduledOn: row.scheduledOn,
         receivedByUserId: userId,
-        note: `Часть неоплаченной аренды · ${note}`,
+        note: `Оплата ручного долга · ${note}`,
+        rollbackSnapshot: { kind: "payment", payKind: "manual", debtEntryId: entry?.id } as unknown as object,
       });
-      rentTaken += left;
-      left = 0;
+      left -= m;
+      parts.push(`ручной долг ${m.toLocaleString("ru-RU")} ₽`);
     }
-  }
-  if (rentTaken > 0) parts.push(`аренда ${rentTaken.toLocaleString("ru-RU")} ₽`);
 
-  // 3. Паркинг
-  const sessions = await db
-    .select()
-    .from(parkingSessions)
-    .where(eq(parkingSessions.rentalId, rid))
-    .orderBy(asc(parkingSessions.id));
-  let parkTaken = 0;
-  for (const ss of sessions) {
-    if (left <= 0) break;
-    const due = Math.max(0, ss.amount - ss.paidAmount);
-    const t = Math.min(left, due);
-    if (t <= 0) continue;
-    await db
-      .update(parkingSessions)
-      .set({ paidAmount: ss.paidAmount + t })
-      .where(eq(parkingSessions.id, ss.id));
-    left -= t;
-    parkTaken += t;
-  }
-  if (parkTaken > 0) {
-    await db.insert(payments).values({
-      rentalId: rid,
-      type: "parking",
-      amount: parkTaken,
-      method,
-      paid: true,
-      paidAt,
-      receivedByUserId: userId,
-      note: `Оплата паркинга · ${note}`,
-    });
-    parts.push(`паркинг ${parkTaken.toLocaleString("ru-RU")} ₽`);
-  }
+    // 2. Неоплаченная аренда (строки по порядку; частично — делим строку)
+    const unpaid = await tx
+      .select()
+      .from(payments)
+      .where(and(eq(payments.rentalId, rid), eq(payments.type, "rent"), eq(payments.paid, false)))
+      .orderBy(asc(payments.id));
+    let rentTaken = 0;
+    for (const row of unpaid) {
+      if (left <= 0) break;
+      if (left >= row.amount) {
+        await tx
+          .update(payments)
+          .set({ paid: true, paidAt, method, receivedByUserId: userId, note: row.note ? `${row.note} · ${note}` : note })
+          .where(eq(payments.id, row.id));
+        left -= row.amount;
+        rentTaken += row.amount;
+      } else {
+        await tx.update(payments).set({ amount: row.amount - left }).where(eq(payments.id, row.id));
+        await tx.insert(payments).values({
+          rentalId: rid,
+          type: "rent",
+          amount: left,
+          method,
+          paid: true,
+          paidAt,
+          scheduledOn: row.scheduledOn,
+          receivedByUserId: userId,
+          note: `Часть неоплаченной аренды · ${note}`,
+        });
+        rentTaken += left;
+        left = 0;
+      }
+    }
+    if (rentTaken > 0) parts.push(`аренда ${rentTaken.toLocaleString("ru-RU")} ₽`);
 
-  const applied = amount - left;
-  if (applied > 0)
-    await logActivity(req, {
-      entity: "rental",
-      entityId: rid,
-      action: "debt_payment",
-      summary: `Оплата долга за аренду ${applied.toLocaleString("ru-RU")} ₽ — принята в «Должниках» (${d.caseNumber}): ${parts.join(", ")}`,
-      meta: { debtorId: d.id, amount: applied, method },
-      diff: { payment: { label: "Принято", from: 0, to: applied, kind: "money" } },
-    });
-  return applied;
+    // 3. Паркинг
+    if (parkingApproved && left > 0) {
+      const sessions = await tx
+        .select()
+        .from(parkingSessions)
+        .where(eq(parkingSessions.rentalId, rid))
+        .orderBy(asc(parkingSessions.id));
+      const periods: string[] = [];
+      let parkTaken = 0;
+      for (const ss of sessions) {
+        if (left <= 0) break;
+        const due = Math.max(0, ss.amount - ss.paidAmount);
+        const t = Math.min(left, due);
+        if (t <= 0) continue;
+        await tx
+          .update(parkingSessions)
+          .set({ paidAmount: ss.paidAmount + t })
+          .where(eq(parkingSessions.id, ss.id));
+        left -= t;
+        parkTaken += t;
+        periods.push(`${ss.startDate}–${ss.endDate} · принято ${t} ₽ · долг ${due} → ${due - t} ₽`);
+      }
+      if (parkTaken > 0) {
+        await tx.insert(payments).values({
+          rentalId: rid,
+          type: "parking",
+          amount: parkTaken,
+          method,
+          paid: true,
+          paidAt,
+          receivedByUserId: userId,
+          note: `Оплата паркинга · ${note}`,
+        });
+        await logActivity(req, { entity: "rental", entityId: rid, action: "parking_paid",
+          summary: `Паркинг по делу ${d.caseNumber} · ${method === "cash" ? "наличными" : "переводом"} · ${periods.join(", ")} · подтверждено директором`,
+          meta: { parking: { amount: parkTaken }, parkingTitle: "Оплата паркинга в «Должниках»",
+            parkingFacts: periods.map(value => ({ label: d.caseNumber, value })), confirmed: "Подтверждено директором" },
+        }, tx);
+        parts.push(`паркинг ${parkTaken.toLocaleString("ru-RU")} ₽`);
+      }
+
+    }
+    const applied = amount - left;
+    if (applied > 0)
+      await logActivity(req, {
+        entity: "rental",
+        entityId: rid,
+        action: "debt_payment",
+        summary: `Оплата долга за аренду ${applied.toLocaleString("ru-RU")} ₽ — принята в «Должниках» (${d.caseNumber}): ${parts.join(", ")}`,
+        meta: { debtorId: d.id, amount: applied, method },
+        diff: { payment: { label: "Принято", from: 0, to: applied, kind: "money" } },
+      }, tx);
+    return applied;
+  });
 }
 
 /**
@@ -623,6 +653,7 @@ async function applyToManual(
  */
 async function applyMoney(
   req: FastifyRequest,
+  parkingApproved: boolean,
   d: typeof debtors.$inferSelect,
   amount: number,
   method: "transfer" | "cash" | "mixed",
@@ -643,7 +674,7 @@ async function applyMoney(
   ] as const) {
     if (part <= 0) continue;
     penaltyPart += (await applyToDamageReport(req, d, part, m, paidAt)).penaltyPart;
-    await applyToRentDebt(req, d, part, m, paidAt);
+    await applyToRentDebt(req, d, part, m, paidAt, parkingApproved);
     await applyToManual(req, d, part, m, paidAt);
   }
   return { ok: true, penaltyPart, cash, transfer };
@@ -1146,9 +1177,12 @@ export async function debtorsRoutes(app: FastifyInstance) {
       const f = await caseFinance(d);
       const ru = (v: string) => v.split("-").reverse().join(".");
 
+      const permission = await confirmDebtParking(app, req, reply, d,
+        answer === "yes" ? f.remaining : answer === "partial" ? parsed.data.amount ?? 0 : 0);
+      if (permission === "denied") return;
       const takePayment = async (amount: number, note: string) => {
         const now = new Date();
-        const mo = await applyMoney(req, d, amount, method, now, parsed.data.cashAmount);
+        const mo = await applyMoney(req, permission === "approved", d, amount, method, now, parsed.data.cashAmount);
         const penaltyPart = mo.penaltyPart;
         const maxN = await db
           .select({ max: sql<number>`COALESCE(MAX(${debtorPayments.n}), 0)` })
@@ -1505,8 +1539,11 @@ export async function debtorsRoutes(app: FastifyInstance) {
           message: `Больше остатка по делу: осталось ${f.remaining.toLocaleString("ru-RU")} ₽`,
         });
     }
+    const permission = await confirmDebtParking(app, req, reply, d, parsed.data.amount);
+    if (permission === "denied") return;
     const bo = await applyMoney(
       req,
+      permission === "approved",
       d,
       parsed.data.amount,
       parsed.data.method,

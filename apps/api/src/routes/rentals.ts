@@ -1,3 +1,4 @@
+import { ru as parkingDate, rub as parkingMoney } from "../services/parkingTerms.js";
 import { earlyReturnQuote, moscowDay } from "../services/earlyReturn.js";
 import type { FastifyInstance } from "fastify";
 import { and, desc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
@@ -1390,6 +1391,12 @@ export async function rentalsRoutes(app: FastifyInstance) {
       if (credited.length) return reply.code(409).send({
         error: "return_credit", message: "Сначала отмените завершение с зачислением на депозит.",
       });
+      const [parked] = await db.select({ id: parkingSessions.id }).from(parkingSessions)
+        .where(inArray(parkingSessions.rentalId, allIds)).limit(1);
+      if (parked && !await requireDirectorApproval(app, req, reply, "parking_rollback", () => ({
+        summary: "Сбросить цепочку аренды с паркингом",
+        facts: [{ label: "Аренды", value: allIds.map(i => "#" + i).join(", ") }],
+      }))) return;
       const descendantIds = allIds.filter((x) => x !== rootId);
 
       // Чистим всё что висит на потомках (и на корне — activity_log).
@@ -1549,6 +1556,13 @@ export async function rentalsRoutes(app: FastifyInstance) {
           .where(eq(rentals.parentRentalId, id))
       ).map((c) => c.id);
       const allIds = [id, ...childIds];
+      const [parked] = await db.select({ id: parkingSessions.id }).from(parkingSessions)
+        .where(inArray(parkingSessions.rentalId, allIds)).limit(1);
+      if (parked && !await requireDirectorApproval(app, req, reply, "parking_rollback", () => ({
+        summary: "Удалить аренду вместе с историей паркинга",
+        facts: [{ label: "Аренды", value: allIds.map(i => "#" + i).join(", ") }],
+      }))) return;
+
 
       // 23.10: открытые дела «Должников» по этой аренде закрываем с пометкой —
       // после удаления аренды они остались бы сиротами с суммой без источника.
@@ -1625,42 +1639,37 @@ export async function rentalsRoutes(app: FastifyInstance) {
     },
   );
 
-  app.post<{ Params: { id: string } }>(
-    "/:id/complete",
-    async (req, reply) => {
+  // Объединяем парковочный платёж и смену статуса в одно подтверждение.
+  // Приёмка сначала запрашивает билет без каких-либо записей в БД.
+  const complete = async (req: import("fastify").FastifyRequest<{ Params: { id: string } }>,
+                          reply: import("fastify").FastifyReply) => {
       const id = Number(req.params.id);
       if (!Number.isFinite(id)) return reply.code(400).send({ error: "bad id" });
       const parsed = CompleteBody.safeParse(req.body);
-      if (!parsed.success)
-        return reply.code(400).send({ error: "validation", issues: parsed.error.issues });
+      if (!parsed.success) return reply.code(400).send({ error: "validation", issues: parsed.error.issues });
       const d = parsed.data;
       if ((d.earlyCredit || d.parkingPayment?.amount) && !assertFinancialRole(req, reply)) return;
       const withDamage = (d.damageAmount ?? 0) > 0 || !d.conditionOk;
-
-      // 22.10 (обходы ключа): при закрытии аренды скутер уходил в любую
-      // категорию (ремонт, продажа, разборка) без ключа. Обычный возврат в
-      // парк — как раньше, без ключа.
-      {
-        const [cur] = await db
-          .select({ scooterId: rentals.scooterId })
-          .from(rentals)
-          .where(eq(rentals.id, id));
-        if (cur?.scooterId) {
-          const [sc] = await db
-            .select({ baseStatus: scooters.baseStatus })
-            .from(scooters)
-            .where(eq(scooters.id, cur.scooterId));
-          const next = d.scooterNextStatus ?? "rental_pool";
-          if (
-            sc &&
-            sc.baseStatus !== next &&
-            !(await requireDirectorApproval(app, req, reply, "scooter_status_change", () =>
-              briefRentalScooterStatus(id, cur.scooterId!, next, "Закрытие аренды"),
-            ))
-          )
-            return;
-        }
-      }
+      const [cur] = await db.select({ scooterId: rentals.scooterId }).from(rentals).where(eq(rentals.id, id));
+      const [sc] = cur?.scooterId ? await db.select({ baseStatus: scooters.baseStatus })
+        .from(scooters).where(eq(scooters.id, cur.scooterId)) : [];
+      const next = d.scooterNextStatus ?? "rental_pool";
+      const move = sc && sc.baseStatus !== next && cur?.scooterId;
+      if (d.parkingPayment?.amount) {
+        const { amount, cash } = d.parkingPayment;
+        if (!await requireDirectorApproval(app, req, reply, "parking_paid", async () => ({
+          summary: `Закрыть аренду #${id} и принять за паркинг ${parkingMoney(amount)}`,
+          facts: [
+            { label: "Дата сдачи", value: parkingDate(d.dateActual) },
+            { label: "Наличные", value: parkingMoney(cash) },
+            { label: "Перевод", value: parkingMoney(amount - cash) },
+            { label: "За неиспользованные дни на депозит", value: parkingMoney(d.earlyCredit ?? 0) },
+            ...(move ? (await briefRentalScooterStatus(id, move, next, "Закрытие аренды")).facts : []),
+          ],
+        }))) return;
+      } else if (move && !await requireDirectorApproval(app, req, reply, "scooter_status_change", () =>
+        briefRentalScooterStatus(id, move, next, "Закрытие аренды"))) return;
+      if (req.routeOptions.url?.endsWith("/approval")) return reply.code(204).send();
 
       // v0.4.36: блокируем complete если по аренде висят неоплаченные
       // swap_fee/fine платежи. Раньше аренда уезжала в архив с долгом
@@ -1709,7 +1718,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
             const sessions = await tx.select().from(parkingSessions)
               .where(eq(parkingSessions.rentalId, id)).for("update");
             const due = sessions.reduce((sum, p) => sum + Math.max(0, p.amount - p.paidAmount), 0);
-            if (sessions.some(p => p.status === "active" || p.endDate > d.dateActual) ||
+            if (sessions.some(p => p.status === "active" || (p.days > 0 && p.endDate > d.dateActual)) ||
                 due !== d.parkingPayment.amount || d.parkingPayment.cash > due) return null;
             if (due) {
               for (const p of sessions) {
@@ -1725,6 +1734,15 @@ export async function rentalsRoutes(app: FastifyInstance) {
                 allocations: sessions.filter(p => p.amount > p.paidAmount)
                   .map(p => ({ sessionId: p.id, amount: p.amount - p.paidAmount })),
               });
+              const paid = sessions.filter(p => p.amount > p.paidAmount).map(p => ({
+                label: parkingDate(p.startDate) + "–" + parkingDate(p.endDate),
+                value: parkingMoney(p.amount - p.paidAmount) + " · долг погашен",
+              }));
+              const title = `При сдаче принято за паркинг ${parkingMoney(due)} · наличные ${cash} ₽, перевод ${due - cash} ₽`;
+              await logActivity(req, { entity: "rental", entityId: id, action: "parking_paid",
+                summary: `${title} · аренда #${id} · ${paid.map(f => f.label).join(", ")} · подтверждено директором`,
+                meta: { parking: { amount: due }, parkingTitle: title, parkingFacts: paid, confirmed: "Подтверждено директором" },
+              }, tx);
             }
           }
           if (earlyCredit > 0) {
@@ -2029,8 +2047,9 @@ export async function rentalsRoutes(app: FastifyInstance) {
         req.log.warn({ err: e }, "debtor sync after complete failed"),
       );
       return result.rental;
-    },
-  );
+  };
+  app.post<{ Params: { id: string } }>("/:id/complete/approval", complete);
+  app.post<{ Params: { id: string } }>("/:id/complete", complete);
 
   /**
    * POST /api/rentals/:id/revert-completion
@@ -2488,6 +2507,9 @@ export async function rentalsRoutes(app: FastifyInstance) {
     "parking_set",
     "parking_ended",
     "parking_deleted",
+    "parking_forgiven",
+    "parking_auto_ended",
+    "parking_accrued",
     "parking_paid",
     "status_changed",
   ]);
@@ -2621,14 +2643,14 @@ export async function rentalsRoutes(app: FastifyInstance) {
       // (первые 10 минут) отменяют как раньше, позже — с ключом директора.
       {
         const [p0] = await db
-          .select({ createdAt: payments.createdAt, rentalId: payments.rentalId })
+          .select({ createdAt: payments.createdAt, rentalId: payments.rentalId, type: payments.type })
           .from(payments)
           .where(eq(payments.id, paymentId));
         if (
           p0 &&
           p0.rentalId === id &&
-          Date.now() - p0.createdAt.getTime() > UNDO_FREE_MS &&
-          !(await requireDirectorApproval(app, req, reply, "rollback_late", () =>
+          (p0.type === "parking" || Date.now() - p0.createdAt.getTime() > UNDO_FREE_MS) &&
+          !(await requireDirectorApproval(app, req, reply, p0.type === "parking" ? "parking_rollback" : "rollback_late", () =>
             briefPayment(paymentId, { rollback: true }),
           ))
         )
@@ -2645,6 +2667,8 @@ export async function rentalsRoutes(app: FastifyInstance) {
       const todayMsk = mskDate(new Date());
 
       const out = await db.transaction(async (tx) => {
+        // Такой же порядок блокировок, как у постановки и оплаты паркинга.
+        await tx.select({ id: rentals.id }).from(rentals).where(eq(rentals.id, id)).for("update");
         const [pay] = await tx
           .select()
           .from(payments)
@@ -5753,13 +5777,13 @@ export async function rentalsRoutes(app: FastifyInstance) {
       // 10 минут — как раньше, позже — с ключом.
       {
         const [a0] = await db
-          .select({ createdAt: activityLog.createdAt })
+          .select({ createdAt: activityLog.createdAt, action: activityLog.action })
           .from(activityLog)
           .where(eq(activityLog.id, activityId));
         if (
           a0 &&
-          Date.now() - a0.createdAt.getTime() > UNDO_FREE_MS &&
-          !(await requireDirectorApproval(app, req, reply, "rollback_late", () =>
+          (a0.action.startsWith("parking_") || Date.now() - a0.createdAt.getTime() > UNDO_FREE_MS) &&
+          !(await requireDirectorApproval(app, req, reply, a0.action.startsWith("parking_") ? "parking_rollback" : "rollback_late", () =>
             briefRollbackAction(activityId),
           ))
         )
@@ -5777,6 +5801,8 @@ export async function rentalsRoutes(app: FastifyInstance) {
       ]);
 
       const out = await db.transaction(async (tx) => {
+        // Такой же порядок блокировок, как у постановки и оплаты паркинга.
+        await tx.select({ id: rentals.id }).from(rentals).where(eq(rentals.id, id)).for("update");
         const [act] = await tx
           .select()
           .from(activityLog)
@@ -5963,17 +5989,9 @@ export async function rentalsRoutes(app: FastifyInstance) {
               })
               .where(eq(rentals.id, id));
           }
-          // Стикер «Паркинг с …» создавался вместе с постановкой — убираем.
-          await tx
-            .delete(noteStickers)
-            .where(
-              and(
-                eq(noteStickers.entity, "rental"),
-                eq(noteStickers.entityId, id),
-                eq(noteStickers.kind, "parking"),
-                sql`${noteStickers.createdAt} >= now() - interval '1 day'`,
-              ),
-            );
+          if (sess.stickerId) await tx.delete(noteStickers).where(and(
+            eq(noteStickers.id, sess.stickerId), eq(noteStickers.entityId, id), eq(noteStickers.kind, "parking"),
+          ));
           return {
             ok: true as const,
             action: act.action,
@@ -6005,6 +6023,16 @@ export async function rentalsRoutes(app: FastifyInstance) {
             );
           if (!sess || sess.status !== "ended")
             return { ok: false as const, error: "already_undone" as const };
+          const refundBack = meta.refund ?? 0;
+          if (refundBack > 0) {
+            if (!meta.clientId || meta.clientId !== rentalNow.clientId)
+              return { ok: false as const, error: "state_changed" as const };
+            const [ok] = await tx.update(clients)
+              .set({ depositBalance: sql`${clients.depositBalance} - ${refundBack}` })
+              .where(and(eq(clients.id, meta.clientId), sql`${clients.depositBalance} >= ${refundBack}`))
+              .returning({ id: clients.id });
+            if (!ok) return { ok: false as const, error: "deposit_spent" as const };
+          }
           await tx
             .update(parkingSessions)
             .set({
@@ -6028,17 +6056,6 @@ export async function rentalsRoutes(app: FastifyInstance) {
                 updatedAt: sql`now()`,
               })
               .where(eq(rentals.id, id));
-          }
-          // v3.3: ранний возврат вернул излишек на депозит — снимаем обратно.
-          const refundBack =
-            typeof meta.refund === "number" ? meta.refund : 0;
-          const refundClientId =
-            typeof meta.clientId === "number" ? meta.clientId : null;
-          if (refundBack > 0 && refundClientId) {
-            await tx.execute(sql`
-              UPDATE clients SET deposit_balance = deposit_balance - ${refundBack}
-               WHERE id = ${refundClientId}
-            `);
           }
           return {
             ok: true as const,
@@ -6120,6 +6137,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           archived: [409, "Аренда в архиве — откат недоступен."],
           state_changed: [409, "Состояние аренды уже изменилось — откат невозможен."],
           fee_paid: [409, "Доплата за замену уже принята — сначала откатите её приём."],
+          deposit_spent: [409, "Не хватает средств на депозите для отмены досрочного снятия."],
           parking_paid: [409, "По паркингу уже принята оплата — сначала откатите её."],
         };
         const [code, message] = map[out.error] ?? [400, "Не удалось откатить."];

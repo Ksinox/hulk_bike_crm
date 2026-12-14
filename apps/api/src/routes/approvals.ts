@@ -178,7 +178,8 @@ async function userName(id: number | null): Promise<string> {
 function requestPrint(req: FastifyRequest): { m: string; u: string; bh: string } {
   return {
     m: req.method,
-    u: req.url,
+    // Предварительное согласование приёмки связано с тем же точным телом /complete.
+    u: req.url.replace(/(\/rentals\/\d+\/complete)\/approval$/, "$1"),
     bh: crypto.createHash("sha256").update(JSON.stringify(req.body ?? null)).digest("hex"),
   };
 }

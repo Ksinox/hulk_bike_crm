@@ -22,6 +22,7 @@ const PAYMENT_TYPE_RU: Record<string, string> = {
   fine: "штраф",
   damage: "ущерб",
   refund: "возврат",
+  parking: "паркинг",
   swap_fee: "доплата за замену",
 };
 
@@ -166,12 +167,14 @@ export async function paymentsRoutes(app: FastifyInstance) {
       before?.paid && parsed.data.amount !== undefined && parsed.data.amount !== before.amount;
     const unpaid = before?.paid && parsed.data.paid === false;
     if (
-      (amountChanged || unpaid) &&
-      !(await requireDirectorApproval(app, req, reply, "payment_edit", () =>
+      (before?.type === "parking" || amountChanged || unpaid) &&
+      !(await requireDirectorApproval(app, req, reply, before?.type === "parking" ? "parking_edit" : "payment_edit", () =>
         briefPayment(id, { amount: parsed.data.amount, unpaid: !!unpaid }),
       ))
     )
       return;
+    if (before?.type === "parking" && (amountChanged || unpaid || (parsed.data.paid && !before.paid)))
+      return reply.code(409).send({ error: "parking_use_rollback", message: "Для изменения суммы отмените оплату паркинга и примите её заново." });
     const [row] = await db
       .update(payments)
       .set(patch)
