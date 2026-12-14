@@ -437,7 +437,7 @@ export function DragExtendCalendar({
    * меняется — только высота ячейки и размер шрифта.
    * cellSize оставлен для совместимости, но не используется. */
   void cellSize;
-  const cellBoxClass = "w-full h-9";
+  const cellBoxClass = parkingMode ? "w-full h-11" : "w-full h-9";
   const fontSizeCls = "text-[13px]";
 
   /* ---- классы ячейки (наши цвет-зоны) ----
@@ -508,6 +508,7 @@ export function DragExtendCalendar({
       fontSizeCls,
       // focus + outside / disabled
       "data-[focus-visible]:z-10 data-[focus-visible]:outline data-[focus-visible]:outline-2 data-[focus-visible]:outline-blue-200",
+      parkingMode ? "data-[focus-visible]:outline-blue-600" : "",
       "data-[outside-month]:text-muted-2 data-[outside-month]:opacity-40",
       "data-[disabled]:opacity-30 data-[unavailable]:opacity-30",
       // Cursor — кликабельный когда не disabled.
@@ -516,7 +517,7 @@ export function DragExtendCalendar({
       outsideParking ? "pointer-events-none opacity-30" : "",
       // F3: дни существующих сессий паркинга — некликабельны (но видны как
       // жёлтая зона). Курсор-запрет вместо обычного.
-      occupiedParking ? "pointer-events-none cursor-not-allowed" : "",
+      occupiedParking ? "pointer-events-none opacity-50 cursor-not-allowed" : "",
     ];
 
     // Hover — только для ячеек вне зоны.
@@ -586,8 +587,10 @@ export function DragExtendCalendar({
           : mutedRental
             ? isRentalZone(z)
             : z != null;
-      const isLeftEdge = !sameGroup(prevZ);
-      const isRightEdge = !sameGroup(nextZ);
+      // У соседних периодов паркинга остаются отдельные границы.
+      const t = keyToTime(k);
+      const isLeftEdge = !sameGroup(prevZ) || (zone === "parking" && parkingIntervals.some(iv => iv.s === t));
+      const isRightEdge = !sameGroup(nextZ) || (zone === "parking" && parkingIntervals.some(iv => iv.e === t));
       const isEdge = isLeftEdge || isRightEdge;
 
       const colorCls =
@@ -597,8 +600,8 @@ export function DragExtendCalendar({
             : "bg-yellow-200 text-yellow-900"
           : mutedRental
             ? zone === "red"
-              ? "bg-red-100/60 text-red-400"
-              : "bg-blue-100/50 text-blue-400"
+              ? "bg-red-50 text-red-800"
+              : "bg-blue-50 text-blue-800"
             : isEdge
               ? "bg-ink text-white"
               : zone === "blue"
@@ -655,6 +658,22 @@ export function DragExtendCalendar({
 
   return (
     <div
+      onKeyDownCapture={e => {
+        if (disabled || !parkingMode || (e.key !== "Enter" && e.key !== " ")) return;
+        const el = (e.target as HTMLElement).closest<HTMLElement>("[data-date]");
+        if (!el) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) el.click();
+      }}
+      onFocusCapture={e => {
+        if (!parkingMode || disabled) return;
+        const iso = (e.target as HTMLElement).closest<HTMLElement>("[data-date]")?.dataset.date;
+        const key = iso && isoToKey(iso);
+        const t = key && keyToTime(key);
+        if (t && !isOutsideParkingWindow(t) && !isOccupiedParkingDay(t)) onParkingHover?.(iso ?? null);
+        else onParkingHover?.(null);
+      }}
       onClick={onClickGrid}
       onMouseOver={onHoverGrid}
       onMouseLeave={() => {

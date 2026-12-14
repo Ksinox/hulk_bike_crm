@@ -94,6 +94,7 @@ import {
   equipmentDebtPortion,
 } from "@/lib/api/debt";
 import { useRentalParking } from "@/lib/api/parking";
+import type { ParkingSelection } from "./rental-card/parkingDates";
 import { ParkingActions } from "./rental-card/ParkingActions";
 import { RentalActionsMenu, type MenuAction } from "./RentalActionsMenu";
 import {
@@ -378,12 +379,7 @@ export function RentalCard({
   /** Паркинг-период: открыть паркинг-дровер (push-колонка) с выбранным на
    *  календаре периодом. Если не передан (DashboardDrawer/мобила) — карточка
    *  откроет дровер внутри себя (overlay-fallback в CalendarPanel). */
-  onRequestParking?: (
-    rentalId: number,
-    startIso: string,
-    days: number,
-    settle?: { sessionId: number; amount: number },
-  ) => void;
+  onRequestParking?: (rentalId: number, selection: ParkingSelection) => void;
   /** Отмена паркинга на карточке → закрыть паркинг-дровер (push-колонка) у
    *  родителя. Парный к onRequestParking; в fallback-режиме не нужен. */
   onCancelParking?: () => void;
@@ -2654,7 +2650,7 @@ export function RentalCard({
             armParkingSignal={armParkingSignal}
             onParkingPeriod={
               onRequestParking
-                ? (s, d, settle) => onRequestParking(rental.id, s, d, settle)
+                ? selection => onRequestParking(rental.id, selection)
                 : undefined
             }
             onParkingCancel={onCancelParking}
@@ -3069,7 +3065,7 @@ export function RentalCard({
               armParkingSignal={armParkingSignal}
               onParkingPeriod={
                 onRequestParking
-                  ? (s, d, settle) => onRequestParking(rental.id, s, d, settle)
+                  ? selection => onRequestParking(rental.id, selection)
                   : undefined
               }
               onParkingCancel={onCancelParking}
@@ -4102,5 +4098,3 @@ function pluralRental(n: number): string {
   if (n10 >= 2 && n10 <= 4 && (n100 < 10 || n100 >= 20)) return "аренды";
   return "аренд";
 }
-
-

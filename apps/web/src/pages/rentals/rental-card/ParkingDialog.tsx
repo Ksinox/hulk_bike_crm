@@ -1,45 +1,23 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { SquareParking, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowLeftRight, Banknote, CalendarDays, KeyRound, Split, Wallet } from "lucide-react";
+import { dayCount, dayLabel, dayOfWeek, money, planDate, plus, rangeLabel } from "./parkingDates";
+import { focusRing, Outcome, ParkingPanel, ParkingSubmit, ReturnDate, secondary } from "./ParkingPanel";
 import { cn } from "@/lib/utils";
 import { isTouchPrimary } from "@/lib/useIsMobile";
 import { MixedSplitFields } from "@/components/PayMethodPicker";
 import { ApiError } from "@/lib/api";
-import { toast } from "@/lib/toast";
 import type { Rental } from "@/lib/mock/rentals";
 import {
   useCreateParking,
   usePayParking,
   parkingAmount,
   PARKING_RATE_PER_DAY,
+  PARKING_MAX_DAYS,
 } from "@/lib/api/parking";
 import { useApiClient } from "@/lib/api/clients";
 import { toastRentalDone } from "../rentalUndo";
 
-/**
- * Паркинг в БОКОВОМ дровере приёмки оплаты (заказчик: все приёмки через один
- * боковой дровер с подменой контента). Два режима:
- *   • «период» (по умолчанию) — создаёт предоплаченную сессию [startIso..+days]
- *     и сразу принимает оплату (или «в долг»). Период выбран на календаре —
- *     здесь read-only.
- *   • «расчёт» (settle) — открытый паркинг УЖЕ снят (сессия закрыта); здесь
- *     только принимаем оплату накопленной суммы (нал/перевод/депозит) или
- *     закрываем → счёт падает в долг.
- *
- * Рендерится в том же слоте, что и PaymentAcceptDialog: inline — push-колонка
- * на странице Аренд (сдвигает карточку); иначе — slide-in справа (fallback
- * для дашборда/мобилы).
- */
-
-const plusDaysIso = (iso: string, n: number) =>
-  new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000)
-    .toISOString()
-    .slice(0, 10);
-const fmtRu = (iso: string) => {
-  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  return m ? `${m[3]}.${m[2]}.${m[1].slice(2)}` : iso;
-};
-
+// На широком экране панель остаётся рядом с календарём.
 export function ParkingDrawer({
   rental,
   startIso,
@@ -48,8 +26,10 @@ export function ParkingDrawer({
   onClose,
   settle,
   openEnded = false,
+  onEditDates,
 }: {
   openEnded?: boolean;
+  onEditDates?: () => void;
   rental: Rental;
   startIso: string;
   days: number;
@@ -59,13 +39,7 @@ export function ParkingDrawer({
    *  только принимаем оплату накопленной суммы (или закрываем → долг). */
   settle?: { sessionId: number; amount: number };
 }) {
-  const root = useRef<HTMLElement>(null);
-  useEffect(() => {
-    if (inline) return;
-    const trigger = document.activeElement;
-    root.current?.querySelector<HTMLElement>("[role=switch], button:not([aria-label])")?.focus({ preventScroll: true });
-    return () => { if (trigger instanceof HTMLElement) trigger.focus({ preventScroll: true }); };
-  }, [inline]);
+  const [error, setError] = useState("");
   const create = useCreateParking();
   const pay = usePayParking();
   const [free, setFree] = useState(false);
@@ -78,10 +52,10 @@ export function ParkingDrawer({
   const depositBalance = client?.depositBalance ?? 0;
 
   const isSettle = !!settle;
-  const planned = rental.endPlanned.slice(0, 10).split(".").reverse().join("-");
+  const planned = planDate(rental.endPlanned);
   const safeDays = Math.max(1, days);
   const endIso = useMemo(
-    () => plusDaysIso(startIso, safeDays - 1),
+    () => plus(startIso, safeDays - 1),
     [startIso, safeDays],
   );
   const periodAmount = useMemo(
@@ -103,10 +77,12 @@ export function ParkingDrawer({
       e instanceof ApiError
         ? (e.body as { message?: string } | null)?.message
         : null;
-    toast.error(msg || "Не удалось");
+    setError(msg || "Не удалось сохранить паркинг. Попробуйте ещё раз.");
   };
 
   const submit = async (collect: boolean) => {
+    if (busy) return;
+    setError("");
     try {
       if (isSettle) {
         // Сессия уже закрыта снятием — только принимаем оплату накопленного.
@@ -149,166 +125,105 @@ export function ParkingDrawer({
     }
   };
 
-  const body = (
-    <>
-      <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
-        <div className="inline-flex items-center gap-2 text-[15px] font-bold text-ink">
-          <SquareParking size={17} className="text-yellow-600" /> Паркинг ·{" "}
-          {isSettle ? "оплата" : openEnded ? "до снятия" : "на период"}
-        </div>
-        <button
-          type="button"
-          aria-label="Закрыть паркинг" disabled={busy} onClick={onClose}
-          className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-2 hover:bg-surface-soft hover:text-ink"
-        >
-          <X size={16} />
-        </button>
-      </div>
+  const invalidSplit = amount > 0 && method === "mixed" && (cashPart <= 0 || cashPart >= amount);
+  const title = isSettle ? "Оплата паркинга" : openEnded ? "Паркинг до снятия" : "Паркинг на период";
+  const label = amount ? "Принять " + money(amount) : free ? "Поставить бесплатно" : "Поставить на паркинг";
+  const rate = PARKING_RATE_PER_DAY;
+  const last = plus(startIso, PARKING_MAX_DAYS - 1);
+  const chargeDays = safeDays - Number(freeFirstDay);
+  const formula = free ? "Весь период бесплатно" : openEnded
+    ? freeFirstDay ? "Первый день бесплатно" : "С первого дня"
+    : chargeDays ? dayCount(chargeDays) + " × " + money(rate) : "Первый день бесплатно";
+  const methods = [
+    { id: "cash", label: "Наличные", Icon: Banknote },
+    { id: "transfer", label: "Перевод", Icon: ArrowLeftRight },
+    { id: "mixed", label: "Смешанно", Icon: Split },
+    ...(depositBalance > 0 ? [{ id: "deposit" as const, label: "Депозит", Icon: Wallet }] : []),
+  ] as const;
 
-      <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-5 py-4">
-        <div>
-          <div className="text-xs text-muted">Аренда №{String(rental.id).padStart(4, "0")}</div>
-          <div className="mt-1 text-[16px] font-bold text-ink">
-            {openEnded ? `С ${fmtRu(startIso)} · до 7 дней` : `${fmtRu(startIso)} – ${fmtRu(endIso)} · ${safeDays} дн.`}
-          </div>
-          {!isSettle && <p className="mt-1 text-[13px] text-muted">
-            {openEnded ? "Срок аренды сдвигается на каждый день паркинга." :
-              `Возврат скутера · ${fmtRu(planned)} → ${fmtRu(plusDaysIso(planned, safeDays))}`}
-          </p>}
-        </div>
-        {!isSettle && <div className="divide-y divide-border border-y border-border">
-          <ParkingSwitch label="Бесплатный паркинг" checked={free} onChange={setFree} />
-          {!free && <ParkingSwitch label="Первый день бесплатно" checked={freeFirstDay} onChange={setFreeFirstDay} />}
-        </div>}
-        <div className="flex items-center justify-between gap-3 text-[13px] text-muted">
-          <span>{isSettle ? "Осталось оплатить" : free ? "За весь период" :
-            openEnded ? freeFirstDay ? "Со второго дня" : "С первого дня" :
-            `${safeDays - Number(freeFirstDay)} дн. × ${PARKING_RATE_PER_DAY} ₽`}</span>
-          <b className="shrink-0 text-[19px] font-bold tabular-nums text-ink">
-            {openEnded && !free ? `${PARKING_RATE_PER_DAY} ₽/день` : amount.toLocaleString("ru-RU") + " ₽"}
-          </b>
-        </div>
+  return (
+    <ParkingPanel rental={rental} title={title} inline={inline} busy={busy} onClose={onClose} error={error}
+      footer={<div className="flex flex-col gap-1">
+        <ParkingSubmit label={label} busy={busy} disabled={invalidSplit} onClick={() => submit(true)} />
         {amount > 0 && (
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[12px] font-medium text-muted-2">
-              Способ оплаты
-            </span>
-            <div className={cn("grid gap-2", depositBalance > 0 ? "grid-cols-2" : "grid-cols-3")}>
-              {(["cash", "transfer", "mixed"] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setMethod(m)}
-                  className={cn(
-                    "flex-1 rounded-lg border py-2 text-[13px] font-semibold transition-colors",
-                    method === m
-                      ? "border-blue-500 bg-blue-50 text-blue-700"
-                      : "border-border text-ink-2 hover:bg-surface-soft",
-                  )}
-                >
-                  {m === "cash" ? "Наличные" : m === "transfer" ? "Перевод" : "Смешанно"}
-                </button>
-              ))}
-              {depositBalance > 0 && (
-                <button
-                  type="button"
-                  disabled={depositBalance < amount}
-                  onClick={() => setMethod("deposit")}
-                  title={
-                    depositBalance < amount
-                      ? "Недостаточно средств на депозите клиента"
-                      : undefined
-                  }
-                  className={cn(
-                    "flex-1 rounded-lg border py-2 text-[13px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40",
-                    method === "deposit"
-                      ? "border-blue-500 bg-blue-50 text-blue-700"
-                      : "border-border text-ink-2 hover:bg-surface-soft",
-                  )}
-                >
-                  Депозит
-                </button>
-              )}
-            </div>
-            {method === "mixed" && (
-              <MixedSplitFields
-                total={amount}
-                cash={cashPart}
-                onCash={setCashPart}
-                touch={isTouchPrimary()}
-              />
-            )}
-            {depositBalance > 0 && (
-              <span className="text-[11px] text-muted-2">
-                На депозите клиента: {depositBalance.toLocaleString("ru-RU")} ₽
-                {depositBalance < amount ? " — на полную оплату не хватит" : ""}
-              </span>
-            )}
-          </div>
-        )}
-      </div>
-
-      <div className="flex flex-col gap-2 border-t border-border bg-surface-soft px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <p className="text-center text-xs text-muted">Потребуется ключ директора</p>
-        <button
-          type="button"
-          onClick={() => submit(true)}
-          disabled={busy}
-          className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-ink px-4 text-[14px] font-bold text-white transition-colors hover:bg-blue-600 disabled:opacity-60"
-        >
-          {amount > 0
-            ? `Оплатить ${amount.toLocaleString("ru-RU")} ₽`
-            : isSettle
-              ? "Готово"
-              : free ? "Поставить бесплатно" : "Поставить на паркинг"}
-        </button>
-        {amount > 0 && (
-          <button
-            type="button"
-            onClick={() => submit(false)}
-            disabled={busy}
-            className="inline-flex h-9 items-center justify-center rounded-lg px-4 text-[13px] font-semibold text-muted transition-colors hover:bg-surface hover:text-ink disabled:opacity-60"
-          >
-            {isSettle ? "Оплатить позже" : "Поставить в долг"}
+          <button type="button" onClick={() => submit(false)} disabled={busy} className={secondary}>
+            {!isSettle && <KeyRound size={15} />}{isSettle ? "Оплатить позже" : "Поставить в долг"}
           </button>
         )}
+      </div>}>
+      <section>
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h3 className="font-display text-lg">{openEnded ? "С " + dayLabel(startIso) : rangeLabel(startIso, endIso)}</h3>
+            <p className="text-[13px] text-muted">{openEnded ? "До " + dayLabel(last) + " включительно · максимум 7 дней" : dayCount(safeDays) + " паркинга"}</p>
+          </div>
+          {onEditDates && !isSettle && !openEnded &&
+            <button type="button" disabled={busy} className={cn(secondary, "-mr-2")} onClick={onEditDates}>
+              <CalendarDays size={16}/>Изменить даты
+            </button>}
+        </div>
+        {!isSettle && !openEnded && (
+          <div className="mt-3 flex overflow-hidden rounded-xl bg-yellow-100 text-center text-yellow-950">
+            {Array.from({ length: safeDays }, (_, i) => {
+              const iso = plus(startIso, i);
+              const cost = free || (!i && freeFirstDay) ? 0 : rate;
+              return <div key={iso} className="min-w-0 flex-1 border-r border-white/70 py-2 last:border-0">
+                <div className="text-xs font-medium capitalize text-yellow-900">{dayOfWeek(iso)}</div>
+                <div className="text-lg font-bold tabular-nums">{Number(iso.slice(-2))}</div>
+                <div className={cn("text-xs font-semibold tabular-nums", !cost && "text-green-ink")}>{money(cost)}</div>
+              </div>;
+            })}
+          </div>
+        )}
+      </section>
+      {!isSettle && <div className="divide-y divide-border border-y border-border">
+        <ParkingSwitch label="Бесплатный паркинг" checked={free} onChange={setFree} />
+        {!free && <ParkingSwitch label="Первый день бесплатно" checked={freeFirstDay} onChange={setFreeFirstDay} />}
+      </div>}
+      <div aria-live="polite" className="space-y-3 rounded-xl bg-surface-soft p-3.5 text-[13px]">
+        {!isSettle && (openEnded
+          ? <p>Каждый день паркинга сдвигает возврат скутера на сутки.{!free && " Оплата при снятии."}</p>
+          : <ReturnDate from={planned} to={plus(planned, safeDays)} />)}
+        {!isSettle && <hr className="border-border-strong" />}
+        <Outcome label={isSettle ? "К оплате" : openEnded && !free ? "Стоимость в день" : "За весь период"}
+          detail={isSettle ? undefined : formula} value={money(openEnded && !free ? rate : amount)}
+          credit={amount === 0 && (!openEnded || free)} />
       </div>
-    </>
-  );
-
-  if (inline) {
-    return (
-      <aside className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-card-sm">
-        {body}
-      </aside>
-    );
-  }
-  return createPortal(
-    <div className="fixed inset-0 z-[135] flex items-end justify-center bg-ink/30 sm:items-center sm:p-4" onClick={e => { if (!busy && e.target === e.currentTarget) onClose(); }}>
-      <aside ref={root} role="dialog" aria-modal="true" aria-label="Паркинг"
-        onKeyDown={e => {
-          if (e.key === "Escape") { e.stopPropagation(); if (!busy) onClose(); }
-          if (e.key !== "Tab") return;
-          const nodes = e.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)");
-          if (!nodes.length) return;
-          if (e.shiftKey && document.activeElement === nodes[0]) { e.preventDefault(); nodes[nodes.length - 1].focus(); }
-          else if (!e.shiftKey && document.activeElement === nodes[nodes.length - 1]) { e.preventDefault(); nodes[0].focus(); }
-        }}
-        className="flex max-h-[95dvh] w-full max-w-[460px] flex-col overflow-hidden rounded-t-2xl bg-surface shadow-card-lg sm:rounded-2xl">
-        {body}
-      </aside>
-    </div>, document.body,
+      {amount > 0 && (
+        <fieldset className="min-w-0 space-y-2.5">
+          <legend className="font-semibold">Способ оплаты</legend>
+          <div className={cn("grid gap-2", depositBalance > 0 ? "grid-cols-2" : "grid-cols-3")}>
+            {methods.map(({ id, label, Icon }) => (
+              <button key={id} type="button" aria-pressed={id === method} disabled={id === "deposit" && depositBalance < amount}
+                onClick={() => setMethod(id)}
+                className={cn(focusRing, "flex min-h-11 flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-xl border py-2 text-[13px] font-semibold disabled:cursor-not-allowed disabled:opacity-50",
+                  depositBalance === 0 && "max-sm:flex-col",
+                  id === method ? "border-blue-600 bg-blue-50 text-blue-700" : "border-border-strong text-ink-2 hover:bg-surface-soft")}>
+                <Icon size={16} aria-hidden />{label}
+              </button>
+            ))}
+          </div>
+          {method === "mixed" && <>
+            <MixedSplitFields total={amount} cash={cashPart} onCash={setCashPart} touch={isTouchPrimary()} />
+            {invalidSplit && <p className="text-xs text-red-ink">Укажите обе части оплаты или выберите один способ.</p>}
+          </>}
+          {depositBalance > 0 && <p className="text-xs text-muted">
+            На депозите {money(depositBalance)}{depositBalance < amount ? " · не хватает " + money(amount - depositBalance) : ""}
+          </p>}
+        </fieldset>
+      )}
+    </ParkingPanel>
   );
 }
 
 function ParkingSwitch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <button type="button" role="switch" aria-checked={checked} aria-label={label}
-      className="flex min-h-12 w-full items-center justify-between gap-3 rounded-lg text-left text-sm font-medium text-ink focus-visible:outline-blue-600"
+      className={cn(focusRing, "flex min-h-12 w-full items-center justify-between gap-3 text-left text-sm font-medium hover:text-blue-700")}
       onClick={() => onChange(!checked)}>
       {label}
       <span className={cn("flex h-6 w-11 shrink-0 items-center rounded-full p-0.5", checked ? "bg-blue-600" : "bg-slate-300")}>
-        <span className={cn("h-5 w-5 rounded-full bg-white shadow transition-transform", checked && "translate-x-5")} />
+        <span className={cn("h-5 w-5 rounded-full bg-white shadow transition-transform duration-150 motion-reduce:transition-none", checked && "translate-x-5")} />
       </span>
     </button>
   );

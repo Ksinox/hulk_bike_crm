@@ -9,8 +9,8 @@
  * дня запускает preview, на mouse-up вызывается onCommitExtend(days) — RentalCard
  * открывает PaymentAcceptDialog с предзаполненным числом дней.
  */
-import { useEffect, useMemo, useState, type Ref } from "react";
-import { CalendarCog, SquareParking, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type Ref } from "react";
+import { CalendarCog, CalendarRange, Clock3, ChevronDown, RotateCcw, SquareParking, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DragExtendCalendar } from "./DragExtendCalendar";
 import {
@@ -24,20 +24,13 @@ import {
 } from "@/lib/mock/rentals";
 import {
   useRentalParking,
-  PARKING_MAX_DAYS,
+  PARKING_MAX_DAYS, PARKING_RATE_PER_DAY, parkingAmount,
 } from "@/lib/api/parking";
 import { ParkingDrawer } from "./ParkingDialog";
 import { ParkingActions } from "./ParkingActions";
 
-/** Паркинг-период: YYYY-MM-DD + n дней / число суток в периоде включительно. */
-const addDaysIsoP = (iso: string, n: number) =>
-  new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000)
-    .toISOString()
-    .slice(0, 10);
-const inclusiveDaysP = (a: string, b: string) =>
-  Math.round(
-    (Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000,
-  ) + 1;
+import { type ParkingSelection, dayLabel, dayCount, distance, latestEnd, money, rangeLabel, todayMsk } from "./parkingDates";
+import { focusRing } from "./ParkingPanel";
 
 /** DD.MM.YYYY → YYYY-MM-DD */
 function ruToIso(ru: string | undefined | null): string | null {
@@ -189,11 +182,7 @@ export function CalendarPanel({
   /** Паркинг-период: оператор выбрал период на календаре → открыть
    *  паркинг-дровер у родителя (push-колонка). Если не передан — карточка
    *  откроет дровер сама (overlay-fallback). */
-  onParkingPeriod?: (
-    startIso: string,
-    days: number,
-    settle?: { sessionId: number; amount: number },
-  ) => void;
+  onParkingPeriod?: (selection: ParkingSelection) => void;
   /** Отмена паркинга на карточке (кнопка «Отмена») → закрыть паркинг-дровер
    *  у родителя (push-колонка), если он открыт. Иначе рассинхрон: календарь
    *  вышел из режима, а дровер висит. В fallback-режиме дровер закрывается
@@ -226,12 +215,7 @@ export function CalendarPanel({
   const [parkingHoverEnd, setParkingHoverEnd] = useState<string | null>(null);
   // Fallback-дровер паркинга (когда родитель не управляет push-колонкой —
   // дашборд/мобила): период, выбранный на календаре.
-  const [localPeriod, setLocalPeriod] = useState<{
-    startDate: string;
-    days: number;
-    /** Режим расчёта снятого открытого паркинга (сессия уже закрыта). */
-    settle?: { sessionId: number; amount: number };
-  } | null>(null);
+  const [localPeriod, setLocalPeriod] = useState<ParkingSelection | null>(null);
   const [parkingMenuOpen, setParkingMenuOpen] = useState(false);
 
   /* ---- v0.6.50 «ИЗМЕНИТЬ ПЕРИОД» ---- */
@@ -414,6 +398,9 @@ export function CalendarPanel({
   };
 
   const activeSession = sessions.some(s => s.status === "active");
+  const periods = [...sessions].reverse();
+  const visiblePeriods = periods.filter((s, i) => i === 0 || s.status === "active" || s.amount > s.paidAmount);
+  const hasHistory = periods.length > visiblePeriods.length;
 
   // Вход в режим по сигналу из ⋯-меню.
   const [seenArm, setSeenArm] = useState(armParkingSignal);
@@ -423,8 +410,11 @@ export function CalendarPanel({
       // Взаимоисключение с «Изменить период».
       setEditMode(false);
       setEditEndIso(null);
+      setParkingMenuOpen(false);
       setParkingMode(true);
       setDraftStart(null);
+      setDraftEnd(null);
+      setParkingHoverEnd(null);
     }
   }
 
@@ -456,39 +446,64 @@ export function CalendarPanel({
     [sessions],
   );
 
-  // Окно выбора: до выбора начала — от выдачи; после — конец в пределах 7 дн.
-  const selFrom = draftStart ?? startIso;
-  const selTo: string | null = draftStart
-    ? addDaysIsoP(draftStart, PARKING_MAX_DAYS - 1)
-    : null;
+  // Пока открыт расчёт на большом экране, календарь остаётся доступен.
+  // При перевыборе закрываем старый расчёт и сохраняем режим выбора дат.
+  const choosingAgain = useRef(false);
+  const panel = useRef<HTMLDivElement>(null);
+  const parkingTrigger = useRef<HTMLButtonElement>(null);
+  const selectingEnd = draftStart && !draftEnd;
+  const selFrom = selectingEnd ? draftStart : startIso;
+  const selTo = selectingEnd ? latestEnd(draftStart, parkingOccupiedRanges) : null;
+  const liveEnd = draftStart && (draftEnd ?? parkingHoverEnd);
+  const liveDays = draftStart && liveEnd ? distance(draftStart, liveEnd) + 1 : 0;
 
-  // Двухкликовый выбор ПЕРИОДА паркинга: 1-й клик — начало, 2-й — конец
-  // (в пределах 7 дн). Как выбрали конец — открываем паркинг-дровер.
-  const handleParkingPick = (iso: string) => {
-    // Новый выбор начинается, если периода ещё нет или он уже завершён —
-    // ОСТАёМСЯ в режиме паркинга, пока не оплатим/в-долг/отмена.
-    if (!draftStart || draftEnd) {
-      setDraftStart(iso);
-      setDraftEnd(null);
-      setParkingHoverEnd(null);
-      return;
-    }
-    if (iso >= draftStart && inclusiveDaysP(draftStart, iso) <= PARKING_MAX_DAYS) {
-      const s = draftStart;
-      const d = inclusiveDaysP(s, iso);
-      // Фиксируем период (жёлтым) и открываем/обновляем дровер; режим паркинга
-      // НЕ выходим — повторный клик перевыберет период (синхронно дроверу).
-      setDraftEnd(iso);
-      setParkingHoverEnd(null);
-      if (onParkingPeriod) onParkingPeriod(s, d);
-      else setLocalPeriod({ startDate: s, days: d });
-      return;
-    }
-    // клик раньше начала или > лимита — начинаем период заново с этого дня
-    setDraftStart(iso);
+  const startOver = (first: string | null = null) => {
+    setDraftStart(first);
     setDraftEnd(null);
     setParkingHoverEnd(null);
+    setLocalPeriod(null);
+    if (draftEnd && onParkingCancel && onParkingPeriod) {
+      choosingAgain.current = true;
+      onParkingCancel();
+    }
   };
+  const handleParkingPick = (iso: string) => {
+    if (!draftStart || draftEnd) {
+      startOver(iso);
+      return;
+    }
+    if (iso < draftStart || !selTo || iso > selTo) return;
+    setDraftEnd(iso);
+    setParkingHoverEnd(null);
+    const selection = {
+      startIso: draftStart, days: distance(draftStart, iso) + 1,
+      onEditDates: () => {
+        setDraftStart(null);
+        setDraftEnd(null);
+        setParkingHoverEnd(null);
+        setLocalPeriod(null);
+        if (onParkingPeriod && onParkingCancel) {
+          choosingAgain.current = true;
+          onParkingCancel();
+        }
+        requestAnimationFrame(() => {
+          const grid = panel.current?.querySelector<HTMLElement>("[data-date][tabindex='0']");
+          grid?.focus({ preventScroll: true });
+          panel.current?.scrollIntoView({ block: "nearest" });
+        });
+      }
+    };
+    if (onParkingPeriod) onParkingPeriod(selection);
+    else setLocalPeriod(selection);
+  };
+
+  useEffect(() => {
+    if (!parkingMode) return;
+    const frame = requestAnimationFrame(() => {
+      panel.current?.scrollIntoView({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [parkingMode]);
 
   const exitParking = () => {
     setParkingMode(false);
@@ -507,6 +522,8 @@ export function CalendarPanel({
   // периода. Пока дровер открыт, parkingMode остаётся включённым, поэтому
   // повторный клик по календарю перевыбирает период (синхронно с дровером).
   useEffect(() => {
+    if (choosingAgain.current) { choosingAgain.current = false; return; }
+    setParkingMenuOpen(false);
     setParkingMode(false);
     setDraftStart(null);
     setDraftEnd(null);
@@ -521,27 +538,30 @@ export function CalendarPanel({
   };
 
   return (
-    <div className="rounded-2xl bg-surface border border-border shadow-card-sm p-4">
-      {openEnded && <ParkingDrawer rental={rental} startIso={new Date(Date.now() + 10800000).toISOString().slice(0, 10)}
+    <div ref={panel} data-parking-picker={parkingMode || undefined}
+      onKeyDown={e => {
+        if (e.key !== "Escape" || openEnded || localPeriod || (!parkingMode && !parkingMenuOpen)) return;
+        e.stopPropagation();
+        setParkingMenuOpen(false);
+        if (parkingMode) exitParking();
+        requestAnimationFrame(() => parkingTrigger.current?.focus());
+      }}
+      className="rounded-2xl bg-surface border border-border shadow-card-sm p-4">
+      {openEnded && <ParkingDrawer rental={rental} startIso={todayMsk()}
         days={1} openEnded onClose={() => setOpenEnded(false)} />}
       {localPeriod && (
         <ParkingDrawer
           rental={rental}
-          startIso={localPeriod.startDate}
-          days={localPeriod.days}
-          settle={localPeriod.settle}
-          onClose={() => {
-            setLocalPeriod(null);
-            exitParking();
-          }}
+          {...localPeriod}
+          onClose={exitParking}
         />
       )}
       {/* v0.6.49: заголовок «ДАТА ВОЗВРАТА» — uppercase серым по эталону.
           v0.8.0: кнопка 🅿 справа — вход/фиксация режима паркинга. */}
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex items-center gap-1.5 text-[13px] font-semibold uppercase tracking-wide text-muted-2">
-          Дата возврата
-        </div>
+        {parkingMode ? <h3 className="inline-flex items-center gap-2 font-display text-base text-ink">
+          <SquareParking size={19} className="text-yellow-700" /> Паркинг на период
+        </h3> : <div className="text-[13px] font-semibold uppercase tracking-wide text-muted-2">Дата возврата</div>}
         {!dragDisabled && (
           <div className="flex flex-wrap items-center justify-end gap-1">
             {/* v0.6.50: «Изменить период» — коррекция даты возврата. В режиме
@@ -572,7 +592,7 @@ export function CalendarPanel({
                 {canChangePeriod && !parkingMode && (
                   <button
                     type="button"
-                    onClick={canEditPeriod ? enterEdit : undefined}
+                    onClick={canEditPeriod ? () => { setParkingMenuOpen(false); enterEdit(); } : undefined}
                     disabled={!canEditPeriod}
                     title={
                       canEditPeriod
@@ -589,126 +609,63 @@ export function CalendarPanel({
                     type="button"
                     onClick={exitParking}
                     title="Отмена"
-                    className="inline-flex h-7 items-center gap-1 rounded-full px-2 text-[12px] font-semibold text-muted hover:bg-surface-soft hover:text-ink"
+                    className={cn(focusRing, "inline-flex min-h-10 items-center gap-1 rounded-xl px-2 text-[13px] font-semibold text-muted hover:bg-surface-soft hover:text-ink")}
                   >
-                    <X size={13} /> Отмена
+                    <X size={15} /> Отмена
                   </button>
                 )}
                 {!parkingMode && !activeSession && (
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={toggleParkingButton}
-                  title="Поставить на паркинг"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-yellow-300 bg-yellow-100 px-3 text-[12px] font-semibold text-yellow-900 shadow-sm transition-colors hover:border-yellow-400 hover:bg-yellow-200 active:scale-[0.98]"
-                >
-                  <SquareParking size={14} /> Поставить на паркинг
-                </button>
-                {parkingMenuOpen && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-20"
-                      onClick={() => setParkingMenuOpen(false)}
-                    />
-                    <div className="absolute right-0 top-[calc(100%+4px)] z-30 w-60 overflow-hidden rounded-xl border border-border bg-surface py-1 shadow-card-lg">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setParkingMenuOpen(false);
-                          setOpenEnded(true);
-                        }}
-                        className="flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left hover:bg-surface-soft"
-                      >
-                        <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-ink">
-                          <SquareParking size={13} className="text-yellow-600" />{" "}
-                          До снятия
-                        </span>
-                        <span className="text-[11px] text-muted-2">
-                          С сегодняшнего дня · до 7 дней
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setParkingMenuOpen(false);
-                          setEditMode(false);
-                          setEditEndIso(null);
-                          setParkingMode(true);
-                          setDraftStart(null);
-                        }}
-                        className="flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left hover:bg-surface-soft"
-                      >
-                        <span className="text-[13px] font-semibold text-ink">
-                          На период
-                        </span>
-                        <span className="text-[11px] text-muted-2">
-                          Выбрать даты в календаре
-                        </span>
-                      </button>
-                    </div>
-                  </>
+                  <button type="button" ref={parkingTrigger} onClick={toggleParkingButton}
+                    aria-expanded={parkingMenuOpen}
+                    className={cn(focusRing, "inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-yellow-300 bg-yellow-100 px-2.5 text-xs font-semibold text-yellow-950 hover:bg-yellow-200 [@media(pointer:coarse)]:min-h-11")}>
+                    <SquareParking size={15} /> Поставить на паркинг
+                    <ChevronDown size={14} className={cn(parkingMenuOpen && "rotate-180")} />
+                  </button>
                 )}
-              </div>
-                  )}
               </>
             )}
           </div>
         )}
       </div>
 
-      {!parkingMode && !editMode && sessions.length > 0 && (
-        <>
-          {[...sessions].reverse().filter((s, i) => historyOpen || s.status === "active" ||
-            s.amount > s.paidAmount || i === 0).map(session =>
-            <ParkingActions key={session.id} rental={rental} session={session} />
-          )}
-          {sessions.slice(0, -1).some(s => s.status !== "active" && s.amount <= s.paidAmount) && (
-            <button type="button" aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}
-              className="mb-1 min-h-9 text-[13px] font-semibold text-blue-700">
-              {historyOpen ? "Свернуть историю паркинга" : "Все периоды паркинга · " + sessions.length}
-            </button>
-          )}
-        </>
+      {parkingMenuOpen && !parkingMode && !editMode && (
+        <div className="mb-3 grid grid-cols-2 gap-2" role="group" aria-label="Срок паркинга">
+          <button type="button" onClick={() => {
+            setParkingMenuOpen(false);
+            setParkingMode(true);
+            startOver();
+          }} className={cn(focusRing, "flex flex-col gap-1 rounded-xl border border-yellow-300 bg-yellow-50 px-3 py-2.5 text-left text-yellow-950 hover:bg-yellow-100")}>
+            <span className="flex items-center gap-2 text-sm font-bold"><CalendarRange size={17}/>На период</span>
+            <span className="text-xs">Выбрать даты в календаре</span>
+          </button>
+          <button type="button" onClick={() => {
+            setParkingMenuOpen(false);
+            setOpenEnded(true);
+          }} className={cn(focusRing, "flex flex-col gap-1 rounded-xl border border-border-strong px-3 py-2.5 text-left hover:bg-surface-soft")}>
+            <span className="flex items-center gap-2 text-sm font-bold"><Clock3 size={17}/>До снятия</span>
+            <span className="text-xs text-muted">С сегодняшнего дня, до 7 дней</span>
+          </button>
+        </div>
       )}
-      {parkingMode &&
-        (() => {
-          // Live-конец периода: зафиксированный 2-м кликом → наведённый при
-          // перетягивании → нет. Пока тянем по календарю, считаем дни и сумму
-          // тут же, ничего не фиксируя.
-          const liveEnd =
-            draftStart == null
-              ? null
-              : (draftEnd ??
-                (parkingHoverEnd && parkingHoverEnd >= draftStart
-                  ? parkingHoverEnd
-                  : null));
-          const liveDays =
-            draftStart && liveEnd ? inclusiveDaysP(draftStart, liveEnd) : 0;
-          return (
-            <div className="mb-2.5 rounded-[10px] border border-yellow-300 bg-yellow-50 px-3 py-2 text-[12px] text-yellow-900">
-              {!draftStart ? (
-                <span>
-                  Выберите <b>первый день</b> паркинга.
-                </span>
-              ) : !liveEnd ? (
-                <span>
-                  Начало <b>{isoToShort(draftStart)}</b> · выберите{" "}
-                  <b>дату конца</b> (макс {PARKING_MAX_DAYS} дн).
-                </span>
-              ) : (
-                <div className="flex items-center justify-between gap-2">
-                  <span>
-                    Паркинг{" "}
-                    <b>
-                      {isoToShort(draftStart)}–{isoToShort(liveEnd)}
-                    </b>{" "}
-                    · <b>{liveDays}</b> дн
-                  </span>
-                </div>
-              )}
+      {parkingMode && (
+        <div className="mb-3 flex min-h-16 items-center justify-between gap-2 rounded-xl bg-yellow-100 px-3 py-2 text-yellow-950">
+          <div className="min-w-0" aria-live="polite">
+            <div className="text-sm font-bold">
+              {draftStart && liveEnd ? rangeLabel(draftStart, liveEnd) + " · " + dayCount(liveDays)
+                : draftStart ? "С " + dayLabel(draftStart) + " · выберите конец" : "Выберите первый день"}
             </div>
-          );
-        })()}
+            <div className="mt-0.5 text-xs text-yellow-900">
+              {draftEnd ? "Даты включены в паркинг"
+                : liveDays ? "Первый день бесплатно, далее " + money(PARKING_RATE_PER_DAY) + " в день"
+                : draftStart && selTo ? "По " + dayLabel(selTo) + " включительно"
+                : "Затем последний день паркинга, до " + PARKING_MAX_DAYS + " дней"}
+            </div>
+          </div>
+          {liveDays > 0 && !draftEnd && <b className="shrink-0 text-lg tabular-nums">{money(parkingAmount(liveDays))}</b>}
+          {draftStart && <button type="button" className={cn(focusRing, "grid size-11 shrink-0 place-items-center rounded-lg hover:bg-yellow-200")}
+            onClick={() => startOver()} title="Выбрать заново" aria-label="Выбрать заново"><RotateCcw size={17}/></button>}
+        </div>
+      )}
 
       {/* v0.6.50: «Изменить период» правится ПРЯМО на календаре — новую дату
           возврата оператор кликает на той же сетке (текущий период там
@@ -969,6 +926,18 @@ export function CalendarPanel({
           />
         </div>
       </div>
+      {!parkingMode && !editMode && periods.length > 0 && (
+        <div className="mt-4 divide-y divide-border border-t border-border">
+          {(historyOpen ? periods : visiblePeriods).map(session =>
+            <ParkingActions key={session.id} rental={rental} session={session} />
+          )}
+          {hasHistory && <button type="button" aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}
+            className={cn(focusRing, "flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg text-[13px] font-semibold text-blue-700 hover:bg-blue-50")}>
+            <ChevronDown size={16} className={cn(historyOpen && "rotate-180")} />
+            {historyOpen ? "Свернуть историю паркинга" : "Все периоды паркинга · " + periods.length}
+          </button>}
+        </div>
+      )}
     </div>
   );
 }

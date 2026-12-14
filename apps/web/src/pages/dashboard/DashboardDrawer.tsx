@@ -13,6 +13,7 @@ import { usePersistedState } from "@/lib/usePersistedState";
 import { navigate } from "@/app/navigationStore";
 import { RentalCard, RentalHistoryColumn } from "@/pages/rentals/RentalCard";
 import { PaymentAcceptDialog } from "@/pages/rentals/PaymentAcceptDialog";
+import type { ParkingSelection } from "@/pages/rentals/rental-card/parkingDates";
 import { ParkingDrawer } from "@/pages/rentals/rental-card/ParkingDialog";
 import { ErrorBoundary } from "@/app/ErrorBoundary";
 import {
@@ -78,9 +79,7 @@ type SideColumn =
   | {
       kind: "parking";
       rentalId: number;
-      startIso: string;
-      days: number;
-      settle?: { sessionId: number; amount: number };
+      selection: ParkingSelection;
     }
   | null;
 
@@ -111,13 +110,7 @@ type Ctx = {
   openHistory: (rentalId: number) => void;
   closeHistory: () => void;
   // Паркинг-период (push-колонка, как оплата) — период выбран на календаре.
-  // settle → режим оплаты снятого открытого паркинга (накопленное).
-  openParking: (
-    rentalId: number,
-    startIso: string,
-    days: number,
-    settle?: { sessionId: number; amount: number },
-  ) => void;
+  openParking: (rentalId: number, selection: ParkingSelection) => void;
   closeParking: () => void;
 };
 
@@ -282,8 +275,7 @@ export function DashboardDrawerProvider({ children }: { children: ReactNode }) {
       // Паркинг: период выбран на календаре карточки → push-колонка справа
       // (как оплата). Закрытие бампает sideResetSignal → карточка выходит из
       // режима паркинга (resetSignal в CalendarPanel).
-      openParking: (rentalId, startIso, days, settle) =>
-        setSide({ kind: "parking", rentalId, startIso, days, settle }),
+      openParking: (rentalId, selection) => setSide({ kind: "parking", rentalId, selection }),
       closeParking: () => {
         setSide((s) => (s && s.kind === "parking" ? null : s));
         setSideResetSignal((n) => n + 1);
@@ -541,9 +533,7 @@ function SideDrawerColumn({
         ) : data.kind === "parking" ? (
           <SideParkingContent
             rentalId={data.rentalId}
-            startIso={data.startIso}
-            days={data.days}
-            settle={data.settle}
+            selection={data.selection}
             onClose={onCloseParking}
           />
         ) : (
@@ -602,15 +592,11 @@ function SidePaymentContent({
 /** Паркинг-период в side-колонке (период выбран на календаре карточки). */
 function SideParkingContent({
   rentalId,
-  startIso,
-  days,
-  settle,
+  selection,
   onClose,
 }: {
   rentalId: number;
-  startIso: string;
-  days: number;
-  settle?: { sessionId: number; amount: number };
+  selection: ParkingSelection;
   onClose: () => void;
 }) {
   const active = useRentals();
@@ -630,9 +616,7 @@ function SideParkingContent({
     <ErrorBoundary key={`park-${rentalId}`}>
       <ParkingDrawer
         rental={rental}
-        startIso={startIso}
-        days={days}
-        settle={settle}
+        {...selection}
         inline
         onClose={onClose}
       />
@@ -885,9 +869,7 @@ function RentalCardWithSide({
       onClose={onClose}
       onSwapped={(newId) => onOpenRental(newId)}
       onRequestPayment={(rid, ext) => drawer.openPayment(rid, ext)}
-      onRequestParking={(rid, startIso, days, settle) =>
-        drawer.openParking(rid, startIso, days, settle)
-      }
+      onRequestParking={drawer.openParking}
       onCancelParking={() => drawer.closeParking()}
       onOpenHistory={(rid) => drawer.openHistory(rid)}
       paymentExtDays={paymentExtDays}

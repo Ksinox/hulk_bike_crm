@@ -35,6 +35,7 @@ import { useBillingPeriodRevenue } from "@/lib/useRevenue";
 import { ErrorBoundary } from "@/app/ErrorBoundary";
 import { isElectron } from "@/platform";
 import { PaymentAcceptDialog } from "./PaymentAcceptDialog";
+import type { ParkingSelection } from "./rental-card/parkingDates";
 import { ParkingDrawer } from "./rental-card/ParkingDialog";
 import { RevenueListModal } from "@/pages/dashboard/RevenueListModal";
 import type { ApiClient } from "@/lib/api/types";
@@ -265,14 +266,7 @@ export function Rentals() {
   // подменён на паркинг. Период (начало + дни) — общее состояние, как
   // paymentExtDays у продления: и календарь карточки, и дровер читают/пишут его.
   const [paymentParking, setPaymentParking] = useState(false);
-  const [parkingStartIso, setParkingStartIso] = useState<string | null>(null);
-  const [parkingDays, setParkingDays] = useState(1);
-  // Режим расчёта снятого открытого паркинга (сессия уже закрыта) — иначе null
-  // (обычная постановка периода). Как и период, НЕ сбрасываем в closePayment.
-  const [parkingSettle, setParkingSettle] = useState<{
-    sessionId: number;
-    amount: number;
-  } | null>(null);
+  const [parkingSelection, setParkingSelection] = useState<ParkingSelection | null>(null);
   const openPayment = (rentalId: number, extDays: number) => {
     setHistoryRentalId(null); // взаимоисключение с историей
     setPaymentCompleting(false);
@@ -289,28 +283,19 @@ export function Rentals() {
   };
   // Период выбран на календаре карточки → открываем паркинг-дровер.
   // settle задан → режим оплаты снятого открытого паркинга (накопленное).
-  const openParking = (
-    rentalId: number,
-    startIso: string,
-    days: number,
-    settle?: { sessionId: number; amount: number },
-  ) => {
+  const openParking = (rentalId: number, selection: ParkingSelection) => {
     setHistoryRentalId(null);
     setPaymentCompleting(false);
     setPaymentExtDays(0);
     setPaymentParking(true);
-    setParkingStartIso(startIso);
-    setParkingDays(Math.max(1, days));
-    setParkingSettle(settle ?? null);
+    setParkingSelection(selection);
     setPaymentRentalId(rentalId);
   };
   const closePayment = () => {
     setPaymentRentalId(null);
     setPaymentCompleting(false);
     setPaymentParking(false);
-    // parkingStartIso/parkingDays НЕ сбрасываем тут — колонка ещё уезжает
-    // (lastParking держит контент ~320ms), пустая дата уронила бы дровер.
-    // Перезапишутся при следующем openParking.
+    // Выбор сохраняется до завершения анимации боковой колонки.
     setPaymentDateIso(null);
     setPaymentExtDays(0);
     // Бампаем сигнал — календарь карточки обнулит drag-extend.
@@ -1025,12 +1010,10 @@ export function Rentals() {
               )}
             >
               <ErrorBoundary key={`pay-${lastPaymentRental.id}`}>
-                {lastParking ? (
+                {lastParking && parkingSelection ? (
                   <ParkingDrawer
                     rental={lastPaymentRental}
-                    startIso={parkingStartIso ?? ""}
-                    days={parkingDays}
-                    settle={parkingSettle ?? undefined}
+                    {...parkingSelection}
                     inline
                     onClose={closePayment}
                   />
@@ -1059,12 +1042,10 @@ export function Rentals() {
             drawer (w-[min(95vw,480px)]) — всегда влезает и доступен. */}
         {narrowDesktop && paymentRental && (
           <ErrorBoundary key={`pay-ovl-${paymentRental.id}`}>
-            {paymentParking ? (
+            {paymentParking && parkingSelection ? (
               <ParkingDrawer
                 rental={paymentRental}
-                startIso={parkingStartIso ?? ""}
-                days={parkingDays}
-                settle={parkingSettle ?? undefined}
+                {...parkingSelection}
                 onClose={closePayment}
               />
             ) : (
