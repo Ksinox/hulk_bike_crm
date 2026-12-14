@@ -114,13 +114,19 @@ export function useCreateParking() {
 
 export function useForgiveParking() {
   const invalidate = useInvalidateParking();
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ session, mode, reason }: { session: ParkingSession; mode: "balance" | "full"; reason: string }) =>
       api.post<{ session: ParkingSession; refund: number }>(
         `/api/rentals/${session.rentalId}/parking/${session.id}/forgive`,
         { mode, reason, expectedAmount: session.amount, expectedPaid: session.paidAmount },
       ),
-    onSuccess: invalidate,
+    onSuccess: async ({ session }) => {
+      // Не предлагать менеджеру принять уже списанный долг, пока обновляется расчёт.
+      await qc.cancelQueries({ queryKey: parkingKeys.all });
+      qc.setQueryData<ParkingSession[]>(parkingKeys.all, old => old?.map(s => s.id === session.id ? session : s));
+      invalidate();
+    },
   });
 }
 

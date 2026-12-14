@@ -66,6 +66,7 @@ import {
 } from "./rentalsStore";
 import { keepReturnFocus, ReturnSteps, ReturnFooter } from "./ReturnSteps";
 import { ReturnParking } from "./ReturnParking";
+import { ParkingAtSettlement } from "./rental-card/ParkingActions";
 import { parkingConflict } from "./rental-card/parkingDates";
 import { useReturnIntake, ReturnIntakeSection, ReturnDamagePicker } from "./returnIntake";
 import {
@@ -3439,17 +3440,8 @@ export function PaymentAcceptDialog({
           </div>
         </div>
       )}
-      {parkingDue > 0 && (
-        <div className="space-y-1">
-          <div className="flex justify-between gap-2 font-semibold"><span>Неоплаченный паркинг</span><span className="tabular-nums">{money(parkingDue)}</span></div>
-          {parkingSessionsList.filter(p => p.amount > p.paidAmount).map(p => (
-            <p key={p.id} className="text-xs text-muted">
-              {p.startDate.slice(5).split("-").reverse().join(".")}–{p.endDate.slice(5).split("-").reverse().join(".")} · {p.freeFirstDay && "1-й день бесплатно · "}
-              {Math.max(0, p.days - Number(p.freeFirstDay))} дн. × {money(p.ratePerDay)}
-              {p.paidAmount > 0 && ` · внесено ${money(p.paidAmount)}`}
-            </p>
-          ))}
-        </div>
+      {parkingSessionsList.filter(p => p.waiver || (parkingDue > 0 && p.amount > p.paidAmount)).map(p =>
+        <ParkingAtSettlement key={p.id} rental={rental} session={p} />
       )}
       {!quoteIssue && quote && (
         <div className="space-y-2 rounded-xl bg-surface p-3">

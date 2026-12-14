@@ -113,7 +113,34 @@ function ResumeDates({ session: s, value, onChange }: { session: ParkingSession;
   );
 }
 
-function ParkingChange({ rental, session: s, action, onClose }: Props & { action: Exclude<Operation, "pay">; onClose: () => void }) {
+export function ParkingAtSettlement({ rental, session: s }: Props) {
+  const [open, setOpen] = useState(false);
+  const period = rangeLabel(s.startDate, s.endDate);
+  if (s.waiver) return (
+    <p role="status" className="flex items-center gap-2 text-[13px] font-semibold text-green-ink">
+      <Check size={16} className="shrink-0" />
+      {s.waiver === "full" ? "Паркинг " + period + " прощён полностью" : "Долг за паркинг " + period + " прощён"}
+    </p>
+  );
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <div className="space-y-1 text-[13px]">
+        <p className="font-semibold">Паркинг {period} · долг {money(s.amount - s.paidAmount)}</p>
+        <p className="text-muted">
+          {s.freeFirstDay && "1-й день бесплатно · "}
+          {Math.max(0, s.days - Number(s.freeFirstDay))} дн. × {money(s.ratePerDay)}
+          {s.paidAmount > 0 && " · внесено " + money(s.paidAmount)}
+        </p>
+      </div>
+      <button type="button" className={cn(secondary, "bg-surface")} onClick={() => setOpen(true)}>
+        <Gift size={15}/>Простить паркинг
+      </button>
+      {open && <ParkingChange rental={rental} session={s} action="forgive" onClose={() => setOpen(false)} atReturn />}
+    </div>
+  );
+}
+
+function ParkingChange({ rental, session: s, action, onClose, atReturn }: Props & { action: Exclude<Operation, "pay">; onClose: () => void; atReturn?: boolean }) {
   const today = todayMsk();
   const last = s.prepaid ? s.endDate : plus(s.startDate, PARKING_MAX_DAYS - 1);
   const lastOption = plus(last < today ? last : today, 1);
@@ -142,7 +169,7 @@ function ParkingChange({ rental, session: s, action, onClose }: Props & { action
       else await forgive.mutateAsync({ session: s, mode, reason });
       const message = refund ? "На депозит +" + money(refund) : "Возврат " + ru(newPlan);
       if (action === "resume") toastRentalDone(rental, "Аренда возобновлена с " + ru(resume), message);
-      else toast.success(action === "cancel" ? "Паркинг отменён" : "Паркинг прощён", message);
+      else if (!atReturn) toast.success(action === "cancel" ? "Паркинг отменён" : "Паркинг прощён", message);
       onClose();
     } catch (e) {
       if (e instanceof ApiError && e.status === 428) return;
@@ -211,7 +238,10 @@ function ParkingChange({ rental, session: s, action, onClose }: Props & { action
       </div>
       {action === "forgive" && (
         <div>
-          <p className="text-[13px] text-muted">Вернуть скутер нужно {ru(plan)}. Срок аренды не изменится.{s.status === "active" && " Новых начислений за этот паркинг не будет."}</p>
+          <p className="text-[13px] text-muted">
+            {atReturn ? "После подтверждения директора долг спишется сразу. Плановая дата возврата останется прежней. Аренду нужно завершить отдельно."
+              : <>Вернуть скутер нужно {ru(plan)}. Срок аренды не изменится.{s.status === "active" && " Новых начислений за этот паркинг не будет."}</>}
+          </p>
           <details className="group mt-1">
             <summary className={cn(secondary, "-ml-2 list-none cursor-pointer [&::-webkit-details-marker]:hidden")}>
               <ChevronDown size={16} className="group-open:rotate-180"/>Причина для журнала
