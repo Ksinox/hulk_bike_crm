@@ -2389,18 +2389,18 @@ export function RentalCard({
           afterFirst ниже). */}
       {/* v0.8.0: паркинг — явно видно что аренда на паузе и сколько дней. */}
       {activeParking && (
-        <div className="flex items-center gap-3 rounded-[12px] bg-yellow-50 px-3 py-2.5 text-[12.5px] text-yellow-900 ring-1 ring-inset ring-yellow-300">
-          <SquareParking size={18} className="shrink-0 text-yellow-600" />
-          <div className="min-w-0 flex-1 leading-tight">
-            <b>На паркинге</b> · день {parkingDayN} из {activeParking.prepaid ? activeParking.days : 7} · с{" "}
-            {activeParking.startDate.slice(8, 10)}.
-            {activeParking.startDate.slice(5, 7)}
-            {activeParking.waiver ? " · без новых начислений" : !activeParking.ratePerDay ? " · бесплатно" : null}
-            {activeParking.amount > 0 && (
-              <span className="ml-1 text-yellow-800/80">
-                · начислено {activeParking.amount.toLocaleString("ru-RU")} ₽
-              </span>
-            )}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl bg-yellow-50 px-3 py-2.5 text-yellow-950">
+          <div className="flex items-center gap-2.5">
+            <SquareParking size={21} className="shrink-0 text-yellow-800" />
+            <div>
+              <p className="text-sm font-bold">На паркинге · день {parkingDayN} из {activeParking.prepaid ? activeParking.days : 7}</p>
+              <p className="mt-0.5 text-xs text-yellow-900">
+                С {activeParking.startDate.split("-").reverse().slice(0, 2).join(".")}
+                {activeParking.prepaid ? " по " + activeParking.endDate.split("-").reverse().slice(0, 2).join(".") : " до снятия"}
+                {activeParking.waiver ? " · без новых начислений" : !activeParking.ratePerDay ? " · бесплатно" :
+                  " · начислено " + activeParking.amount.toLocaleString("ru-RU") + " ₽"}
+              </p>
+            </div>
           </div>
           <ParkingActions key={activeParking.id} rental={rental} session={activeParking} banner />
         </div>

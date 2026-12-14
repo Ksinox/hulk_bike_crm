@@ -1,17 +1,15 @@
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { useState } from "react";
+import { Check, ChevronDown, Gift, Play, SquareParking, Wallet } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { ApiError } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import type { Rental } from "@/lib/mock/rentals";
-import { useEndParking, useDeleteParking, useForgiveParking, type ParkingSession } from "@/lib/api/parking";
+import { PARKING_MAX_DAYS, useEndParking, useDeleteParking, useForgiveParking, type ParkingSession } from "@/lib/api/parking";
 import { ParkingDrawer } from "./ParkingDialog";
+import { Change, focusRing, Outcome, ParkingPanel, ParkingSubmit, ReturnDate, secondary } from "./ParkingPanel";
+import { dayCount, dayLabel, dayOfWeek, distance, money, planDate, plus, rangeLabel, resumeQuote, ru, todayMsk } from "./parkingDates";
 import { toastRentalDone } from "../rentalUndo";
 
-const plus = (date: string, n: number) => new Date(Date.parse(date) + n * 86400000).toISOString().slice(0, 10);
-const ru = (iso: string) => iso.split("-").reverse().join(".");
-const money = (n: number) => n.toLocaleString("ru-RU") + " ₽";
-const todayMsk = () => new Date(Date.now() + 10800000).toISOString().slice(0, 10);
 type Operation = "resume" | "cancel" | "forgive" | "pay";
 type Props = { rental: Rental; session: ParkingSession };
 
@@ -22,22 +20,25 @@ export function ParkingActions({ rental, session: s, banner = false }: Props & {
   const future = s.startDate > todayMsk();
   const due = Math.max(0, s.amount - s.paidAmount);
   const canForgive = !s.waiver && s.amount > 0;
-  if (!active && !canForgive && !s.waiver && s.ratePerDay > 0) return null;
+  const canResume = active && rental.status === "active";
   const actions = (
     <>
-      {active && rental.status === "active" && (
+      {canResume && (
         <button type="button" onClick={() => setAction(future ? "cancel" : "resume")}
-          className="min-h-10 rounded-xl bg-yellow-100 px-3 text-[13px] font-semibold text-yellow-950 hover:bg-yellow-200">
-          {future ? "Отменить паркинг" : "Возобновить аренду"}
+          className={cn(focusRing, "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-3 text-[13px] font-semibold",
+            banner ? "bg-surface text-ink shadow-card-sm hover:bg-yellow-100 max-sm:w-full"
+              : future ? "text-red-ink hover:bg-red-soft" : "bg-blue-50 text-blue-700 hover:bg-blue-100")}>
+          {!future && <Play size={14} />}{future ? "Отменить паркинг" : "Возобновить аренду"}
         </button>
-      )}
-      {!banner && canForgive && (
-        <button type="button" onClick={() => setAction("forgive")}
-          className="min-h-10 px-2 text-[13px] font-semibold text-blue-700 hover:underline">Простить паркинг</button>
       )}
       {!banner && due > 0 && (
         <button type="button" onClick={() => setAction("pay")}
-          className="min-h-10 px-2 text-[13px] font-semibold text-blue-700 hover:underline">Оплатить</button>
+          className={cn(secondary, "bg-blue-50 hover:bg-blue-100")}><Wallet size={15}/>Оплатить</button>
+      )}
+      {!banner && canForgive && (
+        <button type="button" onClick={() => setAction("forgive")} className={cn(secondary, "text-ink-2 hover:bg-surface-soft")}>
+          <Gift size={15}/>Простить паркинг
+        </button>
       )}
       {action === "pay" && due > 0 && <ParkingDrawer rental={rental} startIso={s.startDate} days={s.days}
         settle={{ sessionId: s.id, amount: due }} onClose={close} />}
@@ -46,26 +47,74 @@ export function ParkingActions({ rental, session: s, banner = false }: Props & {
   );
   if (banner) return actions;
   return (
-    <div className="mb-3 border-b border-border pb-2 text-[13px]">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <b className="text-ink">{active ? future ? "Запланирован паркинг" : "На паркинге" : "Паркинг завершён"}</b>
-        <span className="font-semibold tabular-nums text-ink">
-          {s.waiver ? s.waiver === "full" ? "Прощён полностью" : "Остаток прощён" :
-            !s.ratePerDay ? "Бесплатно" : due ? "Долг " + money(due) : s.amount ? "Оплачено " + money(s.paidAmount) : "0 ₽"}
-        </span>
+    <section className="space-y-2 py-3 text-[13px]" data-parking-start={s.startDate}>
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+        <div>
+          <div className="flex items-center gap-1.5 font-bold">
+            <SquareParking size={16} className={active ? "text-yellow-700" : "text-muted"}/>
+            {active ? future ? "Паркинг запланирован" : "На паркинге" : "Паркинг завершён"}
+          </div>
+          <p className="mt-1 text-muted">{active && !s.prepaid ? "С " + dayLabel(s.startDate) + " · до снятия" : rangeLabel(s.startDate, s.endDate) + " · " + dayCount(s.days)}</p>
+        </div>
+        <div className="text-right">
+          <div className={cn("font-bold tabular-nums", due > 0 ? "text-red-ink" : "text-green-ink")}>
+            {s.waiver ? s.waiver === "full" ? "Прощён полностью" : "Остаток прощён" :
+              !s.ratePerDay ? "Бесплатно" : due ? "Долг " + money(due) : s.amount ? "Оплачено " + money(s.paidAmount) : "0 ₽"}
+          </div>
+          {s.paidAmount > 0 && (due > 0 || s.waiver) && <p className="mt-1 text-muted">Внесено {money(s.paidAmount)}</p>}
+        </div>
       </div>
-      <p className="mt-1 text-[12px] tabular-nums text-muted">
-        {active && !s.prepaid ? `С ${ru(s.startDate)} · до снятия, максимум 7 дней` : `${ru(s.startDate)} – ${ru(s.endDate)} · ${s.days} дн.`}
-        {s.paidAmount > 0 && (due > 0 || s.waiver) ? " · внесено " + money(s.paidAmount) : ""}
-      </p>
-      <div className="mt-1 flex flex-wrap items-center gap-x-1">{actions}</div>
-    </div>
+      {(canResume || canForgive || due > 0) && <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">{actions}</div>}
+    </section>
+  );
+}
+
+function ResumeDates({ session: s, value, onChange }: { session: ParkingSession; value: string; onChange: (date: string) => void }) {
+  const today = todayMsk();
+  const last = s.prepaid ? s.endDate : plus(s.startDate, PARKING_MAX_DAYS - 1);
+  const latest = plus(last < today ? last : today, 1);
+  const count = Math.min(PARKING_MAX_DAYS + 1, distance(s.startDate, last > latest && s.prepaid ? last : latest) + 1);
+  return (
+    <fieldset className="min-w-0">
+      <legend className="text-sm font-bold">Первый день поездок</legend>
+      <div className="mt-3 grid gap-y-1" style={{ gridTemplateColumns: "repeat(" + count + ", minmax(0, 1fr))" }}>
+        {Array.from({ length: count }, (_, n) => {
+          const iso = plus(s.startDate, n);
+          const selected = iso === value;
+          const before = iso < value;
+          const disabled = iso > latest;
+          return (
+            <label key={iso} className={cn("relative flex flex-col items-center pb-0.5",
+              disabled ? "cursor-not-allowed" : "cursor-pointer")} title={disabled ? "Можно выбрать не позднее завтрашнего дня" : ru(iso)}>
+              <span className="mb-1.5 text-xs font-medium capitalize text-muted">{dayOfWeek(iso)}</span>
+              <input type="radio" name="resume" className="peer sr-only" value={iso} aria-label={ru(iso)}
+                disabled={disabled} checked={selected} onChange={() => onChange(iso)} />
+              <span className={cn("grid min-h-11 w-full place-items-center text-base font-semibold tabular-nums transition-colors duration-150 peer-focus-visible:z-10 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-700 peer-focus-visible:ring-offset-2",
+                before ? "bg-yellow-100 text-yellow-950 hover:bg-yellow-200" : "bg-blue-50 text-blue-800",
+                !n && "rounded-l-xl", iso === plus(value, -1) && "rounded-r-xl",
+                n === count - 1 && "rounded-r-xl", selected && "rounded-xl bg-blue-600 text-white",
+                !before && !selected && !disabled && "hover:bg-blue-100",
+                disabled && "text-blue-800/60")}>
+                {Number(iso.slice(-2))}
+              </span>
+              {iso === today && <span className={cn("absolute bottom-1.5 size-1 rounded-full", selected ? "bg-white" : "bg-ink")}/>}
+            </label>
+          );
+        })}
+      </div>
+      <div className="mt-2.5 flex flex-wrap justify-between gap-x-2 gap-y-1 text-xs font-medium">
+        <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-yellow-400"/>
+          {value === s.startDate ? "Без паркинга" : "Паркинг " + rangeLabel(s.startDate, plus(value, -1))}</span>
+        <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-blue-600"/>
+          Аренда с {dayLabel(value)}</span>
+      </div>
+    </fieldset>
   );
 }
 
 function ParkingChange({ rental, session: s, action, onClose }: Props & { action: Exclude<Operation, "pay">; onClose: () => void }) {
   const today = todayMsk();
-  const last = s.prepaid ? s.endDate : plus(s.startDate, 6);
+  const last = s.prepaid ? s.endDate : plus(s.startDate, PARKING_MAX_DAYS - 1);
   const lastOption = plus(last < today ? last : today, 1);
   const [resume, setResume] = useState(today > lastOption ? lastOption : today);
   const [reason, setReason] = useState("");
@@ -75,22 +124,13 @@ function ParkingChange({ rental, session: s, action, onClose }: Props & { action
   const cancel = useDeleteParking();
   const forgive = useForgiveParking();
   const busy = end.isPending || cancel.isPending || forgive.isPending;
-  const panel = useRef<HTMLDivElement>(null);
   const [error, setError] = useState("");
   const title = action === "resume" ? "Возобновить аренду" : action === "forgive" ? "Простить паркинг" : "Отменить паркинг";
-  const days = action === "resume" ? (Date.parse(resume) - Date.parse(s.startDate)) / 86400000 :
-    action === "cancel" ? 0 : s.days;
-  const nominal = Math.max(0, days - Number(s.freeFirstDay)) * s.ratePerDay;
-  const amount = action === "forgive" ? (mode === "balance" ? s.paidAmount : 0) :
-    s.waiver === "full" ? 0 : s.waiver ? Math.min(s.paidAmount, nominal) : nominal;
+  const { days, amount } = action === "resume" ? resumeQuote(s, resume) :
+    { days: action === "cancel" ? 0 : s.days, amount: action === "forgive" && mode === "balance" ? s.paidAmount : 0 };
   const refund = Math.max(0, s.paidAmount - amount);
-  const plan = rental.endPlanned.slice(0, 10).split(".").reverse().join("-");
+  const plan = planDate(rental.endPlanned);
   const newPlan = plus(plan, days - s.days);
-  useEffect(() => {
-    const trigger = document.activeElement;
-    panel.current?.querySelector<HTMLElement>(action === "resume" ? "select" : "button[aria-label=Закрыть]")?.focus();
-    return () => { if (trigger instanceof HTMLElement) trigger.focus(); };
-  }, [action]);
   const submit = async () => {
     if (busy) return;
     setError("");
@@ -108,74 +148,79 @@ function ParkingChange({ rental, session: s, action, onClose }: Props & { action
       setError(e instanceof Error ? e.message : "Не удалось изменить паркинг");
     }
   };
-  return createPortal(
-    <div className="fixed inset-0 z-[135] flex items-end justify-center bg-ink/40 sm:items-center sm:p-4"
-      onClick={e => { if (!busy && e.target === e.currentTarget) onClose(); }}
-      onKeyDown={e => {
-        if (e.key === "Escape") { e.stopPropagation(); if (!busy) onClose(); }
-        if (e.key === "Tab") {
-          const nodes = panel.current?.querySelectorAll<HTMLElement>("button:not(:disabled), select, textarea, input:checked");
-          if (!nodes?.length) return;
-          const first = nodes[0], last = nodes[nodes.length - 1];
-          if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-          else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
-        }
-      }}>
-      <div role="dialog" aria-modal="true" aria-label={title} ref={panel}
-        className="flex max-h-[95dvh] w-full max-w-[460px] flex-col overflow-hidden rounded-t-2xl bg-surface shadow-card-lg sm:rounded-2xl">
-        <div className="flex items-center justify-between border-b border-border px-5 py-3">
-          <h2 className="text-base font-bold text-ink">{title}</h2>
-          <button type="button" aria-label="Закрыть" disabled={busy} onClick={onClose} className="grid h-10 w-10 place-items-center text-muted hover:text-ink"><X size={18}/></button>
+
+  const left = Math.max(0, amount - s.paidAmount);
+  const cta = action === "resume" ? "Возобновить с " + dayLabel(resume)
+    : action === "cancel" ? title
+    : mode === "balance" ? "Простить остаток " + money(due) : "Простить весь паркинг";
+  return (
+    <ParkingPanel rental={rental} title={title} busy={busy} onClose={onClose} error={error}
+      footer={<ParkingSubmit label={cta} busy={busy} onClick={submit} />}>
+      {action === "resume" ? <ResumeDates session={s} value={resume} onChange={setResume} /> : (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-display text-lg">{rangeLabel(s.startDate, s.endDate)}</h3>
+            <p className="text-[13px] text-muted">{dayCount(s.days)} · {money(s.amount)}</p>
+          </div>
+          <div className="text-right text-[13px]">
+            {due > 0 && <p className="font-bold text-red-ink">Долг {money(due)}</p>}
+            <p className="font-medium">Внесено {money(s.paidAmount)}</p>
+          </div>
         </div>
-        <form className="flex min-h-0 flex-col" onSubmit={e => { e.preventDefault(); void submit(); }}>
-          <div className="space-y-4 overflow-y-auto px-5 py-4 text-sm text-ink">
-            <p className="text-[13px] text-muted">Аренда №{String(rental.id).padStart(4, "0")} · {ru(s.startDate)} – {ru(s.endDate)}</p>
-            {action === "resume" && <div>
-              <label className="block font-semibold" htmlFor="parking-resume">Первый день поездок</label>
-              <select id="parking-resume" value={resume} onChange={e => setResume(e.target.value)}
-                className="mt-1.5 h-11 w-full rounded-xl border border-border bg-surface px-3">
-                {Array.from({ length: Math.min(9, 1 + (Date.parse(lastOption) - Date.parse(s.startDate)) / 86400000) }, (_, n) => {
-                  const iso = plus(s.startDate, n);
-                  return <option key={iso} value={iso}>{ru(iso)}{iso === today ? " · сегодня" : iso > today ? " · завтра" : ""}</option>;
-                })}
-              </select>
-              <p className="mt-1.5 text-[13px] text-muted">{days === 0 ? "Паркинг займёт 0 дней." : "Последний день паркинга — " + ru(plus(resume, -1)) + "."} День выезда входит в аренду.</p>
-            </div>}
-            {action === "forgive" && <>
-              {s.paidAmount > 0 && due > 0 && <fieldset className="space-y-1">
-                <legend className="font-semibold">Что делать с оплатой</legend>
-                {(["balance","full"] as const).map(v => (
-                  <label key={v} className="flex min-h-11 items-center gap-2">
-                    <input type="radio" name="waive" checked={mode === v} value={v} onChange={() => setMode(v)} className="h-4 w-4 shrink-0 accent-blue-600" />
-                    {v === "balance" ? "Простить остаток, сохранить оплату" : "Простить всё, вернуть оплату на депозит"}
-                  </label>
-                ))}
-              </fieldset>}
-              <p>Срок аренды сохранится.{s.status === "active" && " Паркинг продолжится без новых начислений."}</p>
-              <label className="block text-[13px] font-semibold">Причина для журнала
-                <textarea value={reason} onChange={e => setReason(e.target.value)} maxLength={300} rows={2}
-                  className="mt-1 block w-full resize-none rounded-xl border border-border bg-surface p-2.5 text-sm font-normal" placeholder="Необязательно" />
-              </label>
-            </>}
-            <dl aria-live="polite" className="space-y-2 border-t border-border pt-3 tabular-nums">
-              {action !== "forgive" && <>
-                <div className="flex justify-between"><dt>Дни паркинга</dt><dd>{s.days !== days && s.days + " → "}{days}</dd></div>
-                <div className="flex flex-wrap justify-between gap-x-2"><dt>Возврат скутера</dt><dd className="font-semibold">{plan !== newPlan && ru(plan) + " → "}{ru(newPlan)}</dd></div>
-              </>}
-              <div className="flex justify-between"><dt>Стоимость</dt><dd>{s.amount !== amount && money(s.amount) + " → "}{money(amount)}</dd></div>
-              <div className="flex justify-between"><dt>Внесено</dt><dd>{money(s.paidAmount)}</dd></div>
-              {action === "forgive" && due > 0 && <div className="flex justify-between"><dt>Списать долг</dt><dd>{money(due)}</dd></div>}
-              {refund > 0 && <div className="flex justify-between font-semibold text-green-ink"><dt>На депозит клиента</dt><dd>+{money(refund)}</dd></div>}
-              <div className="flex justify-between font-bold"><dt>Останется к оплате</dt><dd>{money(Math.max(0, amount - s.paidAmount))}</dd></div>
-            </dl>
-            {error && <p role="alert" className="text-red-ink">{error}</p>}
-          </div>
-          <div className="border-t border-border p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-            <button type="submit" disabled={busy} className="h-12 w-full rounded-xl bg-blue-600 px-4 font-bold text-white disabled:opacity-60">
-              {busy ? "Ожидаем подтверждения…" : "Подтвердить ключом директора"}
-            </button>
-          </div>
-        </form>
+      )}
+      {action === "forgive" && s.paidAmount > 0 && due > 0 && (
+        <fieldset className="min-w-0 space-y-2">
+          <legend className="font-semibold">Что делать с оплатой?</legend>
+          {(["balance", "full"] as const).map(v => (
+            <label key={v} className="relative block cursor-pointer">
+              <input type="radio" name="waive" checked={mode === v} value={v} onChange={() => setMode(v)}
+                className="peer sr-only" />
+              <span className={cn("flex items-center gap-3 rounded-xl border px-3 py-3 transition-colors duration-150 peer-focus-visible:ring-2 peer-focus-visible:ring-blue-600 peer-focus-visible:ring-offset-2",
+                mode === v ? "border-blue-600 bg-blue-50" : "border-border-strong hover:bg-surface-soft")}>
+                <span className={cn("grid size-5 shrink-0 place-items-center rounded-full",
+                  mode === v ? "bg-blue-600 text-white" : "border border-slate-400")}>
+                  {mode === v && <Check size={14} strokeWidth={3} />}
+                </span>
+                <span>
+                  <span className="block font-bold">{v === "balance" ? "Простить только долг" : "Простить весь паркинг"}</span>
+                  <span className="mt-0.5 block text-[13px] text-ink-2">
+                    {money(s.paidAmount)} {v === "balance" ? "останутся в оплате паркинга" : "вернутся на депозит клиента"}
+                  </span>
+                </span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+      <div aria-live="polite" className="space-y-3 rounded-xl bg-surface-soft p-3.5 text-[13px]">
+        {action === "resume" && <div className="flex flex-wrap justify-between gap-x-2">
+          <span>Паркинг</span><Change before={dayCount(s.days)} after={dayCount(days)} />
+        </div>}
+        {action !== "forgive" && <ReturnDate from={plan} to={newPlan} />}
+        <div className="flex flex-wrap justify-between gap-x-2">
+          <span>Стоимость паркинга</span><Change before={money(s.amount)} after={money(amount)} />
+        </div>
+        {action === "resume" && s.paidAmount > 0 &&
+          <div className="flex justify-between"><span>Внесено</span><strong>{money(s.paidAmount)}</strong></div>}
+        {action === "forgive" && due > 0 &&
+          <div className="flex justify-between"><span>Списать долг</span><strong>{money(due)}</strong></div>}
+        <hr className="border-border-strong" />
+        {refund > 0 ? <Outcome label="На депозит клиента" detail="Доплата не нужна" credit value={"+" + money(refund)} />
+          : <Outcome label="Останется к оплате" value={money(left)} credit={!left} />}
       </div>
-    </div>, document.body);
+      {action === "forgive" && (
+        <div>
+          <p className="text-[13px] text-muted">Дата возврата останется прежней, {ru(plan)}.{s.status === "active" && " Новых начислений за этот паркинг не будет."}</p>
+          <details className="group mt-1">
+            <summary className={cn(secondary, "-ml-3 list-none cursor-pointer [&::-webkit-details-marker]:hidden")}>
+              <ChevronDown size={16} className="group-open:rotate-180"/>Причина для журнала
+            </summary>
+            <textarea value={reason} onChange={e => setReason(e.target.value)} maxLength={300} rows={2}
+              aria-label="Причина для журнала" placeholder="Например, по договорённости с клиентом"
+              className={cn(focusRing, "block w-full resize-none rounded-xl border border-border-strong p-3 text-base placeholder:text-muted sm:text-sm")} />
+          </details>
+        </div>
+      )}
+    </ParkingPanel>
+  );
 }
