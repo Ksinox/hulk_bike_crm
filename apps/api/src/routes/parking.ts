@@ -24,7 +24,10 @@ const start = z.object({
   free: z.boolean().default(false),
   payment: payment.optional(),
 }).strict();
-const stop = z.object({ resumeDate: z.string().date().optional() }).strict();
+const stop = z.union([
+  z.object({ resumeDate: z.string().date().optional() }).strict(),
+  z.object({ lastParkingDate: z.string().date(), returnDate: z.string().date() }).strict(),
+]);
 const forgive = z.object({
   mode: z.enum(["balance", "full"]),
   reason: z.string().trim().max(300).optional(),
@@ -262,21 +265,26 @@ export async function parkingRoutes(app: FastifyInstance) {
       // Старый клиент снимает в конце текущего дня. Новый явно выбирает
       // первый день проката, включая вариант «с завтрашнего дня».
       const last = s.prepaid ? s.endDate : plus(s.startDate, MAX_DAYS - 1);
-      const resumeDate = d.resumeDate ?? plus(today < last ? today : last, 1);
+      const atReturn = "lastParkingDate" in d;
+      if (atReturn && (d.lastParkingDate < s.startDate || d.lastParkingDate > d.returnDate || d.returnDate > today))
+        throw new ParkingError("bad_return", "Последний день паркинга не может быть позже сдачи скутера.", 400);
+      const resumeDate = atReturn ? plus(d.lastParkingDate, 1) : d.resumeDate ?? plus(today < last ? today : last, 1);
       const result = finish(s, resumeDate);
       if (s.startDate > today || !result || resumeDate > plus(today, 1))
         throw new ParkingError("bad_resume", "Проверьте первый день возобновления аренды.", 400);
       const { days, delta, endDate, amount, paidAmount, refund } = result;
       const patch = { days, endDate, amount, paidAmount, status: "ended", endedAt: new Date() };
-      const title = "Аренда возобновлена с " + ru(resumeDate);
+      const title = atReturn ? "Паркинг завершён по " + ru(d.lastParkingDate) + " включительно" : "Аренда возобновлена с " + ru(resumeDate);
+      const extra = atReturn ? [{ label: "Дата в форме возврата", value: ru(d.returnDate) }] : [];
       if (!await requireDirectorApproval(app, req, reply, "parking_ended", () => ({
-        summary: "Возобновить аренду с " + ru(resumeDate), facts: breakdown(r, { ...s, ...patch }, delta, s, refund),
+        summary: atReturn ? "Завершить паркинг по " + ru(d.lastParkingDate) + " включительно" : "Возобновить аренду с " + ru(resumeDate),
+        facts: [...breakdown(r, { ...s, ...patch }, delta, s, refund), ...extra],
       }))) return;
       const [updated] = await tx.update(parkingSessions).set(patch).where(eq(parkingSessions.id, s.id)).returning();
       await shift(tx, r, delta);
       await credit(tx, r, refund);
       await syncSticker(tx, updated!);
-      await record(tx, req, r, updated!, "parking_ended", title, delta, s, refund, [], { resumeDate });
+      await record(tx, req, r, updated!, "parking_ended", title, delta, s, refund, extra, atReturn ? d : { resumeDate });
       return { session: updated, refund, endPlannedAt: plan(r, delta) };
     }));
 

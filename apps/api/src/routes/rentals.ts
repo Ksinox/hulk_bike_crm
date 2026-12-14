@@ -1703,6 +1703,11 @@ export async function rentalsRoutes(app: FastifyInstance) {
         if (!current || current.status !== "active" ||
             (d.expectedClientId !== undefined && d.expectedClientId !== current.clientId) ||
             (d.expectedScooterId !== undefined && current.scooterId !== d.expectedScooterId)) return null;
+        // Даже при закрытии без платежа нельзя оставить действующий паркинг
+        // или учесть дни после фактической сдачи.
+        const sessions = await tx.select().from(parkingSessions)
+          .where(eq(parkingSessions.rentalId, id)).for("update");
+        if (sessions.some(p => p.status === "active" || (p.days > 0 && p.endDate > d.dateActual))) return null;
         // Старые клиенты не присылают расчёт. Не создаём невидимое
         // зачисление, если оператор его не видел и не подтвердил.
         const earlyCredit = d.earlyCredit ?? 0;
@@ -1715,11 +1720,8 @@ export async function rentalsRoutes(app: FastifyInstance) {
           if (d.parkingPayment) {
             // При сдаче отдельно полученные деньги за стоянку проводим в той
             // же транзакции. При отказе в закрытии не останется частичной оплаты.
-            const sessions = await tx.select().from(parkingSessions)
-              .where(eq(parkingSessions.rentalId, id)).for("update");
             const due = sessions.reduce((sum, p) => sum + Math.max(0, p.amount - p.paidAmount), 0);
-            if (sessions.some(p => p.status === "active" || (p.days > 0 && p.endDate > d.dateActual)) ||
-                due !== d.parkingPayment.amount || d.parkingPayment.cash > due) return null;
+            if (due !== d.parkingPayment.amount || d.parkingPayment.cash > due) return null;
             if (due) {
               for (const p of sessions) {
                 if (p.amount <= p.paidAmount) continue;
