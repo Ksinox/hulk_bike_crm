@@ -288,74 +288,51 @@ export type ScooterNextStatus =
   | "disassembly"
   | "buyout";
 
-export function completeRentalNoDamage(
-  id: number,
-  inspection: ReturnInspection,
-  scooterNextStatus?: ScooterNextStatus,
-): Promise<void> {
-  // Локально кешируем inspection (сервер хранит в returnInspections — приходит отдельным запросом, но для UI нужен synchronous hook)
-  return api
-    .post(`/api/rentals/${id}/complete`, {
-      dateActual: toIsoDay(inspection.dateActual),
-      conditionOk: inspection.conditionOk,
-      equipmentOk: inspection.equipmentOk,
-      depositReturned: inspection.depositReturned,
-      mileageAtReturn: inspection.mileage,
-      expectedScooterId: inspection.expectedScooterId,
-      earlyCredit: inspection.earlyCredit,
-      expectedClientId: inspection.expectedClientId,
-      parkingPayment: inspection.parkingPayment,
-      ...(inspection.mileageCorrection ? { mileageCorrection: true } : {}),
-      ...(inspection.returnReason ? { returnReason: inspection.returnReason } : {}),
-      ...(inspection.breakdownReason ? { breakdownReason: inspection.breakdownReason } : {}),
-      ...(scooterNextStatus ? { scooterNextStatus } : {}),
-    })
-    .then(() => {
-      state.inspections = new Map(state.inspections).set(id, inspection);
-      emit();
-      invAll();
-    })
-    .catch((e) => {
-      logErr("completeRentalNoDamage")(e);
-      throw e;
-    });
+export async function prepareCompletion(
+  id: number, inspection: ReturnInspection, scooterNextStatus?: ScooterNextStatus,
+  damageAmount?: number, note?: string,
+) {
+  const path = `/api/rentals/${id}/complete`;
+  const body = {
+    dateActual: toIsoDay(inspection.dateActual),
+    conditionOk: inspection.conditionOk,
+    equipmentOk: inspection.equipmentOk,
+    depositReturned: inspection.depositReturned,
+    ...(damageAmount != null ? { damageAmount, damageNotes: note ?? inspection.damageNotes ?? null } : {}),
+    mileageAtReturn: inspection.mileage,
+    expectedScooterId: inspection.expectedScooterId,
+    earlyCredit: inspection.earlyCredit,
+    expectedClientId: inspection.expectedClientId,
+    parkingPayment: inspection.parkingPayment,
+    ...(inspection.mileageCorrection ? { mileageCorrection: true } : {}),
+    ...(inspection.returnReason ? { returnReason: inspection.returnReason } : {}),
+    ...(inspection.breakdownReason ? { breakdownReason: inspection.breakdownReason } : {}),
+    ...(scooterNextStatus ? { scooterNextStatus } : {}),
+  };
+  const submit = inspection.parkingPayment?.amount
+    ? await api.prepareCompletion(path, body)
+    : () => api.post(path, body);
+  return async () => {
+    await submit();
+    state.inspections = new Map(state.inspections).set(id, inspection);
+    emit();
+    if (damageAmount != null) queryClient.invalidateQueries({ queryKey: ["incidents"] });
+    invAll();
+  };
 }
 
-export function completeRentalWithDamage(
-  id: number,
-  inspection: ReturnInspection,
-  damageAmount: number,
-  note?: string,
-  scooterNextStatus?: ScooterNextStatus,
-): Promise<void> {
-  return api
-    .post(`/api/rentals/${id}/complete`, {
-      dateActual: toIsoDay(inspection.dateActual),
-      conditionOk: inspection.conditionOk,
-      equipmentOk: inspection.equipmentOk,
-      depositReturned: inspection.depositReturned,
-      damageAmount,
-      damageNotes: note ?? inspection.damageNotes ?? null,
-      mileageAtReturn: inspection.mileage,
-      expectedScooterId: inspection.expectedScooterId,
-      earlyCredit: inspection.earlyCredit,
-      expectedClientId: inspection.expectedClientId,
-      parkingPayment: inspection.parkingPayment,
-      ...(inspection.mileageCorrection ? { mileageCorrection: true } : {}),
-      ...(inspection.returnReason ? { returnReason: inspection.returnReason } : {}),
-      ...(inspection.breakdownReason ? { breakdownReason: inspection.breakdownReason } : {}),
-      ...(scooterNextStatus ? { scooterNextStatus } : {}),
-    })
-    .then(() => {
-      state.inspections = new Map(state.inspections).set(id, inspection);
-      emit();
-      queryClient.invalidateQueries({ queryKey: ["incidents"] });
-      invAll();
-    })
-    .catch((e) => {
-      logErr("completeRentalWithDamage")(e);
-      throw e;
-    });
+export async function completeRentalNoDamage(
+  id: number, inspection: ReturnInspection, scooterNextStatus?: ScooterNextStatus,
+) {
+  const submit = await prepareCompletion(id, inspection, scooterNextStatus);
+  await submit();
+}
+
+export async function completeRentalWithDamage(
+  id: number, inspection: ReturnInspection, damageAmount: number, note?: string, scooterNextStatus?: ScooterNextStatus,
+) {
+  const submit = await prepareCompletion(id, inspection, scooterNextStatus, damageAmount, note);
+  await submit();
 }
 
 export function addPayment(p: Omit<Payment, "id">) {

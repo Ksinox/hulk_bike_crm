@@ -97,6 +97,22 @@ async function request<T>(
 }
 
 export const api = {
+  /** Запрашиваем согласование до проведения остальных операций приёмки.
+   * Отправляем в конце тот же сериализованный запрос. */
+  async prepareCompletion(path: string, value: unknown) {
+    const body = JSON.stringify(value);
+    try {
+      await request(path + "/approval", { method: "POST", body }, true);
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.status !== 428) throw e;
+      const data = e.body as { action: string; ticket: string; brief: import("./directorGate").ApprovalBrief };
+      const { acquireDirectorApproval } = await import("./directorGate");
+      const approval = await acquireDirectorApproval(data.action, { ticket: data.ticket, brief: data.brief });
+      if (!approval) throw e;
+      return () => request<void>(path, { method: "POST", body, headers: { "x-director-approval": approval } }, true);
+    }
+    throw new Error("Согласование не получено. Обновите карточку.");
+  },
   get: <T>(path: string) => request<T>(path),
   post: <T>(path: string, body: unknown) =>
     request<T>(path, { method: "POST", body: JSON.stringify(body) }),

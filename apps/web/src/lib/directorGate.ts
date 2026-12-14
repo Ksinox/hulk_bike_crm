@@ -29,6 +29,7 @@ export const ACTION_META: Record<
   string,
   { title: string; generic: string; warn?: string }
 > = {
+  parking_edit: { title: "Изменить платёж за паркинг", generic: "Изменятся данные оплаты паркинга." },
   parking_set: { title: "Поставить на паркинг", generic: "Аренда приостановится на выбранные дни." },
   parking_paid: { title: "Оплатить паркинг", generic: "Изменится сумма долга за паркинг." },
   parking_ended: { title: "Возобновить аренду", generic: "Период и стоимость паркинга будут пересчитаны." },

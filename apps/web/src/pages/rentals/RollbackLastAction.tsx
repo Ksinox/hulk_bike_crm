@@ -137,6 +137,9 @@ const STATE_ACTIONS = new Set([
   "parking_set",
   "parking_ended",
   "parking_deleted",
+  "parking_forgiven",
+  "parking_auto_ended",
+  "parking_accrued",
   "parking_paid",
   "status_changed",
 ]);

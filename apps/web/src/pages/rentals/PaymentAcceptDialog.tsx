@@ -47,7 +47,7 @@ import { cn } from "@/lib/utils";
 import { CheckBox } from "@/components/ui/picker";
 import { toast, confirmDialog } from "@/lib/toast";
 import { toastRentalDone } from "./rentalUndo";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import {
   useApiClients,
   useClientDebtSources,
@@ -62,8 +62,7 @@ import {
   getRentalChainIds,
   useRentals,
   useArchivedRentals,
-  completeRentalNoDamage,
-  completeRentalWithDamage,
+  prepareCompletion,
 } from "./rentalsStore";
 import { useReturnIntake, ReturnIntakeSection, ReturnDamagePicker } from "./returnIntake";
 import {
@@ -1126,7 +1125,7 @@ export function PaymentAcceptDialog({
     const ops: Op[] = [];
     // Пункт 8: при раздельной оплате принятые деньги — два источника
     // с разными методами (нал + безнал); иначе один, как раньше.
-    const distributableCash = completing ? Math.max(0, splitCash - parkingDue) : splitCash;
+    const distributableCash = Math.max(0, splitCash - parkingDue);
     const acceptedFunding: { amount: number; method: PaymentMethod }[] =
       splitValid
         ? [
@@ -1206,6 +1205,32 @@ export function PaymentAcceptDialog({
     }
     setSaving(true);
     try {
+      // Ключ директора нужен до создания акта ущерба и любых иных проводок.
+      const parkingPayNow = Math.min(parkingDue, Math.max(0, accepted - topupAmount));
+      const cash = splitValid ? Math.min(splitCash, parkingPayNow) : payMethod === "transfer" ? 0 : parkingPayNow;
+      const scooterNext = intake.scooterNextStatus;
+      const finish = completing ? await prepareCompletion(rental.id, {
+        dateActual: intake.dateActualForApi(),
+        conditionOk: !intake.hasDamage,
+        equipmentOk: true,
+        returnReason: intake.returnReason,
+        breakdownReason: scooterNext === "repair" ? intake.breakdownReason : null,
+        depositReturned: depositZachet === 0,
+        mileage: intake.mileageForApi(),
+        expectedScooterId: rental.scooterId ?? null,
+        earlyCredit,
+        expectedClientId: rental.clientId,
+        parkingPayment: { amount: parkingPayNow, cash },
+        mileageCorrection: intake.mileageCorrectionForApi(),
+      }, scooterNext, intake.hasDamage ? 0 : undefined, "") : null;
+      if (parkingPayNow && !completing) {
+        await api.post(`/api/rentals/${rental.id}/parking/pay`, {
+          amount: parkingPayNow,
+          method: cash === parkingPayNow ? "cash" : cash === 0 ? "transfer" : "mixed",
+          cashAmount: cash,
+        });
+        qc.invalidateQueries({ queryKey: ["parking-sessions"] });
+      }
       // v0.6.11: новая модель Step 1 — единый forgiveChoice.
       //   'clear'    — ничего не прощаем (только погашаем).
       //   'days-all' — все неоплаченные дни (+ fine за эти дни авто).
@@ -1324,22 +1349,6 @@ export function PaymentAcceptDialog({
       //   3b. extendInplaceAsync — сдвигает дальше за продление,
       //       создаёт rent placeholder paid=false.
       //   3c. Платежи по rent — PATCH placeholder paid=true.
-      // v0.8.0: оплата паркинга — отдельным POST ДО distribute (как topup),
-      // чтобы эти деньги не ушли в распределение по долгам.
-      const parkingPayNow = Math.min(
-        parkingDue,
-        Math.max(0, accepted - topupAmount),
-      );
-      const parkingPayment = {
-        amount: parkingPayNow,
-        cash: splitValid ? Math.min(splitCash, parkingPayNow) : payMethod === "transfer" ? 0 : parkingPayNow,
-      };
-      if (parkingPayNow > 0 && !completing) {
-        await api.post(`/api/rentals/${rental.id}/parking/pay`, {
-          amount: parkingPayNow,
-          method: payMethod === "transfer" ? "transfer" : "cash",
-        });
-      }
       const acceptedForDistribute = Math.max(
         0,
         accepted - topupAmount - parkingPayNow,
@@ -1582,63 +1591,7 @@ export function PaymentAcceptDialog({
       // Этап 2: завершение аренды — ПОСЛЕ всех платежей (акт+погашения
       // уже проведены, остаток ущерба остаётся мягким долгом). Судьбу
       // скутера задаёт scooterNextStatus из приёмки.
-      if (completing) {
-        const dateActual = intake.dateActualForApi();
-        // Пункт 4: причина возврата обязательна.
-        if (!intake.returnReason) {
-          toast.error(
-            "Укажите причину возврата",
-            "Выберите из списка или впишите свой вариант — это обязательное поле.",
-          );
-          setSaving(false);
-          return;
-        }
-        const mileage = intake.mileageForApi();
-        const scooterNext = intake.scooterNextStatus;
-        if (intake.hasDamage) {
-          await completeRentalWithDamage(
-            rental.id,
-            {
-              dateActual,
-              conditionOk: false,
-              equipmentOk: true,
-              returnReason: intake.returnReason,
-              breakdownReason: scooterNext === "repair" ? intake.breakdownReason : null,
-              // Залог считается «возвращённым» только если зачёта не было.
-              depositReturned: depositZachet === 0,
-              damageNotes: "",
-              mileage,
-              expectedScooterId: rental.scooterId ?? null,
-              earlyCredit,
-              expectedClientId: rental.clientId,
-              parkingPayment,
-              mileageCorrection: intake.mileageCorrectionForApi(),
-            },
-            0,
-            "",
-            scooterNext,
-          );
-        } else {
-          await completeRentalNoDamage(
-            rental.id,
-            {
-              dateActual,
-              conditionOk: true,
-              equipmentOk: true,
-              returnReason: intake.returnReason,
-              breakdownReason: scooterNext === "repair" ? intake.breakdownReason : null,
-              depositReturned: true,
-              mileage,
-              expectedScooterId: rental.scooterId ?? null,
-              earlyCredit,
-              expectedClientId: rental.clientId,
-              parkingPayment,
-              mileageCorrection: intake.mileageCorrectionForApi(),
-            },
-            scooterNext,
-          );
-        }
-      }
+      if (finish) await finish();
       // v0.4.50: инвалидируем все связанные queries — фронт сразу
       // подтянет актуальные данные (payments, debt-summary, аренды).
       qc.invalidateQueries({ queryKey: ["payments"] });
@@ -1729,6 +1682,7 @@ export function PaymentAcceptDialog({
         requestClose();
       }
     } catch (e) {
+      if (e instanceof ApiError && e.status === 428) return;
       toast.error("Не удалось принять оплату", (e as Error).message ?? "");
     } finally {
       setSaving(false);
@@ -1880,7 +1834,7 @@ export function PaymentAcceptDialog({
     !intake.dateValid ? "Проверьте дату возврата" :
     quoteQ.isError || parkingQ.isError || debtQ.isError || paymentsQ.isError ? "Расчёт недоступен. Обновите карточку" :
     !quote || quoteQ.isFetching || parkingQ.isPending || debtQ.isPending || paymentsQ.isPending ? "Проверяем расчёт…" :
-    parkingSessionsList.some(p => p.status === "active" || p.endDate > intake.returnDate) ?
+    parkingSessionsList.some(p => p.status === "active" || (p.days > 0 && p.endDate > intake.returnDate)) ?
       "Сначала завершите паркинг и проверьте дату сдачи" :
     quote.days > 0 && pendingRent > 0 ? "Сначала сверьте неоплаченные дни аренды" : null;
   const paymentHint = accepted > 0 && method === null && !splitValid
