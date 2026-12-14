@@ -15,6 +15,7 @@ import {
   type ApprovalBrief,
   type ApprovalContext,
 } from "@/lib/directorGate";
+import { ParkingFacts } from "./ParkingFacts";
 import { OperationBrief } from "./OperationBrief";
 import { useApprovalsStatus } from "@/lib/api/approvals";
 
@@ -86,6 +87,7 @@ function DirectorKeyDialog({
     title: "Защищённое действие",
     generic: "Действие требует подтверждения ключом директора.",
   };
+  const parking = action.startsWith("parking_");
   const { data: status } = useApprovalsStatus();
   const isDirector = !!status?.isDirector;
   const codeMode = status?.mode === "code";
@@ -96,6 +98,13 @@ function DirectorKeyDialog({
   const [waitingId, setWaitingId] = useState<number | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => inputRef.current?.focus(), [codeMode, isDirector]);
+  useEffect(() => {
+    if (!parking) return;
+    const previous = document.activeElement;
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
+    };
+  }, [parking]);
 
   // Поллинг статуса отправленного запроса (3 с).
   useEffect(() => {
@@ -196,8 +205,21 @@ function DirectorKeyDialog({
         }}
         className="max-h-[95dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-3xl bg-surface shadow-card-lg sm:rounded-3xl"
       >
-        {/* Шапка */}
-        <div className="relative overflow-hidden bg-ink px-5 py-4 text-white">
+        {parking ? (
+          <header className="flex items-center gap-3 border-b border-border px-4 py-3 sm:px-5 sm:py-4">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-yellow-100 text-yellow-900">
+              <KeyRound size={20} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 className="font-display text-lg leading-tight">{meta.title}</h2>
+              <p className="mt-0.5 text-xs text-muted">Подтверждение директора</p>
+            </div>
+            <button type="button" onClick={cancel} aria-label="Отмена"
+              className="-mr-2 grid size-11 shrink-0 place-items-center rounded-xl text-muted hover:bg-surface-soft hover:text-ink">
+              <X size={20} />
+            </button>
+          </header>
+        ) : <div className="relative overflow-hidden bg-ink px-5 py-4 text-white">
           <div className="pointer-events-none absolute -right-10 -top-14 h-36 w-36 rounded-full bg-blue-600/40 blur-[50px]" />
           <div className="relative flex items-center gap-3">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10">
@@ -224,18 +246,20 @@ function DirectorKeyDialog({
               <X size={17} />
             </button>
           </div>
-        </div>
+        </div>}
 
-        <div className="flex flex-col gap-4 px-5 py-4">
-          {/* Краткий отчёт операции — тот же, что увидит директор */}
-          <div className="rounded-2xl bg-surface-soft p-3.5">
+        <div className={cn("flex flex-col gap-4 px-5 py-4", parking && "px-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5")}>
+          {parking && brief ? <div>
+            <h3 className="mb-1 text-sm font-bold text-ink">{brief.summary}</h3>
+            <ParkingFacts facts={brief.facts} />
+          </div> : <div className="rounded-2xl bg-surface-soft p-3.5">
             <OperationBrief
               summary={brief?.summary ?? context?.summary ?? meta.generic}
               facts={brief?.facts ?? []}
               notes={brief ? undefined : context?.details}
               warn={meta.warn}
             />
-          </div>
+          </div>}
 
           {!status ? (
             <div className="flex justify-center py-6 text-muted">
@@ -248,14 +272,16 @@ function DirectorKeyDialog({
                 type="button"
                 onClick={() => onDone("self")}
                 autoFocus
-                className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-green-ink text-[16px] font-bold text-white shadow-[0_6px_20px_rgba(22,163,74,0.28)] transition-transform hover:brightness-110 active:scale-[0.98]"
+                className={parking
+                  ? "flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 text-sm font-bold text-white hover:bg-blue-700"
+                  : "flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-green-ink text-[16px] font-bold text-white shadow-[0_6px_20px_rgba(22,163,74,0.28)] transition-transform hover:brightness-110 active:scale-[0.98]"}
               >
                 <ShieldCheck size={19} />
                 Подтвердить
               </button>
-              <p className="-mt-1 text-center text-[12px] leading-snug text-muted-2">
+              {!parking && <p className="-mt-1 text-center text-[12px] leading-snug text-muted-2">
                 Вы вошли как директор — ключ не нужен.
-              </p>
+              </p>}
             </>
           ) : waitingId == null ? (
             <>
@@ -269,6 +295,7 @@ function DirectorKeyDialog({
                 )}
                 <input
                   ref={inputRef}
+                  aria-label={codeMode ? "Код директора" : "Ключ директора"}
                   type={codeMode ? "text" : "password"}
                   inputMode={codeMode ? "numeric" : undefined}
                   maxLength={codeMode ? 7 : undefined}
@@ -307,7 +334,7 @@ function DirectorKeyDialog({
                 type="button"
                 onClick={() => submitKey()}
                 disabled={!key.trim() || busy || (codeMode && key.length !== 6)}
-                className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-ink text-[14px] font-bold text-white transition-colors hover:bg-blue-600 disabled:opacity-40"
+                className={cn("flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-ink text-[14px] font-bold text-white transition-colors hover:bg-blue-600 disabled:opacity-40", parking && "rounded-xl bg-blue-600 hover:bg-blue-700")}
               >
                 {busy ? (
                   <Loader2 size={17} className="animate-spin" />

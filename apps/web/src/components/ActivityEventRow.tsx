@@ -15,6 +15,7 @@
  * Режим compact (дашборд, inline-история): иконка + краткое «было → стало»
  * в одну строку + дата. Без строк-последствий — минимально плотно.
  */
+import { ParkingFacts } from "./ParkingFacts";
 import { Fragment, type ReactNode } from "react";
 import {
   AlertTriangle,
@@ -165,6 +166,7 @@ export type EquipmentChangeView = {
 };
 
 export type ActivitySummaryView = {
+  parkingFacts?: { label: string; value: string }[];
   title: string;
   change: ChangeView | null;
   extras: string[];
@@ -313,12 +315,16 @@ function buildActivitySummary(
   if (action.includes("parking")) {
     const details = readRecord(item.meta);
     if (typeof details?.parkingTitle === "string" && Array.isArray(details.parkingFacts)) {
-      const extras = details.parkingFacts.flatMap(f => {
+      const parkingFacts = details.parkingFacts.flatMap(f => {
         const fact = readRecord(f);
-        return fact?.label && fact.value ? [String(fact.label) + " " + String(fact.value)] : [];
+        return fact?.label && fact.value ? [{ label: String(fact.label), value: String(fact.value) }] : [];
       });
-      if (typeof details.confirmed === "string") extras.push(details.confirmed);
-      return { title: details.parkingTitle, change: null, extras };
+      const extras = parkingFacts.map(f => f.label + " " + f.value);
+      if (typeof details.confirmed === "string") {
+        extras.push(details.confirmed);
+        parkingFacts.push({ label: "Подтверждение", value: details.confirmed });
+      }
+      return { title: details.parkingTitle, change: null, extras, parkingFacts };
     }
     const p = readRecord(readRecord(item.meta)?.parking);
     const short = (s: unknown) => {
@@ -1650,7 +1656,7 @@ export function ActivityEventRow({
               <ChangePills change={view.change} size="md" />
             </div>
           )}
-          {extrasToShow.length > 0 && (
+          {view.parkingFacts && maxExtras == null ? <ParkingFacts facts={view.parkingFacts} journal /> : extrasToShow.length > 0 && (
             <div className="mt-1 flex flex-col gap-0.5">
               {extrasToShow.map((ex, i) => (
                 <div key={i} className="text-[12px] text-ink-2">
@@ -1812,7 +1818,7 @@ export function ActivityEventRow({
           </div>
         )}
         {/* доп. строки последствий (доплата, новая сумма аренды и т.п.) */}
-        {view.extras.length > 0 && (
+        {view.parkingFacts ? <ParkingFacts facts={view.parkingFacts} journal /> : view.extras.length > 0 && (
           <div className="mt-1 flex flex-col gap-0.5">
             {view.extras.map((ex, i) => (
               <div key={i} className="text-[11.5px] font-semibold text-ink-2">
