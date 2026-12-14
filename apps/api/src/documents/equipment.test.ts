@@ -39,8 +39,11 @@ describe("Экипировка из конкретной аренды", () => {
     }
     b.rental.equipment = [];
     b.rental.equipmentJson = [];
-    expect(await renderDocumentHtml(type, b)).toContain(empty);
-    expect(substituteVariables(editor, b)).toContain(empty);
+    for (const html of [await renderDocumentHtml(type, b), await renderDocumentHtmlForWord(type, b),
+      substituteVariables(editor, b)]) {
+      expect(html).toContain(empty);
+      expect(html).not.toContain("следующие запасные части");
+    }
   });
   it.each(["contract_full", "act_return", "act_swap"] as const)("старый шаблон %s", async type => {
     const b = bundle();

@@ -966,6 +966,7 @@ function pluralRu(n: number, forms: [string, string, string]): string {
 import { documentTemplates } from "../db/schema.js";
 import {
   equipmentText,
+  omitEmptyEquipmentIntro,
   escapeForHtml,
   withEquipmentField,
   makeFixtureBundle,
@@ -1030,7 +1031,10 @@ export async function renderDocumentHtml(
       return wrapAsPage(TITLES[type], substituted);
     }
   }
-  // 2. Иначе — системный шаблон (хардкод).
+  return omitEmptyEquipmentIntro(renderSystemHtml(type, bundle));
+}
+
+function renderSystemHtml(type: DocumentType, bundle: Bundle): string {
   switch (type) {
     case "contract":
       return tplContract(bundle);
@@ -1211,6 +1215,7 @@ function ebikeText(html: string): string {
   const forms: [RegExp, string][] = [
     [/Скутера/g, "Электровелосипеда"],
     [/Скутеру/g, "Электровелосипеду"],
+    [/со Скутером/g, "с Электровелосипедом"],
     [/Скутером/g, "Электровелосипедом"],
     [/Скутере/g, "Электровелосипеде"],
     [/Скутер/g, "Электровелосипед"],
