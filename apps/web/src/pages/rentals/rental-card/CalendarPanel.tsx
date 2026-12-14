@@ -24,16 +24,10 @@ import {
 } from "@/lib/mock/rentals";
 import {
   useRentalParking,
-  useCreateParking,
-  useEndParking,
-  useDeleteParking,
-  parkingAmount,
   PARKING_MAX_DAYS,
 } from "@/lib/api/parking";
-import { toast } from "@/lib/toast";
-import { ApiError } from "@/lib/api";
 import { ParkingDrawer } from "./ParkingDialog";
-import { toastRentalDone } from "../rentalUndo";
+import { ParkingActions } from "./ParkingActions";
 
 /** Паркинг-период: YYYY-MM-DD + n дней / число суток в периоде включительно. */
 const addDaysIsoP = (iso: string, n: number) =>
@@ -222,20 +216,14 @@ export function CalendarPanel({
 
   /* ---- v0.8.0 ПАРКИНГ ---- */
   const { sessions } = useRentalParking(rental.id);
-  const createParking = useCreateParking();
-  const endParking = useEndParking();
-  const deleteParking = useDeleteParking();
+  const [openEnded, setOpenEnded] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [parkingMode, setParkingMode] = useState(false);
   const [draftStart, setDraftStart] = useState<string | null>(null);
   // Конец выбранного периода (фиксируется 2-м кликом, жёлтым) + наведённая
   // дата (live-превью периода/суммы при перетягивании по календарю).
   const [draftEnd, setDraftEnd] = useState<string | null>(null);
   const [parkingHoverEnd, setParkingHoverEnd] = useState<string | null>(null);
-  // v0.8.27 (G4): паркинг открытый — выбираем только дату начала; конец
-  // определяется ручным/авто снятием. Тумблер «первый день бесплатно».
-  const [freeFirstDay, setFreeFirstDay] = useState(true);
-  // Окно постановки/оплаты паркинга (оба режима). Заменяет старый календарный
-  // режим выбора даты — он оставлен дормантным под флагом parkingMode.
   // Fallback-дровер паркинга (когда родитель не управляет push-колонкой —
   // дашборд/мобила): период, выбранный на календаре.
   const [localPeriod, setLocalPeriod] = useState<{
@@ -425,62 +413,7 @@ export function CalendarPanel({
     exitEdit();
   };
 
-  // v0.8.18 (E1): текущая активная/запланированная сессия — чтобы кнопка
-  // переключалась на «Снять с паркинга».
-  const activeSession = useMemo(
-    () =>
-      [...sessions]
-        .filter((s) => s.status === "active")
-        .sort((a, b) => a.startDate.localeCompare(b.startDate))
-        .pop() ?? null,
-    [sessions],
-  );
-  const removeParking = () => {
-    if (!activeSession) return;
-    const args = { rentalId: rental.id, sessionId: activeSession.id };
-    // Будущий паркинг — просто удаляем (накопления нет).
-    if (activeSession.startDate > todayIso()) {
-      deleteParking.mutate(args, {
-        onSuccess: () => toast.success("Паркинг отменён"),
-        onError: () => toast.error("Не удалось снять с паркинга"),
-      });
-      return;
-    }
-    // Предоплаченный: ранний возврат бэкенд пересчитывает по факту и
-    // возвращает излишек на депозит клиента (показываем в тосте).
-    if (activeSession.prepaid) {
-      endParking
-        .mutateAsync(args)
-        .then((res) => {
-          const refund = res.refund ?? 0;
-          toastRentalDone(
-            rental,
-            "Снят с паркинга",
-            refund > 0
-              ? `Излишек ${refund.toLocaleString("ru-RU")} ₽ → депозит клиента`
-              : "Возврат пересчитан",
-          );
-        })
-        .catch(() => toast.error("Не удалось снять с паркинга"));
-      return;
-    }
-    // ОТКРЫТЫЙ (постоплата): закрываем сессию и открываем окно оплаты с
-    // накопленной суммой → Оплатить (нал/перевод/депозит) или закрыть → долг.
-    endParking
-      .mutateAsync(args)
-      .then((res) => {
-        const s = res.session;
-        const unpaid = Math.max(0, s.amount - s.paidAmount);
-        if (unpaid <= 0) {
-          toastRentalDone(rental, "Снят с паркинга");
-          return;
-        }
-        const settle = { sessionId: s.id, amount: unpaid };
-        if (onParkingPeriod) onParkingPeriod(s.startDate, s.days, settle);
-        else setLocalPeriod({ startDate: s.startDate, days: s.days, settle });
-      })
-      .catch(() => toast.error("Не удалось снять с паркинга"));
-  };
+  const activeSession = sessions.some(s => s.status === "active");
 
   // Вход в режим по сигналу из ⋯-меню.
   const [seenArm, setSeenArm] = useState(armParkingSignal);
@@ -492,11 +425,9 @@ export function CalendarPanel({
       setEditEndIso(null);
       setParkingMode(true);
       setDraftStart(null);
-      setFreeFirstDay(true);
     }
   }
 
-  // v0.8.27: открытый паркинг — конец не выбираем, поэтому превью-сдвига нет.
   const calEndIso = endIso;
 
   // Зоны: зафиксированные сессии + выбранный день начала (одиночный).
@@ -564,7 +495,6 @@ export function CalendarPanel({
     setDraftStart(null);
     setDraftEnd(null);
     setParkingHoverEnd(null);
-    setFreeFirstDay(true);
     // Закрываем дровер, иначе он повиснет без выбора на календаре:
     //   • fallback (дашборд/мобила) — свой inline-дровер;
     //   • host (Аренды) — push-колонка у родителя.
@@ -581,87 +511,19 @@ export function CalendarPanel({
     setDraftStart(null);
     setDraftEnd(null);
     setParkingHoverEnd(null);
-    setFreeFirstDay(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resetSignal]);
 
-  // «Просто поставить» — открытый паркинг (постоплата) мгновенно с сегодня,
-  // без дровера (оплата по факту при снятии).
-  const instantOpenParking = () => {
-    const today = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Europe/Moscow",
-    }).format(new Date());
-    createParking.mutate(
-      { rentalId: rental.id, startDate: today, freeFirstDay: true },
-      {
-        onSuccess: () =>
-          toastRentalDone(
-            rental,
-            "Поставлен на паркинг",
-            "Открытый · оплата по факту",
-          ),
-        onError: (err) => {
-          const overlap =
-            err instanceof ApiError &&
-            err.status === 400 &&
-            (err.body as { error?: string } | null)?.error ===
-              "parking_overlap";
-          toast.error(
-            overlap
-              ? "Период паркинга пересекается с уже существующим"
-              : "Не удалось поставить на паркинг",
-          );
-        },
-      },
-    );
-  };
-
   const toggleParkingButton = () => {
-    if (!parkingMode) {
-      // Меню выбора: «просто поставить» (открытый) / «на период» (дровер оплаты).
-      // Старый календарный режим (parkingMode/draftStart) оставлен дормантным.
-      setEditMode(false);
-      setEditEndIso(null);
-      setParkingMenuOpen((v) => !v);
-      return;
-    }
-    // повторный клик = зафиксировать (нужна выбранная дата начала)
-    if (draftStart) {
-      createParking.mutate(
-        { rentalId: rental.id, startDate: draftStart, freeFirstDay },
-        {
-          onSuccess: () => {
-            toastRentalDone(
-              rental,
-              "Поставлен на паркинг",
-              "Идёт до снятия (макс 7 дн)",
-            );
-            exitParking();
-          },
-          // F3: сервер вернул 400 — показываем понятный текст (в т.ч.
-          // пересечение периодов паркинга). ApiError.message уже содержит
-          // человеческое сообщение от сервера.
-          onError: (err) => {
-            const overlap =
-              err instanceof ApiError && err.status === 400
-                ? (err.body as { error?: string } | null)?.error ===
-                  "parking_overlap"
-                : false;
-            toast.error(
-              overlap
-                ? "Период паркинга пересекается с уже существующим"
-                : "Не удалось поставить на паркинг",
-            );
-          },
-        },
-      );
-    } else {
-      exitParking();
-    }
+    setEditMode(false);
+    setEditEndIso(null);
+    setParkingMenuOpen(v => !v);
   };
 
   return (
     <div className="rounded-2xl bg-surface border border-border shadow-card-sm p-4">
+      {openEnded && <ParkingDrawer rental={rental} startIso={new Date(Date.now() + 10800000).toISOString().slice(0, 10)}
+        days={1} openEnded onClose={() => setOpenEnded(false)} />}
       {localPeriod && (
         <ParkingDrawer
           rental={rental}
@@ -676,7 +538,7 @@ export function CalendarPanel({
       )}
       {/* v0.6.49: заголовок «ДАТА ВОЗВРАТА» — uppercase серым по эталону.
           v0.8.0: кнопка 🅿 справа — вход/фиксация режима паркинга. */}
-      <div className="flex items-center justify-between mb-2.5">
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex items-center gap-1.5 text-[13px] font-semibold uppercase tracking-wide text-muted-2">
           Дата возврата
         </div>
@@ -732,21 +594,7 @@ export function CalendarPanel({
                     <X size={13} /> Отмена
                   </button>
                 )}
-                {/* v0.8.15/0.8.18: явная КНОПКА. Без паркинга — «Поставить на
-                    паркинг»; если паркинг уже есть — «Снять с паркинга» (красная);
-                    в режиме выбора — «Выберите период»/«Зафиксировать». */}
-                {!parkingMode &&
-                  (activeSession ? (
-              <button
-                type="button"
-                onClick={removeParking}
-                disabled={endParking.isPending || deleteParking.isPending}
-                title="Снять с паркинга"
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-red-200 bg-red-soft/60 px-3 text-[12px] font-semibold text-red-ink shadow-sm transition-colors hover:bg-red-soft active:scale-[0.98] disabled:opacity-60"
-              >
-                <SquareParking size={14} /> Снять с паркинга
-              </button>
-            ) : (
+                {!parkingMode && !activeSession && (
               <div className="relative">
                 <button
                   type="button"
@@ -767,16 +615,16 @@ export function CalendarPanel({
                         type="button"
                         onClick={() => {
                           setParkingMenuOpen(false);
-                          instantOpenParking();
+                          setOpenEnded(true);
                         }}
                         className="flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left hover:bg-surface-soft"
                       >
                         <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-ink">
                           <SquareParking size={13} className="text-yellow-600" />{" "}
-                          Просто поставить
+                          До снятия
                         </span>
                         <span className="text-[11px] text-muted-2">
-                          Открытый · оплата по факту при снятии
+                          С сегодняшнего дня · до 7 дней
                         </span>
                       </button>
                       <button
@@ -791,25 +639,37 @@ export function CalendarPanel({
                         className="flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left hover:bg-surface-soft"
                       >
                         <span className="text-[13px] font-semibold text-ink">
-                          На период · оплата
+                          На период
                         </span>
                         <span className="text-[11px] text-muted-2">
-                          Выбрать дни и сразу оплатить (или в долг)
+                          Выбрать даты в календаре
                         </span>
                       </button>
                     </div>
                   </>
                 )}
               </div>
-                  ))}
+                  )}
               </>
             )}
           </div>
         )}
       </div>
 
-      {/* v0.8.28 (H6): сводка открытого паркинга. Тумблер «1-й день бесплатно»
-          убран с карточки — все расчёты происходят на этапе «Принять оплату». */}
+      {!parkingMode && !editMode && sessions.length > 0 && (
+        <>
+          {[...sessions].reverse().filter((s, i) => historyOpen || s.status === "active" ||
+            s.amount > s.paidAmount || i === 0).map(session =>
+            <ParkingActions key={session.id} rental={rental} session={session} />
+          )}
+          {sessions.slice(0, -1).some(s => s.status !== "active" && s.amount <= s.paidAmount) && (
+            <button type="button" aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}
+              className="mb-1 min-h-9 text-[13px] font-semibold text-blue-700">
+              {historyOpen ? "Свернуть историю паркинга" : "Все периоды паркинга · " + sessions.length}
+            </button>
+          )}
+        </>
+      )}
       {parkingMode &&
         (() => {
           // Live-конец периода: зафиксированный 2-м кликом → наведённый при
@@ -824,19 +684,15 @@ export function CalendarPanel({
                   : null));
           const liveDays =
             draftStart && liveEnd ? inclusiveDaysP(draftStart, liveEnd) : 0;
-          const liveAmount = liveDays
-            ? parkingAmount(liveDays, freeFirstDay)
-            : 0;
           return (
             <div className="mb-2.5 rounded-[10px] border border-yellow-300 bg-yellow-50 px-3 py-2 text-[12px] text-yellow-900">
               {!draftStart ? (
                 <span>
-                  Кликните <b>дату начала</b> паркинга — можно задним числом (по
-                  прошедшим/просроченным дням) или вперёд.
+                  Выберите <b>первый день</b> паркинга.
                 </span>
               ) : !liveEnd ? (
                 <span>
-                  Начало <b>{isoToShort(draftStart)}</b> · наведите/кликните{" "}
+                  Начало <b>{isoToShort(draftStart)}</b> · выберите{" "}
                   <b>дату конца</b> (макс {PARKING_MAX_DAYS} дн).
                 </span>
               ) : (
@@ -847,10 +703,6 @@ export function CalendarPanel({
                       {isoToShort(draftStart)}–{isoToShort(liveEnd)}
                     </b>{" "}
                     · <b>{liveDays}</b> дн
-                    {freeFirstDay ? " · 1-й день бесплатно" : ""}
-                  </span>
-                  <span className="shrink-0 font-semibold tabular-nums">
-                    {fmtNum(liveAmount)} ₽
                   </span>
                 </div>
               )}

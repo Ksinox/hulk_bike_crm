@@ -185,7 +185,9 @@ function DirectorKeyDialog({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md overflow-hidden rounded-t-3xl bg-surface shadow-card-lg sm:rounded-3xl"
+        role="dialog" aria-modal="true" aria-label="Подтверждение директора"
+        onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); void cancel(); } }}
+        className="max-h-[95dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-3xl bg-surface shadow-card-lg sm:rounded-3xl"
       >
         {/* Шапка */}
         <div className="relative bg-ink px-5 py-4 text-white">

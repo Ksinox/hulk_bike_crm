@@ -21,6 +21,7 @@ export type ParkingSession = {
   endDate: string;
   days: number;
   ratePerDay: number;
+  waiver: "balance" | "full" | null;
   freeFirstDay: boolean;
   /** true — предоплаченный фиксированный период (дни закреплены); false — открытый. */
   prepaid: boolean;
@@ -50,7 +51,7 @@ export function useParkingSessions() {
     queryFn: () =>
       api
         .get<{ items: ParkingSession[] }>("/api/rentals/parking")
-        .then((r) => r.items),
+        .then((r) => r.items.filter(s => s.status === "active" || s.days > 0)),
     staleTime: 30_000,
   });
 }
@@ -72,6 +73,8 @@ function useInvalidateParking() {
   const qc = useQueryClient();
   return () => {
     qc.invalidateQueries({ queryKey: parkingKeys.all });
+    for (const key of ["stickers", "payments", "revenue", "return-quote"])
+      qc.invalidateQueries({ queryKey: [key] });
     qc.invalidateQueries({ queryKey: ["rentals"] });
     qc.invalidateQueries({ queryKey: ["rentals-archived"] });
     qc.invalidateQueries({ queryKey: ["debt-aggregate"] });
@@ -92,12 +95,16 @@ export function useCreateParking() {
       /** Задан → предоплаченный фиксированный период [startDate, endDate]. */
       endDate?: string;
       freeFirstDay: boolean;
+      free?: boolean;
+      payment?: { amount: number; method: "cash" | "transfer" | "deposit" | "mixed"; cashAmount?: number };
     }) =>
       api.post<{ session: ParkingSession }>(
         `/api/rentals/${args.rentalId}/parking`,
         {
           startDate: args.startDate,
           freeFirstDay: args.freeFirstDay,
+          free: args.free,
+          payment: args.payment,
           ...(args.endDate ? { endDate: args.endDate } : {}),
         },
       ),
@@ -105,18 +112,13 @@ export function useCreateParking() {
   });
 }
 
-export function useEditParking() {
+export function useForgiveParking() {
   const invalidate = useInvalidateParking();
   return useMutation({
-    mutationFn: (args: {
-      rentalId: number;
-      sessionId: number;
-      startDate: string;
-      endDate: string;
-    }) =>
-      api.patch<{ session: ParkingSession }>(
-        `/api/rentals/${args.rentalId}/parking/${args.sessionId}`,
-        { startDate: args.startDate, endDate: args.endDate },
+    mutationFn: ({ session, mode, reason }: { session: ParkingSession; mode: "balance" | "full"; reason: string }) =>
+      api.post<{ session: ParkingSession; refund: number }>(
+        `/api/rentals/${session.rentalId}/parking/${session.id}/forgive`,
+        { mode, reason, expectedAmount: session.amount, expectedPaid: session.paidAmount },
       ),
     onSuccess: invalidate,
   });
@@ -126,10 +128,10 @@ export function useEndParking() {
   const invalidate = useInvalidateParking();
   return useMutation({
     // refund — излишек предоплаты при раннем возврате (упал на депозит клиента).
-    mutationFn: (args: { rentalId: number; sessionId: number }) =>
+    mutationFn: (args: { rentalId: number; sessionId: number; resumeDate: string }) =>
       api.post<{ session: ParkingSession; refund?: number }>(
         `/api/rentals/${args.rentalId}/parking/${args.sessionId}/end`,
-        {},
+        { resumeDate: args.resumeDate },
       ),
     onSuccess: invalidate,
   });
@@ -154,12 +156,14 @@ export function usePayParking() {
     mutationFn: (args: {
       rentalId: number;
       amount: number;
+      sessionId?: number;
       method?: "cash" | "card" | "transfer" | "deposit" | "mixed";
       /** 2.1: при «смешанно» — сколько наличными. */
       cashAmount?: number;
     }) =>
       api.post<{ applied: number }>(`/api/rentals/${args.rentalId}/parking/pay`, {
         amount: args.amount,
+        sessionId: args.sessionId,
         method: args.method,
         cashAmount: args.method === "mixed" ? args.cashAmount : undefined,
       }),

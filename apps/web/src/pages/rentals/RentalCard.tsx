@@ -93,7 +93,8 @@ import {
   useForgiveOverdue,
   equipmentDebtPortion,
 } from "@/lib/api/debt";
-import { useRentalParking, useEndParking } from "@/lib/api/parking";
+import { useRentalParking } from "@/lib/api/parking";
+import { ParkingActions } from "./rental-card/ParkingActions";
 import { RentalActionsMenu, type MenuAction } from "./RentalActionsMenu";
 import {
   rollbackCompletion,
@@ -760,11 +761,7 @@ export function RentalCard({
 
   // v0.8.0: состояние паркинга для баннера/пилюли.
   const { sessions: parkingList } = useRentalParking(rental.id);
-  const endParkingMut = useEndParking();
-  const todayYmd = useMemo(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  }, []);
+  const todayYmd = new Date(Date.now() + 10800000).toISOString().slice(0, 10);
   const activeParking =
     parkingList.find(
       (s) =>
@@ -2399,32 +2396,17 @@ export function RentalCard({
         <div className="flex items-center gap-3 rounded-[12px] bg-yellow-50 px-3 py-2.5 text-[12.5px] text-yellow-900 ring-1 ring-inset ring-yellow-300">
           <SquareParking size={18} className="shrink-0 text-yellow-600" />
           <div className="min-w-0 flex-1 leading-tight">
-            <b>На паркинге</b> · день {parkingDayN} из {activeParking.days} · с{" "}
+            <b>На паркинге</b> · день {parkingDayN} из {activeParking.prepaid ? activeParking.days : 7} · с{" "}
             {activeParking.startDate.slice(8, 10)}.
             {activeParking.startDate.slice(5, 7)}
+            {activeParking.waiver ? " · без новых начислений" : !activeParking.ratePerDay ? " · бесплатно" : null}
             {activeParking.amount > 0 && (
               <span className="ml-1 text-yellow-800/80">
                 · начислено {activeParking.amount.toLocaleString("ru-RU")} ₽
               </span>
             )}
           </div>
-          <button
-            type="button"
-            disabled={endParkingMut.isPending}
-            onClick={() =>
-              endParkingMut.mutate(
-                { rentalId: rental.id, sessionId: activeParking.id },
-                {
-                  onSuccess: () =>
-                    toastRentalDone(rental, "Снят с паркинга", "Возврат пересчитан"),
-                  onError: () => toast.error("Не удалось снять с паркинга"),
-                },
-              )
-            }
-            className="shrink-0 rounded-full bg-yellow-400 px-3 py-1.5 text-[12px] font-semibold text-yellow-950 hover:bg-yellow-500 disabled:opacity-50"
-          >
-            Снять с паркинга
-          </button>
+          <ParkingActions key={activeParking.id} rental={rental} session={activeParking} banner />
         </div>
       )}
       {/* v0.8.24: баннер «Запланирован паркинг» убран — эта информация теперь

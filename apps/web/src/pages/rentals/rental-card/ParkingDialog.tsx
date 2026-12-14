@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { SquareParking, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { isTouchPrimary } from "@/lib/useIsMobile";
@@ -46,7 +47,9 @@ export function ParkingDrawer({
   inline = false,
   onClose,
   settle,
+  openEnded = false,
 }: {
+  openEnded?: boolean;
   rental: Rental;
   startIso: string;
   days: number;
@@ -58,6 +61,7 @@ export function ParkingDrawer({
 }) {
   const create = useCreateParking();
   const pay = usePayParking();
+  const [free, setFree] = useState(false);
   const [freeFirstDay, setFreeFirstDay] = useState(true);
   const [method, setMethod] = useState<"cash" | "transfer" | "deposit" | "mixed">("cash");
   const [cashPart, setCashPart] = useState(0);
@@ -77,7 +81,7 @@ export function ParkingDrawer({
     [safeDays, freeFirstDay],
   );
   // Сумма к оплате: в режиме расчёта — накопленное по сессии; иначе — по периоду.
-  const amount = settle ? settle.amount : periodAmount;
+  const amount = settle ? settle.amount : free || openEnded ? 0 : periodAmount;
 
   // Если выбран депозит, но на полную оплату не хватает (период вырос) —
   // откатываемся на наличные, чтобы не слать заведомо отклоняемую оплату.
@@ -86,6 +90,7 @@ export function ParkingDrawer({
   }, [method, depositBalance, amount]);
 
   const errToast = (e: unknown) => {
+    if (e instanceof ApiError && e.status === 428) return;
     const msg =
       e instanceof ApiError
         ? (e.body as { message?: string } | null)?.message
@@ -98,7 +103,7 @@ export function ParkingDrawer({
       if (isSettle) {
         // Сессия уже закрыта снятием — только принимаем оплату накопленного.
         if (collect && amount > 0) {
-          await pay.mutateAsync({ rentalId: rental.id, amount, method, cashAmount: cashPart });
+          await pay.mutateAsync({ rentalId: rental.id, sessionId: settle!.sessionId, amount, method, cashAmount: cashPart });
           toastRentalDone(
             rental,
             "Паркинг оплачен",
@@ -107,7 +112,7 @@ export function ParkingDrawer({
         } else {
           toastRentalDone(
             rental,
-            "Снят с паркинга",
+            "Оплата отложена",
             amount > 0 ? `${amount.toLocaleString("ru-RU")} ₽ — в долг` : "",
           );
         }
@@ -117,17 +122,17 @@ export function ParkingDrawer({
       await create.mutateAsync({
         rentalId: rental.id,
         startDate: startIso,
-        endDate: endIso,
-        freeFirstDay,
+        endDate: openEnded ? undefined : endIso,
+        freeFirstDay, free,
+        payment: collect && amount > 0 ? { amount, method, cashAmount: method === "mixed" ? cashPart : undefined } : undefined,
       });
       if (collect && amount > 0) {
-        await pay.mutateAsync({ rentalId: rental.id, amount, method, cashAmount: cashPart });
         toastRentalDone(rental, "Паркинг оплачен", `${safeDays} дн · ${amount} ₽`);
       } else {
         toastRentalDone(
           rental,
           "Паркинг поставлен",
-          amount > 0 ? `${amount} ₽ — в долг` : `${safeDays} дн`,
+          free ? "Без начислений" : openEnded ? "До снятия, максимум 7 дней" : amount > 0 ? `${amount} ₽ — в долг` : `${safeDays} дн`,
         );
       }
       onClose();
@@ -141,11 +146,11 @@ export function ParkingDrawer({
       <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
         <div className="inline-flex items-center gap-2 text-[15px] font-bold text-ink">
           <SquareParking size={17} className="text-yellow-600" /> Паркинг ·{" "}
-          {isSettle ? "оплата" : "период"}
+          {isSettle ? "оплата" : openEnded ? "до снятия" : "на период"}
         </div>
         <button
           type="button"
-          onClick={onClose}
+          aria-label="Закрыть паркинг" disabled={busy} onClick={onClose}
           className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-2 hover:bg-surface-soft hover:text-ink"
         >
           <X size={16} />
@@ -153,63 +158,34 @@ export function ParkingDrawer({
       </div>
 
       <div className="flex flex-1 flex-col gap-3.5 overflow-y-auto px-5 py-4">
-        {/* Период (выбран на календаре / накоплен открытым паркингом) */}
-        <div className="rounded-[10px] border border-yellow-300 bg-yellow-50 px-3 py-2.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-yellow-700">
-            {isSettle ? "Паркинг снят · к оплате" : "Период паркинга"}
+        <div>
+          <div className="text-xs text-muted">Аренда №{String(rental.id).padStart(4, "0")}</div>
+          <div className="mt-1 text-[16px] font-bold text-ink">
+            {openEnded ? `С ${fmtRu(startIso)} · до 7 дней` : `${fmtRu(startIso)} – ${fmtRu(endIso)} · ${safeDays} дн.`}
           </div>
-          <div className="mt-0.5 text-[14px] font-bold text-ink">
-            {fmtRu(startIso)} – {fmtRu(endIso)} · {safeDays} дн
-          </div>
-          <div className="text-[11px] text-muted-2">
-            {isSettle
-              ? "оплата по факту или закрыть в долг"
-              : "изменить — на календаре карточки"}
-          </div>
+          {!isSettle && <p className="mt-1 text-[13px] text-muted">
+            {openEnded ? "Срок аренды сдвигается на каждый день паркинга." :
+              `Возврат скутера сдвинется на ${safeDays} дн. Даты можно изменить в календаре.`}
+          </p>}
         </div>
-
-        {/* Тумблер «1-й день бесплатно» — только при создании периода; при
-            расчёте снятого паркинга сумма уже зафиксирована сессией. */}
-        {!isSettle && (
-          <label className="flex items-center justify-between">
-            <span className="text-[13px] text-ink-2">1-й день бесплатно</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={freeFirstDay}
-              onClick={() => setFreeFirstDay((v) => !v)}
-              className={cn(
-                "relative h-5 w-9 shrink-0 rounded-full transition-colors",
-                freeFirstDay ? "bg-blue-600" : "bg-border",
-              )}
-            >
-              <span
-                className={cn(
-                  "absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all",
-                  freeFirstDay ? "left-[18px]" : "left-0.5",
-                )}
-              />
-            </button>
-          </label>
-        )}
-
-        <div className="flex items-center justify-between rounded-[10px] bg-surface-soft px-3 py-2.5">
-          <span className="text-[12px] text-muted-2">
-            {isSettle
-              ? `Накоплено за ${safeDays} дн`
-              : `${safeDays} дн × ${PARKING_RATE_PER_DAY} ₽${freeFirstDay ? " · 1-й бесплатно" : ""}`}
-          </span>
-          <b className="text-[17px] font-extrabold tabular-nums text-ink">
-            {amount.toLocaleString("ru-RU")} ₽
+        {!isSettle && <div className="divide-y divide-border border-y border-border">
+          <ParkingSwitch label="Бесплатный паркинг" checked={free} onChange={setFree} />
+          {!free && <ParkingSwitch label="Первый день бесплатно" checked={freeFirstDay} onChange={setFreeFirstDay} />}
+        </div>}
+        <div className="flex items-center justify-between gap-3 text-[13px] text-muted">
+          <span>{isSettle ? "Осталось оплатить" : free ? "За весь период" :
+            openEnded ? freeFirstDay ? "Со второго дня" : "С первого дня" :
+            `${safeDays - Number(freeFirstDay)} платн. дн. × ${PARKING_RATE_PER_DAY} ₽`}</span>
+          <b className="shrink-0 text-[19px] font-bold tabular-nums text-ink">
+            {openEnded && !free ? `${PARKING_RATE_PER_DAY} ₽/день` : amount.toLocaleString("ru-RU") + " ₽"}
           </b>
         </div>
-
         {amount > 0 && (
           <div className="flex flex-col gap-1.5">
             <span className="text-[12px] font-medium text-muted-2">
               Способ оплаты
             </span>
-            <div className="flex gap-2">
+            <div className={cn("grid gap-2", depositBalance > 0 ? "grid-cols-2" : "grid-cols-3")}>
               {(["cash", "transfer", "mixed"] as const).map((m) => (
                 <button
                   key={m}
@@ -264,7 +240,8 @@ export function ParkingDrawer({
         )}
       </div>
 
-      <div className="flex flex-col gap-2 border-t border-border bg-surface-soft px-5 py-4">
+      <div className="flex flex-col gap-2 border-t border-border bg-surface-soft px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <p className="text-center text-xs text-muted">Потребуется ключ директора</p>
         <button
           type="button"
           onClick={() => submit(true)}
@@ -275,7 +252,7 @@ export function ParkingDrawer({
             ? `Оплатить ${amount.toLocaleString("ru-RU")} ₽`
             : isSettle
               ? "Готово"
-              : "Поставить"}
+              : free ? "Поставить бесплатно" : "Поставить на паркинг"}
         </button>
         {amount > 0 && (
           <button
@@ -284,7 +261,7 @@ export function ParkingDrawer({
             disabled={busy}
             className="inline-flex h-9 items-center justify-center rounded-lg px-4 text-[13px] font-semibold text-muted transition-colors hover:bg-surface hover:text-ink disabled:opacity-60"
           >
-            В долг — оплатить позже
+            {isSettle ? "Оплатить позже" : "Поставить в долг"}
           </button>
         )}
       </div>
@@ -298,9 +275,24 @@ export function ParkingDrawer({
       </aside>
     );
   }
+  return createPortal(
+    <div className="fixed inset-0 z-[135] flex justify-end bg-ink/30" onClick={e => { if (!busy && e.target === e.currentTarget) onClose(); }}>
+      <aside role="dialog" aria-modal="true" aria-label="Паркинг" className="flex h-full w-full max-w-[460px] flex-col bg-surface shadow-card-lg animate-slide-in-right">
+        {body}
+      </aside>
+    </div>, document.body,
+  );
+}
+
+function ParkingSwitch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <aside className="fixed bottom-0 right-0 top-0 z-[90] flex w-[min(95vw,460px)] flex-col bg-surface shadow-card-lg ring-1 ring-border animate-slide-in-right">
-      {body}
-    </aside>
+    <button type="button" role="switch" aria-checked={checked} aria-label={label}
+      className="flex min-h-12 w-full items-center justify-between gap-3 text-left text-sm font-medium text-ink"
+      onClick={() => onChange(!checked)}>
+      {label}
+      <span className={cn("flex h-6 w-11 shrink-0 items-center rounded-full p-0.5", checked ? "bg-blue-600" : "bg-slate-300")}>
+        <span className={cn("h-5 w-5 rounded-full bg-white shadow transition-transform", checked && "translate-x-5")} />
+      </span>
+    </button>
   );
 }
