@@ -420,7 +420,7 @@ export function RentalsList({
         isElectric: model?.isElectric ?? false,
         rentalNumber: scooter?.rentalSlot ?? null,
         scooterAvatarSrc: fileUrl(model?.avatarKey, { variant: "view" }),
-        mileage: scooter?.mileage ?? null,
+        mileage: scooter?.mileageNeedsCheck ? null : scooter?.mileage ?? null,
         startKey: dateKey(r.start),
         endKey: dateKey(r.endPlanned),
         delta,

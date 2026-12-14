@@ -59,7 +59,7 @@ export function Partners() {
     if (!s) return null;
     const hasRental = rentals.some(
       (r) =>
-        r.scooter === s.name &&
+        r.scooterId === s.id &&
         (r.status === "active" || r.status === "overdue" || r.status === "returning"),
     );
     const status: ScooterDisplayStatus =

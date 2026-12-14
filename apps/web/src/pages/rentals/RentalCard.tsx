@@ -3128,6 +3128,7 @@ export function RentalCard({
           модалку по центру (контент-хайт, как в макете). */}
       {action === "complete" ? (
         <PaymentAcceptDialog
+          key={`${rental.id}-${rental.scooterId}`}
           rental={rental}
           completing
           onClose={() => setAction(null)}
@@ -3181,6 +3182,7 @@ export function RentalCard({
 
       {swapOpen && (
         <SwapScooterDialog
+          key={`${rental.id}-${rental.scooterId}`}
           rental={rental}
           onClose={() => setSwapOpen(false)}
           onSwapped={(newId) => {

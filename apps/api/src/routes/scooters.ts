@@ -892,7 +892,7 @@ export async function scootersRoutes(app: FastifyInstance) {
             year: u.year ?? null,
             color: u.color,
             mileage: u.mileage ?? 0,
-          mileageNeedsCheck: u.mileage == null,
+            mileageNeedsCheck: u.mileage == null,
             baseStatus: status,
             rentalSlot: slots[i] ?? null,
             slotPool: pool,

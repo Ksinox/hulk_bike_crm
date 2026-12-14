@@ -1128,6 +1128,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
               endActualAt: null,
               status: reborn,
               scooterId: parentScooterId,
+              ...(!parentScooterId ? { mileageAtStart: null } : {}),
               updatedAt: sql`now()`,
             })
             .where(eq(rentals.id, parent.id));
@@ -1232,11 +1233,21 @@ export async function rentalsRoutes(app: FastifyInstance) {
               .set({ baseStatus: "rental_pool", updatedAt: sql`now()` })
               .where(eq(scooters.id, rental.scooterId));
           }
+          // Снимок выдачи принадлежит снятой машине. При отсутствии
+          // истории лучше оставить поле пустым, чем взять одометр другой.
+          const [event] = await db.select({ meta: activityLog.meta }).from(activityLog)
+            .where(and(eq(activityLog.entity, "rental"), eq(activityLog.entityId, row.rentalId),
+              eq(activityLog.action, "scooter_swapped"),
+              sql`${activityLog.meta}->>'swapId' = ${String(sid)}`))
+            .orderBy(desc(activityLog.id)).limit(1);
+          const snapshot = event?.meta as { prevScooterId?: number; mileageAtStartBefore?: number } | null;
           // Возвращаем prev на аренду.
           await db
             .update(rentals)
             .set({
               scooterId: row.prevScooterId,
+              mileageAtStart: snapshot?.prevScooterId === row.prevScooterId
+                ? snapshot.mileageAtStartBefore ?? null : null,
               updatedAt: sql`now()`,
             })
             .where(eq(rentals.id, row.rentalId));

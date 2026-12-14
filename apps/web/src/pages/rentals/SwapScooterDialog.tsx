@@ -919,7 +919,7 @@ export function SwapScooterDialog({
                   </div>
                   {newScooter.mileage != null && (
                     <div className="mt-1 text-[11px] text-muted-2">
-                      Пробег: {newScooter.mileage.toLocaleString("ru-RU")} км
+                      {newScooter.mileageNeedsCheck ? "Проверьте пробег по одометру" : `Пробег: ${newScooter.mileage.toLocaleString("ru-RU")} км`}
                     </div>
                   )}
                 </>

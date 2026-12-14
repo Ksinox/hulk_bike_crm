@@ -184,7 +184,7 @@ export function SalesStock({
                         {model?.name ?? s.name}
                       </span>
                       <span className="text-[11.5px] text-muted">
-                        {fmt(s.mileage ?? 0)} км · VIN {s.vin || "—"}
+                        {s.mileageNeedsCheck ? "Сверить пробег" : `${fmt(s.mileage ?? 0)} км`} · VIN {s.vin || "—"}
                         {s.purchaseBatch && ` · ${s.purchaseBatch}`}
                       </span>
                     </button>
@@ -266,7 +266,7 @@ export function SalesStock({
                         <div>двиг. {s.engineNo || "—"}</div>
                       </td>
                       <td className="px-2 py-2.5 text-right tabular-nums">
-                        {fmt(s.mileage ?? 0)} км
+                        {s.mileageNeedsCheck ? "Сверить пробег" : `${fmt(s.mileage ?? 0)} км`}
                       </td>
                       {canProfit && (
                         <td className="px-2 py-2.5 text-right tabular-nums text-muted">
@@ -357,7 +357,7 @@ function QuickEditDialog({
 }) {
   const canProfit = useCan("data.profit");
   const patch = usePatchScooter();
-  const [mileage, setMileage] = useState(String(scooter.mileage ?? ""));
+  const [mileage, setMileage] = useState(scooter.mileageNeedsCheck ? "" : String(scooter.mileage ?? ""));
   const [purchase, setPurchase] = useState(String(scooter.purchasePrice ?? ""));
   const [sale, setSale] = useState(String(scooter.salePrice ?? ""));
   const [batch, setBatch] = useState(scooter.purchaseBatch ?? "");
@@ -370,7 +370,7 @@ function QuickEditDialog({
       await patch.mutateAsync({
         id: scooter.id,
         patch: {
-          mileage: Number(mileage) || 0,
+          ...(mileage.trim() && (scooter.mileageNeedsCheck || Number(mileage) !== scooter.mileage) ? { mileage: Number(mileage) } : {}),
           // Без права на прибыль закуп не отправляем — поля в форме нет.
           ...(canProfit ? { purchasePrice: purchase === "" ? null : Number(purchase) } : {}),
           salePrice: sale === "" ? null : Number(sale),

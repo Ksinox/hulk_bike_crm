@@ -209,7 +209,7 @@ export function Fleet({
 
   /** Словарь scooter → активная аренда (active / overdue / returning) */
   const rentalByScooter = useMemo(() => {
-    const map = new Map<string, RentalInfo>();
+    const map = new Map<number, RentalInfo>();
     for (const r of rentals) {
       if (
         r.status !== "active" &&
@@ -220,7 +220,8 @@ export function Fleet({
       }
       const client = apiClients?.find((c) => c.id === r.clientId);
       const end = parseDate(r.endPlanned);
-      map.set(r.scooter, {
+      if (r.scooterId == null) continue;
+      map.set(r.scooterId, {
         rentalId: r.id,
         clientId: r.clientId,
         clientName: client?.name ?? "—",
@@ -248,7 +249,7 @@ export function Fleet({
 
   const rows = useMemo(() => {
     return FLEET.filter((s) => !s.isPartner).map((s) => {
-      const rental = rentalByScooter.get(s.name);
+      const rental = rentalByScooter.get(s.id);
       const buyout = buyoutByScooter.get(s.id) ?? null;
       // Если у скутера есть активная/просроченная/возвратная аренда —
       // показываем «В аренде» независимо от базового статуса (только

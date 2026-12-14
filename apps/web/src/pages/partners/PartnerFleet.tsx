@@ -55,6 +55,7 @@ export function PartnerFleet({
   // 14.09: без права на доли — ни процента, ни «инвестору», ни «нашей доли».
   const canShares = useCan("data.partnerShares");
   const anchorsQ = useBillingPeriodAnchors();
+  const [reviewOnly, setReviewOnly] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   useAddScooterReopen(addScooterDraftKey(true), () => setAddOpen(true));
 
@@ -190,6 +191,13 @@ export function PartnerFleet({
             )}
           </div>
 
+          {(reviewOnly || calc.items.some(it => it.scooter.mileageNeedsCheck)) && (
+            <button type="button" aria-pressed={reviewOnly} onClick={() => setReviewOnly(!reviewOnly)}
+              className={cn("min-h-11 rounded-xl px-3 text-[13px] font-semibold",
+                reviewOnly ? "bg-blue-600 text-white" : "bg-orange-soft text-orange-ink")}>
+              {reviewOnly ? "Сбросить" : "Сверить пробег"} · {calc.items.filter(it => it.scooter.mileageNeedsCheck).length}
+            </button>
+          )}
           {/* Список техники. Правка 28.08: не таблица с min-width и
               горизонтальным скроллом (он появлялся при открытом дровере), а
               сетка, которая складывает колонки по ширине КОНТЕЙНЕРА. Долю
@@ -215,7 +223,7 @@ export function PartnerFleet({
                 </>
               )}
             </div>
-            {calc.items.map((it) => (
+            {calc.items.filter(it => !reviewOnly || it.scooter.mileageNeedsCheck).map((it) => (
               <button
                 key={it.scooter.id}
                 type="button"
@@ -239,6 +247,9 @@ export function PartnerFleet({
                     current={it.scooter.rentalSlot}
                   />
                   {it.isElectric && <ElectricMark size="sm" />}
+                  {it.scooter.mileageNeedsCheck && (
+                    <span className="text-xs text-orange-ink">{it.scooter.mileage ? "Сверить пробег" : "Указать пробег"}</span>
+                  )}
                   <span className="truncate text-[11px] font-normal text-muted-2">
                     {it.scooter.uid ? `ID ${it.scooter.uid}` : it.modelName}
                   </span>
