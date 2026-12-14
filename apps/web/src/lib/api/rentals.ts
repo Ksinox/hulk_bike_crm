@@ -168,6 +168,7 @@ export function useSwapScooter() {
       rentalId: number;
       newScooterId: number;
       oldScooterStatus?: ScooterBaseStatus;
+      repairReady?: boolean;
       reason?: string;
       reasonCategory?: "breakdown" | "client_request" | "maintenance" | "other";
       /** 22.10: что сломалось (причина «Поломка») — в ремонт снятого скутера. */
@@ -181,6 +182,7 @@ export function useSwapScooter() {
         newScooterId: args.newScooterId,
         expectedScooterId: args.expectedScooterId,
         oldScooterStatus: args.oldScooterStatus ?? "repair",
+        repairReady: args.repairReady,
         ...(args.reason ? { reason: args.reason } : {}),
         ...(args.reasonCategory ? { reasonCategory: args.reasonCategory } : {}),
         ...(args.breakdownReason ? { breakdownReason: args.breakdownReason } : {}),

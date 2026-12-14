@@ -318,16 +318,10 @@ export async function syncRentalDebtorCases(): Promise<DebtorSyncResult> {
   // работали: новое дело «за аренду» не заводим (как и раньше).
   // Дела ущерба не в счёт: аренду с ущербом часто закрывают и с долгом за
   // аренду — это два разных дела.
-  const anyCaseRental = new Set(
-    allCases
-      .filter((c) => c.type !== "damage" && c.damageReportId == null)
-      .map((c) => c.relatedRentalId)
-      .filter((x): x is number => x != null),
-  );
   const rentCasesByRental = new Map<number, (typeof allCases)[number][]>();
   for (const c of allCases) {
     if (c.relatedRentalId == null || c.damageReportId != null) continue;
-    if (c.type === "damage" || c.buyoutDealId != null) continue;
+    if (c.type !== "rental_overdue" || c.buyoutDealId != null) continue;
     const arr = rentCasesByRental.get(c.relatedRentalId) ?? [];
     arr.push(c);
     rentCasesByRental.set(c.relatedRentalId, arr);
@@ -370,8 +364,7 @@ export async function syncRentalDebtorCases(): Promise<DebtorSyncResult> {
         if (
           outstanding > 0 &&
           r.clientId != null &&
-          r.status === "completed" &&
-          !anyCaseRental.has(r.id)
+          r.status === "completed"
         ) {
           await db.insert(debtors).values({
             caseNumber: nextCaseNumber(),
@@ -380,7 +373,7 @@ export async function syncRentalDebtorCases(): Promise<DebtorSyncResult> {
             stage: "created",
             totalAmount: outstanding,
             relatedRentalId: r.id,
-            comment: `Аренда #${pad4(r.id)} закрыта с долгом`,
+            comment: `Аренда #${pad4(r.id)} закрыта с задолженностью по аренде`,
           });
           result.created += 1;
         }

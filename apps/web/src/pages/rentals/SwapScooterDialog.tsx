@@ -14,7 +14,7 @@ import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { compareByRentalNumber } from "@/lib/scooterOrder";
 import { useIsMobile } from "@/lib/useIsMobile";
-import { toast } from "@/lib/toast";
+import { confirmDialog, toast } from "@/lib/toast";
 import { toastRentalDone } from "./rentalUndo";
 import { useApiScooters } from "@/lib/api/scooters";
 import { useApiScooterModels } from "@/lib/api/scooter-models";
@@ -195,7 +195,7 @@ export function SwapScooterDialog({
       .filter(
         (s) =>
           !s.archivedAt &&
-          s.baseStatus === "rental_pool" &&
+          (s.baseStatus === "rental_pool" || s.baseStatus === "repair") &&
           s.id !== rental.scooterId &&
           !busyScooterIds.has(s.id),
       )
@@ -277,7 +277,13 @@ export function SwapScooterDialog({
     }
     // 22.10: снятый скутер меняет категорию — сервер спросит ключ
     // директора; в окне ключа — что именно происходит.
-    if (currentScooter && currentScooter.baseStatus !== oldStatus) {
+    const repairReady = newScooter?.baseStatus === "repair";
+    if (repairReady && !await confirmDialog({
+      title: "Завершить ремонт и выдать скутер?",
+      message: newScooter.name + " · Подтвердите, что работы закончены и скутер проверен. Открытый ремонт будет закрыт.",
+      confirmText: "Исправен, выдать",
+    })) return;
+    if (currentScooter && currentScooter.baseStatus !== oldStatus && oldStatus !== "repair") {
       setNextApprovalContext({
         summary: `Замена скутера в аренде #${String(rental.id).padStart(4, "0")}`,
         details: [
@@ -291,6 +297,7 @@ export function SwapScooterDialog({
         rentalId: rental.id,
         newScooterId: selectedId,
         oldScooterStatus: oldStatus,
+        repairReady,
         reasonCategory,
         ...(reason.trim() ? { reason: reason.trim() } : {}),
         ...(reasonCategory === "breakdown" && breakdownReason ? { breakdownReason } : {}),
@@ -1154,10 +1161,11 @@ function ParkGroup({
                 big ? "text-[15px]" : "text-[12px] hover:-translate-y-0.5",
                 isSel
                   ? "border-blue-600 bg-blue-50 text-blue-700 shadow-card"
-                  : "border-green-500/40 bg-green-soft/60 text-green-ink hover:border-green-500",
+                  : s.baseStatus === "repair" ? "border-orange-300 bg-orange-soft text-orange-ink" : "border-green-500/40 bg-green-soft/60 text-green-ink hover:border-green-500",
               )}
             >
               {num}
+              {s.baseStatus === "repair" && <span className="text-[10px]">Ремонт</span>}
             </button>
           );
         })}

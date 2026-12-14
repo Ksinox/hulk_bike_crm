@@ -1638,7 +1638,7 @@ export function PaymentAcceptDialog({
           toastRentalDone(
             doneRef,
             "Аренда завершена",
-            `Принято ${fmt(totalReceived)} ₽. Остаток ${fmt(softLeft)} ₽ — мягкий долг клиента.`,
+            `Принято ${fmt(totalReceived)} ₽. Остаток ${fmt(softLeft)} ₽ — в разделе «Должники».`,
             { kind: "info" },
           );
         } else if (overpay > 0) {
@@ -3819,6 +3819,15 @@ export function PaymentAcceptDialog({
             </div>
           ) : null}
           {totalDebt > 0 && (
+            <div className="mt-3">
+            <div className="flex flex-wrap gap-2">
+              {[["Принять всё", ""], ["Оставить долг", "0"]].map(([label, amount]) =>
+                <button key={label} type="button" aria-pressed={debtPayStr === amount}
+                  onClick={() => setDebtPayStr(amount!)}
+                  className="min-h-11 flex-1 rounded-xl border border-border px-2 text-[13px] font-semibold aria-pressed:border-blue aria-pressed:bg-blue-50 aria-pressed:text-blue-700">
+                  {label}
+                </button>)}
+            </div>
             <label className="mt-3 block text-[13px] font-semibold text-ink">
               В счёт долга{parkingDue > 0 && " без паркинга"}, ₽
               <input aria-label="Сумма в счёт долга" inputMode="numeric"
@@ -3826,8 +3835,11 @@ export function PaymentAcceptDialog({
                 onFocus={e => e.target.select()}
                 onChange={e => setDebtPayStr(e.target.value.replace(/\D/g, ""))}
                 className="mt-1 h-11 w-full rounded-xl border border-border bg-surface px-3 text-base tabular-nums" />
-              {isPartialDebt && <span className="text-orange-ink">Останется долг {money(debtRemainAfter)}</span>}
+              {isPartialDebt && <span role="status" className="mt-2 block text-orange-ink">
+                В «Должниках» останется {money(debtRemainAfter)}. После сдачи новые дни аренды не начисляются.
+              </span>}
             </label>
+          </div>
           )}
           {amountDueNow > 0 && <div className="mt-4">{renderPayMethods({ dense: true })}</div>}
         </>}
