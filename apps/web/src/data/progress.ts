@@ -98,7 +98,7 @@ export type ProgressStage = {
   /** Заголовок в две строки — как на титуле. */
   title: [string, string];
   from: string;
-  /** Конец этапа; у открытого этапа не задан. */
+  /** Плановая или фактическая дата окончания. Закрытие задаёт флаг closed. */
   to?: string;
   /** Этап закрыт — показывается свёрнутым. */
   closed?: boolean;
@@ -108,10 +108,20 @@ export type ProgressStage = {
 
 export const PROGRESS_STAGES: ProgressStage[] = [
   {
+    key: "december-2026",
+    eyebrow: "Этап 3",
+    title: ["Развитие", "CRM"],
+    from: "2026-12-14",
+    to: "2027-03-14",
+    groups: ["rental-december"],
+  },
+  {
     key: "bugfix",
     eyebrow: "Этап 2",
     title: ["Исправление", "багов"],
     from: "2026-10-13",
+    to: "2026-12-13",
+    closed: true,
     groups: ["bugs"],
   },
   {
@@ -194,6 +204,11 @@ export const progressGroups: ProgressGroup[] = [
     key: "tablet205",
     title: "Планшет",
     hint: "Правки заказчика от 21 сентября: своя раскладка планшета — разделы, окна и карточки",
+  },
+  {
+    key: "rental-december",
+    title: "Аренда и возврат",
+    hint: "Паркинг, расчёт при сдаче и проверка пробега",
   },
   {
     key: "bugs",
@@ -7765,11 +7780,13 @@ export const progressItems: ProgressItem[] = [
       },
     ],
   },
+  // Этап 3 · с 14 декабря. Новые задачи добавляем в группы открытого этапа.
+  // Сохраняем прежние id для отметок о просмотре. Номер на экране начинается с 1.
   {
     id: "bug-38",
-    num: "38",
+    num: "1",
     updatedAt: "2026-12-14",
-    group: "bugs",
+    group: "rental-december",
     title: "Паркинг с оплатой при встрече",
     status: "live",
     note: "На календаре выберите две даты. CRM покажет стоимость и новый срок. По умолчанию оплата отложена. Период ограничен плановой датой возврата до переноса.",
@@ -7782,9 +7799,9 @@ export const progressItems: ProgressItem[] = [
   },
   {
     id: "bug-39",
-    num: "39",
+    num: "2",
     updatedAt: "2026-12-14",
-    group: "bugs",
+    group: "rental-december",
     title: "Бесплатный паркинг и возврат оплаты",
     status: "live",
     note: "Для новой стоянки включите «Бесплатный паркинг». Для созданной можно списать долг и вернуть внесённую сумму на депозит. При частичной оплате менеджер выбирает, оставить ли её в счёт стоянки.",
@@ -7797,9 +7814,9 @@ export const progressItems: ProgressItem[] = [
   },
   {
     id: "bug-40",
-    num: "40",
+    num: "3",
     updatedAt: "2026-12-14",
-    group: "bugs",
+    group: "rental-december",
     title: "Досрочное снятие с паркинга",
     status: "live",
     note: "Если клиент снова ездит, укажите первый день поездок. Если он сдаёт скутер, укажите последний день стоянки. Период, цена и дата возврата пересчитываются вместе.",
@@ -7812,9 +7829,9 @@ export const progressItems: ProgressItem[] = [
   },
   {
     id: "bug-41",
-    num: "41",
+    num: "4",
     updatedAt: "2026-12-14",
-    group: "bugs",
+    group: "rental-december",
     title: "Согласование и журнал паркинга",
     status: "live",
     note: "Для ручных операций с паркингом требуется подтверждение директора. В журнале видны период, суммы, изменение срока и подтверждение. Отдельно принятый платёж можно отменить без отмены стоянки.",
@@ -7827,9 +7844,9 @@ export const progressItems: ProgressItem[] = [
   },
   {
     id: "bug-42",
-    num: "42",
+    num: "5",
     updatedAt: "2026-12-14",
-    group: "bugs",
+    group: "rental-december",
     title: "Возврат по шагам",
     status: "live",
     note: "Дата, пробег и причина видны на первом шаге. Затем менеджер проверяет скутер и экипировку, на последнем шаге сверяет суммы. Активную стоянку можно завершить из формы возврата.",
@@ -7842,9 +7859,9 @@ export const progressItems: ProgressItem[] = [
   },
   {
     id: "bug-43",
-    num: "43",
+    num: "6",
     updatedAt: "2026-12-14",
-    group: "bugs",
+    group: "rental-december",
     title: "Депозит при досрочной сдаче",
     status: "live",
     note: "Оплаченные неиспользованные дни зачисляются на депозит клиента. Начисления за стоянку видны отдельно. Отмена закрытия снимает зачисление за прокат.",
@@ -7857,9 +7874,9 @@ export const progressItems: ProgressItem[] = [
   },
   {
     id: "bug-44",
-    num: "44",
+    num: "7",
     updatedAt: "2026-12-14",
-    group: "bugs",
+    group: "rental-december",
     title: "Сверка пробега по скутерам",
     status: "live",
     note: "В партии у каждого скутера своё показание. В парке есть фильтр «Сверить пробег» для пустых и сомнительных значений. Проверять нужно показание одометра конкретной машины.",
@@ -7871,6 +7888,11 @@ export const progressItems: ProgressItem[] = [
     ]
   },
 ];
+
+// В счётчики и уведомления текущих работ попадает только открытый этап.
+export const currentStage = PROGRESS_STAGES.find(stage => !stage.closed)!;
+export const currentProgressItems = stageItems(currentStage);
+export const completedStages = PROGRESS_STAGES.filter(stage => stage.closed);
 
 /** Сводка по статусам — для прогресс-бара и чипов. */
 export function progressSummary(items: ProgressItem[] = progressItems) {
