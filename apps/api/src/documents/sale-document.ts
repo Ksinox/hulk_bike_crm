@@ -27,7 +27,7 @@ export type SaleBundle = {
 export async function loadSaleBundle(id: number): Promise<SaleBundle | null> {
   const [deal] = await db.select().from(saleDeals).where(eq(saleDeals.id, id));
   if (!deal) return null;
-  const [client] = deal.clientId
+  const [client] = !deal.manualBuyer && deal.clientId
     ? await db.select().from(clients).where(eq(clients.id, deal.clientId))
     : [];
   const [scooter] = deal.scooterId
@@ -152,7 +152,8 @@ const CSS = `
 
 /** Паспортные данные покупателя одной строкой. */
 function buyerPassport(c: SaleBundle["client"]): string {
-  if (!c) return "____________________________";
+  const blank = "паспорт __________ № ______________, выдан ________________________________________________ дата ______________, код ____________, адрес регистрации ________________________________________________________";
+  if (!c) return blank;
   if (c.isForeigner && c.passportRaw) return escape(c.passportRaw);
   const parts: string[] = [];
   if (c.passportSeries || c.passportNumber) {
@@ -162,7 +163,7 @@ function buyerPassport(c: SaleBundle["client"]): string {
   if (c.passportIssuer) parts.push(escape(c.passportIssuer));
   if (c.passportDivisionCode) parts.push(`код подразделения ${escape(c.passportDivisionCode)}`);
   if (c.passportRegistration) parts.push(`зарегистрирован(а): ${escape(c.passportRegistration)}`);
-  return parts.length ? parts.join(", ") : "____________________________";
+  return parts.length ? parts.join(", ") : blank;
 }
 
 function techName(b: SaleBundle): string {

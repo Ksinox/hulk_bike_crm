@@ -54,6 +54,7 @@ const ManagerBody = z
 
 const DealBody = z
   .object({
+    manualBuyer: z.boolean().optional(),
     clientId: z.number().int().positive().optional().nullable(),
     scooterId: z.number().int().positive().optional().nullable(),
     managerId: z.number().int().positive().optional().nullable(),
@@ -249,7 +250,7 @@ export async function salesRoutes(app: FastifyInstance) {
     return {
       items: rows.map((r) => ({
         ...r.deal,
-        clientName: r.clientName,
+        clientName: r.deal.manualBuyer ? "Заполнение от руки" : r.clientName,
         clientPhone: r.clientPhone,
         managerName: r.managerName,
         managerColor: r.managerColor,
@@ -462,7 +463,7 @@ export async function salesRoutes(app: FastifyInstance) {
         .from(saleDeals)
         .where(eq(saleDeals.id, id));
       if (!deal) return reply.code(404).send({ error: "not found" });
-      if (!deal.clientId || !deal.scooterId || !deal.price) {
+      if ((!deal.clientId && !deal.manualBuyer) || !deal.scooterId || !deal.price) {
         return reply.code(409).send({ error: "deal_incomplete" });
       }
       const [row] = await db
@@ -511,7 +512,7 @@ export async function salesRoutes(app: FastifyInstance) {
     if (deal.status === "signed") {
       return reply.code(409).send({ error: "already_signed" });
     }
-    if (!deal.clientId || !deal.scooterId || !deal.price) {
+    if ((!deal.clientId && !deal.manualBuyer) || !deal.scooterId || !deal.price) {
       return reply.code(409).send({ error: "deal_incomplete" });
     }
     {
@@ -833,6 +834,9 @@ async function buildDealValues(
 ) {
   const values: Record<string, unknown> = {};
   if (input.clientId !== undefined) values.clientId = input.clientId;
+  if (input.manualBuyer != null) values.manualBuyer = input.manualBuyer;
+  if (input.manualBuyer) values.clientId = null;
+  if (input.clientId) values.manualBuyer = false;
   if (input.comment !== undefined) values.comment = input.comment;
   if (input.price !== undefined) values.price = input.price;
 

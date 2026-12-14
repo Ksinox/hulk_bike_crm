@@ -106,6 +106,7 @@ export function NewSaleWizard({
   /** Планшет: мастер во весь экран, рядом с шагом — сводка сделки. */
   const tabletLayout = useTabletLayout();
   const [step, setStep] = useState(0);
+  const [paper, setPaper] = useState(deal?.manualBuyer ?? false);
   const [clientId, setClientId] = useState<number | null>(
     deal?.clientId ?? presetClientId ?? null,
   );
@@ -137,6 +138,7 @@ export function NewSaleWizard({
     if (!deal || hydrated.current) return;
     hydrated.current = true;
     setClientId(deal.clientId);
+    setPaper(!!deal.manualBuyer);
     setScooterId(deal.scooterId);
     setPrice(deal.price ? String(deal.price) : "");
     setManagerId(deal.managerId);
@@ -145,7 +147,7 @@ export function NewSaleWizard({
     else if (deal.managerId) setStep(4);
     else if (deal.price) setStep(3);
     else if (deal.scooterId) setStep(2);
-    else if (deal.clientId) setStep(1);
+    else if (deal.clientId || deal.manualBuyer) setStep(1);
   }, [deal, initialDealId]);
 
   const modelById = useMemo(
@@ -178,6 +180,7 @@ export function NewSaleWizard({
 
   /** Сохраняем шаг в черновик; создаём сделку при первом сохранении. */
   const persist = async (patch: {
+    manualBuyer?: boolean;
     clientId?: number | null;
     scooterId?: number | null;
     managerId?: number | null;
@@ -196,11 +199,11 @@ export function NewSaleWizard({
     setBusy(true);
     try {
       if (step === 0) {
-        if (!clientId) {
+        if (!clientId && !paper) {
           toast.error("Выберите клиента");
           return;
         }
-        await persist({ clientId });
+        await persist({ clientId: paper ? null : clientId, manualBuyer: paper });
       } else if (step === 1) {
         if (!scooterId) {
           toast.error("Выберите технику");
@@ -275,7 +278,7 @@ export function NewSaleWizard({
   };
 
   const canNext =
-    (step === 0 && !!clientId) ||
+    (step === 0 && (!!clientId || paper)) ||
     (step === 1 && !!scooterId) ||
     (step === 2 && priceNum > 0) ||
     step === 3 ||
@@ -367,14 +370,23 @@ export function NewSaleWizard({
             )}
           >
           {step === 0 && (
-            <StepClient
+            <div className="space-y-4">
+              <div className="flex flex-wrap gap-1 rounded-xl bg-surface-soft p-1">
+                {["Из карточки клиента", "Заполнить от руки"].map((label, i) =>
+                  <button type="button" key={label} aria-pressed={paper === !!i} onClick={() => { setPaper(!!i); if (i) setClientId(null); }}
+                    className="min-h-12 flex-1 rounded-[10px] px-3 text-sm font-semibold aria-pressed:bg-white aria-pressed:text-blue-700">{label}</button>)}
+              </div>
+              {paper ? <p className="text-sm leading-relaxed text-muted">
+                В договоре останутся строки для ФИО, паспорта и адреса. Покупатель заполнит их при подписании. Для этой продажи создавать карточку клиента не нужно.
+              </p> : (            <StepClient
               clients={clients}
               q={clientQ}
               setQ={setClientQ}
               clientId={clientId}
               setClientId={setClientId}
               onAddClient={() => setAddClient(true)}
-            />
+            />)}
+            </div>
           )}
 
           {step === 1 && (
@@ -412,7 +424,7 @@ export function NewSaleWizard({
           {step === 4 && (
             <StepContract
               dealId={dealId}
-              client={client?.name ?? "—"}
+              client={paper ? "Заполнение от руки" : client?.name ?? "—"}
               hasPassport={hasPassport}
               scooterLabel={
                 scooter
@@ -467,7 +479,7 @@ export function NewSaleWizard({
               <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-2">
                 Сводка сделки
               </div>
-              <SumRow label="Покупатель" value={client?.name ?? "—"} />
+              <SumRow label="Покупатель" value={paper ? "Заполнение от руки" : client?.name ?? "—"} />
               <SumRow
                 label="Техника"
                 value={
@@ -595,7 +607,7 @@ function StepClient({
 
   return (
     <div className="flex flex-col gap-3">
-      <StepHint text="Покупатель попадёт в договор — нужны паспортные данные. Если клиента ещё нет в базе, заведите его здесь же или отправьте ему анкету: заполненная придёт в «Заявки», оттуда одним нажатием станет клиентом." />
+      <StepHint text="Выберите покупателя или отправьте ему анкету. Для договора нужны только паспортные данные, фотографии загружать не нужно." />
       <div className="flex flex-wrap gap-2">
         {/* min-w — чтобы на телефоне поле не схлопывалось до «Имя или телес»,
             а кнопки уезжали на вторую строку. */}

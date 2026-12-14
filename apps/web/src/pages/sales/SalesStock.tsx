@@ -36,6 +36,8 @@ export function SalesStock({
   const { data: scooters = [], isLoading } = useApiScooters();
   const { data: models = [] } = useApiScooterModels();
   const [q, setQ] = useState("");
+  const [model, setModel] = useState("");
+  const [rented, setRented] = useState("");
   const [editing, setEditing] = useState<ApiScooter | null>(null);
   // 2.0.1: технику на продажу заводят прямо отсюда — категория уже выбрана.
   const [addOpen, setAddOpen] = useState(false);
@@ -46,11 +48,15 @@ export function SalesStock({
     [models],
   );
 
+  const modelOptions = Array.from(new Map(scooters
+    .filter(s => s.baseStatus === "for_sale" && !s.archivedAt)
+    .map(s => [String(s.modelId ?? s.model), (s.modelId && modelById.get(s.modelId)?.name) || s.model])).entries());
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return scooters
-      .filter((s) => s.baseStatus === "for_sale" && !s.archivedAt)
+      .filter((s) => s.baseStatus === "for_sale" && !s.archivedAt && (!model || String(s.modelId ?? s.model) === model))
       .filter((s) => {
+        if (rented && (s.exRentalSlot != null) !== (rented === "yes")) return false;
         if (!needle) return true;
         const model = s.modelId != null ? modelById.get(s.modelId) : null;
         return [s.name, s.vin, s.engineNo, s.frameNumber, s.purchaseBatch, model?.name]
@@ -60,7 +66,7 @@ export function SalesStock({
           .includes(needle);
       })
       .sort((a, b) => (b.salePrice ?? 0) - (a.salePrice ?? 0));
-  }, [scooters, q, modelById]);
+  }, [scooters, q, modelById, model, rented]);
 
   const sums = useMemo(() => {
     const price = list.reduce((s, x) => s + (x.salePrice ?? 0), 0);
@@ -151,6 +157,20 @@ export function SalesStock({
           </>
         }
       >
+        <div className="flex flex-wrap gap-2 px-4 py-3">
+          <select aria-label="Модель" value={model} onChange={e => setModel(e.target.value)}
+            className="h-11 min-w-0 max-w-full flex-1 rounded-xl border border-border bg-surface px-3 text-sm sm:max-w-xs">
+            <option value="">Все модели</option>
+            {modelOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+          <select aria-label="История аренды" value={rented} onChange={e => setRented(e.target.value)}
+            className="h-11 min-w-0 max-w-full flex-1 rounded-xl border border-border bg-surface px-3 text-sm sm:max-w-xs">
+            <option value="">Все скутеры</option>
+            <option value="yes">Был в аренде</option>
+            <option value="no">Без аренды</option>
+          </select>
+          {(model || rented || q) && <button className="min-h-11 px-2 text-sm text-blue" onClick={() => {setModel(""); setRented(""); setQ("");}}>Сбросить</button>}
+        </div>
         {isLoading ? (
           <div className="px-4 py-10 text-center text-[13px] text-muted">Загружаем…</div>
         ) : list.length === 0 ? (
@@ -182,6 +202,7 @@ export function SalesStock({
                     >
                       <span className="text-[14px] font-bold text-ink">
                         {model?.name ?? s.name}
+                          {s.exRentalSlot != null && <span className="ml-1 inline-block rounded-lg bg-orange-soft px-2 py-1 text-[11px] font-semibold text-orange-ink">Был в аренде №{s.exRentalSlot}</span>}
                       </span>
                       <span className="text-[11.5px] text-muted">
                         {s.mileageNeedsCheck ? "Сверить пробег" : `${fmt(s.mileage ?? 0)} км`} · VIN {s.vin || "—"}
@@ -254,6 +275,7 @@ export function SalesStock({
                       <td className="px-4 py-2.5">
                         <div className="font-semibold text-ink">
                           {model?.name ?? s.name}
+                          {s.exRentalSlot != null && <span className="ml-1 inline-block rounded-lg bg-orange-soft px-2 py-1 text-[11px] font-semibold text-orange-ink">Был в аренде №{s.exRentalSlot}</span>}
                         </div>
                         <div className="text-[11px] text-muted-2">
                           {s.year ? `${s.year} г.` : "год не указан"}

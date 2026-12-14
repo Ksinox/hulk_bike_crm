@@ -257,7 +257,7 @@ export function ApplicationView({
    * будто клиент чего-то недодал.
    */
   const docKinds = DOC_ORDER.filter(
-    (k) => k !== "license" || app.purpose !== "sale",
+    (k) => app.purpose !== "sale" || app.files?.some(f => f.kind === k),
   );
   const docsPresent = docKinds.filter((k) => haveKinds.has(k)).length;
   const hasAddress = !!(app.passportRegistration || app.liveAddress);
@@ -484,7 +484,7 @@ export function ApplicationView({
     />
   ) : null;
 
-  const docsAccordion = (
+  const docsAccordion = docKinds.length === 0 ? null : (
     <AccordionCard
       icon={<FileText size={13} />}
       title="Документы"

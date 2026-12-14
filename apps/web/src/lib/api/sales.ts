@@ -24,6 +24,7 @@ export type SaleDealDocument = {
 };
 
 export type SaleDeal = {
+  manualBuyer?: boolean;
   id: number;
   status: SaleDealStatus;
   clientId: number | null;
@@ -118,6 +119,7 @@ export function useSalePlans() {
 }
 
 export type SaleDealInput = {
+  manualBuyer?: boolean;
   clientId?: number | null;
   scooterId?: number | null;
   managerId?: number | null;
