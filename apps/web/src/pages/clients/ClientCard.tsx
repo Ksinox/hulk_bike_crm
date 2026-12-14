@@ -43,6 +43,8 @@ import { ClientPhoto } from "./ClientPhoto";
 import { EntityNotes } from "@/components/EntityNotes";
 import { CreateDealMenu } from "./CreateDealMenu";
 import { useActivityTimeline } from "@/lib/api/activity";
+import { pendingRentalDraft } from "@/lib/clientRentalHistory";
+import { useClientRentalHistory } from "@/lib/api/rentals";
 import { useClientStats } from "@/lib/useClientStats";
 import { ActivityTimelineSection } from "@/pages/rentals/ActivityTimelineSection";
 import { useDashboardDrawer } from "@/pages/dashboard/DashboardDrawer";
@@ -91,18 +93,10 @@ export function ClientCard({ client }: { client: Client }) {
   const applicationsQ = useApplicationsByClient(client.id);
   const sourceApplication = applicationsQ.data?.[0] ?? null;
   const [appPreviewOpen, setAppPreviewOpen] = useState(false);
-  // Предзаявка на аренду из заявки: клиент уже создан, но аренду не
-  // дооформили. Показываем баннер «продолжить / удалить». Черновик —
-  // requested* поля заявки (живут на сервере, не теряются при закрытии).
-  const rentalDraftApp =
-    sourceApplication &&
-    (sourceApplication.requestedModel != null ||
-      sourceApplication.requestedDays != null ||
-      (sourceApplication.requestedEquipmentIds?.length ?? 0) > 0 ||
-      sourceApplication.requestedStartDate != null)
-      ? sourceApplication
-      : null;
-  const [rentalDraftOpen, setRentalDraftOpen] = useState(false);
+  const history = useClientRentalHistory(client.id);
+  const rentalDraftApp = pendingRentalDraft(sourceApplication, history.ready ? history.rows : undefined);
+  // Во время выдачи инвалидация может прийти до onCreated. Держим форму до её закрытия.
+  const [openedDraftId, setOpenedDraftId] = useState<number | null>(null);
   const clearDraftMut = useClearRentalDraft();
   const removeRentalDraft = async () => {
     if (!rentalDraftApp) return;
@@ -451,7 +445,7 @@ export function ClientCard({ client }: { client: Client }) {
             <div className="mt-2 flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => setRentalDraftOpen(true)}
+                onClick={() => setOpenedDraftId(rentalDraftApp.id)}
                 className="inline-flex items-center gap-1.5 rounded-full bg-green px-3 py-1.5 text-[12px] font-bold text-white shadow-card-sm transition-colors hover:bg-green-ink"
               >
                 <Bike size={13} /> Продолжить оформление аренды
@@ -615,17 +609,16 @@ export function ClientCard({ client }: { client: Client }) {
           модель/срок/экипировка/дата из заявки. После создания гасим
           черновик (clear-rental-draft), чтобы баннер не висел. Договор
           откроется сам (единый flow NewRentalModal). */}
-      {rentalDraftOpen && rentalDraftApp && (
+      {sourceApplication && openedDraftId === sourceApplication.id && (
         <NewRentalModal
           initialClientId={client.id}
-          initialModelFilter={rentalDraftApp.requestedModel ?? undefined}
-          initialDays={rentalDraftApp.requestedDays ?? undefined}
-          initialEquipmentIds={rentalDraftApp.requestedEquipmentIds ?? undefined}
-          initialStart={rentalDraftApp.requestedStartDate ?? undefined}
-          onClose={() => setRentalDraftOpen(false)}
+          initialModelFilter={sourceApplication.requestedModel ?? undefined}
+          initialDays={sourceApplication.requestedDays ?? undefined}
+          initialEquipmentIds={sourceApplication.requestedEquipmentIds ?? undefined}
+          initialStart={sourceApplication.requestedStartDate ?? undefined}
+          onClose={() => setOpenedDraftId(null)}
           onCreated={() => {
-            setRentalDraftOpen(false);
-            clearDraftMut.mutate(rentalDraftApp.id);
+            setOpenedDraftId(null);
             toast.success("Аренда создана");
           }}
         />

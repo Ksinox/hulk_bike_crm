@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { useApiRentals } from "@/lib/api/rentals";
+import { useClientRentalHistory } from "@/lib/api/rentals";
 import { useApiPayments } from "@/lib/api/payments";
 import type { ApiRental } from "@/lib/api/types";
 
@@ -47,11 +47,10 @@ export interface ClientStats {
  * (ClientQuickView) — чтобы числа совпадали.
  */
 export function useClientStats(clientId: number | null | undefined): ClientStats {
-  const { data: allRentals = [] } = useApiRentals();
+  const { rows: clientRentals } = useClientRentalHistory(clientId);
   const { data: allPayments = [] } = useApiPayments();
   return useMemo(() => {
     if (clientId == null) return { totalPaid: 0, totalDays: 0 };
-    const clientRentals = allRentals.filter((r) => r.clientId === clientId);
     const rentalIds = new Set(clientRentals.map((r) => r.id));
     const totalDays = clientRentals.reduce(
       (s, r) => s + rentalActualDays(r),
@@ -64,5 +63,5 @@ export function useClientStats(clientId: number | null | undefined): ClientStats
       return s + p.amount;
     }, 0);
     return { totalPaid, totalDays };
-  }, [clientId, allRentals, allPayments]);
+  }, [clientId, clientRentals, allPayments]);
 }
