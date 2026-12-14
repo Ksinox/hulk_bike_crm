@@ -186,11 +186,18 @@ function DirectorKeyDialog({
       <div
         onClick={(e) => e.stopPropagation()}
         role="dialog" aria-modal="true" aria-label="Подтверждение директора"
-        onKeyDown={e => { if (e.key === "Escape") { e.stopPropagation(); void cancel(); } }}
+        onKeyDown={e => {
+          if (e.key === "Escape") { e.stopPropagation(); void cancel(); }
+          if (e.key !== "Tab") return;
+          const nodes = e.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled), textarea:not(:disabled)");
+          if (!nodes.length) return;
+          if (e.shiftKey && document.activeElement === nodes[0]) { e.preventDefault(); nodes[nodes.length - 1].focus(); }
+          else if (!e.shiftKey && document.activeElement === nodes[nodes.length - 1]) { e.preventDefault(); nodes[0].focus(); }
+        }}
         className="max-h-[95dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-3xl bg-surface shadow-card-lg sm:rounded-3xl"
       >
         {/* Шапка */}
-        <div className="relative bg-ink px-5 py-4 text-white">
+        <div className="relative overflow-hidden bg-ink px-5 py-4 text-white">
           <div className="pointer-events-none absolute -right-10 -top-14 h-36 w-36 rounded-full bg-blue-600/40 blur-[50px]" />
           <div className="relative flex items-center gap-3">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10">

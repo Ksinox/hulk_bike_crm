@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { SquareParking, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -59,6 +59,13 @@ export function ParkingDrawer({
    *  только принимаем оплату накопленной суммы (или закрываем → долг). */
   settle?: { sessionId: number; amount: number };
 }) {
+  const root = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (inline) return;
+    const trigger = document.activeElement;
+    root.current?.querySelector<HTMLElement>("[role=switch], button:not([aria-label])")?.focus({ preventScroll: true });
+    return () => { if (trigger instanceof HTMLElement) trigger.focus({ preventScroll: true }); };
+  }, [inline]);
   const create = useCreateParking();
   const pay = usePayParking();
   const [free, setFree] = useState(false);
@@ -71,6 +78,7 @@ export function ParkingDrawer({
   const depositBalance = client?.depositBalance ?? 0;
 
   const isSettle = !!settle;
+  const planned = rental.endPlanned.slice(0, 10).split(".").reverse().join("-");
   const safeDays = Math.max(1, days);
   const endIso = useMemo(
     () => plusDaysIso(startIso, safeDays - 1),
@@ -157,7 +165,7 @@ export function ParkingDrawer({
         </button>
       </div>
 
-      <div className="flex flex-1 flex-col gap-3.5 overflow-y-auto px-5 py-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-5 py-4">
         <div>
           <div className="text-xs text-muted">Аренда №{String(rental.id).padStart(4, "0")}</div>
           <div className="mt-1 text-[16px] font-bold text-ink">
@@ -165,7 +173,7 @@ export function ParkingDrawer({
           </div>
           {!isSettle && <p className="mt-1 text-[13px] text-muted">
             {openEnded ? "Срок аренды сдвигается на каждый день паркинга." :
-              `Возврат скутера сдвинется на ${safeDays} дн. Даты можно изменить в календаре.`}
+              `Возврат скутера · ${fmtRu(planned)} → ${fmtRu(plusDaysIso(planned, safeDays))}`}
           </p>}
         </div>
         {!isSettle && <div className="divide-y divide-border border-y border-border">
@@ -175,7 +183,7 @@ export function ParkingDrawer({
         <div className="flex items-center justify-between gap-3 text-[13px] text-muted">
           <span>{isSettle ? "Осталось оплатить" : free ? "За весь период" :
             openEnded ? freeFirstDay ? "Со второго дня" : "С первого дня" :
-            `${safeDays - Number(freeFirstDay)} платн. дн. × ${PARKING_RATE_PER_DAY} ₽`}</span>
+            `${safeDays - Number(freeFirstDay)} дн. × ${PARKING_RATE_PER_DAY} ₽`}</span>
           <b className="shrink-0 text-[19px] font-bold tabular-nums text-ink">
             {openEnded && !free ? `${PARKING_RATE_PER_DAY} ₽/день` : amount.toLocaleString("ru-RU") + " ₽"}
           </b>
@@ -276,8 +284,17 @@ export function ParkingDrawer({
     );
   }
   return createPortal(
-    <div className="fixed inset-0 z-[135] flex justify-end bg-ink/30" onClick={e => { if (!busy && e.target === e.currentTarget) onClose(); }}>
-      <aside role="dialog" aria-modal="true" aria-label="Паркинг" className="flex h-full w-full max-w-[460px] flex-col bg-surface shadow-card-lg animate-slide-in-right">
+    <div className="fixed inset-0 z-[135] flex items-end justify-center bg-ink/30 sm:items-center sm:p-4" onClick={e => { if (!busy && e.target === e.currentTarget) onClose(); }}>
+      <aside ref={root} role="dialog" aria-modal="true" aria-label="Паркинг"
+        onKeyDown={e => {
+          if (e.key === "Escape") { e.stopPropagation(); if (!busy) onClose(); }
+          if (e.key !== "Tab") return;
+          const nodes = e.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)");
+          if (!nodes.length) return;
+          if (e.shiftKey && document.activeElement === nodes[0]) { e.preventDefault(); nodes[nodes.length - 1].focus(); }
+          else if (!e.shiftKey && document.activeElement === nodes[nodes.length - 1]) { e.preventDefault(); nodes[0].focus(); }
+        }}
+        className="flex max-h-[95dvh] w-full max-w-[460px] flex-col overflow-hidden rounded-t-2xl bg-surface shadow-card-lg sm:rounded-2xl">
         {body}
       </aside>
     </div>, document.body,
@@ -287,7 +304,7 @@ export function ParkingDrawer({
 function ParkingSwitch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <button type="button" role="switch" aria-checked={checked} aria-label={label}
-      className="flex min-h-12 w-full items-center justify-between gap-3 text-left text-sm font-medium text-ink"
+      className="flex min-h-12 w-full items-center justify-between gap-3 rounded-lg text-left text-sm font-medium text-ink focus-visible:outline-blue-600"
       onClick={() => onChange(!checked)}>
       {label}
       <span className={cn("flex h-6 w-11 shrink-0 items-center rounded-full p-0.5", checked ? "bg-blue-600" : "bg-slate-300")}>

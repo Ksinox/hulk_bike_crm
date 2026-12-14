@@ -88,9 +88,9 @@ function ParkingChange({ rental, session: s, action, onClose }: Props & { action
   const newPlan = plus(plan, days - s.days);
   useEffect(() => {
     const trigger = document.activeElement;
-    panel.current?.querySelector<HTMLElement>("select, input, textarea, button[type=submit]")?.focus();
+    panel.current?.querySelector<HTMLElement>(action === "resume" ? "select" : "button[aria-label=Закрыть]")?.focus();
     return () => { if (trigger instanceof HTMLElement) trigger.focus(); };
-  }, []);
+  }, [action]);
   const submit = async () => {
     if (busy) return;
     setError("");
@@ -159,7 +159,7 @@ function ParkingChange({ rental, session: s, action, onClose }: Props & { action
             </>}
             <dl aria-live="polite" className="space-y-2 border-t border-border pt-3 tabular-nums">
               {action !== "forgive" && <>
-                <div className="flex justify-between"><dt>Дни паркинга</dt><dd>{s.days} → {days}</dd></div>
+                <div className="flex justify-between"><dt>Дни паркинга</dt><dd>{s.days !== days && s.days + " → "}{days}</dd></div>
                 <div className="flex flex-wrap justify-between gap-x-2"><dt>Возврат скутера</dt><dd className="font-semibold">{plan !== newPlan && ru(plan) + " → "}{ru(newPlan)}</dd></div>
               </>}
               <div className="flex justify-between"><dt>Стоимость</dt><dd>{s.amount !== amount && money(s.amount) + " → "}{money(amount)}</dd></div>
