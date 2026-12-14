@@ -85,6 +85,7 @@ export function useDeleteScooterSwap() {
     mutationFn: (swapId: number) =>
       api.delete<void>(`/api/rentals/scooter-swaps/${swapId}`),
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["equipment"] });
       qc.invalidateQueries({ queryKey: rentalsKeys.all });
     },
   });
@@ -104,6 +105,7 @@ export function useResetRentalChain() {
         {},
       ),
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["equipment"] });
       qc.invalidateQueries({ queryKey: rentalsKeys.all });
       qc.invalidateQueries({ queryKey: ["scooters"] });
       qc.invalidateQueries({ queryKey: ["payments"] });
@@ -121,6 +123,7 @@ export function usePurgeRental() {
   return useMutation({
     mutationFn: (id: number) => api.delete<void>(`/api/rentals/purge/${id}`),
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["equipment"] });
       qc.invalidateQueries({ queryKey: rentalsKeys.all });
       qc.invalidateQueries({ queryKey: ["scooters"] });
       qc.invalidateQueries({ queryKey: ["activity"] });
@@ -135,6 +138,7 @@ export function useUnarchiveRental() {
     mutationFn: (id: number) =>
       api.post<ApiRental>(`/api/rentals/${id}/unarchive`, {}),
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["equipment"] });
       qc.invalidateQueries({ queryKey: rentalsKeys.all });
     },
   });
@@ -188,6 +192,7 @@ export function useSwapScooter() {
           : {}),
       }),
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["equipment"] });
       qc.invalidateQueries({ queryKey: rentalsKeys.all });
       qc.invalidateQueries({ queryKey: ["scooters"] });
       qc.invalidateQueries({ queryKey: ["payments"] });
@@ -211,6 +216,7 @@ export function useDeleteRental() {
       );
     },
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["equipment"] });
       qc.invalidateQueries({ queryKey: rentalsKeys.all });
       qc.invalidateQueries({ queryKey: ["scooters"] });
       qc.invalidateQueries({ queryKey: ["activity"] });

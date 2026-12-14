@@ -1,3 +1,4 @@
+import { unavailable } from "@/lib/api/equipment";
 /**
  * EquipmentInlinePicker — общий inline-popover для замены/добавления
  * экипировки. Изначально извлечён из MasterBlock.tsx (v0.6.16
@@ -558,7 +559,7 @@ export function EquipmentInlinePicker({
               <button
                 key={it.id}
                 type="button"
-                disabled={saving}
+                disabled={saving || unavailable(it)}
                 onClick={() => setPendingId(it.id)}
                 onMouseEnter={() => setHoverId(it.id)}
                 onMouseLeave={() => setHoverId((v) => (v === it.id ? null : v))}
@@ -601,7 +602,7 @@ export function EquipmentInlinePicker({
                   )}
                   {it.isFree && (
                     <span className="absolute top-0.5 right-0.5 rounded-full bg-green text-white px-1 py-0.5 text-[8.5px] font-bold">
-                      free
+                      бесплатно
                     </span>
                   )}
                 </div>
@@ -617,7 +618,7 @@ export function EquipmentInlinePicker({
                     overflow: "hidden",
                   }}
                 >
-                  {it.name}
+                  {it.name}{unavailable(it) && " · Нет в наличии"}
                 </div>
               </button>
             );

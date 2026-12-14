@@ -907,6 +907,7 @@ export const equipmentItems = pgTable(
   "equipment_items",
   {
     id: bigserial("id", { mode: "number" }).primaryKey(),
+    stockTotal: integer("stock_total"),
     name: text("name").notNull().unique(),
     avatarKey: text("avatar_key"),
     avatarFileName: text("avatar_file_name"),

@@ -1,3 +1,4 @@
+import { unavailable } from "@/lib/api/equipment";
 /**
  * v0.4.49 — диалог изменения экипировки активной аренды.
  *
@@ -293,10 +294,10 @@ export function EquipmentChangeDialog({
                     <button
                       key={c.id}
                       type="button"
-                      onClick={() => addFromCatalog(c.id)}
+                      disabled={unavailable(c)} onClick={() => addFromCatalog(c.id)}
                       className="flex flex-col items-start gap-0.5 rounded-[8px] bg-white px-2 py-1.5 text-left text-[11px] hover:bg-blue-50"
                     >
-                      <span className="font-semibold text-ink">{c.name}</span>
+                      <span className="font-semibold text-ink">{c.name}{unavailable(c) && " · Нет в наличии"}</span>
                       <span
                         className={cn(
                           "text-[10px]",

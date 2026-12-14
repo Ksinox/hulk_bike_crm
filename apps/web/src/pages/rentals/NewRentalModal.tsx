@@ -1,3 +1,4 @@
+import { unavailable } from "@/lib/api/equipment";
 import {
   useCallback,
   useEffect,
@@ -364,7 +365,8 @@ export function NewRentalModal({
   const paymentOk = splitMode ? splitValid : paymentMethod != null;
 
   const blacklistedClient = !!client?.blacklisted;
-  const canSave =
+  const shortages = equipmentSelected.filter(unavailable);
+  const canSave = shortages.length === 0 &&
     clientId != null &&
     !blacklistedClient &&
     scooterName != null &&
@@ -375,6 +377,7 @@ export function NewRentalModal({
   const canAdvanceStep = (s: number): boolean => {
     if (s === 1) return clientId != null && !blacklistedClient;
     if (s === 2) return scooterName != null;
+    if (s === 4) return !shortages.length;
     return true; // шаг 3 (срок/тариф) всегда валиден — есть значения по умолчанию
   };
 
@@ -1260,6 +1263,9 @@ export function NewRentalModal({
                   <span className="text-blue-700">+{equipmentExtra}₽</span>
                 )}
               </div>
+              {!!shortages.length && <p role="alert" className="my-2 text-sm font-semibold text-red-600">
+                Снимите недоступные позиции · {shortages.map(e => e.name).join(", ")}
+              </p>}
               {equipmentCatalog.length === 0 ? (
                 <div className="text-[12px] text-muted">
                   Каталог пуст — добавьте позиции в «Гараж → Экипировка».
@@ -1276,7 +1282,7 @@ export function NewRentalModal({
                   )}
                 >
                   {equipmentCatalog
-                    .filter((e) => e.quickPick)
+                    .filter((e) => e.quickPick || equipmentIds.includes(e.id))
                     .map((e) => (
                       <EquipmentTile
                         key={e.id}
@@ -1294,12 +1300,13 @@ export function NewRentalModal({
               ) : (
                 <div className="flex flex-wrap gap-1.5">
                   {equipmentCatalog
-                    .filter((e) => e.quickPick)
+                    .filter((e) => e.quickPick || equipmentIds.includes(e.id))
                     .map((e) => {
                       const on = equipmentIds.includes(e.id);
                       return (
                         <button
                           key={e.id}
+                          disabled={!on && unavailable(e)}
                           type="button"
                           onClick={() =>
                             setEquipmentIds((prev) =>
@@ -1314,7 +1321,7 @@ export function NewRentalModal({
                               : "bg-surface-soft text-muted hover:bg-border",
                           )}
                         >
-                          {on && <Check size={11} />} {e.name}
+                          {on && <Check size={11} />} {e.name} {unavailable(e) && "· Нет в наличии"}
                           {!e.isFree && (
                             <span className="opacity-70">+{e.price}₽</span>
                           )}
@@ -1804,6 +1811,7 @@ function EquipmentTile({
     <button
       type="button"
       onClick={onToggle}
+      disabled={!on && unavailable(item)}
       aria-pressed={on}
       className={cn(
         "relative flex shrink-0 snap-start flex-col overflow-hidden rounded-2xl border-2 text-left transition-colors active:scale-[0.98]",
@@ -1831,7 +1839,7 @@ function EquipmentTile({
       </span>
       <span className={cn("flex flex-col gap-0.5 px-3 pb-3 pt-2", tablet && "px-3.5")}>
         <span className={"line-clamp-2 text-[13.5px] font-bold leading-tight text-ink"}>
-          {item.name}
+          {item.name}{unavailable(item) && <span className="block text-red-600">Нет в наличии</span>}
         </span>
         <span
           className={cn(

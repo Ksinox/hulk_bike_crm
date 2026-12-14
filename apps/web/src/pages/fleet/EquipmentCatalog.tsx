@@ -17,7 +17,7 @@ import { AvatarUpload } from "./AvatarUpload";
 import { confirmDialog } from "@/lib/toast";
 
 export function EquipmentCatalog() {
-  const { data: items = [], isLoading } = useApiEquipment();
+  const { data: items = [], isLoading, isError, refetch } = useApiEquipment();
   const [editing, setEditing] = useState<ApiEquipmentItem | null>(null);
   const [addOpen, setAddOpen] = useState(false);
 
@@ -31,23 +31,21 @@ export function EquipmentCatalog() {
   );
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <div className="text-[13px] text-muted">
-          {isLoading
-            ? "Загрузка…"
-            : `${items.length} позиций · ${items.filter((x) => x.isFree).length} бесплатно`}
-        </div>
-        <button
-          type="button"
-          onClick={() => setAddOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-full bg-ink px-4 py-2 text-[13px] font-bold text-white hover:bg-blue-600"
-        >
-          <Plus size={14} /> Добавить позицию
+    <div className="flex min-w-0 flex-col gap-4 pb-8">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-xl font-bold text-ink">Склад</h1>
+        <button type="button" onClick={() => setAddOpen(true)}
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-blue px-4 text-sm font-bold text-white hover:bg-blue-700">
+          <Plus size={16} /> Добавить модель
         </button>
       </div>
-
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-base font-bold">Экипировка</h2>
+        <span className="text-sm text-muted" role="status">{isLoading ? "Считаем остатки…" :
+          "Моделей " + items.length + " · Выдано " + items.reduce((a, v) => a + v.issued, 0) + " шт."}</span>
+      </div>
+      {isError && <button className="min-h-11 text-blue" onClick={() => refetch()}>Не удалось получить остатки. Обновить</button>}
+      <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
         {sorted.map((it) => (
           <EquipmentCard
             key={it.id}
@@ -55,7 +53,7 @@ export function EquipmentCatalog() {
             onEdit={() => setEditing(it)}
           />
         ))}
-        {sorted.length === 0 && !isLoading && (
+        {sorted.length === 0 && !isLoading && !isError && (
           <div className="col-span-full rounded-2xl bg-surface p-8 text-center text-muted shadow-card-sm">
             <Package size={24} className="mx-auto mb-2" />
             Пока ни одной позиции. Добавьте первую.
@@ -89,7 +87,7 @@ function EquipmentCard({
     if (ok) del.mutate(item.id);
   };
   return (
-    <div className="relative rounded-2xl bg-surface p-4 shadow-card-sm">
+    <div className="relative flex min-w-0 flex-col justify-between rounded-2xl bg-surface p-4 shadow-card-sm">
       <div className="flex items-start gap-3">
         <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-purple-soft text-purple-ink">
           {item.avatarKey ? (
@@ -129,20 +127,32 @@ function EquipmentCard({
             type="button"
             onClick={onEdit}
             title="Изменить"
-            className="flex h-7 w-7 items-center justify-center rounded-lg bg-surface-soft text-ink-2 hover:bg-blue-50 hover:text-blue-700"
+            className="flex h-11 w-11 items-center justify-center rounded-lg bg-surface-soft text-ink-2 hover:bg-blue-50 hover:text-blue-700"
           >
             <Pencil size={13} />
           </button>
           <button
             type="button"
             onClick={onDelete}
-            title="Удалить"
-            disabled={del.isPending}
-            className="flex h-7 w-7 items-center justify-center rounded-lg bg-surface-soft text-muted-2 hover:bg-red-soft hover:text-red-ink"
+            title={item.issued ? "Сначала верните экипировку" : "Удалить"}
+            disabled={del.isPending || item.issued > 0}
+            className="flex h-11 w-11 items-center justify-center rounded-lg bg-surface-soft text-muted-2 hover:bg-red-soft hover:text-red-ink"
           >
             <Trash2 size={13} />
           </button>
         </div>
+      </div>
+      <div className="mt-2 border-t border-border pt-3">
+        <dl className="grid grid-cols-3 gap-2 text-[13px] text-muted">
+          <div><dt>Всего</dt><dd className="text-lg font-bold tabular-nums text-ink">{item.stockTotal ?? "—"}</dd></div>
+          <div><dt>Выдано</dt><dd className="text-lg font-bold tabular-nums text-ink">{item.issued}</dd></div>
+          <div><dt>Свободно</dt><dd className={cn("text-lg font-bold tabular-nums", item.stockTotal === item.issued ? "text-red-600" : "text-ink")}>
+            {item.stockTotal == null ? "—" : item.stockTotal - item.issued}</dd></div>
+        </dl>
+        <button type="button" onClick={onEdit} className="mt-2 min-h-11 w-full rounded-xl bg-surface-soft text-sm font-semibold text-blue hover:bg-blue-50">
+          {item.stockTotal == null ? "Нужна ревизия · указать количество" : "Провести ревизию"}
+        </button>
+        {del.isError && <p role="alert" className="mt-2 text-sm text-red-600">{del.error.message}</p>}
       </div>
     </div>
   );
@@ -167,12 +177,16 @@ function EquipmentFormModal({
   const [err, setErr] = useState<string | null>(null);
 
   const pending = createMut.isPending || patchMut.isPending;
-  const canSave = name.trim().length >= 1;
+  const [stock, setStock] = useState(initial?.stockTotal?.toString() ?? "");
+  const issued = initial?.issued ?? 0;
+  const valid = /^\d{1,7}$/.test(stock) && Number(stock) >= issued && Number(stock) <= 1000000;
+  const canSave = name.trim().length >= 1 && (valid || (isEdit && initial.stockTotal == null && !stock));
 
   const submit = async () => {
     setErr(null);
     const body: CreateEquipmentInput = {
       name: name.trim(),
+      ...(valid ? { stockTotal: Number(stock) } : {}),
       isFree,
       price: isFree ? 0 : price,
       quickPick,
@@ -185,8 +199,8 @@ function EquipmentFormModal({
         await createMut.mutateAsync(body);
       }
       onClose();
-    } catch {
-      setErr("Не удалось сохранить. Возможно имя уже занято.");
+    } catch (e) {
+      setErr(e instanceof Error && e.message !== "name already exists" ? e.message : "Такое название уже занято.");
     }
   };
 
@@ -214,7 +228,7 @@ function EquipmentFormModal({
           {isEdit && <EquipAvatarEditor item={initial} />}
           {!isEdit && (
             <div className="rounded-[10px] bg-surface-soft px-3 py-2 text-[11px] text-muted-2">
-              Аватарку можно будет загрузить после создания — откройте позицию снова кнопкой «Изменить».
+              Фото можно добавить после сохранения модели.
             </div>
           )}
 
@@ -232,6 +246,16 @@ function EquipmentFormModal({
             />
           </div>
 
+          <label className="block text-sm font-semibold">
+            Всего предметов, включая выданные
+            <input inputMode="numeric" value={stock} onChange={e => setStock(e.target.value)}
+              placeholder="По результатам пересчёта" aria-invalid={!!stock && !valid}
+              className="mt-2 h-12 w-full rounded-[10px] border border-border bg-white px-3 text-base outline-none focus:border-blue" />
+            <span className={cn("mt-1 block text-[13px] font-normal", stock && !valid ? "text-red-600" : "text-muted")} role="status">
+              {stock && !valid ? "Укажите целое число от " + issued + " до 1 000 000" :
+                "Выдано " + issued + " шт." + (valid ? " · На складе " + (Number(stock) - issued) + " шт." : "")}
+            </span>
+          </label>
           {/* Свой тумблер вместо системной галочки: она мелкая для пальца и
               выбивается из оформления (правило 20.09). */}
           <label className="flex min-h-[48px] cursor-pointer items-center gap-3 rounded-[12px] border border-border px-3 text-[13.5px]">
