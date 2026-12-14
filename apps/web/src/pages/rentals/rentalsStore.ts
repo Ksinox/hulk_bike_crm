@@ -837,12 +837,17 @@ export function useScooterRentalHistory(scooter: {
 }
 
 export function useRentalsByClient(clientId: number): Rental[] {
-  const { rows } = useClientRentalHistory(clientId);
+  return useClientRentalList(clientId).rentals;
+}
+
+export function useClientRentalList(clientId: number) {
+  const { rows, ready, failed } = useClientRentalHistory(clientId);
   const { data: scooters } = useApiScooters();
-  return useMemo(() => {
+  const rentals = useMemo(() => {
     const byId = new Map((scooters ?? []).map((s) => [s.id, s] as const));
     return rows.map((r) => adaptRental(r, byId));
   }, [rows, scooters]);
+  return { rentals, ready, failed };
 }
 
 export function getActiveRentalByClient(

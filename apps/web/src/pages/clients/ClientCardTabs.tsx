@@ -30,7 +30,7 @@ import {
   type Rental,
 } from "@/lib/mock/rentals";
 import { effectiveRentalStatus } from "@/lib/rentalStatus";
-import { useRentalsByClient } from "@/pages/rentals/rentalsStore";
+import { useClientRentalList } from "@/pages/rentals/rentalsStore";
 import { useScooterNaming } from "@/lib/scooterNaming";
 import { navigate } from "@/app/navigationStore";
 
@@ -96,11 +96,14 @@ function periodText(r: Rental): { main: string; hint: string | null } {
 }
 
 export function RentalsTab({ client }: { client: Client }) {
-  const rentals = useRentalsByClient(client.id);
+  const { rentals, ready, failed } = useClientRentalList(client.id);
   // Модель + круглый бейдж арендного номера вместо «Jog #03».
   const naming = useScooterNaming();
-  if (rentals.length === 0)
+  if (rentals.length === 0) {
+    if (failed) return <Empty text="Не удалось загрузить историю аренды" />;
+    if (!ready) return <Empty text="Загружаем историю аренды…" />;
     return <Empty text="У клиента ещё не было аренд" />;
+  }
 
   // сначала активные/просроченные/возврат, затем историю по убыванию id
   const STATUS_WEIGHT: Record<string, number> = {
