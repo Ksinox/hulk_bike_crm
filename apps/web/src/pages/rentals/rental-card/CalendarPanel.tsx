@@ -454,7 +454,8 @@ export function CalendarPanel({
   const parkingTrigger = useRef<HTMLButtonElement>(null);
   const selectingEnd = draftStart !== null && !draftEnd;
   const selFrom = selectingEnd ? draftStart : startIso;
-  const selTo = selectingEnd && draftStart ? latestEnd(draftStart, parkingOccupiedRanges) : null;
+  const selTo = selectingEnd && draftStart ? latestEnd(draftStart, parkingOccupiedRanges, endIso) : endIso;
+  const afterReturn = !!endIso && todayMsk() > endIso;
   const liveEnd = draftStart && (draftEnd ?? parkingHoverEnd);
   const liveDays = draftStart && liveEnd ? distance(draftStart, liveEnd) + 1 : 0;
 
@@ -489,6 +490,7 @@ export function CalendarPanel({
     }
   };
   const handleParkingPick = (iso: string) => {
+    if (!endIso || iso > endIso) return;
     if (!draftStart || draftEnd) {
       startOver(iso);
       return;
@@ -647,13 +649,13 @@ export function CalendarPanel({
             <span className="flex items-center gap-2 text-sm font-bold"><CalendarRange size={17}/>На период</span>
             <span className="text-xs">Выбрать даты в календаре</span>
           </button>
-          <button type="button" onClick={() => {
+          <button type="button" disabled={afterReturn || !endIso} onClick={() => {
             setParkingMenuOpen(false);
             parkingTrigger.current?.focus({ preventScroll: true });
             setOpenEnded(true);
-          }} className={cn(focusRing, "flex flex-col gap-1 rounded-xl border border-border-strong px-3 py-2.5 text-left hover:bg-surface-soft")}>
+          }} className={cn(focusRing, "flex flex-col gap-1 rounded-xl border border-border-strong px-3 py-2.5 text-left enabled:hover:bg-surface-soft disabled:bg-surface-soft disabled:text-muted")}>
             <span className="flex items-center gap-2 text-sm font-bold"><Clock3 size={17}/>До снятия</span>
-            <span className="text-xs text-muted">С сегодняшнего дня, до 7 дней</span>
+            <span className="text-xs text-muted">{afterReturn ? "Срок прошёл. Сначала продлите аренду" : "С сегодняшнего дня, до 7 дней"}</span>
           </button>
         </div>
       )}
@@ -668,7 +670,7 @@ export function CalendarPanel({
               {draftEnd ? "Даты выбраны"
                 : liveDays ? liveDays === 1 ? "Первый день бесплатно" : "1 день бесплатно · " + (liveDays - 1) + " × " + money(PARKING_RATE_PER_DAY)
                 : draftStart && selTo ? "Доступно " + rangeLabel(draftStart, selTo)
-                : "Затем последний, максимум " + PARKING_MAX_DAYS + " дней"}
+                : "До " + rental.endPlanned.slice(0, 10) + " включительно · до " + PARKING_MAX_DAYS + " дней"}
             </div>
           </div>
           {liveDays > 0 && !draftEnd && <b className="ml-auto shrink-0 text-lg tabular-nums">{money(parkingAmount(liveDays))}</b>}

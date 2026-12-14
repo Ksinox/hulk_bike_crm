@@ -10,6 +10,11 @@ export const day = (date: Date) => new Date(date.getTime() + 3 * 3600000).toISOS
 export const ru = (iso: string) => iso.split("-").reverse().join(".");
 export const rub = (n: number) => n.toLocaleString("ru-RU") + " ₽";
 
+// Сверяемся со сроком ДО сдвига. Открытая пауза учитывается по факту, по дням.
+export function withinReturnDate(start: string, end: string | undefined, planned: string, today: string) {
+  return start <= planned && (end ?? today) <= planned;
+}
+
 type Terms = {
   startDate: string; ratePerDay: number; freeFirstDay: boolean;
   paidAmount: number; waiver: "balance" | "full" | null;

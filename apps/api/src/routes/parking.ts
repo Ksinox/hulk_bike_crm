@@ -6,7 +6,7 @@ import { parkingSessions, payments, rentals, noteStickers, clients } from "../db
 import { logActivity } from "../services/activityLog.js";
 import { insertSplitPayment, splitMethodText } from "../services/splitPayment.js";
 import { requireDirectorApproval } from "./approvals.js";
-import { DAY, MAX_DAYS, RATE, day, distance, finish, plus, price, ru, rub, running } from "../services/parkingTerms.js";
+import { DAY, MAX_DAYS, RATE, day, distance, finish, plus, price, ru, rub, running, withinReturnDate } from "../services/parkingTerms.js";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Session = typeof parkingSessions.$inferSelect;
@@ -205,6 +205,9 @@ export async function parkingRoutes(app: FastifyInstance) {
       const d = requireInput(start, req.body);
       const { startDate, endDate } = d;
       if (startDate < day(r.startAt)) throw new ParkingError("before_issue", "Паркинг не может начаться до выдачи.", 400);
+      const planned = day(r.endPlannedAt);
+      if (!withinReturnDate(startDate, endDate, planned, today))
+        throw new ParkingError("after_return", `Выберите даты по ${ru(planned)} включительно или сначала продлите аренду.`, 400);
       const last = plus(startDate, MAX_DAYS - 1);
       if (endDate && (endDate < startDate || endDate > last))
         throw new ParkingError("bad_range", "Укажите от 1 до 7 дней.", 400);

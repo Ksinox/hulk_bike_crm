@@ -64,7 +64,7 @@ function diffDays(a: DateKey, b: DateKey): number {
 function isSame(a: DateKey, b: DateKey): boolean {
   return a.y === b.y && a.m === b.m && a.d === b.d;
 }
-function calendarDateToKey(cd: CalendarDate): DateKey {
+function calendarDateToKey(cd: Pick<CalendarDate, "year" | "month" | "day">): DateKey {
   // CalendarDate.month — 1-based
   return { y: cd.year, m: cd.month - 1, d: cd.day };
 }
@@ -689,6 +689,10 @@ export function DragExtendCalendar({
         className="w-full"
         focusedValue={focusedDate}
         onFocusChange={setFocusedDate}
+        isDateUnavailable={parkingMode ? date => {
+          const time = keyToTime(calendarDateToKey(date));
+          return isOutsideParkingWindow(time) || isOccupiedParkingDay(time);
+        } : undefined}
         // Полностью отключаем стандартный select (мы сами обрабатываем
         // клик через делегирование на корневой div).
         isReadOnly

@@ -83,7 +83,7 @@ export function ParkingDrawer({
   };
 
   const submit = async (collect: boolean) => {
-    if (busy) return;
+    if (busy || outsidePlan) return;
     setError("");
     try {
       if (isSettle) {
@@ -129,6 +129,7 @@ export function ParkingDrawer({
   };
 
   const invalidSplit = amount > 0 && method === "mixed" && (cashPart <= 0 || cashPart >= amount);
+  const outsidePlan = !isSettle && (openEnded ? startIso : endIso) > planned;
   const title = isSettle ? "Оплата паркинга" : openEnded ? "Паркинг до снятия" : "Паркинг на период";
   const label = amount ? "Принять " + money(amount) : free ? "Поставить бесплатно" : "Поставить на паркинг";
   const rate = PARKING_RATE_PER_DAY;
@@ -145,11 +146,12 @@ export function ParkingDrawer({
   ] as const;
 
   return (
-    <ParkingPanel rental={rental} title={title} inline={inline} busy={busy} onClose={onClose} error={error}
+    <ParkingPanel rental={rental} title={title} inline={inline} busy={busy} onClose={onClose}
+      error={outsidePlan ? "Период выходит за срок аренды. Выберите другие даты." : error}
       footer={<div className="flex flex-col gap-1">
-        <ParkingSubmit label={label} busy={busy} disabled={invalidSplit} onClick={() => submit(true)} />
+        <ParkingSubmit label={label} busy={busy} disabled={invalidSplit || outsidePlan} onClick={() => submit(true)} />
         {amount > 0 && (
-          <button type="button" onClick={() => submit(false)} disabled={busy} className={secondary}>
+          <button type="button" onClick={() => submit(false)} disabled={busy || outsidePlan} className={secondary}>
             {!isSettle && <KeyRound size={15} />}{isSettle ? "Оплатить позже" : "Поставить в долг"}
           </button>
         )}

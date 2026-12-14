@@ -27,10 +27,11 @@ export function rangeLabel(from: string, to: string) {
 }
 
 // Нельзя перескочить через занятый день, даже если обе границы свободны.
-export function latestEnd(start: string, occupied: { startIso: string }[]) {
+export function latestEnd(start: string, occupied: { startIso: string }[], planned: string | null) {
+  const limit = plus(start, PARKING_MAX_DAYS - 1);
   return occupied.reduce((last, s) =>
     s.startIso > start && s.startIso <= last ? plus(s.startIso, -1) : last,
-  plus(start, PARKING_MAX_DAYS - 1));
+  planned && planned < limit ? planned : limit);
 }
 
 // Первый день поездок уже относится к аренде. Как и на сервере,
