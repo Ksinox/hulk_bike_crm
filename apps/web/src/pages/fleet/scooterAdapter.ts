@@ -16,6 +16,7 @@ export function adaptScooter(a: ApiScooter): FleetScooter {
     model: a.model,
     modelId: a.modelId ?? undefined,
     mileage: a.mileage,
+    mileageNeedsCheck: a.mileageNeedsCheck,
     baseStatus: a.baseStatus,
     vin: a.vin ?? undefined,
     engineNo: a.engineNo ?? undefined,

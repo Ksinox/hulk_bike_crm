@@ -101,6 +101,7 @@ export type ApiScooter = {
   year: number | null;
   color: string | null;
   mileage: number;
+  mileageNeedsCheck?: boolean;
   baseStatus: ScooterBaseStatus;
   purchaseDate: string | null;
   purchasePrice: number | null;

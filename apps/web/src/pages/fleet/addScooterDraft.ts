@@ -156,7 +156,7 @@ export function resolveRow(r: UnitRow, c: CommonValues) {
     engineNo: r.engineNo.trim(),
     year: pick(r.year, c.year),
     color: pick(r.color, c.color),
-    mileage: pick(r.mileage, c.mileage),
+    mileage: r.mileage.trim(),
     price: pick(r.price, c.price),
     note: pick(r.note, c.note),
   };

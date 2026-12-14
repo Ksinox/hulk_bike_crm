@@ -294,6 +294,7 @@ export function SwapScooterDialog({
         reasonCategory,
         ...(reason.trim() ? { reason: reason.trim() } : {}),
         ...(reasonCategory === "breakdown" && breakdownReason ? { breakdownReason } : {}),
+        expectedScooterId: rental.scooterId ?? null,
         prevScooterMileage: mileage.forApi,
         ...(mileage.correctionForApi ? { prevScooterMileageCorrection: true } : {}),
       });

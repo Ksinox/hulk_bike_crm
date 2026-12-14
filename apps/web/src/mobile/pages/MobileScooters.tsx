@@ -171,6 +171,8 @@ export function MobileScooters() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live, rentedSet]);
 
+  const [reviewOnly, setReviewOnly] = useState(false);
+  const reviewCount = live.filter(s => s.mileageNeedsCheck).length;
   const filtered = useMemo(() => {
     const matchStatus = (s: ApiScooter): boolean => {
       if (filter === "all") return true;
@@ -196,6 +198,7 @@ export function MobileScooters() {
     return (filter === "gone" ? goneList : live)
       .filter(
         (s) =>
+          (!reviewOnly || s.mileageNeedsCheck) &&
           (filter === "gone" ? true : matchStatus(s)) &&
           matchSearch(s) &&
           (modelFilter === "" || modelName(s) === modelFilter),
@@ -215,7 +218,7 @@ export function MobileScooters() {
         return compareByRentalNumber(a, b);
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [live, goneList, filter, search, rentedSet, modelFilter]);
+  }, [live, goneList, filter, search, rentedSet, modelFilter, reviewOnly]);
 
   const chips: ChipOption<Filter>[] = [
     { id: "all", label: "Все", count: live.length },
@@ -271,6 +274,13 @@ export function MobileScooters() {
       <MobileSearch value={search} onChange={setSearch} placeholder="Номер, имя, VIN…" />
       {/* 2.0.1: фильтры — во всю ширину, инструменты — строкой ниже (иначе
           «Партии» и «Журнал» съедали место и фильтры не читались). */}
+      {(reviewCount > 0 || reviewOnly) && (
+        <button type="button" aria-pressed={reviewOnly}
+          onClick={() => { setReviewOnly(!reviewOnly); setFilter("all"); }}
+          className={cn("min-h-11 rounded-xl text-sm font-bold", reviewOnly ? "bg-blue-600 text-white" : "bg-orange-soft text-orange-ink")}>
+          {reviewOnly ? "Сбросить" : "Сверить пробег"} · {reviewCount}
+        </button>
+      )}
       <MobileChips options={chips} value={filter} onChange={setFilter} />
       {modelChips.length > 0 && (
         <MobileChips options={modelChips} value={modelFilter} onChange={setModelFilter} />
@@ -554,7 +564,7 @@ function ScooterTile({
           )}
         </span>
         <span className="ml-auto shrink-0 text-[11px] tabular-nums text-muted-2">
-          {num(scooter.mileage)} км
+          {scooter.mileageNeedsCheck ? <span className="text-orange-ink">{scooter.mileage ? "Сверить км" : "Указать км"}</span> : `${num(scooter.mileage)} км`}
         </span>
       </div>
     </button>

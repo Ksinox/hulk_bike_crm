@@ -72,7 +72,7 @@ export function ScooterEditForm({
     scooter.name.match(/#(\d+)/)?.[1] ?? "";
   const [number, setNumber] = useState(initialNumber);
 
-  const [mileage, setMileage] = useState(String(scooter.mileage));
+  const [mileage, setMileage] = useState(scooter.mileageNeedsCheck ? "" : String(scooter.mileage));
   /** 13.10: потолок пробега — как на сервере. */
   const mileageTooBig = Number(mileage) > 1_000_000;
   const [engineNo, setEngineNo] = useState(scooter.engineNo ?? "");
@@ -138,7 +138,7 @@ export function ScooterEditForm({
       ? modelEnumFromName(modelName)
       : scooter.model;
     const patch: Partial<FleetScooter> = {
-      mileage: Number(mileage) || 0,
+      ...(mileage.trim() && (scooter.mileageNeedsCheck || Number(mileage) !== scooter.mileage) ? { mileage: Number(mileage) } : {}),
       // Поддерживаем оба поля (vin/frameNumber) одинаковыми — они про
       // один и тот же номер. Шаблоны документов читают frameNumber,
       // а где остался vin — будет совпадать.
@@ -281,6 +281,7 @@ export function ScooterEditForm({
             <Field label="Пробег, км">
               <input
                 type="number"
+                placeholder={scooter.mileageNeedsCheck ? "Сверьте с одометром" : undefined}
                 value={mileage}
                 onChange={(e) => setMileage(e.target.value)}
                 className={cn(

@@ -1,3 +1,4 @@
+import { MileageReview } from "@/pages/fleet/MileageReview";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EntityNotes } from "@/components/EntityNotes";
 import {
@@ -825,6 +826,7 @@ export function ScooterCard({
 
           {/* техничка */}
           <div className={cn("flex flex-col gap-0", drawerChrome ? "p-4" : "p-6")}>
+          <MileageReview key={scooter.id} scooter={scooter} />
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2">
                 <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-50 text-blue-700">

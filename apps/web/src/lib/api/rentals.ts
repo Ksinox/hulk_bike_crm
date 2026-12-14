@@ -156,11 +156,13 @@ export function useSwapScooter() {
       /** 22.10: что сломалось (причина «Поломка») — в ремонт снятого скутера. */
       breakdownReason?: string;
       /** 17.10: пробег снятого скутера (он возвращается в парк). */
+      expectedScooterId?: number | null;
       prevScooterMileage?: number;
       prevScooterMileageCorrection?: boolean;
     }) =>
       api.post<ApiRental>(`/api/rentals/${args.rentalId}/swap-scooter`, {
         newScooterId: args.newScooterId,
+        expectedScooterId: args.expectedScooterId,
         oldScooterStatus: args.oldScooterStatus ?? "repair",
         ...(args.reason ? { reason: args.reason } : {}),
         ...(args.reasonCategory ? { reasonCategory: args.reasonCategory } : {}),

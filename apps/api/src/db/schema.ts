@@ -427,6 +427,7 @@ export const scooters = pgTable(
     /** Цвет — для договора */
     color: text("color"),
     mileage: integer("mileage").notNull().default(0),
+    mileageNeedsCheck: boolean("mileage_needs_check").notNull().default(true),
     baseStatus: scooterBaseStatusEnum("base_status")
       .notNull()
       .default("ready"),

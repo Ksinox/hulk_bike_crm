@@ -900,9 +900,8 @@ function ScooterHorizontalRow({
           <div className="mt-2 text-[12px] text-muted">
             Пробег:{" "}
             <span className="font-bold tabular-nums text-ink">
-              {fmt(scooter.mileage)}
-            </span>{" "}
-            км
+              {scooter.mileageNeedsCheck ? (scooter.mileage ? "сверить" : "не указан") : `${fmt(scooter.mileage)} км`}
+            </span>
           </div>
         )}
         {inRepair && (
@@ -1043,9 +1042,8 @@ function ScooterCompact({
           <div className="mt-1.5 text-[11.5px] text-muted">
             Пробег{" "}
             <span className="font-bold tabular-nums text-ink">
-              {fmt(scooter.mileage)}
-            </span>{" "}
-            км
+              {scooter.mileageNeedsCheck ? (scooter.mileage ? "сверить" : "не указан") : `${fmt(scooter.mileage)} км`}
+            </span>
           </div>
         )}
         {inRepair && (

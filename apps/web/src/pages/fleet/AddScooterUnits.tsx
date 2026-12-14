@@ -44,7 +44,7 @@ export function columnsFor(category: Category): ColDef[] {
     { key: "engineNo", label: "Номер двигателя", short: "Двигатель", width: "w-[150px]", placeholder: "A3E1-123456", mono: true, common: false },
     { key: "year", label: "Год выпуска", short: "Год", width: "w-[78px]", placeholder: "2020", numeric: true, common: true },
     { key: "color", label: "Цвет", short: "Цвет", width: "w-[120px]", placeholder: "Чёрный", common: true },
-    { key: "mileage", label: "Пробег, км", short: "Пробег, км", width: "w-[100px]", placeholder: "0", numeric: true, common: true },
+    { key: "mileage", label: "Пробег, км", short: "Пробег, км", width: "w-[100px]", placeholder: "Указать", numeric: true, common: false },
     category === "sale"
       ? { key: "price", label: "Цена продажи, ₽", short: "Цена продажи, ₽", width: "w-[130px]", placeholder: "95000", numeric: true, common: true }
       : { key: "price", label: "Рыночная стоимость, ₽", short: "Рыночная, ₽", width: "w-[120px]", placeholder: "150000", numeric: true, common: true },

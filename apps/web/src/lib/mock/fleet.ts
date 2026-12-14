@@ -41,6 +41,7 @@ export type FleetScooter = {
   modelId?: number;
   /** пробег в км */
   mileage: number;
+  mileageNeedsCheck?: boolean;
   /** базовый статус — без учёта текущих аренд */
   baseStatus: ScooterBaseStatus;
   vin?: string;

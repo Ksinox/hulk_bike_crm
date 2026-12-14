@@ -1,3 +1,4 @@
+import { MileageReview } from "@/pages/fleet/MileageReview";
 import { useMemo, useState } from "react";
 import {
   Archive,
@@ -454,6 +455,7 @@ export function MobileScooterCard({
 
         {/* ===== Техничка ===== */}
         <section className="rounded-2xl bg-surface p-4 shadow-card-sm">
+          <MileageReview key={scooter.id} scooter={scooter} />
           <div className="flex items-center justify-between">
             <h2 className="font-display text-[15px] font-extrabold text-ink">
               Технические характеристики

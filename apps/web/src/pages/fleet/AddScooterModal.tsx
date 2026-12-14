@@ -568,7 +568,7 @@ export function AddScooterModal({
           engineNo: v.engineNo || null,
           year: v.year ? Number(v.year) : null,
           color: v.color || null,
-          mileage: v.mileage ? Number(v.mileage) : 0,
+          mileage: v.mileage ? Number(v.mileage) : undefined,
           rentalSlot: holds ? r.slot : null,
           marketValue: category !== "sale" && v.price ? Number(v.price) : null,
           salePrice: category === "sale" && v.price ? Number(v.price) : null,
@@ -1612,7 +1612,7 @@ function ReviewStep({
                     r.engineNo && `двиг. ${r.engineNo}`,
                     r.year && `${r.year} г.`,
                     r.color,
-                    `${Number(r.mileage || 0).toLocaleString("ru-RU")} км`,
+                    r.mileage ? `${Number(r.mileage).toLocaleString("ru-RU")} км` : "Указать пробег",
                   ]
                     .filter(Boolean)
                     .join(" · ")}

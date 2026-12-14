@@ -182,6 +182,7 @@ const CompleteBody = z
       .optional(),
     /** Оператор осознанно записывает пробег МЕНЬШЕ прежнего: прежний был ошибкой. */
     mileageCorrection: z.boolean().optional(),
+    expectedScooterId: z.number().int().positive().nullable().optional(),
     scooterNextStatus: z.enum(SCOOTER_NEXT_STATUSES).optional(),
     /** Пункт 4: причина возврата (обязательность обеспечивает UI). */
     returnReason: z.string().max(200).optional().nullable(),
@@ -1651,6 +1652,9 @@ export async function rentalsRoutes(app: FastifyInstance) {
       }
 
       const result = await db.transaction(async (tx) => {
+        const [current] = await tx.select().from(rentals).where(eq(rentals.id, id)).for("update");
+        if (!current || current.status !== "active" ||
+            (d.expectedScooterId !== undefined && current.scooterId !== d.expectedScooterId)) return null;
         const [r] = await tx
           .update(rentals)
           .set({
@@ -1705,6 +1709,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
             // прежнее было ошибкой (13.10) — иначе не трогаем и логируем.
             if (d.mileageAtReturn >= mileageBefore || d.mileageCorrection) {
               setVals.mileage = d.mileageAtReturn;
+              setVals.mileageNeedsCheck = false;
               mileageAfter = d.mileageAtReturn;
             } else {
               mileageAfter = mileageBefore; // не меняем
@@ -1819,6 +1824,9 @@ export async function rentalsRoutes(app: FastifyInstance) {
         };
       });
 
+      if (!result) return reply.code(409).send({
+        error: "rental_changed", message: "Аренда уже закрыта или скутер изменился. Откройте карточку заново.",
+      });
       // Пункт 4: причина возврата — в аренду и в журнал.
       if (d.returnReason && d.returnReason.trim()) {
         await db
@@ -3442,6 +3450,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
             .max(1_000_000, "Пробег больше 1 000 000 км — проверьте, нет ли лишних цифр")
             .optional(),
           prevScooterMileageCorrection: z.boolean().optional(),
+          expectedScooterId: z.number().int().positive().nullable().optional(),
           /** 22.10: что сломалось (причина «Поломка») — в ремонт скутера. */
           breakdownReason: z.string().trim().max(200).optional(),
         })
@@ -3507,8 +3516,10 @@ export async function rentalsRoutes(app: FastifyInstance) {
         : comment;
 
       const result = await db.transaction(async (tx) => {
-        const [old] = await tx.select().from(rentals).where(eq(rentals.id, id));
+        const [old] = await tx.select().from(rentals).where(eq(rentals.id, id)).for("update");
         if (!old) throw new Error("not found");
+        if (d.expectedScooterId !== undefined && old.scooterId !== d.expectedScooterId)
+          return null;
         // v0.2.91: разрешаем замену скутера и для «Проблемной» аренды —
         // это путь возобновления (resume-damage). После замены аренда
         // автоматически переводится в active (см. ниже).
@@ -3628,6 +3639,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
               d.prevScooterMileageCorrection
             ) {
               setVals.mileage = d.prevScooterMileage;
+              setVals.mileageNeedsCheck = false;
               prevMileageAfter = d.prevScooterMileage;
             } else {
               prevMileageAfter = prevMileageBefore; // не меняем
@@ -3799,6 +3811,9 @@ export async function rentalsRoutes(app: FastifyInstance) {
         };
       });
 
+      if (!result) return reply.code(409).send({
+        error: "scooter_changed", message: "Скутер уже заменён. Откройте аренду заново и проверьте пробег.",
+      });
       // v0.6.6: для diff достанем человекочитаемые имена скутеров.
       const swapScooterIds: number[] = [];
       if (result.prevScooterId) swapScooterIds.push(result.prevScooterId);
@@ -5782,7 +5797,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
             ) {
               await tx
                 .update(scooters)
-                .set({ mileage: meta.prevMileageBefore, updatedAt: sql`now()` })
+                .set({ mileage: meta.prevMileageBefore, mileageNeedsCheck: true, updatedAt: sql`now()` })
                 .where(
                   and(
                     eq(scooters.id, swapRow.prevScooterId),

@@ -321,11 +321,14 @@ export function Fleet({
     return set;
   }, [modelIdsFilter, apiModels]);
 
+  const [reviewOnly, setReviewOnly] = useState(false);
+  const reviewCount = modeRows.filter(r => !isGone(r.status) && r.scooter.mileageNeedsCheck).length;
   const filtered = useMemo(() => {
     const q = normalizeQuery(query);
     const numberQ = parseScooterNumberQuery(query);
     return modeRows
       .filter((r) => {
+        if (reviewOnly && !r.scooter.mileageNeedsCheck) return false;
         // Проданная техника не показывается в парке аренды — её физически
         // нет. Но в режиме «Продажа» (п.10) она и есть предмет работы,
         // поэтому там видна наравне с витриной.
@@ -403,6 +406,7 @@ export function Fleet({
     sortBy,
     sortDir,
     modeRows,
+    reviewOnly,
     mode,
   ]);
 
@@ -452,6 +456,14 @@ export function Fleet({
       {/* relative z-20: окно фильтра моделей живёт внутри блока с transform
           и без своего слоя рисовалось ПОД карточкой списка (15.09). */}
       <div className="relative z-20 flex flex-wrap items-center gap-3">
+        {(reviewCount > 0 || reviewOnly) && (
+          <button type="button" aria-pressed={reviewOnly}
+            onClick={() => { setReviewOnly(!reviewOnly); setTab("all"); }}
+            className={cn("min-h-11 rounded-xl px-3 text-[13px] font-semibold",
+              reviewOnly ? "bg-blue-600 text-white" : "bg-orange-soft text-orange-ink")}>
+            {reviewOnly ? "Сбросить" : "Сверить пробег"} · {reviewCount}
+          </button>
+        )}
         <div className="relative min-w-[240px] flex-1">
           <Search
             size={16}
@@ -790,7 +802,7 @@ function FleetRow({
       {/* mileage + флаг масла */}
       <div className={cn("text-right", FLEET_COL.mileage, "@[880px]:block")}>
         <div className="text-[13px] font-semibold tabular-nums text-ink">
-          {fmt(scooter.mileage)} км
+          {scooter.mileageNeedsCheck ? <span className="text-orange-ink">{scooter.mileage ? "Сверить" : "Указать"}</span> : `${fmt(scooter.mileage)} км`}
         </div>
         {oilState && (
           <div className="mt-0.5 flex justify-end">
@@ -875,7 +887,7 @@ function FleetTile({
                   : "—"}
         </span>
         <span className="shrink-0 tabular-nums font-semibold text-ink-2">
-          {fmt(scooter.mileage)} км
+          {scooter.mileageNeedsCheck ? <span className="text-orange-ink">{scooter.mileage ? "Сверить" : "Указать"}</span> : `${fmt(scooter.mileage)} км`}
         </span>
       </div>
       {rental && (

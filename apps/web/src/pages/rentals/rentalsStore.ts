@@ -74,6 +74,7 @@ export type ReturnInspection = {
    * прежний был ошибкой. Без флага сервер меньший пробег не принимает.
    */
   mileageCorrection?: boolean;
+  expectedScooterId?: number | null;
 };
 
 type State = {
@@ -297,6 +298,7 @@ export function completeRentalNoDamage(
       equipmentOk: inspection.equipmentOk,
       depositReturned: inspection.depositReturned,
       mileageAtReturn: inspection.mileage,
+      expectedScooterId: inspection.expectedScooterId,
       ...(inspection.mileageCorrection ? { mileageCorrection: true } : {}),
       ...(inspection.returnReason ? { returnReason: inspection.returnReason } : {}),
       ...(inspection.breakdownReason ? { breakdownReason: inspection.breakdownReason } : {}),
@@ -327,6 +329,7 @@ export function completeRentalWithDamage(
       damageAmount,
       damageNotes: note ?? inspection.damageNotes ?? null,
       mileageAtReturn: inspection.mileage,
+      expectedScooterId: inspection.expectedScooterId,
       ...(inspection.mileageCorrection ? { mileageCorrection: true } : {}),
       ...(inspection.returnReason ? { returnReason: inspection.returnReason } : {}),
       ...(inspection.breakdownReason ? { breakdownReason: inspection.breakdownReason } : {}),

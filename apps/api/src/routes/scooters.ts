@@ -612,6 +612,7 @@ export async function scootersRoutes(app: FastifyInstance) {
         .values({
           ...parsed.data,
           mileage: parsed.data.mileage ?? 0,
+          mileageNeedsCheck: parsed.data.mileage == null,
           baseStatus: status,
           rentalSlot: slotToUse,
           slotPool: pool,
@@ -891,6 +892,7 @@ export async function scootersRoutes(app: FastifyInstance) {
             year: u.year ?? null,
             color: u.color,
             mileage: u.mileage ?? 0,
+          mileageNeedsCheck: u.mileage == null,
             baseStatus: status,
             rentalSlot: slots[i] ?? null,
             slotPool: pool,
@@ -1542,6 +1544,12 @@ export async function scootersRoutes(app: FastifyInstance) {
 
     // ── Пункт 15: арендные места ──
     const patch: Record<string, unknown> = { ...parsed.data };
+    // Номер места меняется независимо от одометра. При смене рамы
+    // прежнее показание сохраняем для истории, но просим сверить его.
+    const frameChanged = [[before.vin, parsed.data.vin], [before.frameNumber, parsed.data.frameNumber]]
+      .some(([old, next]) => old && next !== undefined && old !== next);
+    if (frameChanged) patch.mileageNeedsCheck = true;
+    else if (parsed.data.mileage != null) patch.mileageNeedsCheck = false;
     const nextStatus = parsed.data.baseStatus ?? before.baseStatus;
     const willHold = holdsSlot(nextStatus);
     const heldBefore = holdsSlot(before.baseStatus);
