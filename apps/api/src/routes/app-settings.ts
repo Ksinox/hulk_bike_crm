@@ -15,6 +15,8 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.js";
 import { appSettings } from "../db/schema.js";
+import { requireRole } from "../auth/plugin.js";
+import { CONTACTS_KEY, RentalContactsSchema } from "../services/rentalContacts.js";
 import { logActivity } from "../services/activityLog.js";
 
 /**
@@ -46,6 +48,26 @@ export async function appSettingsRoutes(app: FastifyInstance) {
       .where(eq(appSettings.key, req.params.key));
     if (!row) return reply.code(404).send({ error: "not found" });
     return row;
+  });
+
+  // Общий PUT допускает администратора. Контакты меняет только директор или создатель.
+  app.put("/rental-contacts", { preHandler: requireRole("director") }, async (req, reply) => {
+    const parsed = RentalContactsSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({
+      error: "validation", field: parsed.error.issues[0]?.path[0],
+    });
+    const data = {
+      value: JSON.stringify(parsed.data),
+      updatedByUserId: req.user.userId,
+      updatedAt: new Date(),
+    };
+    await db.insert(appSettings).values({ key: CONTACTS_KEY, ...data })
+      .onConflictDoUpdate({ target: appSettings.key, set: data });
+    await logActivity(req, {
+      entity: "user", action: "settings_changed",
+      summary: "Обновлены контакты администратора и общего чата в анкете аренды",
+    });
+    return parsed.data;
   });
 
   app.put<{ Params: { key: string }; Body: { value: string } }>(
