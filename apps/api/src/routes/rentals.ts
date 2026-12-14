@@ -582,6 +582,8 @@ export async function rentalsRoutes(app: FastifyInstance) {
     }
 
     const patch: Record<string, unknown> = { ...parsed.data };
+    // После снятия последнего предмета старый список имён тоже должен быть пуст.
+    if (parsed.data.equipmentJson) patch.equipment = parsed.data.equipmentJson.map((item) => item.name);
     if (parsed.data.startAt)
       patch.startAt = new Date(parsed.data.startAt);
     if (parsed.data.endPlannedAt)

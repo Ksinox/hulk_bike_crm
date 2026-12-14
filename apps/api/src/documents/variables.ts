@@ -140,6 +140,7 @@ export const VARIABLE_CATALOG: VariableGroup[] = [
       { key: "rental.endDate", label: "Плановая дата возврата" },
       { key: "rental.endDateShort", label: "Дата возврата (ДД.ММ.ГГ)" },
       { key: "rental.endTime", label: "Время возврата" },
+      { key: "rental.equipment", label: "Выданная экипировка", hint: "Из аренды, с тарифом для платных позиций" },
       { key: "rental.days", label: "Количество дней аренды" },
       { key: "rental.sum", label: "Сумма аренды, ₽" },
       { key: "rental.sumWords", label: "Сумма аренды прописью" },
@@ -424,6 +425,8 @@ export function resolveVariable(key: string, b: Bundle): string {
         return fmtDateShort(rental.endPlannedAt);
       case "endTime":
         return fmtTimeMsk(rental.endPlannedAt);
+      case "equipment":
+        return equipmentText(rental);
       case "days":
         return String(rental.days ?? "—");
       case "sum":
@@ -477,20 +480,11 @@ export function resolveVariable(key: string, b: Bundle): string {
  * шаблон документа.
  */
 export function substituteVariables(html: string, b: Bundle): string {
-  // Сначала <span ... data-var="...">...</span>
-  // Регекс терпим к любому порядку атрибутов: Tiptap при сериализации
-  // через mergeAttributes может ставить class="tpl-var" раньше data-var,
-  // поэтому жёсткое `<span\s+data-var=` пропускало плашки. VariableNode
-  // имеет atom: true — внутри плашки нет вложенных span, non-greedy
-  // `[\s\S]*?` корректно остановится на ближайшем `</span>`.
-  const spanRe = /<span\b[^>]*?\bdata-var="([^"]+)"[^>]*>[\s\S]*?<\/span>/gi;
-  let out = html.replace(spanRe, (_match, key: string) =>
-    escapeForHtml(resolveVariable(key, b)),
-  );
-  // Затем простые метки {{X.Y}}
-  const mustacheRe = /\{\{\s*([\w.]+)\s*\}\}/g;
-  out = out.replace(mustacheRe, (_m, key: string) =>
-    escapeForHtml(resolveVariable(key, b)),
+  // Один проход: название вещи с фигурными скобками не должно стать
+  // второй переменной после подстановки. Все значения остаются текстом.
+  const markers = /<span\b[^>]*?\bdata-var="([^"]+)"[^>]*>[\s\S]*?<\/span>|\{\{\s*([\w.]+)\s*\}\}/gi;
+  let out = html.replace(markers, (_match, spanKey: string, key: string) =>
+    escapeForHtml(resolveVariable(spanKey ?? key, b)),
   );
 
   // Иностранный гражданин: коллапсируем РФ-параграф паспорта в одну
@@ -519,7 +513,7 @@ export function substituteVariables(html: string, b: Bundle): string {
 }
 
 /** Экранирует значение для безопасной вставки в HTML (без потерь форматирования). */
-function escapeForHtml(s: string): string {
+export function escapeForHtml(s: string): string {
   return s
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -576,7 +570,7 @@ export function makeFixtureBundle(): Bundle {
       archivedAt: null,
       archivedBy: null,
       contractNumber: null,
-      equipmentJson: null,
+      equipmentJson: [{ name: "__PH_rentalEquipment__", price: 0, free: true }],
       confirmDepositReceived: false,
       createdAt: dt(1, 1),
       updatedAt: dt(1, 2),
@@ -747,6 +741,7 @@ export function replaceFixtureWithPlaceholders(html: string): string {
 
   // Текстовые маркеры — простой replaceAll.
   const textMap: Record<string, string> = {
+    "__PH_rentalEquipment__": "rental.equipment",
     "__PH_clientName__": "client.name",
     "__PH_clientPhone__": "client.phone",
     "__PH_clientPassSeries__": "client.passportSeries",
@@ -871,4 +866,31 @@ export function replaceFixtureWithPlaceholders(html: string): string {
   // документ. Пользователь при желании может удалить дубль вручную.
 
   return out;
+}
+
+/** Снимок выдачи. Не используем пожелания заявки или текущие цены каталога. */
+export function equipmentText(rental: Pick<Bundle["rental"], "equipmentJson" | "equipment">): string {
+  const snapshot = rental.equipmentJson;
+  const items: unknown[] = Array.isArray(snapshot) && snapshot.length ? snapshot : rental.equipment ?? [];
+  const labels = items.map((item) => {
+    if (typeof item === "string") return item.trim();
+    if (!item || typeof item !== "object") return "";
+    const { name, free, price } = item as Record<string, unknown>;
+    if (typeof name !== "string" || !name.trim()) return "";
+    return !free && typeof price === "number" && price > 0
+      ? name.trim() + " (" + price.toLocaleString("ru-RU") + " ₽/сут)"
+      : name.trim();
+  }).filter(Boolean);
+  return labels.length ? labels.join(", ") : "Дополнительное оборудование не выдавалось.";
+}
+
+// Старый редактор сохранял результат пустой тестовой аренды в виде
+// абзаца. Подменяем только этот абзац при чтении, без перезаписи шаблона.
+export function withEquipmentField(type: string, body: string): string {
+  if (!["contract", "contract_full", "contract_full_intl", "contract_ebike", "contract_full_ebike",
+    "act_transfer", "act_return", "act_swap"].includes(type)) return body;
+  const empty = /(<(p|div)\b[^>]*>)\s*(?:<(?:i|em)\b[^>]*>\s*)?Дополнительное оборудование не выдавалось\.?\s*(?:<\/(?:i|em)>\s*)?(<\/\2>)/gi;
+  const field = '<span data-var="rental.equipment" data-label="Выданная экипировка" class="tpl-var">Выданная экипировка</span>';
+  const hasField = /data-var="rental\.equipment"|\{\{\s*rental\.equipment\s*\}\}/.test(body);
+  return body.replace(empty, (_match, open, _tag, close) => hasField ? "" : open + field + close);
 }

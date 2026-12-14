@@ -5,7 +5,7 @@ import { db } from "../db/index.js";
 import { documentTemplates } from "../db/schema.js";
 import { logActivity } from "../services/activityLog.js";
 import { requireRole } from "../auth/plugin.js";
-import { VARIABLE_CATALOG } from "../documents/variables.js";
+import { VARIABLE_CATALOG, withEquipmentField } from "../documents/variables.js";
 import {
   renderSystemTemplateForEditor,
   type DocumentType,
@@ -36,6 +36,10 @@ const PatchBody = z.object({
   name: z.string().min(1).max(200).optional(),
   body: z.string().optional(),
 });
+
+function templateForEditor(row: typeof documentTemplates.$inferSelect) {
+  return row.kind === "override" ? { ...row, body: withEquipmentField(row.templateKey, row.body) } : row;
+}
 
 function getUserId(req: FastifyRequest): number | null {
   const u = (req as unknown as { user?: { userId?: number } }).user;
@@ -85,7 +89,7 @@ export async function documentTemplatesRoutes(app: FastifyInstance) {
       .select()
       .from(documentTemplates)
       .orderBy(asc(documentTemplates.templateKey), asc(documentTemplates.id));
-    return { items: rows };
+    return { items: rows.map(templateForEditor) };
   });
 
   app.get<{ Params: { key: string } }>(
@@ -97,7 +101,7 @@ export async function documentTemplatesRoutes(app: FastifyInstance) {
         .from(documentTemplates)
         .where(eq(documentTemplates.templateKey, key));
       if (!row) return reply.code(404).send({ error: "not found" });
-      return row;
+      return templateForEditor(row);
     },
   );
 

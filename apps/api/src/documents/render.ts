@@ -360,8 +360,6 @@ const CSS = `
   table { width: 100%; border-collapse: collapse; margin-top: 8pt; page-break-inside: avoid; }
   tr { page-break-inside: avoid; }
   td, th { border: 1px solid #000; padding: 6pt; vertical-align: top; font-size: 10.5pt; }
-  .equipment-list { list-style: none; padding-left: 0; }
-  .equipment-list li { padding: 2pt 0; }
   .keep-together { page-break-inside: avoid; }
   /* Нумерованные пункты договора (как в оригинале Сахаров.md в Word):
    * номер жирным в начале строки, после него небольшой фиксированный
@@ -407,7 +405,7 @@ const TOOLBAR = "";
 
 /* ============ шаблоны ============ */
 
-function tplContract(b: Bundle): string {
+function tplContract(b: Bundle, withAct = false): string {
   const { rental, client, scooter, model } = b;
   const contractNumber = String(b.rootRentalId);
   const contractDate = fmtDateRu(rental.startAt);
@@ -440,6 +438,7 @@ ${TOOLBAR}
   <p class="cl"><b>1.4.</b>Скутер передаётся Арендатору на срок, указанный в п. 3.1. настоящего Договора.</p>
   <p class="cl"><b>1.5.</b>Стороны согласовали, что Скутер (категории М, А1, А, В) передаётся в прокат под залог ${depositLine}.</p>
 
+  ${withAct ? "" : `<div class="para small"><b>Комплектация</b> ${escapeForHtml(equipmentText(rental))}</div>`}
   <h2>2. Права и обязанности сторон</h2>
   <p class="subhead"><b>2.1. Арендодатель обязан:</b></p>
   <p class="cl2"><b>2.1.1.</b>Предоставить во временное владение и пользование Арендатору транспортное средство, указанное в п. 1.2. настоящего Договора, в технически исправном состоянии согласно и на условиях, указанных п. 1.3. настоящего Договора.</p>
@@ -617,15 +616,6 @@ function tplAct(b: Bundle, kind: "transfer" | "return"): string {
     kind === "transfer" ? rental.startAt : rental.endActualAt ?? rental.endPlannedAt,
   );
 
-  // Экипировка для акта — только то что реально оформлено в аренде.
-  // Раньше печатался стандартный список (Шлем/Цепь/Замок) с галочками
-  // напротив выданных — это запутывало клиента: «зачем тут всё это, если
-  // мне выдали только шлем?». Теперь — только список фактически выданного.
-  const equipmentRows = (rental.equipmentJson ?? []) as Array<{
-    name: string;
-    free: boolean;
-    price: number;
-  }>;
 
   return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${subtitle} по договору №${contractNumber}</title>${CSS}</head><body>
@@ -660,20 +650,7 @@ ${TOOLBAR}
   <div class="para">
     ${kind === "transfer" ? "Одновременно со Скутером Арендодатель передал, а Арендатор принял" : "Одновременно со Скутером возвращены"} следующие запасные части, аксессуары, дополнительное оборудование:
   </div>
-  ${
-    equipmentRows.length === 0
-      ? `<div class="para small"><i>Дополнительное оборудование не выдавалось.</i></div>`
-      : `<ul class="equipment-list">${equipmentRows
-          .map(
-            (e) =>
-              `<li>${checkbox(true)} ${e.name}${
-                !e.free && e.price > 0
-                  ? ` <span class="small">(оплачено: ${e.price} ₽/сут)</span>`
-                  : ""
-              }</li>`,
-          )
-          .join("")}</ul>`
-  }
+  <div class="para small">${escapeForHtml(equipmentText(rental))}</div>
 
   ${
     kind === "return"
@@ -726,11 +703,6 @@ function tplActSwap(b: Bundle): string {
     b;
   const contractNumber = String(b.rootRentalId);
   const swapDate = fmtDateRu(rental.startAt);
-  const equipmentRows = (rental.equipmentJson ?? []) as Array<{
-    name: string;
-    free: boolean;
-    price: number;
-  }>;
 
   return `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Акт приёма-передачи и замены скутера по договору №${contractNumber}</title>${CSS}</head><body>
@@ -778,20 +750,7 @@ ${TOOLBAR}
   <div class="para">
     Одновременно со Скутером Арендодатель передал, а Арендатор принял следующие запасные части, аксессуары, дополнительное оборудование:
   </div>
-  ${
-    equipmentRows.length === 0
-      ? `<div class="para small"><i>Дополнительное оборудование не выдавалось.</i></div>`
-      : `<ul class="equipment-list">${equipmentRows
-          .map(
-            (e) =>
-              `<li>${checkbox(true)} ${e.name}${
-                !e.free && e.price > 0
-                  ? ` <span class="small">(оплачено: ${e.price} ₽/сут)</span>`
-                  : ""
-              }</li>`,
-          )
-          .join("")}</ul>`
-  }
+  <div class="para small">${escapeForHtml(equipmentText(rental))}</div>
 
   <div class="para">Идентификационные номера сверены, комплектность проверена.<br>
     Претензий к Арендодателю, в том числе имущественных, Арендатор не имеет.<br>
@@ -1006,6 +965,9 @@ function pluralRu(n: number, forms: [string, string, string]): string {
 
 import { documentTemplates } from "../db/schema.js";
 import {
+  equipmentText,
+  escapeForHtml,
+  withEquipmentField,
   makeFixtureBundle,
   makeSwapFixtureBundle,
   replaceFixtureWithPlaceholders,
@@ -1025,7 +987,7 @@ async function getOverrideHtml(
     .from(documentTemplates)
     .where(eq(documentTemplates.templateKey, type));
   if (!row) return null;
-  return row.body;
+  return withEquipmentField(type, row.body);
 }
 
 /**
@@ -1282,8 +1244,8 @@ function dropMotoLines(html: string): string {
     .replace(/\s*<div class="row"><b>№ двигателя<\/b>[^<]*<\/div>/g, "");
 }
 
-function tplContractEbike(b: Bundle): string {
-  let html = tplContract(b);
+function tplContractEbike(b: Bundle, withAct = false): string {
+  let html = tplContract(b, withAct);
 
   // Пункты 2.3.18/2.3.19 применимы только к мототехнике (масло, топливо).
   // Заменяем их электрическими аналогами НА ИХ МЕСТАХ — нумерация
@@ -1319,7 +1281,7 @@ function tplContractEbike(b: Bundle): string {
 }
 
 function tplContractFullEbike(b: Bundle): string {
-  const contractHtml = tplContractEbike(b);
+  const contractHtml = tplContractEbike(b, true);
   // Акт печатается вместе с договором — в нём тоже меняем термин и
   // убираем строки, которых у электровелосипеда нет (номер двигателя).
   const actHtml = ebikeText(dropMotoLines(tplActTransfer(b)));
@@ -1332,7 +1294,7 @@ function tplContractFullEbike(b: Bundle): string {
 }
 
 function tplContractFull(b: Bundle): string {
-  const contractHtml = tplContract(b);
+  const contractHtml = tplContract(b, true);
   const actHtml = tplActTransfer(b);
 
   // Извлекаем тело акта (без <html><head><body>)
