@@ -437,7 +437,7 @@ export function DragExtendCalendar({
    * меняется — только высота ячейки и размер шрифта.
    * cellSize оставлен для совместимости, но не используется. */
   void cellSize;
-  const cellBoxClass = parkingMode ? "w-full h-11" : "w-full h-9";
+  const cellBoxClass = parkingMode ? "w-full h-11 max-[340px]:h-10" : "w-full h-9";
   const fontSizeCls = "text-[13px]";
 
   /* ---- классы ячейки (наши цвет-зоны) ----

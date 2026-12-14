@@ -29,7 +29,7 @@ import {
 import { ParkingDrawer } from "./ParkingDialog";
 import { ParkingActions } from "./ParkingActions";
 
-import { type ParkingSelection, dayLabel, dayCount, distance, latestEnd, money, rangeLabel, todayMsk } from "./parkingDates";
+import { type ParkingSelection, dayCount, distance, latestEnd, money, rangeLabel, todayMsk } from "./parkingDates";
 import { focusRing } from "./ParkingPanel";
 
 /** DD.MM.YYYY → YYYY-MM-DD */
@@ -538,7 +538,7 @@ export function CalendarPanel({
         if (parkingMode) exitParking();
         requestAnimationFrame(() => parkingTrigger.current?.focus());
       }}
-      className="scroll-mt-24 rounded-2xl bg-surface border border-border shadow-card-sm p-4">
+      className={cn("scroll-mt-24 rounded-2xl bg-surface border border-border shadow-card-sm p-4", parkingMode && "max-[380px]:p-3")}>
       {openEnded && <ParkingDrawer rental={rental} startIso={todayMsk()}
         days={1} openEnded onClose={() => setOpenEnded(false)} />}
       {localPeriod && (
@@ -552,7 +552,7 @@ export function CalendarPanel({
           v0.8.0: кнопка 🅿 справа — вход/фиксация режима паркинга. */}
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         {parkingMode ? <h3 className="inline-flex items-center gap-2 font-display text-base text-ink">
-          <SquareParking size={19} className="text-yellow-700" /> Паркинг на период
+          <SquareParking size={19} className="text-yellow-700" /> <span>Паркинг<span className="max-[380px]:hidden"> на период</span></span>
         </h3> : <div className="text-[13px] font-semibold uppercase tracking-wide text-muted-2">Дата возврата</div>}
         {!dragDisabled && (
           <div className="flex flex-wrap items-center justify-end gap-1">
@@ -645,12 +645,12 @@ export function CalendarPanel({
           <div className="min-w-0" aria-live="polite">
             <div className="text-sm font-bold">
               {draftStart && liveEnd ? rangeLabel(draftStart, liveEnd) + " · " + dayCount(liveDays)
-                : draftStart ? "Начало " + dayLabel(draftStart) : "Выберите первый день"}
+                : draftStart ? "Выберите конец" : "Выберите первый день"}
             </div>
             <div className="mt-0.5 text-xs text-yellow-900">
               {draftEnd ? "Даты выбраны"
                 : liveDays ? liveDays === 1 ? "Первый день бесплатно" : "1 день бесплатно · " + (liveDays - 1) + " × " + money(PARKING_RATE_PER_DAY)
-                : draftStart && selTo ? "Последний день не позже " + dayLabel(selTo)
+                : draftStart && selTo ? "Доступно " + rangeLabel(draftStart, selTo)
                 : "Затем последний, максимум " + PARKING_MAX_DAYS + " дней"}
             </div>
           </div>

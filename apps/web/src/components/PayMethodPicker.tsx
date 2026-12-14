@@ -93,11 +93,13 @@ export function MixedSplitFields({
   cash,
   onCash,
   touch,
+  labelClassName = "text-[10.5px] font-bold uppercase tracking-wider text-muted-2",
 }: {
   total: number;
   cash: number;
   onCash: (v: number) => void;
   touch?: boolean;
+  labelClassName?: string;
 }) {
   const cashPart = clamp(cash, 0, total);
   const transfer = total - cashPart;
@@ -109,7 +111,7 @@ export function MixedSplitFields({
   return (
     <div className="grid grid-cols-2 gap-2">
       <label className="flex flex-col gap-1">
-        <span className="text-[10.5px] font-bold uppercase tracking-wider text-muted-2">
+        <span className={labelClassName}>
           Наличными
         </span>
         <input
@@ -120,13 +122,13 @@ export function MixedSplitFields({
             onCash(clamp(Number(e.target.value.replace(/[^\d]/g, "")) || 0, 0, total))
           }
           className={cn(
-            "rounded-xl border border-border bg-surface px-3 font-bold tabular-nums outline-none focus:border-emerald-500",
+            "min-w-0 rounded-xl border border-border bg-surface px-3 font-bold tabular-nums outline-none focus:border-emerald-500",
             touch ? "h-11 text-[16px]" : "h-10 text-[14px]",
           )}
         />
       </label>
       <div className="flex flex-col gap-1">
-        <span className="text-[10.5px] font-bold uppercase tracking-wider text-muted-2">
+        <span className={labelClassName}>
           Переводом
         </span>
         <div

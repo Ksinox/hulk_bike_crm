@@ -207,7 +207,8 @@ export function ParkingDrawer({
             ))}
           </div>
           {method === "mixed" && <>
-            <MixedSplitFields total={amount} cash={cashPart} onCash={setCashPart} touch={isTouchPrimary()} />
+            <MixedSplitFields total={amount} cash={cashPart} onCash={setCashPart} touch={isTouchPrimary()}
+              labelClassName="text-[13px] font-semibold text-ink-2" />
             {invalidSplit && <p className="text-xs text-red-ink">Укажите обе части оплаты или выберите один способ.</p>}
           </>}
           {depositBalance > 0 && <p className="text-xs text-muted">
