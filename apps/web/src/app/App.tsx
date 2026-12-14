@@ -1,3 +1,4 @@
+import { EquipmentCatalog } from "@/pages/fleet/EquipmentCatalog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
 import { queryClient } from "@/lib/queryClient";
@@ -327,6 +328,8 @@ function AppShell({
       <Rentals />
     ) : route === "debtors" ? (
       <Debtors />
+    ) : route === "warehouse" ? (
+      <EquipmentCatalog />
     ) : route === "fleet" ? (
       <Garage />
     ) : route === "service" ? (

@@ -1,3 +1,4 @@
+import { EquipmentCatalog } from "@/pages/fleet/EquipmentCatalog";
 import { useEffect, useRef, useState } from "react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { Calculator, Plus, ReceiptText } from "lucide-react";
@@ -207,6 +208,8 @@ function MobilePage({
       return <MobileRentals />;
     case "clients":
       return <MobileClients />;
+    case "warehouse":
+      return <EquipmentCatalog />;
     case "fleet":
       return <MobileScooters />;
     case "applications":

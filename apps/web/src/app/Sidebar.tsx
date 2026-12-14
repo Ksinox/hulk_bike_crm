@@ -1,3 +1,4 @@
+import { Warehouse } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNewSections } from "@/release/ReleaseTour";
 import { BrandLogo } from "@/components/BrandLogo";
@@ -57,6 +58,7 @@ function buildMainItems(canManageStaff: boolean, canFinance: boolean): NavItem[]
     { id: "clients", label: "Клиенты", icon: Users, ready: true },
     { id: "rentals", label: "Аренды", icon: Bike, ready: true },
     { id: "fleet", label: "Скутеры", icon: ShoppingBag, ready: true },
+    { id: "warehouse", label: "Склад", icon: Warehouse, ready: true },
     { id: "sales", label: "Продажи", icon: Wallet, ready: true },
     { id: "partners", label: "Партнёрка", icon: Handshake, ready: true },
     // «Финансы» (20.09) — рядом с денежными разделами, а не в конце списка:

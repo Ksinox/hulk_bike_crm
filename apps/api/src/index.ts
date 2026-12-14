@@ -182,6 +182,13 @@ async function bootstrap() {
   // Файлы (стрим из MinIO) — тоже защищаем.
   await app.register(async (protectedApp) => {
     protectedApp.addHook("preHandler", requireAuth);
+    protectedApp.setErrorHandler((err, _req, reply) => {
+      const cause = (err as Error).cause as { code?: string; message?: string } | undefined;
+      const stock = cause?.code === "HB001" ? cause : (err as { code?: string; message?: string });
+      if (stock.code === "HB001")
+        return reply.code(409).send({ error: "equipment_stock", message: stock.message });
+      throw err;
+    });
     // 14.09: нет права — нет показателя. Закрытые поля не уходят с сервера.
     registerRedaction(protectedApp);
     await protectedApp.register(clientsRoutes, { prefix: "/api/clients" });

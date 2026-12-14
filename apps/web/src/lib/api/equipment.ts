@@ -3,6 +3,8 @@ import { api } from "@/lib/api";
 
 export type ApiEquipmentItem = {
   id: number;
+  stockTotal: number | null;
+  issued: number;
   name: string;
   avatarKey: string | null;
   avatarFileName: string | null;
@@ -18,6 +20,7 @@ export type ApiEquipmentItem = {
 };
 
 export type CreateEquipmentInput = {
+  stockTotal?: number;
   name: string;
   avatarKey?: string | null;
   avatarFileName?: string | null;
@@ -35,6 +38,8 @@ export const equipmentKeys = {
 export function useApiEquipment() {
   return useQuery({
     queryKey: equipmentKeys.list(),
+    staleTime: 0,
+    refetchInterval: 30000,
     queryFn: () =>
       api.get<{ items: ApiEquipmentItem[] }>("/api/equipment").then((r) => r.items),
   });
@@ -103,4 +108,8 @@ export function useDeleteEquipmentAvatar() {
       api.delete<ApiEquipmentItem>(`/api/equipment/${id}/avatar`),
     onSuccess: () => qc.invalidateQueries({ queryKey: equipmentKeys.all }),
   });
+}
+
+export function unavailable(item: ApiEquipmentItem) {
+  return item.stockTotal != null && item.issued >= item.stockTotal;
 }

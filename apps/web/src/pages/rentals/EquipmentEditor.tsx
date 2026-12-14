@@ -1,3 +1,4 @@
+import { unavailable } from "@/lib/api/equipment";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useApiEquipment, type ApiEquipmentItem } from "@/lib/api/equipment";
@@ -58,7 +59,7 @@ export function EquipmentEditor({
       <div className="flex flex-wrap gap-1.5">
         {catalog.length === 0 && (
           <span className="text-[11px] text-muted-2">
-            Каталог пуст — добавьте позиции в Парк → Экипировка.
+            Каталог пуст — добавьте позиции в Склад → Экипировка.
           </span>
         )}
         {catalog.map((item) => {
@@ -67,7 +68,7 @@ export function EquipmentEditor({
             <button
               key={item.id}
               type="button"
-              onClick={() => toggle(item)}
+              disabled={!on && unavailable(item)} onClick={() => toggle(item)}
               className={cn(
                 "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-semibold transition-colors",
                 on
@@ -80,7 +81,7 @@ export function EquipmentEditor({
                   : `${item.price} ₽`
               }
             >
-              {item.name}
+              {item.name} {!on && unavailable(item) && "· Нет в наличии"}
               {item.isFree ? (
                 <span className="text-[10px] text-green-700">бесплатно</span>
               ) : item.price > 0 ? (

@@ -1,12 +1,11 @@
 import { useMemo, useState } from "react";
 import { useReloadRestoredState } from "@/lib/usePersistedState";
-import { Archive, Bike, Layers, Package, Printer, ScrollText, ShoppingBag, Tag } from "lucide-react";
+import { Archive, Bike, Layers, Printer, ScrollText, ShoppingBag, Tag } from "lucide-react";
 import { StaticDocPreview } from "@/components/StaticDocPreview";
 import { useInventorySheet } from "@/pages/fleet/useInventorySheet";
 import { ScooterJournal } from "@/pages/fleet/ScooterJournal";
 import { BatchesPanel } from "@/pages/fleet/BatchesPanel";
 import { ModelsCatalog } from "@/pages/fleet/ModelsCatalog";
-import { EquipmentCatalog } from "@/pages/fleet/EquipmentCatalog";
 import { ScooterArchive } from "@/pages/fleet/ScooterArchive";
 import { useApiScooters } from "@/lib/api/scooters";
 import { useApiScooterModels } from "@/lib/api/scooter-models";
@@ -97,7 +96,7 @@ export function MobileScooters() {
   /** Журнал техники — тот же, что на компьютере (паритет, 06.09). */
   const [journalOpen, setJournalOpen] = useState(false);
   /** Справочники и архив — как на компьютере (паритет, 20.09). */
-  const [catalog, setCatalog] = useState<null | "models" | "equipment" | "archive">(null);
+  const [catalog, setCatalog] = useState<null | "models" | "archive">(null);
   /** «Партии» — та же сводка, что на компьютере (2.0.1). */
   const [batchesOpen, setBatchesOpen] = useState(false);
   /** «Ревизия парка» — тот же печатный лист, что на компьютере (06.09, п.2). */
@@ -320,7 +319,6 @@ export function MobileScooters() {
         {(
           [
             { id: "models" as const, label: "Модели", icon: Tag },
-            { id: "equipment" as const, label: "Экипировка", icon: Package },
             { id: "archive" as const, label: "Архив", icon: Archive },
           ]
         ).map((c) => {
@@ -341,12 +339,11 @@ export function MobileScooters() {
       <MobileSheet
         open={catalog != null}
         onClose={() => setCatalog(null)}
-        title={catalog === "models" ? "Модели" : catalog === "equipment" ? "Экипировка" : "Архив техники"}
+        title={catalog === "models" ? "Модели" : "Архив техники"}
       >
         {/* Справочники свёрстаны под компьютер: на телефоне держим ширину. */}
         <div className="min-w-0 overflow-x-hidden">
           {catalog === "models" && <ModelsCatalog />}
-          {catalog === "equipment" && <EquipmentCatalog />}
           {catalog === "archive" && <ScooterArchive />}
         </div>
       </MobileSheet>

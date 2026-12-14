@@ -5,14 +5,12 @@ import {
   HelpCircle,
   Key,
   Layers,
-  Package,
   ScrollText,
   Tag, Printer } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Topbar } from "@/pages/dashboard/Topbar";
 import { Fleet } from "./Fleet";
 import { ModelsCatalog } from "./ModelsCatalog";
-import { EquipmentCatalog } from "./EquipmentCatalog";
 import { ScooterArchive } from "./ScooterArchive";
 import { ScooterJournal } from "./ScooterJournal";
 import { StaticDocPreview } from "@/components/StaticDocPreview";
@@ -34,7 +32,7 @@ import type { ApiScooter } from "@/lib/api/types";
  */
 
 export type FleetMode = "rental" | "sale" | "buyout" | "unassigned";
-type GarageTab = FleetMode | "batches" | "models" | "equipment" | "archive" | "journal";
+type GarageTab = FleetMode | "batches" | "models" | "archive" | "journal";
 
 const MODES: { id: FleetMode; label: string; icon: typeof Key }[] = [
   { id: "rental", label: "Аренда", icon: Key },
@@ -47,7 +45,6 @@ const SETTINGS: { id: GarageTab; label: string; icon: typeof Tag }[] = [
   // 2.0.1: сводка по партиям — как отбилась поставка.
   { id: "batches", label: "Партии", icon: Layers },
   { id: "models", label: "Модели", icon: Tag },
-  { id: "equipment", label: "Экипировка", icon: Package },
   { id: "archive", label: "Архив", icon: Archive },
   // Правка 31.08: журнал техники — все действия со скутерами в одном окне.
   { id: "journal", label: "Журнал", icon: ScrollText },
@@ -173,7 +170,6 @@ export function Garage() {
         />
       )}
       {tab === "models" && <ModelsCatalog />}
-      {tab === "equipment" && <EquipmentCatalog />}
       {tab === "archive" && <ScooterArchive />}
       {tab === "journal" && <ScooterJournal />}
     </main>

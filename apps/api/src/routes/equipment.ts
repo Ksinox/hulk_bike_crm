@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { eq } from "drizzle-orm";
+import { eq, getTableColumns, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.js";
 import { equipmentItems } from "../db/schema.js";
@@ -18,6 +18,7 @@ const Body = z
     name: z.string().trim().min(1).max(100),
     avatarKey: z.string().optional().nullable(),
     avatarFileName: z.string().optional().nullable(),
+    stockTotal: z.number().int().min(0).max(1000000).optional(),
     quickPick: z.boolean().optional(),
     price: z.number().int().min(0).max(1_000_000).optional(),
     isFree: z.boolean().optional(),
@@ -27,7 +28,7 @@ const Body = z
 
 export async function equipmentRoutes(app: FastifyInstance) {
   app.get("/", async () => {
-    const rows = await db.select().from(equipmentItems).orderBy(equipmentItems.id);
+    const rows = await db.select({ ...getTableColumns(equipmentItems), issued: sql<number>`hb_issued(${equipmentItems.id}, ${equipmentItems.name})` }).from(equipmentItems).orderBy(equipmentItems.id);
     return { items: rows };
   });
 
@@ -47,6 +48,7 @@ export async function equipmentRoutes(app: FastifyInstance) {
       .insert(equipmentItems)
       .values({
         name: data.name,
+        stockTotal: data.stockTotal,
         avatarKey: data.avatarKey ?? null,
         avatarFileName: data.avatarFileName ?? null,
         quickPick: data.quickPick ?? true,
@@ -96,6 +98,7 @@ export async function equipmentRoutes(app: FastifyInstance) {
         updated as unknown as Record<string, unknown>,
         {
           name: "название",
+          stockTotal: "всего на складе и в выдаче",
           price: "цена",
           isFree: "бесплатно/платно",
           quickPick: "быстрый выбор",
@@ -103,7 +106,9 @@ export async function equipmentRoutes(app: FastifyInstance) {
         },
       );
       let summary: string;
-      if (before.name !== updated.name) {
+      if (before.stockTotal !== updated.stockTotal) {
+        summary = "Ревизия «" + updated.name + "» · " + (before.stockTotal ?? "не считали") + " → " + updated.stockTotal + " шт. " + changes.join(", ");
+      } else if (before.name !== updated.name) {
         summary = `Экипировка «${before.name}» переименована в «${updated.name}»`;
       } else if (changes.length === 0) {
         summary = `Экипировка «${updated.name}» сохранена без изменений`;
@@ -133,11 +138,11 @@ export async function equipmentRoutes(app: FastifyInstance) {
         .where(eq(equipmentItems.id, id));
       if (!existing) return reply.code(404).send({ error: "not found" });
 
+      await db.delete(equipmentItems).where(eq(equipmentItems.id, id));
       if (existing.avatarKey) {
         await removeObject(existing.avatarKey).catch(() => null);
       }
 
-      await db.delete(equipmentItems).where(eq(equipmentItems.id, id));
       await logActivity(req, {
         entity: "equipment",
         entityId: id,
