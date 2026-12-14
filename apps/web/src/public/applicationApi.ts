@@ -128,7 +128,15 @@ async function jsonFetch<T>(
   return parsed as T;
 }
 
+export type RentalContacts = {
+  chatUrl: string;
+  phone: string;
+  message: string;
+};
+
 export const applicationApi = {
+  rentalContacts: () => jsonFetch<RentalContacts>("GET", "/api/public/rental-contacts"),
+
   create(fields: ApplicationFields): Promise<CreateResponse> {
     return jsonFetch<CreateResponse>("POST", "/api/public/applications", fields);
   },

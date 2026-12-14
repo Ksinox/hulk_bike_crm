@@ -52,6 +52,7 @@ import { PowerTypeGlyph } from "@/components/PowerTypeBadge";
 import { EquipmentCoverflow } from "./EquipmentCoverflow";
 import { WishSummaryBar } from "./WishSummaryBar";
 import { DatePicker, InlineRangeCalendar } from "@/components/ui/date-picker";
+import { RentalContactsBlock } from "./RentalContactsBlock";
 import type { RentalModel, RentalEquipment } from "./applicationApi";
 
 /** Сегодня в ISO для maxDate ограничения. */
@@ -767,6 +768,9 @@ export function ApplicationForm() {
               token={token}
               uploaded={uploaded}
             />
+          )}
+          {!IS_SALE && (currentStepId === "contact" || currentStepId === "confirm") && (
+            <RentalContactsBlock />
           )}
           </div>
 
@@ -1751,9 +1755,13 @@ function SuccessScreen() {
           согласовать время приезда и оформить{" "}
           {IS_SALE ? "покупку" : "аренду"}.
         </p>
-        <div className="mt-8 rounded-xl bg-white p-4 text-[13px] text-slate-700 shadow-sm">
-          Эту страницу можно закрыть.
-        </div>
+        {IS_SALE ? (
+          <div className="mt-8 rounded-xl bg-white p-4 text-[13px] text-slate-700 shadow-sm">
+            Эту страницу можно закрыть.
+          </div>
+        ) : (
+          <RentalContactsBlock />
+        )}
       </div>
     </div>
   );

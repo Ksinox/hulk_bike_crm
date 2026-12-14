@@ -7,6 +7,7 @@ import {
   useUpdateMe,
 } from "@/lib/api/auth";
 import { ApiError } from "@/lib/api";
+import { RentalContactSettings } from "./RentalContactSettings";
 
 export function ProfileModal({ onClose }: { onClose: () => void }) {
   const { data: me } = useMe();
@@ -93,6 +94,7 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
           <div className="text-[15px] font-bold text-ink">Профиль</div>
           <button
             type="button"
+            aria-label="Закрыть профиль"
             onClick={onClose}
             className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-2 hover:bg-white hover:text-ink"
           >
@@ -148,6 +150,8 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
               )}
             </div>
           </Section>
+
+          {(me?.role === "director" || me?.role === "creator") && <RentalContactSettings />}
 
           {/* Пароль. 14.09: сотруднику пароль задаёт директор — сам он его
               не меняет, поэтому вместо формы короткое пояснение. */}
