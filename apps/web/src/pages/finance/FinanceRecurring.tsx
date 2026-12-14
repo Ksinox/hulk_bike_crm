@@ -52,7 +52,7 @@ export function FinanceRecurringList({
   const [draft, setDraft] = useState<Draft | null>(null);
   useEffect(() => {
     if (openSignal)
-      setDraft({ categoryId: cats[0]?.id ?? null, name: "", amount: 0, active: true });
+      setDraft({ categoryId: null, name: "", amount: 0, active: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openSignal]);
   const create = useCreateFinanceRecurring();
@@ -64,6 +64,7 @@ export function FinanceRecurringList({
 
   const save = async () => {
     if (!draft) return;
+    if (!draft.categoryId) { toast.error("Выберите категорию"); return; }
     const name = draft.name.trim();
     if (!name) {
       toast.error("Нужно наименование", "Например «Аренда помещения» или «Интернет»");
@@ -116,7 +117,7 @@ export function FinanceRecurringList({
           <Btn
             tone="primary"
             onClick={() =>
-              setDraft({ categoryId: cats[0]?.id ?? null, name: "", amount: 0, active: true })
+              setDraft({ categoryId: null, name: "", amount: 0, active: true })
             }
           >
             <Plus size={16} /> Добавить
@@ -138,6 +139,22 @@ export function FinanceRecurringList({
               <X size={16} />
             </button>
           </div>
+          <div className="mt-2.5">
+            <div className="mb-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted-2">
+              Категория
+            </div>
+            <Chips
+              options={cats.map((c) => ({ id: c.id, label: c.name }))}
+              value={draft.categoryId}
+              onChange={(id) => setDraft({ ...draft, categoryId: id })}
+              onAdd={async (name) => {
+                const r = await addCategory.mutateAsync({ kind: "expense", name });
+                setDraft((d) => (d ? { ...d, categoryId: r.item.id } : d));
+                toast.success("Категория добавлена", name);
+              }}
+            />
+          </div>
+          {draft.categoryId != null && <>
           {/* Наименование пишут руками — ему вся свободная ширина; кнопка
               стоит сразу за суммой, а не в другом углу формы. */}
           <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_170px_auto]">
@@ -165,21 +182,7 @@ export function FinanceRecurringList({
               </Btn>
             </div>
           </div>
-          <div className="mt-2.5">
-            <div className="mb-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted-2">
-              Статья
-            </div>
-            <Chips
-              options={cats.map((c) => ({ id: c.id, label: c.name }))}
-              value={draft.categoryId}
-              onChange={(id) => setDraft({ ...draft, categoryId: id })}
-              onAdd={async (name) => {
-                const r = await addCategory.mutateAsync({ kind: "expense", name });
-                setDraft((d) => (d ? { ...d, categoryId: r.item.id } : d));
-                toast.success("Статья добавлена", name);
-              }}
-            />
-          </div>
+          </>}
           <p className="mt-2 text-[12px] text-muted">
             Появится в этом периоде и дальше в каждом следующем. Сумму в конкретном периоде можно
             поправить на вкладке «Расход» — шаблон это не изменит.
@@ -207,11 +210,11 @@ export function FinanceRecurringList({
                     <span className="truncate text-[14px] font-semibold text-ink">{i.name}</span>
                   </div>
                   <div className="text-[11.5px] text-muted sm:hidden">
-                    {cat?.name ?? "без статьи"} · {fmtMoney(i.amount)}
+                    {cat?.name ?? "без категории"} · {fmtMoney(i.amount)}
                   </div>
                 </div>
                 <div className="hidden truncate text-[12.5px] text-muted sm:block">
-                  {cat?.name ?? "без статьи"}
+                  {cat?.name ?? "без категории"}
                 </div>
                 <div className="hidden text-right font-display text-[15px] font-bold tabular-nums text-ink sm:block">
                   {fmtMoney(i.amount)}
