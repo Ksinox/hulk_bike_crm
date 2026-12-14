@@ -781,6 +781,7 @@ export const returnInspections = pgTable(
     equipmentOk: boolean("equipment_ok").notNull(),
     depositReturned: boolean("deposit_returned").notNull(),
     mileageAtReturn: integer("mileage_at_return"),
+    earlyCredit: integer("early_credit").notNull().default(0),
     damageNotes: text("damage_notes"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
