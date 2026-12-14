@@ -1,3 +1,4 @@
+import { rentalDebtDocument } from "../documents/rental-debt.js";
 /**
  * v0.8 — API модуля «Должники».
  *
@@ -1123,6 +1124,28 @@ export async function debtorsRoutes(app: FastifyInstance) {
   // ---------- GET /by-rentals?ids=1,2 (партия 23.10) ----------
   // Дела по арендам — для красной ссылки «Ущерб → в «Должниках»» в карточке
   // аренды (вся цепочка продлений).
+  app.get<{ Params: { id: string }; Querystring: { kind?: string; format?: string } }>(
+    "/:id/rental-document", async (req, reply) => {
+      const id = Number(req.params.id);
+      const kind = req.query.kind;
+      if (!Number.isSafeInteger(id) || (kind !== "claim" && kind !== "receipt"))
+        return reply.code(400).send({ error: "bad_document" });
+      const [row] = await db.select({ d: debtors, r: rentals, name: clients.name }).from(debtors)
+        .innerJoin(rentals, eq(rentals.id, debtors.relatedRentalId))
+        .innerJoin(clients, eq(clients.id, rentals.clientId)).where(eq(debtors.id, id));
+      if (!row || row.r.status !== "completed" || row.d.type !== "rental_overdue" ||
+          row.d.clientId !== row.r.clientId || row.d.damageReportId || row.d.buyoutDealId || isClosed(row.d.stage as Stage))
+        return reply.code(409).send({ error: "no_closed_rental_debt" });
+      const remaining = (await loadCaseFinance([row.d])).get(id)?.remaining ?? 0;
+      if (remaining <= 0) return reply.code(409).send({ error: "paid" });
+      const html = rentalDebtDocument(kind, row.name, row.r, remaining);
+      reply.header("Cache-Control", "no-store");
+      if (req.query.format === "docx") {
+        reply.header("Content-Disposition", 'attachment; filename="rental-' + row.r.id + '-' + kind + '.doc"');
+        return reply.type("application/msword; charset=utf-8").send(html);
+      }
+      return reply.type("text/html; charset=utf-8").send(html);
+    });
   app.get<{ Querystring: { ids?: string } }>("/by-rentals", async (req) => {
     const ids = (req.query.ids ?? "")
       .split(",")

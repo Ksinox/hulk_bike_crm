@@ -1,3 +1,4 @@
+import { repairJobs } from "../db/schema.js";
 import { ru as parkingDate, rub as parkingMoney } from "../services/parkingTerms.js";
 import { earlyReturnQuote, moscowDay } from "../services/earlyReturn.js";
 import type { FastifyInstance } from "fastify";
@@ -1755,6 +1756,23 @@ export async function rentalsRoutes(app: FastifyInstance) {
               .where(eq(clients.id, current.clientId));
           }
         }
+        // После возврата уже нет динамической просрочки. Остаток становится
+        // фиксированной задолженностью, погашаемой через существующий реестр.
+        const daysLate = Math.max(0, Math.round((Date.parse(d.dateActual) -
+          Date.parse(moscowDay(current.endPlannedAt))) / 86400000));
+        const { daysCharge, fineCharge } = overdueComponents(current.rate, current.rateUnit ?? "day",
+          daysLate, current.equipmentJson);
+        const debtEvents = await tx.select().from(debtEntries).where(eq(debtEntries.rentalId, id)).for("update");
+        const ledger = fineLedger(debtEvents, overdueEpochStartMs(current.endPlannedAt));
+        const fineLeft = Math.max(0, fineCharge + ledger.fineCarry - ledger.fineSettled);
+        const fixed = daysCharge + fineLeft;
+        if (fixed > 0) {
+          await tx.insert(debtEntries).values({
+            rentalId: id, kind: "manual_charge", amount: fixed, appliedToEndPlanned: true,
+            comment: "Остаток при возврате " + d.dateActual + " · аренда " + daysCharge + " ₽, штраф " + fineLeft + " ₽",
+            createdByUserId: req.user.userId,
+          });
+        }
         const [r] = await tx
           .update(rentals)
           .set({
@@ -2094,6 +2112,13 @@ export async function rentalsRoutes(app: FastifyInstance) {
         const [locked] = await tx.select().from(rentals).where(eq(rentals.id, id)).for("update");
         if (!locked || locked.status !== "completed") return null;
         const [inspection] = await tx.select().from(returnInspections).where(eq(returnInspections.rentalId, id));
+        const [fixed] = await tx.select().from(debtEntries).where(and(eq(debtEntries.rentalId, id),
+          eq(debtEntries.kind, "manual_charge"), eq(debtEntries.appliedToEndPlanned, true)));
+        if (fixed) {
+          const [settled] = await tx.select().from(debtEntries).where(and(eq(debtEntries.rentalId, id),
+            eq(debtEntries.kind, "manual_forgive"), sql`${debtEntries.id} > ${fixed.id}`));
+          if (settled) return null;
+        }
         const credit = inspection?.earlyCredit ?? 0;
         if (credit > 0) {
           const [debited] = await tx.update(clients)
@@ -2102,6 +2127,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
             .returning({ id: clients.id });
           if (!debited) return null;
         }
+        if (fixed) await tx.delete(debtEntries).where(eq(debtEntries.id, fixed.id));
         await tx
           .update(rentals)
           .set({
@@ -3535,6 +3561,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       const schema = z
         .object({
           newScooterId: z.number().int().positive(),
+          repairReady: z.boolean().optional(),
           /**
            * Куда деть старый скутер — любой из 7 baseStatus (см.
            * SCOOTER_BASE_STATUS_OPTIONS на фронте). Чаще всего это
@@ -3616,6 +3643,8 @@ export async function rentalsRoutes(app: FastifyInstance) {
           if (
             sc &&
             sc.baseStatus !== d.oldScooterStatus &&
+            !(sc.baseStatus === "rental_pool" && d.oldScooterStatus === "repair" &&
+              ["admin", "director", "creator"].includes(req.user.role)) &&
             !(await requireDirectorApproval(app, req, reply, "scooter_status_change", async () => {
               const b = await briefRentalScooterStatus(id, cur.scooterId!, d.oldScooterStatus, "Замена скутера в аренде");
               const [ns] = await db
@@ -3653,21 +3682,12 @@ export async function rentalsRoutes(app: FastifyInstance) {
         }
         const wasProblem = false;
         // Проверим, что новый скутер существует и в rental_pool.
-        const [newScooter] = await tx
-          .select()
-          .from(scooters)
-          .where(eq(scooters.id, d.newScooterId));
-        if (!newScooter) throw new Error("new scooter not found");
-        if (newScooter.baseStatus !== "rental_pool") {
-          // По бизнес-логике заменить можно только на скутер «Готов к
-          // аренде». Скутеры в ремонте/на продаже/разборке/выкупе и т.д.
-          // отдавать в аренду нельзя.
-          throw new Error("new scooter not in rental_pool");
-        }
-        // Дополнительная защита: даже если baseStatus='rental_pool',
-        // у скутера МОЖЕТ быть открытая аренда (занят, но baseStatus
-        // не меняли). Не даём наплодить дубль.
-        // v0.4.44: исключаем архивные — иначе legacy-записи блокируют свап.
+        if (d.newScooterId === old.scooterId || old.archivedAt) return null;
+        const [newScooter] = await tx.select().from(scooters).where(eq(scooters.id, d.newScooterId)).for("update");
+        if (!newScooter || newScooter.archivedAt) return null;
+        const fromRepair = newScooter.baseStatus === "repair";
+        if (fromRepair ? !d.repairReady || !["admin", "director", "creator"].includes(req.user.role)
+                       : newScooter.baseStatus !== "rental_pool") return null;
         const otherOpen = await tx
           .select({ id: rentals.id })
           .from(rentals)
@@ -3680,9 +3700,19 @@ export async function rentalsRoutes(app: FastifyInstance) {
             ),
           );
         if (otherOpen.length > 0) {
-          throw new Error("scooter already busy");
+          return null;
         }
 
+        let completedJobIds: number[] = [];
+        if (fromRepair) {
+          const jobs = await tx.update(repairJobs)
+            .set({ status: "completed", completedAt: new Date(), completedByUserId: req.user.userId, updatedAt: new Date() })
+            .where(and(eq(repairJobs.scooterId, newScooter.id), eq(repairJobs.status, "in_progress")))
+            .returning({ id: repairJobs.id });
+          completedJobIds = jobs.map(j => j.id);
+          await tx.update(scooters).set({ baseStatus: "rental_pool", updatedAt: new Date() })
+            .where(eq(scooters.id, newScooter.id));
+        }
         const now = new Date();
         const prevScooterId = old.scooterId;
 
@@ -3927,7 +3957,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           prevScooterId,
           swapId: swapRow?.id ?? null,
           feePaymentId,
-          prevScooterStatusBefore,
+          prevScooterStatusBefore, fromRepair, completedJobIds,
           mileageAtStartBefore,
           noteBefore,
           clientId: old.clientId,
@@ -3967,7 +3997,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
          * ремонт и выбыл из парка аренды. Именно так у заказчика «пропала»
          * единица из 62.
          */
-        summary: `Замена скутера в аренде #${String(id).padStart(4, "0")}: ${prevScooterName} → ${newScooterName}${head ? ` · причина: ${head}` : ""}${d.oldScooterStatus ? ` · снятый переведён в «${scooterStatusLabel(d.oldScooterStatus)}»` : ""}${result.prevMileageAfter != null ? ` · пробег снятого ${result.prevMileageAfter.toLocaleString("ru-RU")} км` : ""}${result.feeAmount > 0 ? ` · доплата ${result.feeAmount} ₽` : ""}${result.canceledFee > 0 ? ` · погашен долг по замене ${result.canceledFee} ₽` : ""}${result.refundToDeposit > 0 ? ` · возврат ${result.refundToDeposit} ₽ в депозит` : ""}`,
+        summary: `Замена скутера в аренде #${String(id).padStart(4, "0")}: ${prevScooterName} → ${newScooterName}${result.fromRepair ? " · ремонт завершён, возвращён в аренду" : ""}${head ? ` · причина: ${head}` : ""}${d.oldScooterStatus ? ` · снятый переведён в «${scooterStatusLabel(d.oldScooterStatus)}»` : ""}${result.prevMileageAfter != null ? ` · пробег снятого ${result.prevMileageAfter.toLocaleString("ru-RU")} км` : ""}${result.feeAmount > 0 ? ` · доплата ${result.feeAmount} ₽` : ""}${result.canceledFee > 0 ? ` · погашен долг по замене ${result.canceledFee} ₽` : ""}${result.refundToDeposit > 0 ? ` · возврат ${result.refundToDeposit} ₽ в депозит` : ""}`,
         // v0.8.14: «ревизорские» поля — кто на кого заменён, причина и куда
         // ушёл старый скутер (в ремонт / обратно в парк) на момент замены.
         meta: {
@@ -3988,6 +4018,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           swapId: result.swapId,
           feePaymentId: result.feePaymentId,
           prevScooterStatusBefore: result.prevScooterStatusBefore,
+          fromRepair: result.fromRepair, completedJobIds: result.completedJobIds,
           mileageAtStartBefore: result.mileageAtStartBefore,
           noteBefore: result.noteBefore,
           clientId: result.clientId,
@@ -4653,7 +4684,8 @@ export async function rentalsRoutes(app: FastifyInstance) {
     void finePayCurrent;
     void fineCarry;
     const ledger = fineLedger(events, epochStartMs);
-    const fineBalance = Math.max(
+    const frozen = rental.status === "completed" && events.some(e => e.kind === "manual_charge" && e.appliedToEndPlanned);
+    const fineBalance = frozen ? 0 : Math.max(
       0,
       fineCharge + ledger.fineCarry - ledger.fineSettled,
     );
@@ -5341,64 +5373,21 @@ export async function rentalsRoutes(app: FastifyInstance) {
       .from(rentals)
       .where(eq(rentals.id, id)).for("update");
     if (!rental) return reply.code(404).send({ error: "not found" });
+    if (rental.status !== "active") return reply.code(409).send({ error: "rental_closed" });
     const overdueDays = calcOverdueDays(rental.endPlannedAt, rental.status);
-    const { daysCharge, fineCharge, totalCharge } = overdueComponents(
+    const { daysCharge, fineCharge } = overdueComponents(
       rental.rate,
       rental.rateUnit ?? "day",
       overdueDays,
       rental.equipmentJson,
     );
-    if (totalCharge <= 0) {
-      return reply
-        .code(400)
-        .send({ error: "no_overdue", message: "Нет начисленной просрочки." });
-    }
-    // Подсчитаем уже списанное по компонентам, чтобы не списать дважды.
     const events = await tx
       .select()
       .from(debtEntries)
       .where(eq(debtEntries.rentalId, id));
-    let daysForgiven = 0;
-    let fineForgiven = 0;
-    // v0.4.37: разделяем legacy на forgive vs payment (как в /debt
-    // v0.4.36). mixedForgive — переливается дни→штраф (это списание,
-    // допустимо), mixedPayment — только дни (это деньги клиента,
-    // переливать в штраф нельзя).
-    let mixedForgive = 0;
-    let mixedPayment = 0;
-    for (const e of events) {
-      // v0.9.1: записи с appliedToEndPlanned=true уже отражены в текущем
-      // endPlanned (→ текущий overdueDays → текущий daysCharge/fineCharge).
-      // Повторно вычитать их из remaining нельзя — иначе после смены периода
-      // прощение «не добивает» просрочку (capped стейл-записями). Вычитаем
-      // только самостоятельные списания/оплаты (без сдвига endPlanned).
-      if (e.kind === "overdue_days_forgive" && !e.appliedToEndPlanned)
-        daysForgiven += e.amount;
-      else if (e.kind === "overdue_fine_forgive" && !e.appliedToEndPlanned)
-        fineForgiven += e.amount;
-      else if (e.kind === "overdue_days_payment" && !e.appliedToEndPlanned)
-        daysForgiven += e.amount;
-      else if (e.kind === "overdue_fine_payment") fineForgiven += e.amount;
-      else if (e.kind === "overdue_forgive") mixedForgive += e.amount;
-      else if (e.kind === "overdue_payment") mixedPayment += e.amount;
-    }
-    let daysRemaining = Math.max(0, daysCharge - daysForgiven);
-    let fineRemaining = Math.max(0, fineCharge - fineForgiven);
-    // mixedForgive (legacy «сброс») — съедает сначала дни, потом штраф.
-    if (mixedForgive > 0) {
-      const cutDays = Math.min(daysRemaining, mixedForgive);
-      daysRemaining -= cutDays;
-      const leftover = mixedForgive - cutDays;
-      if (leftover > 0) {
-        fineRemaining = Math.max(0, fineRemaining - leftover);
-      }
-    }
-    // mixedPayment (legacy «оплата») — только дни. Остаток НЕ переливаем.
-    if (mixedPayment > 0) {
-      const cutDays = Math.min(daysRemaining, mixedPayment);
-      daysRemaining -= cutDays;
-    }
-
+    const currentFine = fineLedger(events, overdueEpochStartMs(rental.endPlannedAt));
+    const daysRemaining = daysCharge;
+    const fineRemaining = Math.max(0, fineCharge + currentFine.fineCarry - currentFine.fineSettled);
     const userId = req.user?.userId ?? null;
     let userName = "система";
     if (userId) {
@@ -5862,6 +5851,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           prevScooterId?: number | null;
           newScooterId?: number;
           prevScooterStatusBefore?: string | null;
+          fromRepair?: boolean; completedJobIds?: number[];
           mileageAtStartBefore?: number | null;
           noteBefore?: string | null;
           refundAmount?: number;
@@ -5920,8 +5910,12 @@ export async function rentalsRoutes(app: FastifyInstance) {
           // Новый скутер — обратно в парк; прежний — в статус до свапа.
           await tx
             .update(scooters)
-            .set({ baseStatus: "rental_pool", updatedAt: sql`now()` })
+            .set({ baseStatus: meta.fromRepair ? "repair" : "rental_pool", updatedAt: sql`now()` })
             .where(eq(scooters.id, swapRow.newScooterId));
+          if (meta.completedJobIds?.length) {
+            await tx.update(repairJobs).set({ status: "in_progress", completedAt: null, completedByUserId: null, updatedAt: new Date() })
+              .where(and(inArray(repairJobs.id, meta.completedJobIds), eq(repairJobs.scooterId, swapRow.newScooterId)));
+          }
           if (swapRow.prevScooterId != null) {
             await tx
               .update(scooters)

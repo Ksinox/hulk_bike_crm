@@ -1,3 +1,4 @@
+import { RentalDebtDocuments } from "@/pages/debtors/RentalDebtDocuments";
 import { useMemo, useRef, useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -2510,6 +2511,9 @@ export function RentalCard({
           </span>
         </div>
       )}
+      {rental.status === "completed" && rentalCasesQ.data?.filter(c => c.relatedRentalId === rental.id &&
+        c.type === "rental_overdue" && !c.stage.startsWith("closed_") && c.remaining > 0).map(c =>
+        <RentalDebtDocuments key={c.id} caseId={c.id} rentalId={rental.id} remaining={c.remaining} />)}
       {/* C1: баннер «Скутер ушёл в ремонт» убран — состояние теперь
           показывает сам блок скутера (жёлтый + ключ-оверлей + тултип),
           клик по блоку открывает замену. Не сдвигаем контент карточки. */}

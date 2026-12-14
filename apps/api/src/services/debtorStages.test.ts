@@ -66,8 +66,10 @@ describe("debtorStages — dtp_victim", () => {
     expect(primaryTransition("dtp_victim", "insurance_eval")?.to).toBe("insurance_wait");
     expect(primaryTransition("dtp_victim", "insurance_wait")?.to).toBe("closed_paid");
   });
-  it("у dtp_victim НЕТ перехода в lawyer/court (это потерпевший)", () => {
-    expect(canTransition("dtp_victim", "insurance_wait", "lawyer")).toBe(false);
+  it("спор о выплате можно передать юристу, затем в суд", () => {
+    expect(canTransition("dtp_victim", "insurance_wait", "lawyer")).toBe(true);
+    expect(canTransition("dtp_victim", "insurance_wait", "court")).toBe(false);
+    expect(canTransition("dtp_victim", "lawyer", "court")).toBe(true);
   });
 });
 
@@ -89,9 +91,9 @@ describe("debtorStages — theft", () => {
     expect(canTransition("theft", "police", "criminal_case")).toBe(true);
     expect(canTransition("theft", "criminal_case", "closed_court")).toBe(true);
   });
-  it("criminal_case — длинная стадия, ведёт только в closed_court", () => {
+  it("уголовное дело завершается приговором, возвратом или списанием", () => {
     const next = nextStages("theft", "criminal_case").map((t) => t.to);
-    expect(next).toEqual(["closed_court"]);
+    expect(next).toEqual(["closed_court", "closed_recovered", "closed_written_off"]);
   });
 });
 
@@ -133,18 +135,16 @@ describe("debtorStages — primary transition уникальность", () => {
     "damage",
     "theft",
     "rental_overdue",
+    "buyout_overdue",
   ];
   for (const type of types) {
-    it(`${type}: на каждой нефинальной стадии есть ровно один primary`, () => {
+    it(`${type}: основной переход один, кроме этапа внесения платежей`, () => {
       for (const stage of allStagesForType(type)) {
         if (isClosed(stage)) continue;
         const transitions = nextStages(type, stage);
         if (transitions.length === 0) continue; // terminal без выходов
         const primaries = transitions.filter((t) => t.primary);
-        expect(
-          primaries.length,
-          `${type}:${stage} должен иметь 1 primary, найдено ${primaries.length}`,
-        ).toBe(1);
+        expect(primaries.length, type + " · " + stage).toBe(stage === "payment_schedule" ? 0 : 1);
       }
     });
   }
@@ -166,14 +166,10 @@ describe("debtorStages — allStagesForType", () => {
       ]),
     );
   });
-  it("dtp_victim — короткая линия", () => {
-    const stages = allStagesForType("dtp_victim");
-    expect(stages).toEqual([
-      "created",
-      "insurance_docs",
-      "insurance_eval",
-      "insurance_wait",
-      "closed_paid",
+  it("dtp_victim включает спор со страховой и все исходы", () => {
+    expect(allStagesForType("dtp_victim")).toEqual([
+      "created", "insurance_docs", "closed_written_off", "insurance_eval", "insurance_wait",
+      "lawyer", "closed_paid", "court", "closed_settled", "closed_court",
     ]);
   });
   it("damage — компактный набор", () => {

@@ -1,3 +1,6 @@
+import { RentalDebtDocuments } from "./RentalDebtDocuments";
+import { useQuery as useRentalDocumentQuery } from "@tanstack/react-query";
+import { api as rentalApi } from "@/lib/api";
 /**
  * Карточка дела (Case workspace) — рабочее место по одному должнику.
  *
@@ -449,6 +452,11 @@ export function DebtorCase({
   ].sort((a, b) => b.at.localeCompare(a.at));
 
   const canPay = !closed && remaining > 0;
+  const closedRental = useRentalDocumentQuery({
+    queryKey: ["rentals", "debt-docs", d.relatedRentalId],
+    queryFn: () => rentalApi.get<{status: string}>("/api/rentals/" + d.relatedRentalId),
+    enabled: canPay && d.type === "rental_overdue" && !!d.relatedRentalId,
+  });
 
   // ── Блоки ──
   const hero = (
@@ -980,7 +988,9 @@ export function DebtorCase({
           : "К взысканию — просроченные платежи. Платёж здесь гасит ближайшие строки графика выкупа; клиент догнал график — дело закроется само."}
       </div>
     </div>
-  ) : d.damageReportId != null ? (
+  ) : canPay && d.type === "rental_overdue" && d.relatedRentalId && closedRental.data?.status === "completed" ? (
+      <RentalDebtDocuments caseId={d.id} rentalId={d.relatedRentalId} remaining={remaining} />
+    ) : d.damageReportId != null ? (
       <DamageDebtorActSection rentalId={d.relatedRentalId} reportId={d.damageReportId} />
     ) : d.comment ? (
       <div className="rounded-2xl border border-border bg-surface p-5 shadow-card-sm">

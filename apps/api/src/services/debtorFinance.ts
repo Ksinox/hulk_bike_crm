@@ -182,7 +182,7 @@ export async function loadCaseFinance(
       r.relatedRentalId != null &&
       r.damageReportId == null &&
       r.buyoutDealId == null &&
-      r.type !== "damage",
+      r.type === "rental_overdue",
   );
   const rentOut = await rentOutstanding([...new Set(rentCases.map((r) => r.relatedRentalId!))]);
   const rentPaid = await rentPaidSince(
