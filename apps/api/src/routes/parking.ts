@@ -137,7 +137,7 @@ async function advance(rentalId: number, sid: number, today: string) {
   });
 }
 
-async function collect(tx: Tx, req: FastifyRequest, r: Rental, sessions: Session[], p: Payment) {
+async function collect(tx: Tx, req: FastifyRequest, r: Rental, sessions: Session[], p: Payment, createdWithSessionId?: number) {
   let left = p.amount;
   const allocations: { sessionId: number; amount: number }[] = [];
   const parts: Fact[] = [];
@@ -165,7 +165,8 @@ async function collect(tx: Tx, req: FastifyRequest, r: Rental, sessions: Session
   const title = `Оплата паркинга · ${rub(p.amount)} ${splitMethodText(p.amount, p.method, p.cashAmount)}`;
   await logActivity(req, { entity: "rental", entityId: r.id, action: "parking_paid",
     summary: `${title} · аренда #${r.id} · ${parts.map(f => f.label + " " + f.value).join(" · ")} · подтверждено директором`,
-    meta: { directorApproved: true, parking: { amount: p.amount }, parkingTitle: title, parkingFacts: parts, method: p.method, allocations, confirmed: "Подтверждено директором" },
+    meta: { directorApproved: true, parking: { amount: p.amount }, parkingTitle: title, parkingFacts: parts,
+      method: p.method, allocations, createdWithSessionId, confirmed: "Подтверждено директором" },
   }, tx);
 }
 
@@ -251,7 +252,7 @@ export async function parkingRoutes(app: FastifyInstance) {
       }
       await record(tx, req, r, created, "parking_set", title, created.days, undefined, 0, extra);
       if (d.payment) {
-        await collect(tx, req, r, [created], d.payment);
+        await collect(tx, req, r, [created], d.payment, created.id);
         created.paidAmount = amount;
       }
       return { session: created };

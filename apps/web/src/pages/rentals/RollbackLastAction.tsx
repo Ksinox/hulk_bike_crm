@@ -398,9 +398,8 @@ export function computeRollbackTarget(
     if (anchor.action === "parking_paid") {
       if (!lastPay || !payToday) return null;
       if (!/оплата\s+паркинга/i.test(note)) return null;
-      // Ближайшее state-событие НИЖЕ оплаты: если это постановка (parking_set)
-      // того же дня — паркинг поставили и сразу оплатили одним потоком. Тогда
-      // дадим выбрать, откатывать ли заодно и постановку.
+      // Общий откат допустим только для оплаты в запросе постановки.
+      // Отдельный платёж в тот же день не должен отменять сам период.
       let underlyingSet:
         | { activityId: number; days: number; amount: number }
         | undefined;
@@ -412,7 +411,8 @@ export function computeRollbackTarget(
         if (
           r.action === "parking_set" &&
           mskDay(r.createdAt) === today &&
-          typeof sm.sessionId === "number"
+          typeof sm.sessionId === "number" &&
+          meta.createdWithSessionId === sm.sessionId
         ) {
           const p = (sm.parking ?? {}) as Record<string, unknown>;
           underlyingSet = {

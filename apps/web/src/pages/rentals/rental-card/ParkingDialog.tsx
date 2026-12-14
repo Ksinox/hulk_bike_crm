@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { isTouchPrimary } from "@/lib/useIsMobile";
 import { MixedSplitFields } from "@/components/PayMethodPicker";
 import { ApiError } from "@/lib/api";
+import { toast } from "@/lib/toast";
 import type { Rental } from "@/lib/mock/rentals";
 import {
   useCreateParking,
@@ -97,11 +98,8 @@ export function ParkingDrawer({
             `${amount.toLocaleString("ru-RU")} ₽`,
           );
         } else {
-          toastRentalDone(
-            rental,
-            "Оплата отложена",
-            amount > 0 ? `${amount.toLocaleString("ru-RU")} ₽ — в долг` : "",
-          );
+          // Ничего не меняли, отменять предыдущую операцию здесь нельзя.
+          toast.info("Оплата отложена", "К оплате за паркинг " + money(amount));
         }
         onClose();
         return;
