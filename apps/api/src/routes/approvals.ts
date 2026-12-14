@@ -46,6 +46,36 @@ import {
  * роль проверяется по базе, а не по словам клиента).
  */
 
+// Перечень серверных проверок. Неизвестные действия всегда требуют согласования.
+const rules = [
+  ["Паркинг", "parking_set", "Поставить на паркинг"],
+  ["Паркинг", "parking_paid", "Принять оплату"],
+  ["Паркинг", "parking_edit", "Изменить платёж"],
+  ["Паркинг", "parking_ended", "Завершить досрочно"],
+  ["Паркинг", "parking_forgiven", "Сделать паркинг бесплатным"],
+  ["Паркинг", "parking_deleted", "Отменить паркинг"],
+  ["Паркинг", "parking_rollback", "Отменить операцию паркинга"],
+  ["Долги и штрафы", "debt_forgive", "Списать долг за аренду с его штрафом"],
+  ["Долги и штрафы", "fine_forgive", "Списать только штраф"],
+  ["Долги и штрафы", "debtor_close", "Закрыть дело без полной оплаты"],
+  ["Долги и штрафы", "debtor_remove", "Удалить дело должника"],
+  ["Финансы", "finance_edit", "Изменить приход или расход"],
+  ["Финансы", "finance_delete", "Удалить одну или несколько операций"],
+  ["Аренда", "rental_delete", "Удалить аренду"],
+  ["Аренда", "payment_edit", "Изменить платёж за аренду"],
+  ["Аренда", "rollback_late", "Отменить давнюю операцию"],
+  ["Аренда с выкупом", "buyout_markups", "Изменить наценки"],
+  ["Аренда с выкупом", "buyout_custom", "Назначить произвольный тариф"],
+  ["Скутеры", "scooter_status_change", "Сменить статус"],
+  ["Скутеры", "scooter_remove", "Снять с учёта"],
+  ["Скутеры", "scooter_purge", "Удалить безвозвратно"],
+  ["Скутеры", "scooter_identity_change", "Изменить идентификационные данные"],
+] as const;
+const boundAction = (action: string) => action.startsWith("parking_") ||
+  ["fine_forgive", "debt_forgive", "finance_edit", "finance_delete", "buyout_custom"].includes(action);
+export const keyRequired = async (action: string) =>
+  !rules.some(([, id]) => id === action) || await getSetting("approval:" + action) !== "off";
+
 const TOTP_SETTING = "director_totp_secret";
 const TOTP_USED_SETTING = "director_totp_used_step";
 
@@ -200,7 +230,8 @@ export async function requireDirectorApproval(
   describe?: () => Promise<ApprovalBrief | null> | ApprovalBrief | null,
 ): Promise<boolean> {
   const header = String(req.headers["x-director-approval"] ?? "");
-  const parking = action.startsWith("parking_");
+  if (!await keyRequired(action)) return true;
+  const parking = boundAction(action);
   if (header === "self") {
     // Директор сам, из своего аккаунта — одно нажатие «Подтвердить».
     if (await isDirectorSession(req)) return true;
@@ -275,6 +306,27 @@ const FactorBody = z
   .strict();
 
 export async function approvalsRoutes(app: FastifyInstance) {
+  app.get("/policy", async (req, reply) => {
+    if (!await isDirectorSession(req)) return reply.code(403).send({ error: "only_director" });
+    const settings = new Map((await db.select().from(appSettings)).map(r => [r.key, r.value]));
+    return rules.map(([group, id, label]) => ({ group, id, label, required: settings.get("approval:" + id) !== "off" }));
+  });
+  app.put<{ Params: { action: string } }>("/policy/:action", async (req, reply) => {
+    if (!await isDirectorSession(req)) return reply.code(403).send({ error: "only_director" });
+    const rule = rules.find(([, id]) => id === req.params.action);
+    const input = z.object({ required: z.boolean() }).strict().safeParse(req.body);
+    if (!rule || !input.success) return reply.code(400).send({ error: "invalid_policy" });
+    const [group, id, label] = rule;
+    const required = input.data.required;
+    const data = { value: required ? "on" : "off", updatedByUserId: req.user.userId, updatedAt: new Date() };
+    await db.insert(appSettings).values({ key: "approval:" + id, ...data })
+      .onConflictDoUpdate({ target: appSettings.key, set: data });
+    await logActivity(req, { entity: "user", entityId: req.user.userId, action: "settings_changed",
+      summary: group + " · «" + label + "» — " + (required ? "включён ключ директора" : "ключ директора отключён"),
+      meta: { action: id, required } });
+    return { group, id, label, required };
+  });
+
   /** Установлен ли ключ + сколько запросов ждут подтверждения. */
   app.get("/status", async (req) => {
     await getTotpSecret();
@@ -334,7 +386,7 @@ export async function approvalsRoutes(app: FastifyInstance) {
           .code(400)
           .send({ error: "validation", issues: parsed.error.issues });
       let parkingTicket: Ticket | null = null;
-      if (parsed.data.action?.startsWith("parking_")) {
+      if (parsed.data.action && boundAction(parsed.data.action)) {
         try {
           const t = app.jwt.verify<Ticket>(parsed.data.ticket ?? "");
           if (t.tk === 1 && t.act === parsed.data.action && t.brief) parkingTicket = t;
@@ -397,7 +449,7 @@ export async function approvalsRoutes(app: FastifyInstance) {
     }
     const me = getUser(req);
     const name = await userName(me.id);
-    if (parsed.data.action.startsWith("parking_") && !ticket?.brief)
+    if (boundAction(parsed.data.action) && !ticket?.brief)
       return reply.code(409).send({ error: "refresh_approval", message: "Обновите расчёт паркинга." });
     const summary = ticket?.brief?.summary ?? parsed.data.summary;
     const [row] = await db

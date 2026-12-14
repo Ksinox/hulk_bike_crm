@@ -1,3 +1,4 @@
+import { requireDirectorApproval } from "./approvals.js";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
@@ -407,6 +408,19 @@ export async function financeRoutes(app: FastifyInstance) {
       .strict()
       .safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "bad_request" });
+    const rows = await db.select().from(financeEntries)
+      .where(and(inArray(financeEntries.id, parsed.data.ids), isNull(financeEntries.deletedAt)))
+      .orderBy(asc(financeEntries.id));
+    if (rows.length !== new Set(parsed.data.ids).size)
+      return reply.code(409).send({ error: "refresh_entries" });
+    if (!await requireDirectorApproval(app, req, reply, "finance_delete", () => ({
+      summary: "Удалить операции · " + rows.length,
+      facts: ["income", "expense"].map(kind => {
+        const batch = rows.filter(r => r.kind === kind);
+        return { label: kindWord(kind) + " · " + batch.length,
+          value: money(batch.reduce((sum, r) => sum + r.amount, 0)) };
+      }).concat([{ label: "Операции", value: rows.map(r => "№" + r.id).join(", ") }]),
+    }))) return;
     await db
       .update(financeEntries)
       .set({ deletedAt: new Date() })
@@ -429,11 +443,6 @@ export async function financeRoutes(app: FastifyInstance) {
     const a = await anchors();
     const next: Record<string, unknown> = { ...parsed.data, updatedAt: new Date() };
     if (parsed.data.at) next.periodKey = keyOf(parseISO(parsed.data.at), a);
-    const [row] = await db
-      .update(financeEntries)
-      .set(next)
-      .where(eq(financeEntries.id, id))
-      .returning();
     const diff: DiffPayload = {};
     if (parsed.data.amount !== undefined && parsed.data.amount !== before.amount) {
       diff.amount = {
@@ -464,6 +473,21 @@ export async function financeRoutes(app: FastifyInstance) {
         kind: "text",
       };
     }
+    if (parsed.data.kind && parsed.data.kind !== before.kind)
+      diff.kind = { label: "Тип операции", from: kindWord(before.kind), to: kindWord(parsed.data.kind), kind: "text" };
+    if (parsed.data.note !== undefined && parsed.data.note !== before.note)
+      diff.note = { label: "Комментарий", from: before.note ?? "—", to: parsed.data.note ?? "—", kind: "text" };
+    if (!await requireDirectorApproval(app, req, reply, "finance_edit", () => ({
+      summary: "Изменить " + kindWord(before.kind) + " «" + before.name + "»",
+      facts: [{ label: "Операция №" + id, value: before.at + " · " + money(before.amount) },
+        ...Object.values(diff).map(f => ({ label: f.label, from: String(f.from), to: String(f.to) }))],
+    }))) return;
+    const [row] = await db
+      .update(financeEntries)
+      .set(next)
+      .where(and(eq(financeEntries.id, id), isNull(financeEntries.deletedAt)))
+      .returning();
+    if (!row) return reply.code(409).send({ error: "refresh_entries" });
     await logActivity(req, {
       entity: "finance",
       entityId: id,
@@ -479,6 +503,10 @@ export async function financeRoutes(app: FastifyInstance) {
     const id = Number(req.params.id);
     const [before] = await db.select().from(financeEntries).where(eq(financeEntries.id, id));
     if (!before || before.deletedAt) return reply.code(404).send({ error: "not_found" });
+    if (!await requireDirectorApproval(app, req, reply, "finance_delete", () => ({
+      summary: "Удалить " + kindWord(before.kind) + " «" + before.name + "»",
+      facts: [{ label: "Операция №" + id, value: before.at }, { label: before.name, value: money(before.amount) }],
+    }))) return;
     await db
       .update(financeEntries)
       .set({ deletedAt: new Date() })

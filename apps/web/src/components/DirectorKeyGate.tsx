@@ -1,3 +1,4 @@
+import { detailedApproval } from "@/lib/directorGate";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -87,7 +88,7 @@ function DirectorKeyDialog({
     title: "Защищённое действие",
     generic: "Действие требует подтверждения ключом директора.",
   };
-  const parking = action.startsWith("parking_");
+  const parking = detailedApproval(action);
   const { data: status } = useApprovalsStatus();
   const isDirector = !!status?.isDirector;
   const codeMode = status?.mode === "code";
@@ -140,7 +141,7 @@ function DirectorKeyDialog({
       const r = await api.post<{ ok: boolean; pass: string; requestId?: number }>(
         "/api/approvals/verify",
         { ...(codeMode ? { code: value.trim() } : { key: value.trim() }), action,
-          ...(action.startsWith("parking_") && ticket ? { ticket } : {}) },
+          ...(detailedApproval(action) && ticket ? { ticket } : {}) },
       );
       onDone(r.requestId ? `req:${r.requestId}` : `pass:${r.pass}`);
     } catch (e) {
