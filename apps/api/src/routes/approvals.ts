@@ -7,6 +7,7 @@ import { logActivity } from "../services/activityLog.js";
 import { isFullAccessRole } from "../auth/permissions.js";
 import { loadAuthUser } from "../auth/plugin.js";
 import crypto from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { ApprovalBrief } from "../services/approvalBrief.js";
 import {
   TOTP_PERIOD_S,
@@ -198,10 +199,11 @@ export async function requireDirectorApproval(
   describe?: () => Promise<ApprovalBrief | null> | ApprovalBrief | null,
 ): Promise<boolean> {
   const header = String(req.headers["x-director-approval"] ?? "");
+  const parking = action.startsWith("parking_");
   if (header === "self") {
     // Директор сам, из своего аккаунта — одно нажатие «Подтвердить».
     if (await isDirectorSession(req)) return true;
-  } else if (header.startsWith("pass:")) {
+  } else if (!parking && header.startsWith("pass:")) {
     try {
       const payload = app.jwt.verify<{ dk?: boolean; act?: string }>(
         header.slice(5),
@@ -221,7 +223,11 @@ export async function requireDirectorApproval(
     const bound = (pending?.payloadJson ?? null) as { m?: string; u?: string; bh?: string } | null;
     const print = requestPrint(req);
     const sameOp = !bound?.bh || (bound.m === print.m && bound.u === print.u && bound.bh === print.bh);
-    if (Number.isFinite(id) && sameOp) {
+    // Стоимость или срок могли поменяться, пока директор смотрел заявку.
+    const approved = (pending?.detailsJson as { facts?: unknown } | null)?.facts;
+    const validParking = !parking || (!!bound?.bh && pending?.requestedByUserId === req.user.userId &&
+      !!approved && isDeepStrictEqual(approved, JSON.parse(JSON.stringify((await describe?.())?.facts ?? null))));
+    if (Number.isFinite(id) && sameOp && validParking) {
       // Потребляем approved-запрос атомарно — повторное использование
       // того же подтверждения невозможно.
       const [row] = await db
@@ -318,6 +324,7 @@ export async function approvalsRoutes(app: FastifyInstance) {
           key: z.string().min(1).max(200).optional(),
           code: z.string().min(1).max(20).optional(),
           action: z.string().max(80).optional(),
+          ticket: z.string().max(8000).optional(),
         })
         .strict();
       const parsed = Body.safeParse(req.body);
@@ -325,9 +332,30 @@ export async function approvalsRoutes(app: FastifyInstance) {
         return reply
           .code(400)
           .send({ error: "validation", issues: parsed.error.issues });
+      let parkingTicket: Ticket | null = null;
+      if (parsed.data.action?.startsWith("parking_")) {
+        try {
+          const t = app.jwt.verify<Ticket>(parsed.data.ticket ?? "");
+          if (t.tk === 1 && t.act === parsed.data.action && t.brief) parkingTicket = t;
+        } catch { /* Просроченный запрос нужно повторить. */ }
+        if (!parkingTicket) return reply.code(409).send({ error: "refresh_approval" });
+      }
       const f = await checkFactor(req, parsed.data);
       if (!f.ok)
         return reply.code(f.status).send({ error: f.error, message: f.message });
+      // Код для паркинга выдаёт разовое подтверждение ровно этого запроса.
+      if (parkingTicket?.brief) {
+        const t = parkingTicket;
+        const me = getUser(req);
+        const [row] = await db.insert(approvalRequests).values({
+          action: t.act, summary: parkingTicket.brief.summary,
+          detailsJson: { facts: parkingTicket.brief.facts },
+          payloadJson: { m: t.m, u: t.u, bh: t.bh },
+          requestedByUserId: me.id, requestedByName: await userName(me.id),
+          status: "approved", resolvedAt: new Date(), resolvedByName: "Код директора",
+        }).returning({ id: approvalRequests.id });
+        return { ok: true, requestId: row!.id };
+      }
       // Полезная нагрузка pass-токена отличается от сессионной (dk/act),
       // поэтому каст: @fastify/jwt типизирован под JwtPayload сессии.
       const pass = app.jwt.sign(
@@ -368,6 +396,8 @@ export async function approvalsRoutes(app: FastifyInstance) {
     }
     const me = getUser(req);
     const name = await userName(me.id);
+    if (parsed.data.action.startsWith("parking_") && !ticket?.brief)
+      return reply.code(409).send({ error: "refresh_approval", message: "Обновите расчёт паркинга." });
     const summary = ticket?.brief?.summary ?? parsed.data.summary;
     const [row] = await db
       .insert(approvalRequests)

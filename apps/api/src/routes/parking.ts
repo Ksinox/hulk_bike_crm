@@ -1,716 +1,336 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.js";
-import {
-  parkingSessions,
-  payments,
-  rentals,
-  noteStickers,
-  clients,
-} from "../db/schema.js";
+import { parkingSessions, payments, rentals, noteStickers, clients } from "../db/schema.js";
 import { logActivity } from "../services/activityLog.js";
 import { insertSplitPayment, splitMethodText } from "../services/splitPayment.js";
+import { requireDirectorApproval } from "./approvals.js";
+import { DAY, MAX_DAYS, RATE, day, distance, finish, plus, price, ru, rub, running } from "../services/parkingTerms.js";
 
-/* ============================================================
- * Паркинг (пауза аренды).
- *
- * Маршруты под префиксом /api/rentals:
- *   GET    /parking                 — все сессии по живым арендам
- *   POST   /:id/parking             — поставить на паркинг (start..end)
- *   PATCH  /:id/parking/:sid        — изменить период
- *   POST   /:id/parking/:sid/end    — снять с паркинга (закрыть сегодня)
- *   DELETE /:id/parking/:sid        — удалить сессию
- *
- * Модель: rentals.end_planned_at = базовый возврат + Σ days всех сессий.
- * Каждая мутация применяет ТОЛЬКО дельту дней к end_planned_at — это
- * композируется с другими сдвигами (продления, оплата просрочки) и
- * автоматически пересчитывает просрочку (она считается от end_planned_at).
- * ============================================================ */
-
-const RATE_PER_DAY = 250;
-const MAX_DAYS = 7;
-const YMD = /^\d{4}-\d{2}-\d{2}$/;
-
-// Паркинг бывает двух видов:
-//  • открытый (постоплата) — задаём только дату начала; растёт по дню, оплата
-//    при снятии (v0.8.27 G4);
-//  • предоплата (фикс. период) — задаём ещё и endDate (диапазон в календаре);
-//    дни/конец закреплены, сумма известна сразу.
-// freeFirstDay — тумблер «1-й день бесплатно» (по умолчанию ВКЛ).
-const StartBody = z
-  .object({
-    startDate: z.string().regex(YMD),
-    endDate: z.string().regex(YMD).optional(),
-    freeFirstDay: z.boolean().optional().default(true),
-  })
-  .strict();
-
-/** Кол-во календарных суток в периоде [start, end] включительно. */
-function inclusiveDays(startYmd: string, endYmd: string): number {
-  const s = Date.parse(`${startYmd}T00:00:00Z`);
-  const e = Date.parse(`${endYmd}T00:00:00Z`);
-  return Math.floor((e - s) / 86_400_000) + 1;
-}
-
-/** YYYY-MM-DD + n дней. */
-function addDaysYmd(ymd: string, n: number): string {
-  return new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86_400_000)
-    .toISOString()
-    .slice(0, 10);
-}
-
-/**
- * Стоимость паркинга: при freeFirstDay 1-е сутки бесплатны, далее
- * RATE_PER_DAY/сут. Без freeFirstDay — считаем с первого дня.
- */
-function parkingAmount(days: number, freeFirstDay = true): number {
-  if (days <= 0) return 0;
-  return freeFirstDay
-    ? RATE_PER_DAY * Math.max(0, days - 1)
-    : RATE_PER_DAY * days;
-}
-
-/**
- * Текущее состояние ОТКРЫТОЙ парковочной сессии на дату today:
- * сколько дней насчитано, текущий конец, достигнут ли максимум.
- */
-function activeParkingState(startYmd: string, todayYmd: string) {
-  const maxEndYmd = addDaysYmd(startYmd, MAX_DAYS - 1);
-  const started = todayYmd >= startYmd;
-  const capped = todayYmd > maxEndYmd; // прошло > MAX_DAYS суток
-  const endYmd = !started ? startYmd : capped ? maxEndYmd : todayYmd;
-  const days = !started ? 0 : inclusiveDays(startYmd, endYmd);
-  return { endYmd, days, capped };
-}
-
-/** Сегодня по Москве в формате YYYY-MM-DD. */
-function todayMskYmd(): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Europe/Moscow",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-  return parts; // en-CA даёт YYYY-MM-DD
-}
-
-/** Тип транзакционного объекта drizzle. */
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Session = typeof parkingSessions.$inferSelect;
+type Rental = typeof rentals.$inferSelect;
+const payment = z.object({
+  amount: z.number().int().positive(),
+  method: z.enum(["cash", "card", "transfer", "deposit", "mixed"]).default("cash"),
+  cashAmount: z.number().int().nonnegative().optional(),
+}).strict();
+type Payment = z.infer<typeof payment>;
+const start = z.object({
+  startDate: z.string().date(),
+  endDate: z.string().date().optional(),
+  freeFirstDay: z.boolean().default(true),
+  free: z.boolean().default(false),
+  payment: payment.optional(),
+}).strict();
+const stop = z.object({ resumeDate: z.string().date().optional() }).strict();
+const forgive = z.object({
+  mode: z.enum(["balance", "full"]),
+  reason: z.string().trim().max(300).optional(),
+  expectedPaid: z.number().int().nonnegative(),
+  expectedAmount: z.number().int().nonnegative(),
+}).strict();
+const pay = payment.extend({ sessionId: z.number().int().positive().optional() });
 
-/** Сдвинуть end_planned_at аренды на deltaDays (может быть отрицательным). */
-async function shiftEndPlanned(
-  tx: Tx,
-  rentalId: number,
-  deltaDays: number,
-): Promise<void> {
-  if (deltaDays === 0) return;
-  const [r] = await tx
-    .select({ end: rentals.endPlannedAt })
-    .from(rentals)
-    .where(eq(rentals.id, rentalId));
-  if (!r) return;
-  const next = new Date(r.end.getTime() + deltaDays * 86_400_000);
-  await tx
-    .update(rentals)
-    .set({ endPlannedAt: next, updatedAt: new Date() })
-    .where(eq(rentals.id, rentalId));
+class ParkingError extends Error {
+  constructor(public code: string, message: string, public status = 409) { super(message); }
+}
+function requireInput<T extends z.ZodTypeAny>(schema: T, body: unknown): z.infer<T> {
+  const result = schema.safeParse(body);
+  if (!result.success) throw new ParkingError("validation", "Проверьте даты и параметры паркинга.", 400);
+  return result.data;
+}
+function currentOnly(r: Rental) {
+  if (r.status !== "active" || r.archivedAt)
+    throw new ParkingError("inactive", "Менять срок можно только у активной аренды.");
+}
+const range = (s: Pick<Session,"startDate"|"days"|"endDate">) => s.days === 0
+  ? `с ${ru(s.startDate)} · 0 дн.` : `${ru(s.startDate)}–${ru(s.endDate)} · ${s.days} дн.`;
+const plan = (r: Rental, delta: number) => new Date(r.endPlannedAt.getTime() + delta * DAY);
+const terms = (s: Pick<Session,"waiver"|"ratePerDay"|"freeFirstDay">) =>
+  s.waiver === "full" ? "Весь паркинг прощён" : s.waiver === "balance" ? "Остаток прощён" :
+  !s.ratePerDay ? "Бесплатно весь период" :
+  `${rub(s.ratePerDay)}/день${s.freeFirstDay ? ", первый день бесплатно" : " с первого дня"}`;
+const state = (s: Session) => ({
+  startDate: s.startDate, endDate: s.endDate, days: s.days, prepaid: s.prepaid,
+  ratePerDay: s.ratePerDay, freeFirstDay: s.freeFirstDay, waiver: s.waiver,
+  amount: s.amount, paidAmount: s.paidAmount, status: s.status,
+});
+const due = (s: Pick<Session,"amount"|"paidAmount">) => Math.max(0, s.amount - s.paidAmount);
+const changed = () => new ParkingError("parking_changed", "Данные паркинга изменились. Обновите карточку.");
+
+async function shift(tx: Tx, r: Rental, delta: number) {
+  if (delta) await tx.update(rentals).set({ endPlannedAt: plan(r, delta), updatedAt: new Date() })
+    .where(eq(rentals.id, r.id));
+}
+async function credit(tx: Tx, r: Rental, refund: number) {
+  if (!refund) return;
+  const [client] = await tx.update(clients)
+    .set({ depositBalance: sql`${clients.depositBalance} + ${refund}` })
+    .where(eq(clients.id, r.clientId)).returning({ id: clients.id });
+  if (!client) throw changed();
+}
+function stickerText(s: Session) {
+  return `Паркинг ${!s.prepaid && s.status === "active" ? "с " + ru(s.startDate) + " · до снятия" : range(s)} · ${terms(s)}`;
+}
+async function syncSticker(tx: Tx, s: Session, remove = false) {
+  if (!s.stickerId) return;
+  const where = and(eq(noteStickers.id, s.stickerId), eq(noteStickers.entityId, s.rentalId),
+    eq(noteStickers.entity, "rental"), eq(noteStickers.kind, "parking"));
+  if (remove || s.status === "ended") await tx.delete(noteStickers).where(where);
+  else await tx.update(noteStickers).set({ text: stickerText(s) }).where(where);
 }
 
-function blockMechanic(
-  req: { user?: { role?: string } },
-  reply: { code: (n: number) => { send: (b: unknown) => unknown } },
-): boolean {
-  if (req.user?.role === "mechanic") {
-    reply.code(403).send({
-      error: "forbidden",
-      message: "Паркинг недоступен механику.",
-    });
-    return false;
+// Расчёт, предъявленный директору, сохраняем в журнале вместе со снимком до изменения.
+function breakdown(r: Rental, s: Omit<Session, "id" | "stickerId" | "createdAt">, delta: number, prev?: Session, refund = 0) {
+  return [
+    { label: "Аренда", value: "#" + String(r.id).padStart(4, "0") },
+    { label: "Паркинг", value: prev && range(prev) !== range(s) ? range(prev) + " → " + range(s) : range(s) },
+    { label: "Условия", value: terms(s) },
+    { label: "Начислено", value: prev && prev.amount !== s.amount ? rub(prev.amount) + " → " + rub(s.amount) : rub(s.amount) },
+    { label: "Оплачено", value: prev && prev.paidAmount !== s.paidAmount ? rub(prev.paidAmount) + " → " + rub(s.paidAmount) : rub(s.paidAmount) },
+    { label: "Долг", value: prev && due(prev) !== due(s) ? rub(due(prev)) + " → " + rub(due(s)) : rub(due(s)) },
+    { label: "Возврат скутера", value: ru(day(r.endPlannedAt)) + (delta ? " → " + ru(day(plan(r, delta))) : " · без изменений") },
+    ...(refund ? [{ label: "На депозит клиента", value: "+" + rub(refund) }] : []),
+  ];
+}
+type Fact = { label: string; value: string };
+async function record(tx: Tx, req: FastifyRequest | null, r: Rental, s: Session, action: string,
+  title: string, delta: number, prev?: Session, refund = 0, extra: Fact[] = [], meta: object = {}) {
+  const facts = [...breakdown(r, s, delta, prev, refund), ...extra];
+  const approval = String(req?.headers["x-director-approval"] ?? "");
+  const confirmed = !req ? "Автоматически по условиям паркинга" :
+    approval === "self" ? "Подтверждено из аккаунта директора" : "Подтверждение директора №" + approval.slice(4);
+  await logActivity(req, {
+    entity: "rental", entityId: r.id, action,
+    summary: [title, ...facts.map(f => f.label + " " + f.value), confirmed].join(" · "),
+    meta: { sessionId: s.id, clientId: r.clientId, parking: state(s), before: prev && state(prev),
+      delta, refund, endBefore: day(r.endPlannedAt), endAfter: day(plan(r, delta)),
+      parkingTitle: title, parkingFacts: facts, confirmed, ...meta },
+  }, tx);
+}
+
+// Открытую сессию догоняем по уже утверждённым условиям, в том числе при
+// одновременном открытии CRM несколькими менеджерами. Сначала блокируем аренду.
+async function advance(rentalId: number, sid: number, today: string) {
+  await db.transaction(async tx => {
+    const [r] = await tx.select().from(rentals).where(eq(rentals.id, rentalId)).for("update");
+    if (!r || r.status !== "active" || r.archivedAt) return;
+    const [s] = await tx.select().from(parkingSessions)
+      .where(and(eq(parkingSessions.id, sid), eq(parkingSessions.rentalId, rentalId))).for("update");
+    if (!s || s.status !== "active") return;
+    const next = s.prepaid ? { days: s.days, endDate: s.endDate, ended: today > s.endDate } : running(s.startDate, today);
+    if (!next.ended && s.days === next.days) return;
+    const delta = next.days - s.days;
+    const [updated] = await tx.update(parkingSessions).set({
+      days: next.days, endDate: next.endDate, amount: s.prepaid ? s.amount : price(s, next.days).amount,
+      status: next.ended ? "ended" : "active", endedAt: next.ended ? new Date() : null,
+    }).where(eq(parkingSessions.id, sid)).returning();
+    await shift(tx, r, delta);
+    await syncSticker(tx, updated!);
+    await record(tx, null, r, updated!, next.ended ? "parking_auto_ended" : "parking_accrued",
+      next.ended ? "Паркинг завершён по сроку" : "Учтены дни паркинга", delta, s);
+  });
+}
+
+async function collect(tx: Tx, req: FastifyRequest, r: Rental, sessions: Session[], p: Payment) {
+  let left = p.amount;
+  const allocations: { sessionId: number; amount: number }[] = [];
+  const parts: Fact[] = [];
+  for (const s of sessions) {
+    const take = Math.min(left, due(s));
+    if (!take) continue;
+    await tx.update(parkingSessions).set({ paidAmount: s.paidAmount + take }).where(eq(parkingSessions.id, s.id));
+    allocations.push({ sessionId: s.id, amount: take });
+    parts.push({ label: range(s), value: `принято ${rub(take)}, долг ${rub(due(s))} → ${rub(due(s) - take)}` });
+    left -= take;
   }
-  return true;
+  if (left) throw changed();
+  const depositSpent = p.method === "deposit" ? p.amount : 0;
+  if (depositSpent) {
+    const [c] = await tx.update(clients).set({ depositBalance: sql`${clients.depositBalance} - ${depositSpent}` })
+      .where(and(eq(clients.id, r.clientId), sql`${clients.depositBalance} >= ${depositSpent}`)).returning({ id: clients.id });
+    if (!c) throw new ParkingError("insufficient_deposit", "Недостаточно средств на депозите клиента.", 400);
+  }
+  const base = { rentalId: r.id, type: "parking" as const, paid: true, paidAt: new Date(),
+    receivedByUserId: req.user.userId, note: "Оплата паркинга" };
+  const snapshot = { kind: "parking", allocations, depositSpent, clientId: r.clientId };
+  if (p.method === "deposit" || p.method === "card")
+    await tx.insert(payments).values({ ...base, amount: p.amount, method: p.method, rollbackSnapshot: snapshot });
+  else await insertSplitPayment(tx, base, p.amount, p.method, p.cashAmount, snapshot);
+  const title = `Оплата паркинга · ${rub(p.amount)} ${splitMethodText(p.amount, p.method, p.cashAmount)}`;
+  await logActivity(req, { entity: "rental", entityId: r.id, action: "parking_paid",
+    summary: `${title} · аренда #${r.id} · ${parts.map(f => f.label + " " + f.value).join(" · ")} · подтверждено директором`,
+    meta: { parking: { amount: p.amount }, parkingTitle: title, parkingFacts: parts, method: p.method, allocations, confirmed: "Подтверждено директором" },
+  }, tx);
 }
 
 export async function parkingRoutes(app: FastifyInstance) {
-  // Все сессии паркинга по неархивным арендам.
-  // v0.8.27 (G4): «ленивое» продвижение открытых сессий — на каждый запрос
-  // активный паркинг догоняется до сегодняшнего дня (растёт кол-во дней,
-  // сдвигается возврат), а при достижении MAX_DAYS — авто-снятие.
   app.get("/parking", async () => {
-    const live = await db
-      .select({ id: rentals.id })
-      .from(rentals)
-      .where(isNull(rentals.archivedAt));
-    const ids = live.map((r) => r.id);
-    if (ids.length === 0) return { items: [] };
-    let rows = await db
-      .select()
-      .from(parkingSessions)
-      .where(inArray(parkingSessions.rentalId, ids))
-      .orderBy(desc(parkingSessions.id));
-
-    const today = todayMskYmd();
-    let mutated = false;
-    for (const s of rows) {
-      if (s.status !== "active") continue;
-      // Предоплата — фикс. период: не растим; авто-закрытие по окончании.
-      if (s.prepaid) {
-        if (today > s.endDate) {
-          await db
-            .update(parkingSessions)
-            .set({ status: "ended", endedAt: new Date() })
-            .where(eq(parkingSessions.id, s.id));
-          mutated = true;
-        }
-        continue;
-      }
-      const { endYmd, days, capped } = activeParkingState(s.startDate, today);
-      if (days === s.days && endYmd === s.endDate && !capped) continue;
-      mutated = true;
-      const amount = parkingAmount(days, s.freeFirstDay);
-      await db.transaction(async (tx) => {
-        await tx
-          .update(parkingSessions)
-          .set({
-            endDate: endYmd,
-            days,
-            amount,
-            status: capped ? "ended" : "active",
-            endedAt: capped ? new Date() : null,
-          })
-          .where(eq(parkingSessions.id, s.id));
-        await shiftEndPlanned(tx, s.rentalId, days - s.days);
-      });
-      if (capped) {
-        await logActivity(null, {
-          entity: "rental",
-          entityId: s.rentalId,
-          action: "parking_ended",
-          summary: `Паркинг снят автоматически системой (достигнут максимум ${MAX_DAYS} дн): ${s.startDate}–${endYmd} · ${days} дн · ${amount} ₽`,
-          meta: {
-            parking: { startDate: s.startDate, endDate: endYmd, days, amount },
-            autoEnded: true,
-          },
-        });
-      }
-    }
-    if (mutated) {
-      rows = await db
-        .select()
-        .from(parkingSessions)
-        .where(inArray(parkingSessions.rentalId, ids))
-        .orderBy(desc(parkingSessions.id));
-    }
-    return { items: rows };
+    const live = db.select({ id: rentals.id }).from(rentals).where(isNull(rentals.archivedAt));
+    const list = () => db.select().from(parkingSessions)
+      .where(inArray(parkingSessions.rentalId, live)).orderBy(desc(parkingSessions.id));
+    const rows = await list();
+    const today = day(new Date());
+    const pending = rows.filter(s => s.status === "active" && (s.prepaid ? today > s.endDate :
+      running(s.startDate, today).days !== s.days || running(s.startDate, today).ended));
+    for (const s of pending) await advance(s.rentalId, s.id, today);
+    return { items: pending.length ? await list() : rows };
   });
 
-  // Поставить на паркинг.
-  app.post<{ Params: { id: string } }>("/:id/parking", async (req, reply) => {
-    if (!blockMechanic(req, reply)) return;
-    const rentalId = Number(req.params.id);
-    if (!Number.isFinite(rentalId))
-      return reply.code(400).send({ error: "bad id" });
-    const parsed = StartBody.safeParse(req.body);
-    if (!parsed.success)
-      return reply
-        .code(400)
-        .send({ error: "validation", issues: parsed.error.issues });
-    const { startDate, endDate, freeFirstDay } = parsed.data;
-    const isPrepaid = !!endDate;
-    const [rental] = await db
-      .select()
-      .from(rentals)
-      .where(eq(rentals.id, rentalId));
-    if (!rental) return reply.code(404).send({ error: "rental not found" });
-
-    // Предоплата: валидируем диапазон [startDate, endDate] и лимит дней.
-    if (isPrepaid) {
-      if (endDate! < startDate)
-        return reply
-          .code(400)
-          .send({ error: "bad_range", message: "Конец периода раньше начала" });
-      if (inclusiveDays(startDate, endDate!) > MAX_DAYS)
-        return reply.code(400).send({
-          error: "too_long",
-          message: `Максимум ${MAX_DAYS} дней в одном периоде паркинга`,
-        });
+  type Params = { id: string; sid?: string };
+  async function change(req: FastifyRequest<{ Params: Params }>, reply: FastifyReply,
+    fn: (tx: Tx, r: Rental, sessions: Session[], today: string) => Promise<unknown>) {
+    if (req.user.role === "mechanic") return reply.code(403).send({ error: "forbidden" });
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1) return reply.code(400).send({ error: "bad_id" });
+    try {
+      return await db.transaction(async tx => {
+        const [r] = await tx.select().from(rentals).where(eq(rentals.id, id)).for("update");
+        if (!r || r.archivedAt) throw new ParkingError("not_found", "Аренда не найдена.", 404);
+        const sessions = await tx.select().from(parkingSessions).where(eq(parkingSessions.rentalId, id))
+          .orderBy(parkingSessions.startDate, parkingSessions.id).for("update");
+        return fn(tx, r, sessions, day(new Date()));
+      });
+    } catch (e) {
+      if (!(e instanceof ParkingError)) throw e;
+      return reply.code(e.status).send({ error: e.code, message: e.message });
     }
+  }
 
-    // Паркинг не может начинаться раньше выдачи скутера.
-    const rentalStartYmd = new Intl.DateTimeFormat("en-CA", {
-      timeZone: "Europe/Moscow",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(rental.startAt);
-    if (startDate < rentalStartYmd) {
-      return reply.code(400).send({
-        error: "before_issue",
-        message: "Паркинг не может начинаться раньше выдачи скутера.",
-      });
-    }
-
-    // F3 (v0.8.34): запрет пересечения периодов паркинга одной аренды.
-    // Один день не может попасть в паркинг дважды. Новая (открытая) сессия
-    // занимает интервал [startDate, startDate+MAX-1]; существующая —
-    // [startDate, endDate]. Два включительных интервала пересекаются, если
-    // a1 ≤ b2 && b1 ≤ a2. Сравнение строк YYYY-MM-DD лексикографически
-    // эквивалентно сравнению дат.
-    const newStart = startDate;
-    // предоплата занимает ровно выбранный период; открытый — потенциальные MAX дней.
-    const newMaxEnd = isPrepaid ? endDate! : addDaysYmd(startDate, MAX_DAYS - 1);
-    const existing = await db
-      .select({
-        startDate: parkingSessions.startDate,
-        endDate: parkingSessions.endDate,
-      })
-      .from(parkingSessions)
-      .where(eq(parkingSessions.rentalId, rentalId));
-    const overlaps = existing.some(
-      (s) => newStart <= s.endDate && s.startDate <= newMaxEnd,
-    );
-    if (overlaps) {
-      return reply.code(400).send({
-        error: "parking_overlap",
-        message: "Период паркинга пересекается с уже существующим",
-      });
-    }
-
-    // Предоплата — фикс. период [startDate, endDate]; открытый — считаем дни на
-    // сегодня (0 если старт в будущем) и далее растим лениво в GET /parking.
-    const today = todayMskYmd();
-    const openState = isPrepaid ? null : activeParkingState(startDate, today);
-    const endYmd = isPrepaid ? endDate! : openState!.endYmd;
-    const days = isPrepaid ? inclusiveDays(startDate, endDate!) : openState!.days;
-    const amount = parkingAmount(days, freeFirstDay);
-    const session = await db.transaction(async (tx) => {
-      const [s] = await tx
-        .insert(parkingSessions)
-        .values({
-          rentalId,
-          startDate,
-          endDate: endYmd,
-          days,
-          ratePerDay: RATE_PER_DAY,
-          freeFirstDay,
-          prepaid: isPrepaid,
-          amount,
-          paidAmount: 0,
-          status: "active",
-          createdByUserId: req.user?.userId ?? null,
-          createdByName: req.user?.login ?? null,
-        })
-        .returning();
-      await shiftEndPlanned(tx, rentalId, days);
-      return s;
-    });
-
-    const dm = (ymd: string) => {
-      const m = ymd.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-      return m ? `${m[3]}.${m[2]}` : ymd;
-    };
-    await logActivity(req, {
-      entity: "rental",
-      entityId: rentalId,
-      action: "parking_set",
-      summary: isPrepaid
-        ? `Поставлен на паркинг (предоплата) ${startDate}–${endYmd} · ${days} дн · ${amount} ₽ (1-й день ${freeFirstDay ? "бесплатно" : "платно"})`
-        : `Поставлен на паркинг с ${startDate} (открытый, макс ${MAX_DAYS} дн; 1-й день ${freeFirstDay ? "бесплатно" : "платно"})`,
-      // sessionId — для отката постановки «в день совершения» (rollback-action
-      // удаляет сессию и возвращает сдвиг возврата).
-      meta: {
-        sessionId: session?.id ?? null,
-        parking: {
-          startDate,
-          endDate: endYmd,
-          days,
-          amount,
-          freeFirstDay,
-          prepaid: isPrepaid,
-          open: !isPrepaid,
-        },
-      },
-    });
-
-    // v0.8.18/0.8.27: стикер-заметка с водяным знаком «P» (синий).
-    await db.insert(noteStickers).values({
-      entity: "rental",
-      entityId: rentalId,
-      kind: "parking",
-      text: isPrepaid
-        ? `Паркинг ${dm(startDate)}–${dm(endYmd)} · ${days} дн (предоплата)`
-        : `Паркинг с ${dm(startDate)} · идёт${days > 0 ? ` · ${days} дн` : ""}`,
-      color: "blue",
-      createdByUserId: req.user?.userId ?? null,
-      createdByName: req.user?.login ?? null,
-    });
-
-    return { session };
-  });
-
-  // v0.8.27: PATCH-редактирование периода удалено — паркинг теперь открытый
-  // (дата начала + ручное/авто снятие), фиксированный период не задаётся.
-
-  // Снять с паркинга (закрыть сегодня).
-  app.post<{ Params: { id: string; sid: string } }>(
-    "/:id/parking/:sid/end",
-    async (req, reply) => {
-      if (!blockMechanic(req, reply)) return;
-      const rentalId = Number(req.params.id);
-      const sid = Number(req.params.sid);
-      if (!Number.isFinite(rentalId) || !Number.isFinite(sid))
-        return reply.code(400).send({ error: "bad id" });
-      const [existing] = await db
-        .select()
-        .from(parkingSessions)
-        .where(
-          and(
-            eq(parkingSessions.id, sid),
-            eq(parkingSessions.rentalId, rentalId),
-          ),
-        );
-      if (!existing) return reply.code(404).send({ error: "not found" });
-
-      // Предоплата.
-      if (existing.prepaid) {
-        const todayP = todayMskYmd();
-        // РАННИЙ ВОЗВРАТ: снимаем РАНЬШЕ оплаченного конца (today < endDate) —
-        // пересчитываем по факту, излишек возвращаем на депозит клиента (как
-        // при замене скутера; «выдать» — потом через deposit/payout). Возврат
-        // аренды откатывается на неиспользованные дни (end_planned −= N−M).
-        if (todayP < existing.endDate) {
-          const rawDays = inclusiveDays(existing.startDate, todayP);
-          const newDays = Math.max(0, Math.min(existing.days, rawDays));
-          const newAmount = parkingAmount(newDays, existing.freeFirstDay);
-          const deltaDays = newDays - existing.days; // ≤ 0
-          const refund = Math.max(0, existing.paidAmount - newAmount);
-          const newPaid = Math.min(existing.paidAmount, newAmount);
-          const newEnd =
-            newDays > 0
-              ? addDaysYmd(existing.startDate, newDays - 1)
-              : existing.startDate;
-          const [rr] = await db
-            .select({ clientId: rentals.clientId })
-            .from(rentals)
-            .where(eq(rentals.id, rentalId));
-          const clientId = rr?.clientId ?? null;
-          const updated = await db.transaction(async (tx) => {
-            const [s] = await tx
-              .update(parkingSessions)
-              .set({
-                endDate: newEnd,
-                days: newDays,
-                amount: newAmount,
-                paidAmount: newPaid,
-                status: "ended",
-                endedAt: new Date(),
-              })
-              .where(eq(parkingSessions.id, sid))
-              .returning();
-            await shiftEndPlanned(tx, rentalId, deltaDays);
-            if (refund > 0 && clientId) {
-              await tx
-                .update(clients)
-                .set({
-                  depositBalance: sql`${clients.depositBalance} + ${refund}`,
-                })
-                .where(eq(clients.id, clientId));
-            }
-            return s;
-          });
-          await logActivity(req, {
-            entity: "rental",
-            entityId: rentalId,
-            action: "parking_ended",
-            summary: `Паркинг (предоплата) снят досрочно: ${existing.startDate}–${newEnd} · ${newDays} дн · ${newAmount} ₽${refund > 0 ? `; излишек ${refund} ₽ → депозит клиента` : ""}`,
-            meta: {
-              sessionId: sid,
-              prepaid: true,
-              earlyReturn: true,
-              before: {
-                endDate: existing.endDate,
-                days: existing.days,
-                amount: existing.amount,
-                paidAmount: existing.paidAmount,
-              },
-              delta: deltaDays,
-              refund,
-              clientId,
-              parking: {
-                startDate: existing.startDate,
-                endDate: newEnd,
-                days: newDays,
-                amount: newAmount,
-              },
-            },
-          });
-          return { session: updated, refund };
-        }
-        // Период отработан (today ≥ endDate) — просто закрываем.
-        const [s] = await db
-          .update(parkingSessions)
-          .set({ status: "ended", endedAt: new Date() })
-          .where(eq(parkingSessions.id, sid))
-          .returning();
-        await logActivity(req, {
-          entity: "rental",
-          entityId: rentalId,
-          action: "parking_ended",
-          summary: `Паркинг (предоплата) снят: ${existing.startDate}–${existing.endDate} · ${existing.days} дн · ${existing.amount} ₽`,
-          meta: {
-            sessionId: sid,
-            prepaid: true,
-            before: {
-              endDate: existing.endDate,
-              days: existing.days,
-              amount: existing.amount,
-              paidAmount: existing.paidAmount,
-            },
-            delta: 0,
-            parking: {
-              startDate: existing.startDate,
-              endDate: existing.endDate,
-              days: existing.days,
-              amount: existing.amount,
-            },
-          },
-        });
-        return { session: s };
+  app.post<{ Params: Params }>("/:id/parking", async (req, reply) =>
+    change(req, reply, async (tx, r, sessions, today) => {
+      currentOnly(r);
+      const d = requireInput(start, req.body);
+      const { startDate, endDate } = d;
+      if (startDate < day(r.startAt)) throw new ParkingError("before_issue", "Паркинг не может начаться до выдачи.", 400);
+      const last = plus(startDate, MAX_DAYS - 1);
+      if (endDate && (endDate < startDate || endDate > last))
+        throw new ParkingError("bad_range", "Укажите от 1 до 7 дней.", 400);
+      if (sessions.some(s => (s.days > 0 || s.status === "active") && s.startDate <= (endDate ?? last) &&
+        startDate <= (!s.prepaid && s.status === "active" ? plus(s.startDate, MAX_DAYS - 1) : s.endDate)))
+        throw new ParkingError("parking_overlap", "Период пересекается с другим паркингом.", 400);
+      const period = endDate ? { days: distance(startDate, endDate) + 1, endDate, ended: today > endDate } :
+        running(startDate, today);
+      const tariff = { startDate, freeFirstDay: !d.free && d.freeFirstDay, ratePerDay: d.free ? 0 : RATE,
+        paidAmount: 0, waiver: null };
+      const amount = price(tariff, period.days).amount;
+      if (d.payment && (d.payment.amount !== amount || !endDate)) throw changed();
+      const session = {
+        ...tariff, rentalId: r.id, days: period.days, endDate: period.endDate, amount,
+        prepaid: !!endDate, status: period.ended ? "ended" : "active", endedAt: period.ended ? new Date() : null,
+        createdByUserId: req.user.userId, createdByName: req.user.login,
+      };
+      const title = d.free ? "Бесплатный паркинг" : endDate ? "Паркинг на период" : "Паркинг до снятия";
+      const extra = [
+        ...(!endDate ? [{ label: "Лимит", value: `до ${ru(last)} включительно (7 дней)` }] : []),
+        ...(d.payment ? [{ label: "Принять сразу", value: rub(amount) + " " + splitMethodText(amount, d.payment.method, d.payment.cashAmount) }] : []),
+      ];
+      if (!await requireDirectorApproval(app, req, reply, "parking_set", () => ({
+        summary: `${title} · аренда #${r.id}`,
+        facts: [...breakdown(r, { ...session, paidAmount: d.payment ? amount : 0 }, period.days), ...extra],
+      }))) return;
+      const [created] = await tx.insert(parkingSessions).values(session).returning();
+      if (!created) throw changed();
+      await shift(tx, r, created.days);
+      if (!period.ended) {
+        const [note] = await tx.insert(noteStickers).values({
+          entity: "rental", entityId: r.id, kind: "parking", color: "blue", text: stickerText(created),
+          createdByUserId: req.user.userId, createdByName: req.user.login,
+        }).returning({ id: noteStickers.id });
+        created.stickerId = note!.id;
+        await tx.update(parkingSessions).set({ stickerId: note!.id }).where(eq(parkingSessions.id, created.id));
       }
-
-      const today = todayMskYmd();
-      // v0.8.27: ручное снятие — сегодня ещё считается паркингом; ограничиваем
-      // диапазоном [старт, старт+MAX-1].
-      const maxEnd = addDaysYmd(existing.startDate, MAX_DAYS - 1);
-      const newEnd =
-        today < existing.startDate
-          ? existing.startDate
-          : today > maxEnd
-            ? maxEnd
-            : today;
-      const newDays = inclusiveDays(existing.startDate, newEnd);
-      const newAmount = parkingAmount(newDays, existing.freeFirstDay);
-      const delta = newDays - existing.days;
-
-      const updated = await db.transaction(async (tx) => {
-        const [s] = await tx
-          .update(parkingSessions)
-          .set({
-            endDate: newEnd,
-            days: newDays,
-            amount: newAmount,
-            status: "ended",
-            endedAt: new Date(),
-          })
-          .where(eq(parkingSessions.id, sid))
-          .returning();
-        await shiftEndPlanned(tx, rentalId, delta);
-        return s;
-      });
-
-      await logActivity(req, {
-        entity: "rental",
-        entityId: rentalId,
-        action: "parking_ended",
-        summary: `Паркинг снят вручную: ${existing.startDate}–${newEnd} · ${newDays} дн · ${newAmount} ₽`,
-        // before/delta — для отката снятия «в день совершения» (rollback-action
-        // возвращает сессию в active с прежними датами и откатывает сдвиг).
-        meta: {
-          sessionId: sid,
-          before: {
-            endDate: existing.endDate,
-            days: existing.days,
-            amount: existing.amount,
-          },
-          delta,
-          parking: {
-            startDate: existing.startDate,
-            endDate: newEnd,
-            days: newDays,
-            amount: newAmount,
-          },
-        },
-      });
-
-      return { session: updated };
-    },
-  );
-
-  // Удалить сессию паркинга.
-  app.delete<{ Params: { id: string; sid: string } }>(
-    "/:id/parking/:sid",
-    async (req, reply) => {
-      if (!blockMechanic(req, reply)) return;
-      const rentalId = Number(req.params.id);
-      const sid = Number(req.params.sid);
-      if (!Number.isFinite(rentalId) || !Number.isFinite(sid))
-        return reply.code(400).send({ error: "bad id" });
-      const [existing] = await db
-        .select()
-        .from(parkingSessions)
-        .where(
-          and(
-            eq(parkingSessions.id, sid),
-            eq(parkingSessions.rentalId, rentalId),
-          ),
-        );
-      if (!existing) return reply.code(404).send({ error: "not found" });
-
-      await db.transaction(async (tx) => {
-        await tx.delete(parkingSessions).where(eq(parkingSessions.id, sid));
-        // Удаление сессии убирает её сдвиг возврата назад.
-        await shiftEndPlanned(tx, rentalId, -existing.days);
-      });
-
-      await logActivity(req, {
-        entity: "rental",
-        entityId: rentalId,
-        action: "parking_deleted",
-        summary: `Паркинг удалён: ${existing.startDate}–${existing.endDate} · ${existing.days} дн`,
-        meta: {
-          parking: {
-            startDate: existing.startDate,
-            endDate: existing.endDate,
-            days: existing.days,
-            amount: existing.amount,
-          },
-        },
-      });
-
-      return { ok: true };
-    },
-  );
-
-  // Принять оплату паркинга. amount распределяется FIFO по сессиям с
-  // непогашенным остатком (paid_amount растёт), создаётся payment-строка
-  // type='parking' (попадает в выручку и в «За всё время» клиента).
-  app.post<{ Params: { id: string } }>(
-    "/:id/parking/pay",
-    async (req, reply) => {
-      if (!blockMechanic(req, reply)) return;
-      const rentalId = Number(req.params.id);
-      if (!Number.isFinite(rentalId))
-        return reply.code(400).send({ error: "bad id" });
-      const Body = z
-        .object({
-          amount: z.number().int().positive(),
-          method: z.enum(["cash", "card", "transfer", "deposit", "mixed"]).optional(),
-          /** 2.1: при «смешанно» — сколько наличными (остальное переводом). */
-          cashAmount: z.number().int().min(0).optional(),
-        })
-        .strict();
-      const parsed = Body.safeParse(req.body);
-      if (!parsed.success)
-        return reply
-          .code(400)
-          .send({ error: "validation", issues: parsed.error.issues });
-      let remaining = parsed.data.amount;
-      const method = parsed.data.method ?? "cash";
-
-      // Для оплаты С ДЕПОЗИТА нужен клиент — списываем его кошелёк.
-      const [rentalRow] = await db
-        .select({ clientId: rentals.clientId })
-        .from(rentals)
-        .where(eq(rentals.id, rentalId));
-      const clientId = rentalRow?.clientId ?? null;
-
-      const sessions = await db
-        .select()
-        .from(parkingSessions)
-        .where(eq(parkingSessions.rentalId, rentalId))
-        .orderBy(parkingSessions.startDate);
-
-      let applied = 0;
-      try {
-        applied = await db.transaction(async (tx) => {
-          let used = 0;
-          // Раскладка оплаты по сессиям — кладём в снимок отката, чтобы un-pay
-          // вернул paidAmount каждой сессии ровно на принятое.
-          const allocations: Array<{ sessionId: number; amount: number }> = [];
-          for (const s of sessions) {
-            if (remaining <= 0) break;
-            const due = Math.max(0, s.amount - s.paidAmount);
-            if (due <= 0) continue;
-            const take = Math.min(due, remaining);
-            await tx
-              .update(parkingSessions)
-              .set({ paidAmount: s.paidAmount + take })
-              .where(eq(parkingSessions.id, s.id));
-            remaining -= take;
-            used += take;
-            allocations.push({ sessionId: s.id, amount: take });
-          }
-          // Оплата с депозита клиента: списываем кошелёк (revenue исключает
-          // method='deposit'). Не хватает баланса → откатываем транзакцию.
-          let depositSpent = 0;
-          if (method === "deposit" && used > 0) {
-            if (!clientId) throw new Error("no_client");
-            const [c] = await tx
-              .select({ balance: clients.depositBalance })
-              .from(clients)
-              .where(eq(clients.id, clientId));
-            if (!c || c.balance < used) throw new Error("insufficient_deposit");
-            await tx
-              .update(clients)
-              .set({
-                depositBalance: sql`${clients.depositBalance} - ${used}`,
-              })
-              .where(eq(clients.id, clientId));
-            depositSpent = used;
-          }
-          if (used > 0) {
-            const snapshot = {
-              kind: "parking",
-              allocations,
-              // Для отката оплаты с депозита — вернуть кошелёк клиента.
-              depositSpent,
-              clientId,
-            };
-            const base = {
-              rentalId,
-              type: "parking" as const,
-              paid: true,
-              paidAt: new Date(),
-              receivedByUserId: req.user?.userId ?? null,
-              note: "Оплата паркинга",
-            };
-            if (method === "mixed" || method === "cash" || method === "transfer")
-              await insertSplitPayment(tx, base, used, method, parsed.data.cashAmount, snapshot);
-            else
-              await tx.insert(payments).values({
-                ...base,
-                amount: used,
-                method,
-                rollbackSnapshot: snapshot as unknown as object,
-              });
-          }
-          return used;
-        });
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : "";
-        if (msg === "insufficient_deposit")
-          return reply.code(400).send({
-            error: "insufficient_deposit",
-            message: "Недостаточно средств на депозите клиента",
-          });
-        if (msg === "no_client")
-          return reply
-            .code(400)
-            .send({ error: "no_client", message: "У аренды нет клиента" });
-        throw e;
+      await record(tx, req, r, created, "parking_set", title, created.days, undefined, 0, extra);
+      if (d.payment) {
+        await collect(tx, req, r, [created], d.payment);
+        created.paidAmount = amount;
       }
+      return { session: created };
+    }));
 
-      if (applied > 0) {
-        await logActivity(req, {
-          entity: "rental",
-          entityId: rentalId,
-          action: "parking_paid",
-          summary: `Оплата паркинга: ${applied.toLocaleString("ru-RU")} ₽ (${splitMethodText(applied, method, parsed.data.cashAmount)})`,
-          meta: { parking: { amount: applied }, method, cashAmount: parsed.data.cashAmount },
-        });
-      }
+  app.post<{ Params: Params }>("/:id/parking/:sid/end", async (req, reply) =>
+    change(req, reply, async (tx, r, sessions, today) => {
+      currentOnly(r);
+      const s = sessions.find(x => x.id === Number(req.params.sid));
+      if (!s || s.status !== "active") throw changed();
+      const d = requireInput(stop, req.body ?? {});
+      // Старый клиент снимает в конце текущего дня. Новый явно выбирает
+      // первый день проката, включая вариант «с завтрашнего дня».
+      const last = s.prepaid ? s.endDate : plus(s.startDate, MAX_DAYS - 1);
+      const resumeDate = d.resumeDate ?? plus(today < last ? today : last, 1);
+      const result = finish(s, resumeDate);
+      if (s.startDate > today || !result || resumeDate > plus(today, 1))
+        throw new ParkingError("bad_resume", "Проверьте первый день возобновления аренды.", 400);
+      const { days, delta, endDate, amount, paidAmount, refund } = result;
+      const patch = { days, endDate, amount, paidAmount, status: "ended", endedAt: new Date() };
+      const title = "Аренда возобновлена с " + ru(resumeDate);
+      if (!await requireDirectorApproval(app, req, reply, "parking_ended", () => ({
+        summary: "Возобновить аренду с " + ru(resumeDate), facts: breakdown(r, { ...s, ...patch }, delta, s, refund),
+      }))) return;
+      const [updated] = await tx.update(parkingSessions).set(patch).where(eq(parkingSessions.id, s.id)).returning();
+      await shift(tx, r, delta);
+      await credit(tx, r, refund);
+      await syncSticker(tx, updated!);
+      await record(tx, req, r, updated!, "parking_ended", title, delta, s, refund, [], { resumeDate });
+      return { session: updated, refund, endPlannedAt: plan(r, delta) };
+    }));
 
-      return { applied };
-    },
-  );
+  app.post<{ Params: Params }>("/:id/parking/:sid/forgive", async (req, reply) =>
+    change(req, reply, async (tx, r, sessions) => {
+      const d = requireInput(forgive, req.body);
+      const s = sessions.find(x => x.id === Number(req.params.sid));
+      if (!s || !s.ratePerDay || s.waiver || !s.amount || s.amount !== d.expectedAmount ||
+          s.paidAmount !== d.expectedPaid || (d.mode === "balance" && !due(s))) throw changed();
+      const refund = d.mode === "full" ? s.paidAmount : 0;
+      const paidAmount = s.paidAmount - refund;
+      const patch = { waiver: d.mode, amount: paidAmount, paidAmount };
+      const title = d.mode === "balance" ? "Прощён остаток за паркинг" : "Паркинг прощён полностью";
+      const extra = [
+        { label: "Списать долг", value: rub(due(s)) },
+        ...(s.status === "active" && !s.prepaid ? [{ label: "До снятия", value: "Без новых начислений" }] : []),
+        ...(d.reason ? [{ label: "Причина", value: d.reason }] : []),
+      ];
+      if (!await requireDirectorApproval(app, req, reply, "parking_forgiven", () => ({
+        summary: d.mode === "balance" ? "Простить остаток за паркинг" : "Простить весь паркинг",
+        facts: [...breakdown(r, { ...s, ...patch }, 0, s, refund), ...extra],
+      }))) return;
+      const [updated] = await tx.update(parkingSessions).set(patch).where(eq(parkingSessions.id, s.id)).returning();
+      await credit(tx, r, refund);
+      await syncSticker(tx, updated!);
+      await record(tx, req, r, updated!, "parking_forgiven", title, 0, s, refund, extra, { reason: d.reason, forgiven: due(s) });
+      return { session: updated, refund };
+    }));
+
+  app.delete<{ Params: Params }>("/:id/parking/:sid", async (req, reply) =>
+    change(req, reply, async (tx, r, sessions) => {
+      currentOnly(r);
+      const s = sessions.find(x => x.id === Number(req.params.sid));
+      if (!s || s.status !== "active") throw changed();
+      const cleared = { ...s, days: 0, amount: 0, paidAmount: 0, status: "ended" };
+      if (!await requireDirectorApproval(app, req, reply, "parking_deleted", () => ({
+        summary: "Отменить паркинг", facts: breakdown(r, cleared, -s.days, s, s.paidAmount),
+      }))) return;
+      await tx.delete(parkingSessions).where(eq(parkingSessions.id, s.id));
+      await shift(tx, r, -s.days);
+      await credit(tx, r, s.paidAmount);
+      await syncSticker(tx, s, true);
+      await record(tx, req, r, cleared, "parking_deleted", "Паркинг отменён", -s.days, s, s.paidAmount);
+      return { ok: true, refund: s.paidAmount };
+    }));
+
+  app.post<{ Params: Params }>("/:id/parking/pay", async (req, reply) =>
+    change(req, reply, async (tx, r, sessions) => {
+      const d = requireInput(pay, req.body);
+      const list = sessions.filter(s => due(s) && (!d.sessionId || s.id === d.sessionId));
+      if (d.amount > list.reduce((sum, s) => sum + due(s), 0)) throw changed();
+      if (!await requireDirectorApproval(app, req, reply, "parking_paid", () => ({
+        summary: `Аренда #${r.id} · принять за паркинг ${rub(d.amount)}`,
+        facts: [{ label: "Оплата", value: splitMethodText(d.amount, d.method, d.cashAmount) },
+          ...list.map(s => ({ label: range(s), value: "долг " + rub(due(s)) }))],
+      }))) return;
+      await collect(tx, req, r, list, d);
+      return { applied: d.amount };
+    }));
 }

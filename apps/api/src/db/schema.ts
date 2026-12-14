@@ -1947,6 +1947,9 @@ export const parkingSessions = pgTable(
      * — совместимо с существующими открытыми сессиями.
      */
     prepaid: boolean("prepaid").notNull().default(false),
+    /** balance — прощён остаток, full — весь период с возвратом внесённого. */
+    waiver: text("waiver").$type<"balance" | "full">(),
+    stickerId: bigint("sticker_id", { mode: "number" }),
     /** Стоимость = ratePerDay × (days − 1) при freeFirstDay. */
     amount: integer("amount").notNull(),
     /** Сколько уже оплачено по этой сессии. */

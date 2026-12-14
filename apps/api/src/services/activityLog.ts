@@ -81,6 +81,7 @@ export type ActivityInput = {
 export async function logActivity(
   req: FastifyRequest | null,
   input: ActivityInput,
+  tx?: Parameters<Parameters<typeof db.transaction>[0]>[0],
 ): Promise<void> {
   try {
     let userId: number | null = null;
@@ -90,7 +91,7 @@ export async function logActivity(
       userId = req.user.userId;
       userRole = req.user.role;
       // Берём актуальное имя из БД (юзер мог поменять name в профиле)
-      const [u] = await db
+      const [u] = await (tx ?? db)
         .select({ name: users.name })
         .from(users)
         .where(eq(users.id, userId));
@@ -108,7 +109,7 @@ export async function logActivity(
       }
     }
 
-    await db.insert(activityLog).values({
+    await (tx ?? db).insert(activityLog).values({
       userId,
       userName,
       userRole,
@@ -119,6 +120,7 @@ export async function logActivity(
       meta: (metaToStore ?? null) as unknown as object,
     });
   } catch (e) {
+    if (tx) throw e; // В транзакции запись и операция должны сохраниться вместе.
     req?.log?.warn({ err: e, input }, "activity log write failed");
   }
 }

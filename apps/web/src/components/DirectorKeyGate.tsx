@@ -128,11 +128,12 @@ function DirectorKeyDialog({
     setBusy(true);
     setError(null);
     try {
-      const r = await api.post<{ ok: boolean; pass: string }>(
+      const r = await api.post<{ ok: boolean; pass: string; requestId?: number }>(
         "/api/approvals/verify",
-        codeMode ? { code: value.trim(), action } : { key: value.trim(), action },
+        { ...(codeMode ? { code: value.trim() } : { key: value.trim() }), action,
+          ...(action.startsWith("parking_") && ticket ? { ticket } : {}) },
       );
-      onDone(`pass:${r.pass}`);
+      onDone(r.requestId ? `req:${r.requestId}` : `pass:${r.pass}`);
     } catch (e) {
       setError(
         e instanceof ApiError && (e.status === 403 || e.status === 429)
