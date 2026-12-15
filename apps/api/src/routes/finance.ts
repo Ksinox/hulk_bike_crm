@@ -5,7 +5,7 @@ import { z } from "zod";
 import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
 import {
-  debtorPayments, debtors,
+  debtorPayments, debtors, payments,
   billingPeriodAnchors,
   financeCategories,
   financeEntries,
@@ -214,7 +214,30 @@ async function entriesBetween(from: string, to: string, a: BillingAnchorRow[]) {
     sql`${debtorPayments.paidAt} >= (${from}::date::timestamp at time zone 'Europe/Moscow')`,
     sql`${debtorPayments.paidAt} < ((${to}::date + 1)::timestamp at time zone 'Europe/Moscow')`,
   )).groupBy(debtorPayments.receiptId);
-  const income = receipts.map(r=>({
+  // Деньги по открытому делу могут принять и в карточке аренды. Учитываем их
+  // по id исходного платежа один раз. Обратные строки от /debtors/receipt
+  // уже вошли в receipts. Старые операции без распределения не переклассифицируем.
+  const rentalReceipts = await db.selectDistinctOn([payments.id], {
+    id: debtorPayments.id,
+    debtorId: debtors.id,
+    name: debtors.caseNumber,
+    at: sql<string>`to_char(${payments.paidAt} at time zone 'Europe/Moscow','YYYY-MM-DD')`,
+    createdAt: sql<string>`${payments.paidAt}::text`,
+    amount: payments.amount,
+    cash: sql<number>`case when ${payments.method}='cash' then ${payments.amount} else 0 end`.mapWith(Number),
+  }).from(debtorPayments)
+    .innerJoin(debtors, eq(debtors.id, debtorPayments.debtorId))
+    .innerJoin(payments, eq(payments.id, debtorPayments.sourcePaymentId))
+    .where(and(
+      isNull(debtorPayments.receiptId), isNull(payments.debtorReceiptId),
+      sql`${debtorPayments.scheduleAllocations} is not null`,
+      eq(payments.paid,true), eq(payments.excludedFromRevenue,false),
+      sql`${payments.amount} > 0 and ${payments.method} <> 'deposit'`,
+      sql`${payments.paidAt} >= ${debtors.createdAt}`,
+      sql`${payments.paidAt} >= (${from}::date::timestamp at time zone 'Europe/Moscow')`,
+      sql`${payments.paidAt} < ((${to}::date + 1)::timestamp at time zone 'Europe/Moscow')`,
+    )).orderBy(payments.id,desc(debtors.createdAt),desc(debtorPayments.id));
+  const income = [...receipts,...rentalReceipts].map(r=>({
     ...r, id: -10_000_000_000-r.id, kind:"income" as const, categoryId:debtCategory.id,source:"debtor" as const,
     name:"Погашение долга · "+r.name, periodKey:toISODate(periodFor(new Date(r.at+"T12:00:00"),a).start),
     recurringId:null,note:null,transfer:r.amount-r.cash,
