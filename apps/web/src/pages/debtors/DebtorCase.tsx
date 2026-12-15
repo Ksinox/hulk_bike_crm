@@ -624,9 +624,9 @@ export function DebtorCase({
         <div className="flex items-center gap-2 text-[14px] font-semibold text-ink">
           <Wallet size={16} className="text-muted-2" />
           Платежи
-          {d.payments.length > 0 && (
+          {d.payments.some(p=>p.paidAt) && (
             <span className="text-[12.5px] font-normal text-muted">
-              · {d.payments.filter((p) => p.paidAt).length} из {d.payments.length}
+              · поступлений {d.payments.filter((p) => p.paidAt).length}
             </span>
           )}
         </div>

@@ -44,7 +44,7 @@ import {
   debtorStageEvents,
   debtors,
 } from "../db/schema.js";
-import { allocateReceipt, paymentBalances, scheduleKey } from "../services/debtorAllocations.js";
+import { allocateReceipt, paymentBalances, paymentsForTotals, scheduleKey } from "../services/debtorAllocations.js";
 import { logActivity } from "../services/activityLog.js";
 import {
   buildSchedule,
@@ -964,12 +964,7 @@ export async function debtorsRoutes(app: FastifyInstance) {
         psyRating: r.psyRating,
         clientStatus: r.clientStatus as "active" | "closed",
         clientName: cd.name,
-        payments: paymentBalances(paymentsByDebtor.get(r.id) ?? []).map((p) => ({
-          scheduledDate: p.scheduledDate,
-          scheduledAmount: p.scheduledAmount,
-          paidAt: p.paidAt,
-          paidAmount: p.paidAmount,
-        })),
+        payments: paymentsForTotals(paymentBalances(paymentsByDebtor.get(r.id) ?? []),fin.get(r.id)?.remaining ?? 0,r.paymentDueDate),
       };
     });
 
@@ -996,15 +991,8 @@ export async function debtorsRoutes(app: FastifyInstance) {
     const overdueCases: { id: number; type: string; sum: number; caseNumber: string }[] = [];
     let totalOverdue = 0;
     for (const r of activeRows) {
-      const ps = paymentBalances(paymentsByDebtor.get(r.id) ?? []).map((p) => ({
-        scheduledDate: p.scheduledDate,
-        scheduledAmount: p.scheduledAmount,
-        paidAt: p.paidAt,
-      }));
-      const remaining = balances.get(r.id)?.remaining ?? 0;
-      const scheduled = ps.reduce((s,p)=>s + (p.paidAt ? 0 : p.scheduledAmount),0);
-      const outside = r.paymentDueDate && r.paymentDueDate < mskTodayYmd() ? Math.max(0,remaining-scheduled) : 0;
-      const sum = Math.min(remaining, overdueAmount(ps) + outside);
+      const ps = paymentsForTotals(paymentBalances(paymentsByDebtor.get(r.id) ?? []),balances.get(r.id)?.remaining ?? 0,r.paymentDueDate);
+      const sum = overdueAmount(ps,new Date(mskTodayYmd()));
       if (sum > 0) {
         overdueCases.push({
           id: r.id,
@@ -1128,12 +1116,7 @@ export async function debtorsRoutes(app: FastifyInstance) {
       }
     }
 
-    const psForCalc = payments.map((p) => ({
-      scheduledDate: p.scheduledDate,
-      scheduledAmount: p.scheduledAmount,
-      paidAt: p.paidAt,
-      paidAmount: p.paidAmount,
-    }));
+    const psForCalc = paymentsForTotals(payments,isClosed(d.stage as Stage)?0:fin.remaining,d.paymentDueDate);
     const paid = fin.paid;
     const recommendation = recommendNextAction({
       stage: d.stage as Stage,
@@ -1165,8 +1148,8 @@ export async function debtorsRoutes(app: FastifyInstance) {
       damageReport,
       buyoutDeal,
       progressPercent: progressPercent(fin.total, paid),
-      overdueDays: overdueDays(psForCalc),
-      overdueAmount: overdueAmount(psForCalc),
+      overdueDays: overdueDays(psForCalc,new Date(mskTodayYmd())),
+      overdueAmount: overdueAmount(psForCalc,new Date(mskTodayYmd())),
       payments,
       stageEvents,
       calls,

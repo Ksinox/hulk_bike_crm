@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { paymentBalances, allocateReceipt, scheduleKey } from "./debtorAllocations.js";
+import { paymentsForTotals, paymentBalances, allocateReceipt, scheduleKey } from "./debtorAllocations.js";
 const row = (id: number, scheduledDate: string, scheduledAmount = 4000) => ({
   id,
   n: id,
@@ -15,6 +15,16 @@ const receipt = (id: number, amount: number, rows: Parameters<typeof allocateRec
   scheduleAllocations: allocateReceipt(rows, amount, null),
 });
 describe("Распределение фактических платежей", () => {
+  it("добавляет только часть долга вне рассрочки и ограничивает просрочку остатком", () => {
+    const due = "2026-12-11";
+    const p = { ...plan[0]!, paidAmount: null };
+    expect(paymentsForTotals([], 2500, due)).toEqual([
+      { scheduledDate: due, scheduledAmount: 2500, paidAt: null, paidAmount: null },
+    ]);
+    expect(paymentsForTotals([p], 6500, due).map((v) => v.scheduledAmount)).toEqual([4000, 2500]);
+    expect(paymentsForTotals([p], 1500, due).map((v) => v.scheduledAmount)).toEqual([1500]);
+    expect(paymentsForTotals([], 2500, null)).toEqual([]);
+  });
   it("доплата закрывает первый срок и частично гасит второй без второй квитанции", () => {
     const first = receipt(4, 1500, plan);
     const after = paymentBalances([...plan, first]);

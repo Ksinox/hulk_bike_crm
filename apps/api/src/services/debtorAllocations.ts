@@ -62,3 +62,25 @@ export function scheduleKey(rows: Row[], dueDate: string | null) {
       .map((p) => [p.id, p.scheduledDate, p.scheduledAmount].join(":")),
   ].join("|");
 }
+
+// Для просрочки дата дела относится только к части долга вне графика.
+// Виртуальный остаток не попадает в историю операций и не получает номер взноса.
+export function paymentsForTotals(
+  rows: Pick<Payment, "scheduledDate" | "scheduledAmount" | "paidAt" | "paidAmount">[],
+  remaining: number,
+  dueDate: string | null,
+) {
+  let left = remaining;
+  const totals = rows
+    .slice()
+    .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate))
+    .flatMap((p) => {
+      if (p.paidAt) return [p];
+      const scheduledAmount = Math.min(left, p.scheduledAmount);
+      left -= scheduledAmount;
+      return scheduledAmount > 0 ? [{ ...p, scheduledAmount }] : [];
+    });
+  if (left > 0 && dueDate)
+    totals.push({ scheduledDate: dueDate, scheduledAmount: left, paidAt: null, paidAmount: null });
+  return totals;
+}
