@@ -24,7 +24,10 @@ function task(a: Account, today: string, now: number) {
   const amount = a.plan.filter((p) => p.date === today).reduce((s, p) => s + p.amount, 0);
   const closed = !a.total;
   const done = a.handled || (closed && a.all.some((d) => d.closedAt && day(d.closedAt) === today));
-  const pastPromise = promise && promise.date < today;
+  const progress =
+    promise && (promise.missed || promise.paid)
+      ? (promise.paid ? "Внёс " + money(promise.paid) : "Оплаты нет") + " · осталось " + money(promise.amount)
+      : "";
   const pastDue = late && term ? "Просрочка с " + pretty(term) : "";
   const callWhen = callback ? (day(callback) === today ? "" : pretty(callback) + " · ") + time(callback) : "";
   const callable = !!phone?.replace(/\D/g, "");
@@ -45,7 +48,12 @@ function task(a: Account, today: string, now: number) {
   if (closed) return done ? row("done", "Долг закрыт", 0, "Закрыто") : null;
   if (a.due > today && !late && !done) return null;
   if (promise && promise.date === today)
-    return row("promised", "Обещал сегодня " + money(promise.amount), promise.amount, "Обещал");
+    return row(
+      "promised",
+      progress || "Обещал сегодня " + money(promise.amount),
+      promise.amount,
+      promise.paid ? "Осталось" : "Обещал",
+    );
   if (a.due > today)
     return row(
       done ? "done" : "waiting",
@@ -66,12 +74,12 @@ function task(a: Account, today: string, now: number) {
       late ? "Просрочено" : "Долг",
     );
   }
-  if (pastPromise)
+  if (promise?.missed)
     return row(
       callable ? "call" : "missing",
-      "Не внёс к " + pretty(promise.date),
-      overdue || promise.amount,
-      late ? "Просрочено" : "Обещал",
+      progress,
+      promise.amount,
+      overdue === promise.amount ? "Просрочено" : "Осталось",
       1,
     );
   if (a.action === "Обсудить с юристом")

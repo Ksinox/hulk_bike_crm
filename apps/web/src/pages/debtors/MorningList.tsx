@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { day, money, type Account } from "./account";
 import { sections, type Task, type View, type morning } from "./morning";
+import { PromiseStatus } from "./PromiseStatus";
 import "./morning.css";
 
 const filters = [
@@ -31,17 +32,10 @@ const names = {
 function TaskRow({ row, view, select, log }: { row: Task; view: View; select: () => void; log: () => void }) {
   const { a, caption, sum, late, calls, section, callable } = row;
   const showPhone = calls && view !== "done" && section !== "later";
-  const amountDue = a.promise?.amount;
+  const progress =
+    a.promise && (a.promise.missed || (section === "promised" && a.promise.paid > 0)) ? a.promise : null;
   const agreement =
-    section === "promised" && amountDue
-      ? "Обещал " + money(amountDue)
-      : section === "due"
-        ? "Взнос " + money(sum)
-        : row.priority === 1 && amountDue
-          ? row.detail + " · " + money(amountDue)
-          : section === "agree"
-            ? "Уточнить срок"
-            : row.detail;
+    section === "due" ? "Взнос " + money(sum) : section === "agree" ? "Уточнить срок" : row.detail;
   const amountLate = caption === "Просрочено";
   let detail = row.detail;
   if (section === "promised") {
@@ -51,8 +45,6 @@ function TaskRow({ row, view, select, log }: { row: Task; view: View; select: ()
         : late
           ? "Просрочено " + money(a.overdue)
           : "Без просрочки";
-  } else if (section === "call" && row.priority === 1 && view === "overdue") {
-    detail += " · " + money(a.promise!.amount);
   } else if (section === "missing") detail = "Нет телефона · " + detail;
   else if (section === "review" && view !== "plan") detail = "К юристу · " + detail;
   return (
@@ -79,13 +71,21 @@ function TaskRow({ row, view, select, log }: { row: Task; view: View; select: ()
           </span>
         </span>
         <span className="mq-action">
-          {row.at > 0 && <Clock3 size={15} />}
-          <span className="mq-full">{agreement}</span>
-          <span
-            className={"mq-mini" + (late && section === "promised" && view !== "overdue" ? " mq-red" : "")}
-          >
-            {detail}
-          </span>
+          {progress ? (
+            <PromiseStatus promise={progress} amountShown={sum === progress.amount} />
+          ) : (
+            <>
+              {row.at > 0 && <Clock3 size={15} />}
+              <span className="mq-full">{agreement}</span>
+              <span
+                className={
+                  "mq-mini" + (late && section === "promised" && view !== "overdue" ? " mq-red" : "")
+                }
+              >
+                {detail}
+              </span>
+            </>
+          )}
         </span>
         <span className={"mq-age mq-full" + (late ? " mq-red" : "")}>
           {late ? (
@@ -99,7 +99,7 @@ function TaskRow({ row, view, select, log }: { row: Task; view: View; select: ()
         </span>
         <span className={"mq-value mq-mini" + (amountLate ? " mq-red" : "")}>
           <b>{money(sum)}</b>
-          <small>{caption}</small>
+          <small>{progress && !amountLate ? "Осталось" : caption}</small>
         </span>
         <span className="mq-total">{money(a.total)}</span>
         <ChevronRight className="mq-arrow" size={17} />

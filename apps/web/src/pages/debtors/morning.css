@@ -539,3 +539,40 @@
     transition: none;
   }
 }
+.db-ui {
+  & .db-promise {
+    display: grid;
+    gap: 3px;
+    color: hsl(var(--ink-2));
+    line-height: 1.4;
+    font-weight: 550;
+    overflow-wrap: anywhere;
+  }
+  & .db-promise-result {
+    color: var(--sub);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  & .db-promise-result b {
+    font-weight: 600;
+    color: var(--wine);
+  }
+  & .db-promise-result b[data-paid="true"] {
+    color: hsl(var(--green-ink));
+  }
+  & .db-follow:has(.db-promise) {
+    padding-block: 14px 0;
+  }
+  & .db-follow:has(.db-promise) + .db-ledger {
+    margin-top: 14px;
+  }
+  @media (max-width: 600px) {
+    & .db-promise {
+      font-size: 13px;
+    }
+    & .mq .db-promise,
+    & .mq .db-promise-result {
+      font-size: 12px;
+    }
+  }
+}

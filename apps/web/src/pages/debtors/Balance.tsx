@@ -1,6 +1,7 @@
 import { ChevronRight, Clock3, CircleCheck, CalendarDays, PhoneCall, Wallet } from "lucide-react";
 import { day, money, pretty, type Account } from "./account";
 import type { Panel } from "./AccountDialog";
+import { PromiseStatus } from "./PromiseStatus";
 import { paymentFocus } from "./paymentTimeline";
 
 function Lines() {
@@ -93,7 +94,13 @@ export function Balance({
           onClick={() => dialog(follow || a.action === "Согласовать срок" ? "call" : "details")}
         >
           <Clock3 size={16} />
-          {follow ? a.hint : a.action}
+          {a.promise && (a.promise.missed || a.promise.paid > 0) ? (
+            <PromiseStatus promise={a.promise} />
+          ) : follow ? (
+            a.hint
+          ) : (
+            a.action
+          )}
           <ChevronRight size={16} />
         </button>
       )}

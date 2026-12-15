@@ -182,7 +182,15 @@ export function accounts(items: RecordCase[], today = day()) {
         paid,
         receipts,
         due,
-        promise: promise ? { date: promise, amount: promiseLeft } : null,
+        promise: promise
+          ? {
+              date: promise,
+              amount: promiseLeft,
+              original: last?.promisedAmount ?? null,
+              paid: since,
+              missed: promise < today,
+            }
+          : null,
         callback: follow && when ? when : null,
         action,
         hint,

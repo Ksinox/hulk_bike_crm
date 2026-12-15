@@ -52,6 +52,68 @@ describe("Очередь на сегодня", () => {
     expect(full.promises).toHaveLength(0);
     expect(full.overdue[0]?.sum).toEqual(3200);
   });
+  it("утром различает невыполненное и частично выполненное обещание без повторного начисления", () => {
+    const entry = (
+      debtorId: number,
+      n: number,
+      scheduledDate: string,
+      scheduledAmount: number,
+      paidAt: string | null = null,
+    ): RecordCase["plan"][number] => ({
+      id: debtorId * 10 + n,
+      debtorId,
+      n,
+      scheduledDate,
+      scheduledAmount,
+      paidAt,
+      paidAmount: paidAt ? scheduledAmount : null,
+      paidMethod: paidAt ? "cash" : null,
+      note: null,
+      createdAt: yesterday + "T06:00:00Z",
+    });
+    const person = (id: number, paid: number) =>
+      make(id, {
+        contacts: promised(today, 3000, today + "T12:00:00Z"),
+        paid: 450 + paid,
+        remaining: 8000 - paid,
+        paymentDueDate: null,
+        plan: [
+          ...(paid < 3000 ? [entry(id, 1, today, 3000 - paid)] : []),
+          entry(id, 2, "2026-12-22", 5000),
+          entry(id, 3, today, 450, today + "T09:00:00Z"),
+          ...(paid ? [entry(id, 4, today, paid, today + "T17:00:00Z")] : []),
+        ],
+      });
+    const data = [person(1, 1000), person(2, 0), person(3, 3000)];
+    const queue = morning(accounts(data, tomorrow), Date.parse(tomorrow + "T06:00:00Z"));
+    expect(queue.promises).toHaveLength(0);
+    expect(queue.calls).toHaveLength(2);
+    expect(queue.overdue.map((r) => r.sum).sort()).toEqual([2000, 3000]);
+    const partial = queue.calls.find((r) => r.a.head.id === 1)!;
+    expect(partial.a).toMatchObject({
+      total: 7000,
+      overdue: 2000,
+      promise: { original: 3000, paid: 1000, amount: 2000, missed: true },
+    });
+    expect(partial.detail.replace(/\s/g, "")).toEqual("Внёс1000₽·осталось2000₽");
+    const unpaid = queue.calls.find((r) => r.a.head.id === 2)!;
+    expect(unpaid.a).toMatchObject({
+      total: 8000,
+      overdue: 3000,
+      promise: { original: 3000, paid: 0, amount: 3000, missed: true },
+    });
+    expect(unpaid.detail).toContain("Оплаты нет");
+    expect(
+      rows(...data)
+        .promises.map((r) => r.sum)
+        .sort(),
+    ).toEqual([2000, 3000]);
+  });
+  it("не подменяет остатком обещания другую просрочку", () => {
+    const q = rows(make(1, { contacts: promised(yesterday, 3000) }));
+    expect(q.calls[0]).toMatchObject({ sum: 3000, caption: "Осталось" });
+    expect(q.overdue[0]).toMatchObject({ sum: 4200, caption: "Просрочено" });
+  });
   it("соблюдает московское время, поднимает назначенные звонки, отделяет ещё не наступившие", () => {
     const q = rows(
       make(1),
