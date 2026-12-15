@@ -528,7 +528,7 @@ export async function publicApplicationsRoutes(app: FastifyInstance) {
         entity: "client",
         entityId: id,
         action: "application_submitted",
-        summary: `Новая заявка от «${application.name}» · ${application.phone}`,
+        summary: `Новая заявка от «${application.name}»${application.phone?" · "+application.phone:""}`,
       });
 
       return reply.code(200).send({ ok: true });

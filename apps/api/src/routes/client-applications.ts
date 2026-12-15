@@ -46,6 +46,7 @@ const FILE_KIND_MAP: Record<
 
 /** Body для convert — поля клиента + флаги «оставить файл этого вида». */
 const ConvertBody = CreateClientBody.extend({
+  phone:z.string().max(30),
   keepFiles: z
     .object({
       passport_main: z.boolean().optional(),
@@ -425,6 +426,8 @@ export async function clientApplicationsRoutes(app: FastifyInstance) {
         .from(clientApplications)
         .where(eq(clientApplications.id, id));
       if (!appRow) return reply.code(404).send({ error: "not_found" });
+      if (appRow.purpose !== "sale" && !clientFields.phone.trim())
+        return reply.code(400).send({error:"phone_required"});
       if (appRow.status !== "new" && appRow.status !== "viewed") {
         return reply.code(409).send({ error: "wrong_status", status: appRow.status });
       }
