@@ -9,6 +9,7 @@
  *    По умолчанию выключена: решает менеджер.
  */
 import { useState } from "react";
+import { parseRubles } from "./paymentTimeline";
 import { CalendarClock, Check, Clock, HelpCircle, Scale } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { usePatchDebtor, usePaymentCheck } from "@/lib/api/debtors";
@@ -40,6 +41,7 @@ export function DebtorPaymentCheck({
 }) {
   const check = usePaymentCheck();
   const patch = usePatchDebtor();
+  const [requestId, newId] = useState(()=>crypto.randomUUID());
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [method, setMethod] = useState<PaymentMethod>("cash");
   const [cashPart, setCashPart] = useState(0);
@@ -53,13 +55,17 @@ export function DebtorPaymentCheck({
     return d.type === "damage" && d.damageReport ? <PenaltyToggle d={d} /> : null;
   const awaiting = isAwaitingPayment(d);
   const due = needsPaymentCheck(d);
-  const amount = Math.max(0, parseInt(amountStr.replace(/\D/g, "") || "0", 10));
+  const amount = parseRubles(amountStr);
+  const invalidSplit = answer !== "no" && method === "mixed" && (cashPart <= 0 || cashPart >= (answer === "partial" ? amount : d.remaining));
 
   const submit = async () => {
-    if (!answer) return;
+    if (!answer || check.isPending || invalidSplit) return;
     try {
       await check.mutateAsync({
         id: d.id,
+        requestId,
+        expectedRemaining: answer === "no" ? undefined : d.remaining,
+        expectedSchedule: d.scheduleKey,
         answer,
         method,
         cashAmount:
@@ -83,6 +89,7 @@ export function DebtorPaymentCheck({
       );
       setAnswer(null);
       setAmountStr("");
+      newId(crypto.randomUUID());
     } catch (e) {
       toast.error("Не получилось", (e as Error).message);
     }
@@ -227,7 +234,7 @@ export function DebtorPaymentCheck({
                             autoFocus
                             value={amountStr}
                             onChange={(e) =>
-                              setAmountStr(e.target.value.replace(/\D/g, ""))
+                              setAmountStr(e.target.value)
                             }
                             placeholder="0"
                             className={cn(
@@ -281,10 +288,12 @@ export function DebtorPaymentCheck({
                     )}
                   </>
                 )}
+                {invalidSplit && <small role="alert">Укажите обе части смешанной оплаты</small>}
+                {answer==="partial"&&!!amountStr&&!partialOk&&<small role="alert">Введите целую сумму меньше остатка</small>}
                 <button
                   type="button"
                   onClick={submit}
-                  disabled={check.isPending || (answer === "partial" && !partialOk)}
+                  disabled={check.isPending || invalidSplit || (answer === "partial" && !partialOk)}
                   className={cn(
                     H,
                     "inline-flex items-center justify-center gap-2 rounded-[12px] bg-ink px-5 text-[14px] font-semibold text-white disabled:opacity-40",

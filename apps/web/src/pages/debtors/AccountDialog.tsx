@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { X, ArrowUpRight } from "lucide-react";
+import { CheckCircle2, Clock3, X, ArrowUpRight } from "lucide-react";
 import { navigate } from "@/app/navigationStore";
 import { useAddNote, useLogCall, useReceipt } from "@/lib/api/debtors";
 import { toast } from "@/lib/toast";
@@ -58,7 +58,7 @@ export function Basis({ d, open }: { d: RecordCase; open: (id: number) => void }
   );
 }
 
-const digits = (s: string) => s.replace(/\D/g, "").slice(0, 9);
+import { parseRubles, paymentPreview, shortcuts } from "./paymentTimeline";
 export function AccountDialog({
   a,
   panel,
@@ -70,10 +70,20 @@ export function AccountDialog({
   onClose: () => void;
   open: (id: number) => void;
 }) {
-  const [amount, setAmount] = useState(String(a.total));
+  const choices = shortcuts(a);
+  const initial = panel === "pay" ? (choices[0]?.amount ?? a.total) : a.total;
+  const [input, setInput] = useState(String(initial));
+  const amount = parseRubles(input);
   const [mode, setMode] = useState("cash");
   const [split, setSplit] = useState("");
-  const [shares, setShares] = useState(() => allocate(a, a.total));
+  const [parts, setParts] = useState<Record<number, string>>({});
+  const shares = allocate(a, amount);
+  for (const [id, value] of Object.entries(parts)) shares[+id] = parseRubles(value);
+  function change(v: string) {
+    setInput(v);
+    setParts({});
+  }
+  const distribution = paymentPreview(a, shares);
   const [outcome, setOutcome] = useState<"promised" | "answered" | "no_answer" | "refused">("promised");
   const [date, setDate] = useState(shift(day(), 1));
   const [hour, setHour] = useState("12:00");
@@ -84,57 +94,70 @@ export function AccountDialog({
     call = useLogCall(),
     note = useAddNote();
   const pending = pay.isPending || call.isPending || note.isPending;
+  const lateAfter = Math.max(
+    0,
+    a.overdue - distribution.reduce((s, p) => s + (p.date && p.date < day() ? p.amount : 0), 0),
+  );
   const root = useRef<HTMLDivElement>(null);
   const paying = panel === "pay",
     calling = panel === "call",
     promised = calling && outcome === "promised";
-  const cash = mode === "cash" ? +amount : mode === "transfer" ? 0 : +split;
+  const cash = mode === "cash" ? amount : mode === "transfer" ? 0 : parseRubles(split);
   const sum = Object.values(shares).reduce((s, n) => s + n, 0);
   const invalid =
-    (paying || promised) && (!+amount || +amount > a.total)
-      ? "Укажите от 1 ₽ до " + money(a.total)
-      : paying && a.active.some((d) => shares[d.id]! > d.remaining)
-        ? "Доля превышает остаток по делу"
-        : paying && sum !== +amount
-          ? (sum > +amount ? "Лишние " : "Распределите ещё ") + money(Math.abs(sum - Number(amount)))
-          : paying && mode === "mixed" && (cash <= 0 || cash >= +amount)
-            ? "Укажите наличную часть платежа"
-            : calling &&
-                (!date ||
-                  date < day() ||
-                  (!promised && (!hour || Date.parse(date + "T" + hour + ":00+03:00") <= Date.now())))
-              ? "Проверьте дату и время"
-              : panel === "note" && !text.trim()
-                ? "Напишите заметку"
-                : "";
+    paying && Object.values(parts).some((v) => v !== "" && !/^0+$/.test(v) && !parseRubles(v))
+      ? "Укажите доли в целых рублях"
+      : (paying || promised) && (!amount || amount > a.total)
+        ? "Укажите целую сумму от 1 ₽ до " + money(a.total)
+        : paying && a.active.some((d) => shares[d.id]! > d.remaining)
+          ? "Доля превышает остаток по делу"
+          : paying && sum !== amount
+            ? (sum > amount ? "Лишние " : "Распределите ещё ") + money(Math.abs(sum - Number(amount)))
+            : paying && mode === "mixed" && (cash <= 0 || cash >= amount)
+              ? "Укажите наличную часть платежа"
+              : calling &&
+                  (!date ||
+                    date < day() ||
+                    (!promised && (!hour || Date.parse(date + "T" + hour + ":00+03:00") <= Date.now())))
+                ? "Проверьте дату и время"
+                : panel === "note" && !text.trim()
+                  ? "Напишите заметку"
+                  : "";
   useEffect(() => {
     const back = document.activeElement as HTMLElement;
-    root.current?.querySelector<HTMLElement>("input,textarea,button")?.focus({ preventScroll: true });
+    root.current
+      ?.querySelector<HTMLElement>(paying ? ".db-amount" : "input,textarea,button")
+      ?.focus({ preventScroll: true });
     return () => back?.focus({ preventScroll: true });
-  }, []);
+  }, [paying]);
   const save = async () => {
-    if (pending || invalid) return;
+    if (pending || invalid || pay.isError) return;
     setError("");
     try {
       if (paying) {
         await pay.mutateAsync({
           requestId,
           cash,
-          transfer: +amount - cash,
+          transfer: amount - cash,
           parts: a.active
             .filter((d) => shares[d.id])
-            .map((d) => ({ id: d.id, amount: shares[d.id]!, expectedRemaining: d.remaining })),
+            .map((d) => ({
+              id: d.id,
+              amount: shares[d.id]!,
+              expectedRemaining: d.remaining,
+              expectedSchedule: d.scheduleKey,
+            })),
         });
         toast.success(
-          "Принято " + money(+amount),
-          +amount === a.total ? "Долг погашен" : "Осталось " + money(a.total - Number(amount)),
+          "Принято " + money(amount),
+          amount === a.total ? "Долг погашен" : "Осталось " + money(a.total - Number(amount)),
         );
       } else if (calling) {
         await call.mutateAsync({
           id: a.head.id,
           outcome,
           promisedDate: promised ? date : undefined,
-          promisedAmount: promised ? +amount : undefined,
+          promisedAmount: promised ? amount : undefined,
           followUpAt: promised ? undefined : new Date(date + "T" + hour + ":00+03:00").toISOString(),
           note: text.trim() || undefined,
         });
@@ -232,18 +255,28 @@ export function AccountDialog({
               <input
                 inputMode="numeric"
                 className="db-amount"
-                value={amount}
+                value={input}
                 onFocus={(e) => e.target.select()}
-                onChange={(e) => {
-                  const v = digits(e.target.value);
-                  setAmount(v);
-                  setShares(allocate(a, +v));
-                }}
+                onChange={(e) => change(e.target.value)}
               />
             </label>
           )}
           {paying && (
             <>
+              {choices.length > 1 && (
+                <div className="db-quick">
+                  {choices.map((c) => (
+                    <button
+                      key={c.label}
+                      aria-pressed={amount === c.amount && !Object.keys(parts).length}
+                      onClick={() => change(String(c.amount))}
+                    >
+                      {c.label}
+                      <b>{money(c.amount)}</b>
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="db-options db-method">
                 {["cash", "transfer", "mixed"].map((m, i) => (
                   <button key={m} aria-pressed={m === mode} onClick={() => setMode(m)}>
@@ -254,35 +287,68 @@ export function AccountDialog({
               {mode === "mixed" && (
                 <label>
                   Наличными, ₽
-                  <input
-                    inputMode="numeric"
-                    value={split}
-                    onChange={(e) => setSplit(digits(e.target.value))}
-                  />
-                  <small>Переводом {money(Math.max(0, +amount - cash))}</small>
+                  <input inputMode="numeric" value={split} onChange={(e) => setSplit(e.target.value)} />
+                  <small>Переводом {money(Math.max(0, amount - cash))}</small>
                 </label>
               )}
-              <div>
-                <b>Куда зачислить</b>
-                <small>Сначала ближайшие по сроку взносы. Суммы можно изменить.</small>
-              </div>
-              {a.active.map((d) => (
-                <label key={d.id} className="db-share">
-                  <span>
-                    {source(d)}
-                    <small>Остаток {money(d.remaining)}</small>
-                  </span>
-                  <input
-                    aria-label={source(d)}
-                    inputMode="numeric"
-                    value={shares[d.id] || ""}
-                    placeholder="0"
-                    onFocus={(e) => e.target.select()}
-                    onChange={(e) => setShares({ ...shares, [d.id]: +digits(e.target.value) })}
-                  />
-                </label>
-              ))}
-              {!invalid && <strong>После оплаты останется {money(a.total - Number(amount))}</strong>}
+              {a.active.length > 1 && (
+                <>
+                  <div>
+                    <b>Куда зачислить</b>
+                    <small>Сначала ближайшие по сроку взносы. Суммы можно изменить.</small>
+                  </div>
+                  {a.active.map((d) => (
+                    <label key={d.id} className="db-share">
+                      <span>
+                        {source(d)}
+                        <small>Остаток {money(d.remaining)}</small>
+                      </span>
+                      <input
+                        aria-label={source(d)}
+                        inputMode="numeric"
+                        value={parts[d.id] ?? (shares[d.id] || "")}
+                        placeholder="0"
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) => setParts({ ...parts, [d.id]: e.target.value })}
+                      />
+                    </label>
+                  ))}
+                </>
+              )}
+              {!invalid && (
+                <div className="db-forecast" aria-live="polite">
+                  <strong>Как зачтётся платёж</strong>
+                  {distribution.map((p, i) => (
+                    <div key={i}>
+                      {p.left ? <Clock3 size={18} /> : <CheckCircle2 size={18} />}
+                      <span>
+                        {p.date ? pretty(p.date) : "Без графика"}
+                        {a.active.length > 1 ? " · " + source(p.d) : ""}
+                        <small className={p.left && p.date && p.date < day() ? "db-red" : ""}>
+                          {p.left
+                            ? (p.date && p.date < day() ? "Остаток по взносу " : "Останется ") + money(p.left)
+                            : p.date
+                              ? "Взнос закроется"
+                              : "Погашено полностью"}
+                        </small>
+                      </span>
+                      <b>{money(p.amount)}</b>
+                    </div>
+                  ))}
+                  {a.overdue > 0 && (
+                    <small className={lateAfter ? "db-red" : ""}>
+                      {lateAfter
+                        ? "Вся просрочка после оплаты " + money(lateAfter)
+                        : "Просрочка будет погашена"}
+                    </small>
+                  )}
+                  <strong>
+                    {amount === a.total
+                      ? "Долг будет погашен"
+                      : "Общий остаток после оплаты " + money(a.total - amount)}
+                  </strong>
+                </div>
+              )}
             </>
           )}
           {calling && (
@@ -318,7 +384,7 @@ export function AccountDialog({
               disabled={pending || !!invalid || pay.isError}
               onClick={save}
             >
-              {pending ? "Сохраняю…" : paying ? "Принять " + money(+amount) : "Сохранить"}
+              {pending ? "Сохраняю…" : paying ? "Принять " + money(amount) : "Сохранить"}
             </button>
             {pay.isError && (
               <small>Закройте окно и проверьте историю платежей перед повторной оплатой.</small>

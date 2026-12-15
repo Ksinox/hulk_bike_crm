@@ -111,6 +111,9 @@ export function usePaymentCheck() {
     mutationFn: (args: {
       id: number;
       answer: "yes" | "partial" | "no";
+      requestId?:string;
+      expectedSchedule?:string;
+      expectedRemaining?:number;
       amount?: number;
       method?: PaymentMethod;
       cashAmount?: number;
@@ -120,6 +123,9 @@ export function usePaymentCheck() {
         `/api/debtors/${args.id}/payment-check`,
         {
           answer: args.answer,
+          requestId:args.requestId,
+          expectedSchedule:args.expectedSchedule,
+          expectedRemaining:args.expectedRemaining,
           amount: args.amount,
           method: args.method,
           cashAmount: args.cashAmount,
@@ -270,6 +276,7 @@ export function useRecordPayment() {
       paymentN?: number;
       requestId?:string;
       expectedRemaining?:number;
+      expectedSchedule?:string;
       amount: number;
       method: PaymentMethod;
       /** 2.1: при «смешанно» — сколько наличными. */
@@ -280,7 +287,7 @@ export function useRecordPayment() {
     }) =>
       api.post<unknown>(`/api/debtors/${args.id}/payments`, {
         paymentN: args.paymentN,
-        requestId:args.requestId,expectedRemaining:args.expectedRemaining,
+        requestId:args.requestId,expectedRemaining:args.expectedRemaining,expectedSchedule:args.expectedSchedule,
         amount: args.amount,
         method: args.method,
         cashAmount: args.cashAmount,
@@ -386,7 +393,7 @@ export function useCloseDebtor() {
 export function useReceipt(){
   const qc=useQueryClient();
   return useMutation({
-    mutationFn:(body:{requestId:string;cash:number;transfer:number;parts:{id:number;amount:number;expectedRemaining:number}[]})=>
+    mutationFn:(body:{requestId:string;cash:number;transfer:number;parts:{id:number;amount:number;expectedRemaining:number;expectedSchedule?:string}[]})=>
       api.post("/api/debtors/receipt",body),
     onSuccess:()=>invalidateLinked(qc),
     onError:()=>invalidateLinked(qc)

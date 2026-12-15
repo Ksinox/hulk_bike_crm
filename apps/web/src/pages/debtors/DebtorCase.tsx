@@ -672,6 +672,12 @@ export function DebtorCase({
                       ? `${ruDate(p.paidAt!)} · ${methodLabel(p)}`
                       : `${ruDate(p.scheduledDate)} · ${overdue ? "просрочен" : "по графику"}`}
                   </div>
+                  {paid && p.scheduleAllocations?.map((part,i)=>part.dueDate&&(
+                    <div key={i} className="mt-1 text-[12px] text-ink-2">
+                      За {ruDate(part.dueDate)} · {formatRub(part.amount)}
+                      {!!part.remainingAfter && " · частично"}
+                    </div>
+                  ))}
                   {p.note && (
                     <div className="mt-0.5 truncate text-[11.5px] text-muted">{p.note}</div>
                   )}
