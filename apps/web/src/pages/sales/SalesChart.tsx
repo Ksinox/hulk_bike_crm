@@ -133,7 +133,17 @@ export function SalesChart({
   const grid = [top, top * (2 / 3), top / 3, 0];
 
   // Подписи прореживаем: при месяце по дням их 31, все не влезут.
-  const every = Math.ceil(all.length / 12);
+  const [labelCount,setLabelCount]=useState(4);
+  useLayoutEffect(()=>{
+    const field=fieldRef.current;
+    if (!field) return;
+    const measure=()=>setLabelCount(Math.max(2,Math.min(12,Math.floor(field.clientWidth/62))));
+    measure();
+    const observer=new ResizeObserver(measure);
+    observer.observe(field);
+    return ()=>observer.disconnect();
+  },[mode,all.length]);
+  const every = Math.max(1,Math.ceil(all.length/labelCount));
 
   // Линия: измеряем центры колонок после раскладки и при ресайзе.
   useLayoutEffect(() => {
@@ -274,7 +284,7 @@ export function SalesChart({
               const h = top > 0 ? Math.max((v / top) * height, v > 0 ? 4 : 2) : 2;
               const active = hover === p.key;
               const milestone = milestones?.get(p.key);
-              const showLabel = p.forecast || all.length <= 12 || i % every === 0;
+              const showLabel = p.forecast || (i % every === 0 && (!forecast || all.length-1-i >= every));
               return (
                 <div
                   key={p.key}
@@ -367,7 +377,7 @@ export function SalesChart({
         </div>
         <span>{BUCKET_AXIS[bucket]}</span>
         {(onZoom || onPan) && (
-          <span className="text-muted-2">
+          <span className="hidden text-muted-2 [@media(pointer:fine)]:inline">
             · колесо — масштаб, перетаскивание — сдвиг по времени
           </span>
         )}

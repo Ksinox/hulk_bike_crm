@@ -1,3 +1,4 @@
+import { useAllClients } from "@/pages/clients/clientStore";
 import { useState, useRef, useEffect } from "react";
 import { Plus, X, Trash2, ArrowRight } from "lucide-react";
 import { useSaleManagers, useCreateSaleDeal, usePatchSaleDeal, useGenerateSaleContract, type SaleDeal } from "@/lib/api/sales";
@@ -13,7 +14,7 @@ export function UrgentSummary({deals,onOpen}:{deals:SaleDeal[];onOpen?:()=>void}
   const sold=items.filter(d=>d.status==="signed");
   const metrics=[
     ["В наличии", (items.length-sold.length)+" шт."],
-    ["Закуп", money(items.reduce((s,d)=>s+(d.urgentCost??0),0))],
+    ["Закуп всего", money(items.reduce((s,d)=>s+(d.urgentCost??0),0))],
     ["Вложения", money(items.reduce((s,d)=>s+invested(d),0))],
     ["Продано",sold.length+" шт."],
     ["Выручка",money(sold.reduce((s,d)=>s+d.price,0))]
@@ -68,6 +69,8 @@ function UrgentCard({initial,close,sign,view}:{initial:SaleDeal|null;close:()=>v
   const [model,setModel]=useState(initial?.modelName??"");
   const [cost,setCost]=useState(String(initial?.urgentCost??""));
   const [price,setPrice]=useState(String(initial?.price||""));
+  const clients=useAllClients();
+  const [buyer,setBuyer]=useState(initial?.clientId??null);
   const [manager,setManager]=useState(String(initial?.managerId??""));
   const [parts,setParts]=useState((initial?.investments??[]).map(v=>({name:v.name,amount:String(v.amount)})));
   const [error,setError]=useState("");
@@ -82,7 +85,7 @@ function UrgentCard({initial,close,sign,view}:{initial:SaleDeal|null;close:()=>v
     if(sell && (!Number(price)||!manager)) return setError("Для договора нужны цена продажи и менеджер.");
     setError("");
     try {
-      const input={urgent:true,modelName:model.trim(),urgentCost:Number(cost),price:Number(price),managerId:Number(manager)||null,
+      const input={urgent:true,clientId:buyer,manualBuyer:!buyer,modelName:model.trim(),urgentCost:Number(cost),price:Number(price),managerId:Number(manager)||null,
         investments:parts.map(v=>({name:v.name.trim(),amount:Number(v.amount)}))};
       const d=id?await patch.mutateAsync({...input,id}):await create.mutateAsync(input);
       setId(d.id);
@@ -115,7 +118,13 @@ function UrgentCard({initial,close,sign,view}:{initial:SaleDeal|null;close:()=>v
           </div>)}
         </fieldset>
         <div className="flex justify-between rounded-xl bg-surface-soft p-3">Себестоимость <strong>{money(total+Number(cost))}</strong></div>
-        <p className="text-[13px] font-normal text-muted">Можно сохранить скутер и добавить вложения позже. В договоре покупатель заполнит свои данные от руки.</p>
+        <label className="block">Покупатель в договоре
+          <select className={control} value={buyer??""} onChange={e=>setBuyer(Number(e.target.value)||null)}>
+            <option value="">Заполнит от руки</option>
+            {clients.map(c=><option key={c.id} value={c.id}>{c.name} · №{c.id}</option>)}
+          </select>
+        </label>
+        <p className="text-[13px] font-normal text-muted">Можно сохранить скутер и добавить вложения позже.</p>
         {id && <button type="button" className="min-h-11 text-blue" onClick={()=>{close();view(id)}}>Открыть сделку №{id}</button>}
       </div>
       <footer className="border-t border-border p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">

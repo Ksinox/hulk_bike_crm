@@ -152,7 +152,7 @@ export function Sales({onMobileSale}:{onMobileSale?:()=>void}={}) {
       <div className="flex min-w-0 items-start gap-4">
         <div className="flex min-w-0 flex-1 flex-col gap-4">
           <BottomTabs>
-            <div className="flex w-full max-w-full flex-wrap gap-1 rounded-2xl bg-surface p-1 sm:w-fit sm:rounded-full shadow-card-sm">
+            <div className="grid w-full max-w-full grid-cols-12 gap-1 rounded-2xl bg-surface p-1 sm:flex sm:w-fit sm:flex-wrap sm:rounded-full shadow-card-sm">
               {TABS.map((t) => (
                 <button
                   key={t.id}
@@ -160,7 +160,8 @@ export function Sales({onMobileSale}:{onMobileSale?:()=>void}={}) {
                   aria-pressed={tab===t.id} onClick={() => {setTab(t.id);setOpenDealId(null);setOpenScooterId(null)}}
                   className={cn(
                     "inline-flex min-h-11 flex-auto items-center justify-center gap-1.5 rounded-full px-2 py-2 text-[13px] sm:px-4 font-semibold transition-colors",
-                    tab === t.id ? "bg-ink text-white" : "text-muted hover:text-ink",
+                    t.id==="urgent"?"col-span-6":t.id==="stock"||t.id==="managers"?"col-span-6":"col-span-3",
+                  tab === t.id ? "bg-ink text-white" : "text-muted hover:text-ink",
                   )}
                 >
                   <t.icon className="hidden sm:block" size={14} />

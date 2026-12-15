@@ -100,7 +100,7 @@ export function SaleDealDrawer({
             <Money label="Продажа" value={`${fmt(deal.price)} ₽`} accent />
             <Money
               sensitive
-              label="Закуп"
+              label={deal.urgent?"Себестоимость":"Закуп"}
               value={deal.purchasePrice != null ? `${fmt(deal.purchasePrice)} ₽` : "—"}
             />
             <Money
@@ -297,7 +297,7 @@ export function SaleDealDrawer({
                 title: "Отменить сделку?",
                 message:
                   deal.status === "signed"
-                    ? "Продажа будет отменена, техника вернётся в статус «Продаётся», а сделка перестанет учитываться в показателях."
+                    ? deal.urgent ? "Продажа исчезнет из показателей. Карточка переместится в отменённые срочные выкупы." : "Продажа будет отменена, техника вернётся в статус «Продаётся», а сделка перестанет учитываться в показателях."
                     : "Сделка будет помечена отменённой. Технику это не затронет.",
                 confirmText: "Отменить сделку",
                 danger: true,
@@ -398,8 +398,8 @@ function Money({
   /** 06.09 (п.11): закуп и прибыль — размыты без ключа директора. */
   sensitive?: boolean;
 }) {
-  const canProfit = useSaleAccess(label==="Закуп"?"showCost":"showProfit");
-  const Wrap = sensitive ? (props: {children: React.ReactNode}) => <Sensitive metric={label==="Закуп"?"showCost":"showProfit"}>{props.children}</Sensitive> : Fragment;
+  const canProfit = useSaleAccess((label==="Закуп"||label==="Себестоимость")?"showCost":"showProfit");
+  const Wrap = sensitive ? (props: {children: React.ReactNode}) => <Sensitive metric={(label==="Закуп"||label==="Себестоимость")?"showCost":"showProfit"}>{props.children}</Sensitive> : Fragment;
   if (sensitive && !canProfit) return null;
   return (
     <div

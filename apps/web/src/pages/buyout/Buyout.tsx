@@ -151,9 +151,9 @@ export function Buyout() {
           поверх него дублировала поиск и ломала строку (фидбэк 01.09). */}
       {!isMobile && <Topbar />}
       <header className="flex flex-wrap items-center gap-3">
-        <h1 className="font-display text-[34px] font-extrabold leading-none text-ink">
+        {!isMobile && <h1 className="font-display text-[34px] font-extrabold leading-none text-ink">
           Аренда с выкупом
-        </h1>
+        </h1>}
         <span className="rounded-full bg-blue-50 px-3 py-1 text-[11.5px] font-bold text-blue-700">
           {active.length} активных
         </span>
@@ -192,7 +192,7 @@ export function Buyout() {
                   onClick={() => setTab(t.id)}
                   title={t.label}
                   className={cn(
-                    "inline-flex shrink-0 items-center gap-1.5 rounded-full py-2 text-[13px] font-semibold transition-all duration-300",
+                    "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full py-2 text-[13px] font-semibold transition-all duration-300",
                     tab === t.id ? "bg-ink px-4 text-white" : "px-3 text-muted hover:text-ink",
                   )}
                 >

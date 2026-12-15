@@ -1019,7 +1019,7 @@ function StepSign({
         <b>{deal.modelName} · {fmt(deal.price)} ₽</b>
         <a target="_blank" rel="noopener" className="inline-flex min-h-12 items-center gap-2 rounded-full bg-blue px-4 font-bold text-white" href={saleContractUrl(deal.id,"html")}><Printer size={16}/>Распечатать договор</a>
       </div>}
-      <StepHint text="Распечатайте договор, подпишите его с клиентом, сфотографируйте подписанный экземпляр и приложите сюда. После этого сделка закрывается: техника переходит в статус «Продан», продажа попадает в отчёты." />
+      <StepHint text="Подпишите договор с покупателем и примите оплату. Скан договора можно приложить сейчас или позже." />
 
       <ol className="flex flex-col gap-2">
         <CheckItem done={!!deal?.contractAt} text="Договор сформирован" />
