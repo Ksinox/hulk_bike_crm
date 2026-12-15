@@ -144,3 +144,12 @@ export function remainingLate(
   if (dueDate && dueDate < today) overdue += Math.max(0, outside - left);
   return Math.max(0, Math.min(remaining - amount, overdue));
 }
+
+// Сумма ближайшего действия. Обещание при звонке не заменяет срок графика.
+export function paymentFocus(a: Account, today = day()) {
+  const date = a.plan[0]?.date ?? "";
+  if (!a.total) return { kind: "closed", amount: 0, date: "" } as const;
+  if (a.overdue) return { kind: "overdue", amount: a.overdue, date } as const;
+  const amount = a.plan.filter((p) => p.date === date).reduce((s, p) => s + p.amount, 0);
+  return { kind: !date ? "undated" : date === today ? "today" : "future", amount, date } as const;
+}

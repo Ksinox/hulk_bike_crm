@@ -1,7 +1,14 @@
 import { describe, it, expect } from "vitest";
 import { accounts, allocate, schedule, type RecordCase } from "./account";
 
-import { paymentChart, paymentPreview, parseRubles, remainingLate, shortcuts } from "./paymentTimeline";
+import {
+  paymentFocus,
+  paymentChart,
+  paymentPreview,
+  parseRubles,
+  remainingLate,
+  shortcuts,
+} from "./paymentTimeline";
 
 const make = (id: number, extra: Partial<RecordCase> = {}) =>
   ({
@@ -93,7 +100,34 @@ describe("Лицевой счёт должника", () => {
       ],
       today,
     );
-    expect(a).toMatchObject({ due: "2026-12-17", handled: true, overdue: 4000, total: 12000 });
+    expect(a).toMatchObject({
+      due: "2026-12-17",
+      action: "Проверить обещание",
+      handled: true,
+      overdue: 4000,
+      total: 12000,
+    });
+    expect(paymentFocus(a!, today)).toMatchObject({ kind: "overdue", amount: 4000 });
+    expect(a?.hint.replace(/\s/g, "")).toContain("5000₽");
+  });
+  it("выносит время следующего звонка, сохраняя исход предыдущего в истории", () => {
+    const [a] = accounts(
+      [
+        {
+          ...rent,
+          contacts: [
+            {
+              outcome: "no_answer",
+              followUpAt: "2026-12-16T08:30:00Z",
+              createdAt: "2026-12-15T08:30:00Z",
+            },
+          ] as RecordCase["contacts"],
+        },
+      ],
+      today,
+    );
+    expect(a).toMatchObject({ action: "Перезвонить", hint: "Перезвонить · 16 дек, 11:30" });
+    expect(a?.calls[0]?.outcome).toBe("no_answer");
   });
 });
 
@@ -133,6 +167,20 @@ describe("Взносы и квитанции", () => {
     })),
   });
   const a = accounts([customer], today)[0]!;
+  it("выносит в фокус всю просрочку и отдельно сумму ближайшей даты", () => {
+    expect(paymentFocus(a, today)).toEqual({ kind: "overdue", amount: 2500, date: "2026-12-11" });
+    const combined = accounts([rent, damage], "2026-12-19")[0]!;
+    expect(paymentFocus(combined, "2026-12-19").amount).toBe(11500);
+    expect(paymentFocus(accounts([damage], today)[0]!, today)).toMatchObject({
+      kind: "future",
+      amount: 3500,
+    });
+    expect(paymentFocus(accounts([damage], "2026-12-18")[0]!, "2026-12-18").kind).toBe("today");
+    expect(paymentFocus(accounts([make(1)], today)[0]!, today).kind).toBe("undated");
+    expect(
+      paymentFocus(accounts([make(2, { stage: "closed_paid", remaining: 0 })], today)[0]!, today),
+    ).toMatchObject({ kind: "closed", amount: 0 });
+  });
   it("различает срок и факт по Москве, не удваивает сумму при оплате за две даты", () => {
     const points = paymentChart(a, today);
     expect(points.map((x) => x.status)).toEqual(["paid", "late", "overdue", "future"]);

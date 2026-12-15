@@ -158,7 +158,7 @@ export function accounts(items: RecordCase[], today = day()) {
         : promise
           ? `Обещал к ${pretty(promise)} · осталось ${money(promiseLeft)}`
           : follow && when
-            ? `${last?.outcome === "no_answer" ? "Не ответил" : "Перезвонить"} · ${pretty(follow)}, ${time(when)}`
+            ? `Перезвонить · ${pretty(follow)}, ${time(when)}`
             : overdue
               ? `Просрочено ${money(overdue)} с ${pretty(arrears[0]!.date)}`
               : unplanned
