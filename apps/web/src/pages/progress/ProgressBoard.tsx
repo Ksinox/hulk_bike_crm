@@ -65,7 +65,7 @@ const STATUS_META: Record<
   { label: string; pill: string; dot: string; ring: string }
 > = {
   live: {
-    label: "В работе",
+    label: "Выпущено",
     pill: "bg-green-soft text-green-ink",
     dot: "bg-green-ink",
     ring: "ring-green-soft",
@@ -222,7 +222,7 @@ export function ProgressBoard() {
         )}
         style={{ animation: "wnFadeUp .5s ease-out both", animationDelay: "80ms" }}
       >
-        <Stat value={s.live} label="В работе" tone="green" />
+        <Stat value={s.live} label="Выпущено" tone="green" />
         {s.accepted > 0 && <Stat value={s.accepted} label="Принято" tone="green" />}
         <Stat value={s.done} label="На проверке" tone="blue" />
         <Stat value={s.inProgress} label="В разработке" tone="amber" />
@@ -747,17 +747,16 @@ function ItemCard({
               </figure>
             ))}
 
-            {/* CTA приёмки: пункт готов — что сделать, чтобы он уехал в прод */}
+            {/* Заказчик отдельно подтверждает приёмку и выпуск. */}
             {item.status === "done" && (
               <div className="mt-4 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3">
                 <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white">
                   <Check size={13} strokeWidth={3} />
                 </span>
                 <p className="text-[12.5px] leading-relaxed text-ink-2">
-                  <b>Готово к вашей проверке.</b> Повторите шаги на тестовой
-                  версии CRM — и, если всё устраивает, напишите в чат:{" "}
-                  <b>«пункт {item.num ?? item.id} принял»</b>. После этого изменение
-                  переедет в рабочую систему.
+                  <b>Готово к вашей проверке.</b> Повторите шаги на превью.
+                  Если всё устраивает, напишите в чат «Пункт {item.num ?? item.id} принял».
+                  Выпуск в рабочую систему согласуем отдельно.
                 </p>
               </div>
             )}
