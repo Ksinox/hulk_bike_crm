@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -35,12 +35,16 @@ import {
 import { Balance, Operations } from "./Balance";
 import { AccountDialog, Basis, type Panel } from "./AccountDialog";
 import "./account.css";
+import { morning, type View } from "./morning";
+import { MorningList } from "./MorningList";
 import { PaymentChart } from "./PaymentChart";
 
 const modes = ["Сегодня", "Календарь", "Контроль", "Все дела"] as const;
 const icons = [ListChecks, CalendarDays, ChartNoAxesCombined, FolderOpen];
 type Mode = (typeof modes)[number];
 const storageKey = "debtors:desk";
+const savedKey = () =>
+  sessionStorage.getItem(storageKey + ":date") === day() ? sessionStorage.getItem(storageKey) || "" : "";
 export function DebtorWorkspace({
   focus,
   onNew,
@@ -59,25 +63,43 @@ export function DebtorWorkspace({
     queryFn: () => api.get<{ items: RecordCase[]; staff?: Staff }>("/api/debtors?closed=1&workspace=1"),
     refetchInterval: 60000,
   });
-  const [mode, change] = useState<Mode>(() => (sessionStorage.getItem(storageKey) ? "Все дела" : "Сегодня"));
+  const [savedView] = useState(() => {
+    const value = sessionStorage.getItem(storageKey + ":queue");
+    return savedKey() && value && ["plan", "calls", "promises", "overdue", "done"].includes(value)
+      ? (value as View)
+      : null;
+  });
+  const [mode, change] = useState<Mode>(() => (savedKey() && !savedView ? "Все дела" : "Сегодня"));
   const [filter, setFilter] = useState<number>(0);
   const [date, setDate] = useState(day());
   const [query, search] = useState("");
   const [owner, choose] = useState(0);
-  const [key, select] = useState(() => sessionStorage.getItem(storageKey) || "");
+  const [key, select] = useState(savedKey);
   const [show, toggle] = useState(!!key);
   const [panel, set] = useState<Panel | null>(null);
   const [snapshot, snap] = useState<Account | null>(null);
-  const today = day();
-  const data = accounts(q.data?.items ?? [], today);
+  const [now, tick] = useState(Date.now);
+  const [view, setView] = useState<View>(savedView ?? "plan");
+  useEffect(() => {
+    const update = () => tick(Date.now());
+    const clock = window.setInterval(update, 15000);
+    window.addEventListener("focus", update);
+    return () => {
+      window.clearInterval(clock);
+      window.removeEventListener("focus", update);
+    };
+  }, []);
+  const today = day(now);
+  const data = useMemo(() => accounts(q.data?.items ?? [], today), [q.data?.items, today]);
   const staff = q.data?.staff ?? [];
   const active = data.filter((a) => a.total);
-  const done = data.filter(
-    (a) => a.handled || (!a.total && a.all.some((d) => d.closedAt && day(d.closedAt) === today)),
-  );
-  const todo = active.filter((a) => !a.handled && a.due <= today);
+  const queues = useMemo(() => morning(data, now), [data, now]);
+  const returnTo = useRef<HTMLElement | null>(null);
   function switchMode(m: Mode) {
     change(m);
+    setView("plan");
+    tick(Date.now());
+    returnTo.current = null;
     setFilter(0);
     search("");
     select("");
@@ -85,10 +107,14 @@ export function DebtorWorkspace({
     choose(0);
     sessionStorage.removeItem(storageKey);
   }
-  function showAccount(a: Account) {
+  function showAccount(a: Account, sourceMode: Mode = mode) {
+    if (sourceMode === "Сегодня" && !show) returnTo.current = document.activeElement as HTMLElement;
+    if (sourceMode === "Сегодня") sessionStorage.setItem(storageKey + ":queue", view);
+    else sessionStorage.removeItem(storageKey + ":queue");
     select(a.key);
     toggle(true);
     sessionStorage.setItem(storageKey, a.key);
+    sessionStorage.setItem(storageKey + ":date", today);
   }
   const lastFocus = useRef<typeof focus>(null);
   useEffect(() => {
@@ -98,7 +124,7 @@ export function DebtorWorkspace({
     lastFocus.current = focus;
     switchMode("Все дела");
     setFilter(target.total ? 0 : 1);
-    showAccount(target);
+    showAccount(target, "Все дела");
   }, [focus, q.data]);
   const match = (a: Account) => {
     const text = [
@@ -116,36 +142,42 @@ export function DebtorWorkspace({
   };
   const events = (a: Account, d: string) => a.due === d || a.plan.some((p) => p.date === d);
   const controlled = active.filter((a) => !owner || a.owner === owner);
+  const tasks = query ? queues[view].filter((r) => match(r.a)) : queues[view];
   const groups =
-    mode === "Сегодня"
-      ? [todo, done]
-      : mode === "Контроль"
-        ? [
-            controlled.filter((a) => a.urgent || a.overdue),
-            controlled.filter((a) => !a.owner || a.plan.some((p) => !p.date)),
-            controlled,
-          ]
-        : [active, data.filter((a) => !a.total)];
-  const labels =
-    mode === "Сегодня"
-      ? ["Осталось", "Разобрано"]
-      : mode === "Контроль"
-        ? ["Срочно", "Без плана", "Все"]
-        : ["Открытые", "Закрытые"];
+    mode === "Контроль"
+      ? [
+          controlled.filter((a) => a.urgent || a.overdue),
+          controlled.filter((a) => !a.owner || a.plan.some((p) => !p.date)),
+          controlled,
+        ]
+      : [active, data.filter((a) => !a.total)];
+  const labels = mode === "Контроль" ? ["Срочно", "Без плана", "Все"] : ["Открытые", "Закрытые"];
   const list =
-    mode === "Календарь" ? active.filter((a) => events(a, date)) : (groups[filter] ?? []).filter(match);
+    mode === "Сегодня"
+      ? tasks.map((r) => r.a)
+      : mode === "Календарь"
+        ? active.filter((a) => events(a, date))
+        : (groups[filter] ?? []).filter(match);
   const current = data.find((a) => a.key === key) ?? list[0];
   useEffect(() => {
     if (mode === "Все дела" && key && current?.key === key) setFilter(current.total ? 0 : 1);
   }, [mode, key, current?.total]);
-  useEffect(() => {
-    if (show && key && window.matchMedia("(max-width:920px)").matches)
-      document.querySelector(".db-show article")?.scrollIntoView({ block: "start" });
-  }, [show, key]);
+  useLayoutEffect(() => {
+    if (show && key && (mode === "Сегодня" || window.matchMedia("(max-width:920px)").matches)) {
+      const pane = document.querySelector<HTMLElement>(".db-show article");
+      pane?.scrollIntoView({ block: "start", behavior: "instant" });
+      pane?.focus({ preventScroll: true });
+    } else if (!show && returnTo.current) {
+      returnTo.current.focus({ preventScroll: true });
+      returnTo.current.scrollIntoView({ block: "nearest", behavior: "instant" });
+      returnTo.current = null;
+    }
+  }, [show, key, mode]);
   const next = list[list.indexOf(current!) + 1] ?? list.find((a) => a.key !== current?.key);
+  const landing = mode === "Сегодня" && (!show || !current);
   const start = shift(date, -((new Date(date).getUTCDay() + 6) % 7));
   const title = {
-    Сегодня: "План на день",
+    Сегодня: "План на сегодня",
     Календарь: "Календарь",
     Контроль: "Контроль",
     "Все дела": "Все дела",
@@ -157,6 +189,7 @@ export function DebtorWorkspace({
   };
   const back = () => {
     toggle(false);
+    if (mode === "Сегодня") select("");
     sessionStorage.removeItem(storageKey);
   };
   if (q.isLoading)
@@ -186,7 +219,7 @@ export function DebtorWorkspace({
         })}
         <button className="db-btn db-primary" aria-label="Новое дело" onClick={onNew}>
           <Plus size={18} />
-          Дело
+          <span>Дело</span>
         </button>
       </nav>
       {q.isError && (
@@ -194,190 +227,209 @@ export function DebtorWorkspace({
           Не удалось обновить остатки. Попробовать ещё раз
         </button>
       )}
-      <div className="db-main">
-        <aside>
-          <h2>{title}</h2>
-          {mode === "Сегодня" && (
-            <small>
-              {new Date(today).toLocaleDateString("ru-RU", {
-                weekday: "long",
-                day: "numeric",
-                month: "long",
-              })}
-            </small>
-          )}
-          {mode === "Все дела" && (
-            <input
-              type="search"
-              aria-label="Поиск дел"
-              placeholder="Клиент, телефон, дело, аренда или акт"
-              value={query}
-              onChange={(e) => {
-                search(e.target.value);
-                reset();
-              }}
-            />
-          )}
-          {mode === "Контроль" && (
-            <>
-              <small>
-                {controlled.length} в работе · {money(controlled.reduce((s, a) => s + a.total, 0))}
-              </small>
-              <select
-                aria-label="Ответственный"
-                value={owner}
+      {mode === "Сегодня" && (
+        <div hidden={!landing}>
+          <MorningList
+            groups={queues}
+            view={view}
+            setView={setView}
+            query={query}
+            search={search}
+            rows={tasks}
+            select={showAccount}
+            log={(a) => {
+              snap(a);
+              set("call");
+            }}
+            all={() => switchMode("Все дела")}
+          />
+        </div>
+      )}
+      {!landing && (
+        <div className="db-main">
+          <aside>
+            {mode === "Сегодня" ? (
+              <button className="mq-back" onClick={back}>
+                <ArrowLeft size={17} />К плану на сегодня
+              </button>
+            ) : (
+              <h2>{title}</h2>
+            )}
+            {mode === "Все дела" && (
+              <input
+                type="search"
+                aria-label="Поиск дел"
+                placeholder="Клиент, телефон, дело, аренда или акт"
+                value={query}
                 onChange={(e) => {
-                  choose(+e.target.value);
+                  search(e.target.value);
                   reset();
                 }}
-              >
-                <option value={0}>Все сотрудники</option>
-                {staff.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} · {active.filter((a) => a.owner === s.id).length}
-                  </option>
-                ))}
-              </select>
-            </>
-          )}
-          {mode === "Календарь" ? (
-            <>
-              <div className="db-week">
-                <button
-                  aria-label="Предыдущая неделя"
-                  onClick={() => {
-                    setDate(shift(date, -7));
+              />
+            )}
+            {mode === "Контроль" && (
+              <>
+                <small>
+                  {controlled.length} в работе · {money(controlled.reduce((s, a) => s + a.total, 0))}
+                </small>
+                <select
+                  aria-label="Ответственный"
+                  value={owner}
+                  onChange={(e) => {
+                    choose(+e.target.value);
                     reset();
                   }}
                 >
-                  <ChevronLeft />
-                </button>
-                <button
-                  onClick={() => {
-                    setDate(today);
-                    reset();
-                  }}
-                >
-                  {pretty(start)} – {pretty(shift(start, 6))}
-                </button>
-                <button
-                  aria-label="Следующая неделя"
-                  onClick={() => {
-                    setDate(shift(date, 7));
-                    reset();
-                  }}
-                >
-                  <ChevronRight />
-                </button>
-              </div>
-              <div className="db-days">
-                {Array.from({ length: 7 }, (_, i) => {
-                  const d = shift(start, i),
-                    count = active.filter((a) => events(a, d)).length;
-                  return (
+                  <option value={0}>Все сотрудники</option>
+                  {staff.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} · {active.filter((a) => a.owner === s.id).length}
+                    </option>
+                  ))}
+                </select>
+              </>
+            )}
+            {mode === "Календарь" ? (
+              <>
+                <div className="db-week">
+                  <button
+                    aria-label="Предыдущая неделя"
+                    onClick={() => {
+                      setDate(shift(date, -7));
+                      reset();
+                    }}
+                  >
+                    <ChevronLeft />
+                  </button>
+                  <button
+                    onClick={() => {
+                      setDate(today);
+                      reset();
+                    }}
+                  >
+                    {pretty(start)} – {pretty(shift(start, 6))}
+                  </button>
+                  <button
+                    aria-label="Следующая неделя"
+                    onClick={() => {
+                      setDate(shift(date, 7));
+                      reset();
+                    }}
+                  >
+                    <ChevronRight />
+                  </button>
+                </div>
+                <div className="db-days">
+                  {Array.from({ length: 7 }, (_, i) => {
+                    const d = shift(start, i),
+                      count = active.filter((a) => events(a, d)).length;
+                    return (
+                      <button
+                        key={d}
+                        aria-pressed={date === d}
+                        onClick={() => {
+                          setDate(d);
+                          reset();
+                        }}
+                      >
+                        <small>{["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"][i]}</small>
+                        <b>{d.slice(-2)}</b>
+                        <small>{count || "—"}</small>
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            ) : (
+              mode !== "Сегодня" && (
+                <div className="db-switch">
+                  {labels.map((l, i) => (
                     <button
-                      key={d}
-                      aria-pressed={date === d}
+                      key={l}
+                      aria-pressed={filter === i}
                       onClick={() => {
-                        setDate(d);
+                        setFilter(i);
                         reset();
                       }}
                     >
-                      <small>{["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"][i]}</small>
-                      <b>{d.slice(-2)}</b>
-                      <small>{count || "—"}</small>
+                      {l} <span>{groups[i]?.filter(match).length}</span>
                     </button>
-                  );
-                })}
+                  ))}
+                </div>
+              )
+            )}
+            {!list.length && (
+              <div className="db-empty">
+                {query
+                  ? "По запросу ничего не найдено"
+                  : mode === "Сегодня"
+                    ? "В этой группе больше нет задач"
+                    : mode === "Календарь"
+                      ? "На эту дату нет задач"
+                      : "Здесь пока нет дел"}
+                {mode !== "Все дела" && (
+                  <button onClick={() => switchMode("Все дела")}>
+                    Посмотреть все дела <ArrowRight size={16} />
+                  </button>
+                )}
               </div>
-            </>
-          ) : (
-            <div className="db-switch">
-              {labels.map((l, i) => (
+            )}
+            {list.map((a, i) => (
+              <div key={a.key}>
+                {mode === "Сегодня" && i === 0 && (
+                  <small className="db-label">В очереди · {list.length}</small>
+                )}
                 <button
-                  key={l}
-                  aria-pressed={filter === i}
-                  onClick={() => {
-                    setFilter(i);
-                    reset();
-                  }}
+                  className="db-person"
+                  aria-current={current?.key === a.key}
+                  onClick={() => showAccount(a)}
                 >
-                  {l} <span>{groups[i]?.filter(match).length}</span>
+                  <span>
+                    <b>{a.name}</b>
+                    <b>{money(a.total)}</b>
+                  </span>
+                  <small className={a.urgent ? "db-alert" : ""}>
+                    {mode === "Сегодня"
+                      ? tasks[i]?.detail
+                      : mode === "Календарь" && a.due !== date
+                        ? pretty(date) +
+                          " · " +
+                          money(a.plan.filter((p) => p.date === date).reduce((s, p) => s + p.amount, 0))
+                        : a.action === "Обсудить с юристом"
+                          ? a.action
+                          : a.hint}
+                  </small>
                 </button>
-              ))}
-            </div>
-          )}
-          {!list.length && (
-            <div className="db-empty">
-              {query
-                ? "По запросу ничего не найдено"
-                : mode === "Сегодня"
-                  ? filter
-                    ? "Пока нет разобранных дел"
-                    : "На сегодня всё разобрано"
-                  : mode === "Календарь"
-                    ? "На эту дату нет задач"
-                    : "Здесь пока нет дел"}
-              {mode !== "Все дела" && (
-                <button onClick={() => switchMode("Все дела")}>
-                  Посмотреть все дела <ArrowRight size={16} />
-                </button>
-              )}
-            </div>
-          )}
-          {list.map((a, i) => (
-            <div key={a.key}>
-              {mode === "Сегодня" && !filter && (i === 0 || list[i - 1]?.urgent !== a.urgent) && (
-                <small className="db-label">{a.urgent ? "Срочно" : "По плану"}</small>
-              )}
-              <button
-                className="db-person"
-                aria-current={current?.key === a.key}
-                onClick={() => showAccount(a)}
-              >
-                <span>
-                  <b>{a.name}</b>
-                  <b>{money(a.total)}</b>
-                </span>
-                <small className={a.urgent ? "db-alert" : ""}>
-                  {mode === "Календарь" && a.due !== date
-                    ? pretty(date) +
-                      " · " +
-                      money(a.plan.filter((p) => p.date === date).reduce((s, p) => s + p.amount, 0))
-                    : a.action === "Обсудить с юристом"
-                      ? a.action
-                      : a.hint}
-                </small>
+              </div>
+            ))}
+          </aside>
+          {current ? (
+            <Card
+              a={current}
+              key={current.key}
+              staff={staff}
+              director={director}
+              open={open}
+              back={back}
+              title={title}
+              next={next ? () => showAccount(next) : undefined}
+              dialog={(p) => {
+                snap(current);
+                set(p);
+              }}
+            />
+          ) : (
+            <article className="db-empty">
+              <h2>
+                {query ? "Измените запрос" : mode === "Сегодня" ? "План на сегодня пуст" : "Выберите дело"}
+              </h2>
+              <button onClick={onNew}>
+                Создать дело <Plus size={16} />
               </button>
-            </div>
-          ))}
-        </aside>
-        {current ? (
-          <Card
-            a={current}
-            key={current.key}
-            staff={staff}
-            director={director}
-            open={open}
-            back={back}
-            title={title}
-            next={next ? () => showAccount(next) : undefined}
-            dialog={(p) => {
-              snap(current);
-              set(p);
-            }}
-          />
-        ) : (
-          <article className="db-empty">
-            <h2>
-              {query ? "Измените запрос" : mode === "Сегодня" ? "План на сегодня пуст" : "Выберите дело"}
-            </h2>
-            <button onClick={onNew}>
-              Создать дело <Plus size={16} />
-            </button>
-          </article>
-        )}
-      </div>
+            </article>
+          )}
+        </div>
+      )}
       {panel && snapshot && (
         <AccountDialog
           panel={panel}
@@ -455,7 +507,7 @@ function Card({
     </button>
   );
   return (
-    <article className="db-account">
+    <article className="db-account" tabIndex={-1} aria-label={a.name}>
       <div className="db-back">
         <button onClick={back}>
           <ArrowLeft size={18} />

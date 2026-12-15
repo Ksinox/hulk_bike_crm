@@ -1,0 +1,541 @@
+.db-ui {
+  --wine-deep: hsl(337 58% 18%);
+  --wine: hsl(344 68% 34%);
+  --wine-light: hsl(350 73% 49%);
+  & .db-balance[data-kind="overdue"] {
+    --deep: var(--wine-deep);
+    --mid: var(--wine);
+    --light: var(--wine-light);
+    box-shadow:
+      inset 0 1px 1px hsl(var(--surface) / 0.22),
+      0 12px 28px -14px hsl(var(--red-ink) / 0.48);
+  }
+  & .db-balance[data-kind="overdue"] .db-btn.db-primary {
+    color: var(--wine);
+  }
+  & .db-account:focus {
+    outline: none;
+  }
+  & .mq-back,
+  & .mq-tools button,
+  & .mq-contact a,
+  & .mq-contact button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    color: var(--accent);
+    min-height: 44px;
+    font-weight: 600;
+    border-radius: var(--r-md);
+  }
+  & .mq-back {
+    margin: 0 6px 6px;
+  }
+  & .mq {
+    --gutter: clamp(16px, 2vw, 32px);
+    --columns: minmax(210px, 1.4fr) minmax(180px, 1.2fr) minmax(115px, 0.65fr) minmax(125px, 0.7fr);
+    --tools: 198px;
+    --gap: clamp(12px, 1.8vw, 32px);
+    padding-bottom: 20px;
+    animation: db-enter 0.18s ease-out;
+  }
+  & .mq-top,
+  & .mq-tools,
+  & .mq-person,
+  & .mq-action,
+  & .mq-contact,
+  & .mq-board h3 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  & .mq-top {
+    justify-content: space-between;
+    margin: 12px 2px 16px;
+  }
+  & .mq-top h2 {
+    font-size: clamp(22px, 2vw, 28px);
+    line-height: 1.2;
+  }
+  & .mq-top h2 span {
+    font-size: 14px;
+    letter-spacing: 0;
+    font-weight: 500;
+    color: var(--sub);
+    margin-left: 10px;
+  }
+  & .mq-tools button {
+    background: var(--paper);
+    padding: 0 15px;
+    box-shadow: 0 2px 7px hsl(var(--ink) / 0.04);
+    white-space: nowrap;
+  }
+  & .mq-tools .mq-search {
+    width: 44px;
+    padding: 0;
+    color: hsl(var(--ink-2));
+  }
+  & .mq-tools .mq-done {
+    color: var(--sub);
+  }
+  & .mq-done svg {
+    color: hsl(var(--green-ink));
+  }
+  & .mq > input {
+    margin: 0 0 16px;
+  }
+  & .mq-filters {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+  & .mq-filters button {
+    min-height: 96px;
+    padding: 16px var(--gutter);
+    background: var(--paper);
+    border-radius: var(--r-xl);
+    position: relative;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-content: center;
+    align-items: center;
+    gap: 14px;
+    text-align: left;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    box-shadow:
+      0 4px 16px hsl(var(--ink) / 0.04),
+      0 0 0 1px hsl(var(--ink) / 0.025);
+    --tint: hsl(var(--green-soft));
+    --icon: hsl(var(--green-ink));
+  }
+  & .mq-filters button[data-view="promises"] {
+    --tint: var(--soft);
+    --icon: var(--accent);
+  }
+  & .mq-filters button[data-view="overdue"] {
+    --tint: hsl(var(--surface-soft));
+    --icon: var(--sub);
+  }
+  & .mq-filters button[data-alert] {
+    background:
+      radial-gradient(ellipse at 115% 129%, var(--wine-light), transparent 72%),
+      linear-gradient(112deg, var(--wine-deep), var(--wine));
+    color: white;
+    --icon: white;
+    --tint: hsl(var(--surface) / 0.14);
+    box-shadow: 0 10px 24px -13px hsl(var(--red-ink) / 0.35);
+  }
+  & .mq-filters button[aria-pressed="true"] {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  & .mq-filters button[data-alert][aria-pressed="true"] {
+    outline-color: var(--wine);
+  }
+  & .mq-filters button:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 3px;
+  }
+  & .mq-filters span:first-child,
+  & .mq-face {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: var(--tint);
+    color: var(--icon);
+  }
+  & .mq-filters b {
+    grid-column: 3;
+    grid-row: 1;
+    font-size: 34px;
+    letter-spacing: -0.04em;
+  }
+  & .mq-board {
+    border-radius: var(--r-xl);
+    padding: 0 var(--gutter) 6px;
+    background: var(--paper);
+    box-shadow:
+      0 5px 24px hsl(var(--ink) / 0.045),
+      0 0 0 1px hsl(var(--ink) / 0.035);
+  }
+  & .mq-head,
+  & .mq-client {
+    display: grid;
+    align-items: center;
+    grid-template-columns: var(--columns);
+    gap: var(--gap);
+    padding-right: var(--tools);
+    text-align: left;
+  }
+  & .mq-head {
+    min-height: 52px;
+    color: var(--sub);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  & .mq-head span:nth-child(n + 3),
+  & .mq-total,
+  & .mq-value {
+    text-align: right;
+  }
+  & .mq-head .mq-full:last-child {
+    text-align: right;
+  }
+  & .mq-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    border-top: 1px solid hsl(var(--border));
+    min-height: 77px;
+  }
+  & .mq-board h3 {
+    background: hsl(var(--surface-soft));
+    padding: 10px var(--gutter);
+    margin-inline: calc(-1 * var(--gutter));
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  & .mq-board h3 span {
+    font-weight: 550;
+    color: var(--sub);
+  }
+  & .mq-client {
+    min-height: 76px;
+    width: 100%;
+    padding-block: 12px;
+    font-size: 15px;
+    position: relative;
+  }
+  & .mq-mini {
+    display: none;
+  }
+  & .mq-age {
+    text-align: right;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--sub);
+  }
+  & .mq-age b {
+    font-weight: 600;
+  }
+  & .mq-face {
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    background: var(--soft);
+    color: var(--accent);
+    font-weight: 650;
+    font-size: 14px;
+  }
+  & .mq-person {
+    gap: 12px;
+  }
+  & .mq-person b {
+    display: block;
+    letter-spacing: -0.012em;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+  }
+  & .mq-value b,
+  & .mq-total {
+    font-size: 16px;
+    letter-spacing: -0.025em;
+    white-space: nowrap;
+  }
+  & .mq-total {
+    font-weight: 600;
+  }
+  & .mq-action {
+    gap: 6px;
+    color: hsl(var(--ink-2));
+    font-size: 14px;
+    font-weight: 500;
+  }
+  & .mq-action svg {
+    color: var(--sub);
+  }
+  & .mq-person small,
+  & .mq-value small {
+    font-size: 13px;
+    margin-top: 3px;
+  }
+  & .mq-red,
+  & .mq-red small {
+    color: var(--wine);
+  }
+  & .mq-arrow {
+    position: absolute;
+    right: 2px;
+    color: hsl(var(--muted-2));
+  }
+  & .mq-item:has(.mq-contact) .mq-arrow {
+    display: none;
+  }
+  & .mq-contact {
+    position: absolute;
+    right: 0;
+    gap: 12px;
+  }
+  & .mq-contact a {
+    border-radius: 50%;
+    width: 44px;
+    height: 44px;
+    color: hsl(var(--green-ink));
+    background: hsl(var(--green-soft));
+  }
+  & .mq-contact button {
+    font-size: 13px;
+    padding: 0 9px;
+  }
+  & .mq-item:focus-within {
+    z-index: 1;
+  }
+  @media (hover: hover) {
+    & .mq-client:hover:not(:disabled) .mq-person b {
+      color: var(--accent);
+    }
+    & .mq-client:hover:not(:disabled) {
+      color: inherit;
+      background: hsl(var(--surface-soft));
+    }
+    & .mq-filters button:hover:not(:disabled) {
+      transform: translateY(-2px);
+    }
+    & .mq-filters button[data-alert]:hover:not(:disabled) {
+      color: white;
+    }
+    & .mq-contact a:hover {
+      background: hsl(var(--green));
+      color: white;
+    }
+    & .mq-contact button:hover {
+      background: var(--soft);
+    }
+  }
+}
+@media (max-width: 1090px) {
+  .db-ui {
+    & .mq {
+      --tools: 72px;
+      --gap: 12px;
+      --columns: minmax(180px, 1.35fr) minmax(140px, 1fr) minmax(100px, 0.7fr) minmax(106px, 0.7fr);
+    }
+    & .mq-contact button {
+      display: none;
+    }
+    & .mq-filters {
+      gap: 12px;
+    }
+    & .mq-filters button {
+      gap: 10px;
+      font-size: 15px;
+      min-height: 86px;
+    }
+    & .mq-filters b {
+      font-size: 29px;
+    }
+    & .mq-face {
+      display: none;
+    }
+    & .mq-client,
+    & .mq-value b,
+    & .mq-total {
+      font-size: 14px;
+    }
+  }
+}
+@media (max-width: 790px) {
+  .db-ui {
+    & .mq {
+      --columns: minmax(154px, 1.25fr) minmax(124px, 1fr) minmax(100px, 0.7fr);
+      --tools: 56px;
+    }
+    & .mq-mini {
+      display: block;
+    }
+    & .mq-total,
+    & .mq-full,
+    & .mq-top h2 span {
+      display: none;
+    }
+    & .mq-filters button {
+      grid-template-columns: auto 1fr;
+      gap: 1px 8px;
+      align-items: center;
+      justify-items: start;
+      padding: 12px 16px;
+    }
+    & .mq-filters span:first-child {
+      width: 30px;
+      height: 30px;
+    }
+    & .mq-filters svg {
+      width: 16px;
+      height: 16px;
+    }
+    & .mq-filters b {
+      grid-column: 2;
+      grid-row: 1;
+      font-size: 26px;
+    }
+    & .mq-filters span:last-child {
+      grid-column: 1/-1;
+      font-size: 14px;
+    }
+  }
+}
+@media (max-width: 600px) {
+  .db-ui {
+    & .mq {
+      --gutter: 14px;
+    }
+    & .mq-top {
+      margin: 2px 3px 10px;
+      gap: 4px;
+    }
+    & .mq-top h2 {
+      font-size: clamp(16px, 5vw, 19px);
+    }
+    & .mq-tools {
+      gap: 4px;
+    }
+    & .mq-tools button {
+      font-size: 12px;
+      background: none;
+      box-shadow: none;
+      padding: 0 3px;
+      gap: 4px;
+    }
+    & .mq-tools button svg {
+      width: 16px;
+      height: 16px;
+    }
+    & .mq-tools .mq-search {
+      width: 40px;
+    }
+    & .mq-filters {
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    & .mq-filters button {
+      padding: 10px 12px;
+      min-height: 80px;
+      border-radius: var(--r-lg);
+    }
+    & .mq-filters span:last-child {
+      font-size: 13px;
+    }
+    & .mq-board {
+      padding-top: 2px;
+    }
+    & .mq-head,
+    & .mq-person small,
+    & .mq-action svg {
+      display: none;
+    }
+    & .mq-board h3 {
+      background: var(--paper);
+      margin: 0;
+      padding: 16px 0 11px;
+      font-size: 15px;
+    }
+    & .mq-client {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-rows: auto auto;
+      gap: 4px 8px;
+      align-content: center;
+      padding-right: 54px;
+      min-height: 76px;
+    }
+    & .mq-person b {
+      font-size: 15px;
+    }
+    & .mq-action {
+      font-size: 12px;
+      color: var(--sub);
+      overflow-wrap: anywhere;
+    }
+    & .mq-value {
+      grid-row: 1/3;
+      grid-column: 2;
+    }
+    & .mq-value small {
+      font-size: 12px;
+    }
+    & .mq-value b {
+      font-size: 15px;
+    }
+    & .mq-item:not(:has(.mq-contact)) .mq-client {
+      padding-right: 26px;
+    }
+    & .mq-red {
+      color: var(--wine);
+    }
+    & nav .db-btn[aria-label="Новое дело"] {
+      width: 42px;
+      height: 44px;
+      margin: 0;
+      padding: 0;
+    }
+    & nav .db-btn[aria-label="Новое дело"] span {
+      display: none;
+    }
+    & nav {
+      gap: 0;
+      justify-content: space-between;
+    }
+  }
+}
+@media (max-width: 380px) {
+  .db-ui {
+    & .mq {
+      --gutter: 10px;
+    }
+    & .mq-filters {
+      gap: 6px;
+    }
+    & .mq-filters button {
+      padding: 8px;
+      gap: 2px 6px;
+    }
+    & .mq-filters span:last-child {
+      font-size: 12px;
+    }
+    & .mq-top h2 {
+      font-size: 17px;
+    }
+    & .mq-tools .mq-done svg {
+      display: none;
+    }
+    & .mq-client {
+      padding-right: 49px;
+      gap: 3px 6px;
+    }
+    & .mq-value b,
+    & .mq-person b {
+      font-size: 14px;
+    }
+    & .mq-action,
+    & .mq-value small {
+      font-size: 11.5px;
+    }
+    & nav button:not(.db-btn) {
+      padding-inline: 1px;
+      font-size: 11.5px;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .db-ui .mq,
+  .db-ui .mq * {
+    animation: none;
+    transition: none;
+  }
+}
