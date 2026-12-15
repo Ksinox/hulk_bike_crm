@@ -248,6 +248,12 @@ export function DebtorCase({
   const [removeOpen, setRemoveOpen] = useState(false);
   const [removeReason, setRemoveReason] = useState("");
 
+  const rentalId=q.data?.relatedRentalId;
+  const closedRental = useRentalDocumentQuery({
+    queryKey: ["rentals", "debt-docs", rentalId],
+    queryFn: () => rentalApi.get<{status: string}>("/api/rentals/" + rentalId),
+    enabled: !!rentalId && q.data?.type === "rental_overdue" && !isClosed(q.data.stage),
+  });
   if (q.isLoading) {
     return <div className="flex h-64 items-center justify-center text-muted">Загрузка…</div>;
   }
@@ -452,11 +458,6 @@ export function DebtorCase({
   ].sort((a, b) => b.at.localeCompare(a.at));
 
   const canPay = !closed && remaining > 0;
-  const closedRental = useRentalDocumentQuery({
-    queryKey: ["rentals", "debt-docs", d.relatedRentalId],
-    queryFn: () => rentalApi.get<{status: string}>("/api/rentals/" + d.relatedRentalId),
-    enabled: canPay && d.type === "rental_overdue" && !!d.relatedRentalId,
-  });
 
   // ── Блоки ──
   const hero = (
