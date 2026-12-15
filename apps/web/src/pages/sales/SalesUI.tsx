@@ -10,7 +10,7 @@ import {
   type PeriodPreset,
   type Range,
 } from "./salesUtils";
-import { Sensitive, useSaleAccess } from "./SalesAccess";
+import { Sensitive, useSaleAccess, useSaleMasked } from "./SalesAccess";
 import { useSensitiveRevealed } from "@/lib/sensitive";
 
 
@@ -77,7 +77,10 @@ export function StatTile({
 }) {
   // 14.09: нет права на прибыль — плитки нет, соседние растягиваются
   // (ряд — flex-wrap с flex-1, пустого места не остаётся).
-  const canProfit = useSaleAccess(label==="Вложено (закуп)"?"showCost":"showProfit");
+  const metric = label === "Вложено (закуп)" ? "showCost" : "showProfit";
+  const canProfit = useSaleAccess(metric);
+  const masked = useSaleMasked(metric);
+  const showDetails = !sensitive || !masked;
   if (sensitive && !canProfit) return null;
   return (
     <div
@@ -110,7 +113,7 @@ export function StatTile({
             accent ? "text-white" : "text-ink",
           )}
         >
-          {sensitive ? <Sensitive metric={label==="Вложено (закуп)"?"showCost":"showProfit"}>{value}</Sensitive> : value}
+          {sensitive ? <Sensitive metric={metric}>{value}</Sensitive> : value}
         </span>
         {suffix && (
           <span
@@ -122,7 +125,7 @@ export function StatTile({
             {suffix}
           </span>
         )}
-        {delta != null && delta !== 0 && (
+        {showDetails && delta != null && delta !== 0 && (
           <span
             className={cn(
               "inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[11px] font-bold",
@@ -140,7 +143,7 @@ export function StatTile({
           </span>
         )}
       </div>
-      {hint && (
+      {showDetails && hint && (
         <div
           className={cn(
             // Без truncate: подсказка вроде «ещё 45 000 ₽ к получению»

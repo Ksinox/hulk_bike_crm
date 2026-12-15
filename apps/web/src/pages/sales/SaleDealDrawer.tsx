@@ -21,7 +21,7 @@ import {
 } from "@/lib/api/sales";
 import { ManagerAvatar } from "./SalesUI";
 import { fmt, ruDate, STATUS_CLASS, STATUS_LABEL } from "./salesUtils";
-import { Sensitive, useSaleAccess } from "./SalesAccess";
+import { Sensitive, useSaleAccess, useSaleMasked } from "./SalesAccess";
 
 import { SignedDealEditor } from "./SignedDealEditor";
 
@@ -398,8 +398,11 @@ function Money({
   /** 06.09 (п.11): закуп и прибыль — размыты без ключа директора. */
   sensitive?: boolean;
 }) {
-  const canProfit = useSaleAccess((label==="Закуп"||label==="Себестоимость")?"showCost":"showProfit");
-  const Wrap = sensitive ? (props: {children: React.ReactNode}) => <Sensitive metric={(label==="Закуп"||label==="Себестоимость")?"showCost":"showProfit"}>{props.children}</Sensitive> : Fragment;
+  const metric = label === "Закуп" || label === "Себестоимость" ? "showCost" : "showProfit";
+  const canProfit = useSaleAccess(metric);
+  const masked = useSaleMasked(metric);
+  const showDetails = !sensitive || !masked;
+  const Wrap = sensitive ? (props: {children: React.ReactNode}) => <Sensitive metric={metric}>{props.children}</Sensitive> : Fragment;
   if (sensitive && !canProfit) return null;
   return (
     <div
@@ -421,16 +424,16 @@ function Money({
           "mt-0.5 text-[15px] font-bold tabular-nums",
           accent
             ? "text-white"
-            : tone === "bad"
+            : showDetails && tone === "bad"
               ? "text-red-ink"
-              : tone === "good"
+              : showDetails && tone === "good"
                 ? "text-emerald-700"
                 : "text-ink",
         )}
       >
         <Wrap>{value}</Wrap>
       </div>
-      {hint && (
+      {showDetails && hint && (
         <div
           className={cn(
             "text-[10.5px]",

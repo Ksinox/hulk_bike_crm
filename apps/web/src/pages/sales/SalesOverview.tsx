@@ -230,7 +230,7 @@ export function SalesOverview({
           suffix="₽"
           delta={deltaPct(now.profit, before.profit)}
           hint={
-            now.commission
+            canCommission && now.commission
               ? `менеджерам ${fmtCompact(now.commission)} ₽`
               : "закуп вычтен"
           }

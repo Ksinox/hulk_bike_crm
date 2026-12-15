@@ -1,5 +1,6 @@
 import { useEffect, type ComponentProps } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useSensitiveRevealed } from "@/lib/sensitive";
 import { useCan } from "@/lib/permissions";
 import { useMe } from "@/lib/api/auth";
 import { useSalesVisibility, useChangeSalesVisibility, type SalesVisibility } from "@/lib/api/sales";
@@ -15,6 +16,12 @@ export function useSaleAccess(metric:Metric="showProfit") {
   const allowed=useCan("data.profit");
   const extra=useAdminFlags();
   return allowed || !!extra?.[metric];
+}
+// Производные показатели (маржа, динамика, цвет результата) закрываются вместе с суммой.
+export function useSaleMasked(metric: Metric) {
+  const revealed = useSensitiveRevealed();
+  const flags = useAdminFlags();
+  return !revealed && !flags?.[metric];
 }
 export function Sensitive({metric="showProfit",...props}:ComponentProps<typeof Locked> & {metric?:Metric}) {
   const flags=useAdminFlags();
