@@ -1,3 +1,4 @@
+import { SalesInPeriod } from "@/pages/dashboard/SalesInPeriod";
 import { useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import { partnerCutOf, usePartnerInfo } from "@/lib/partner";
@@ -442,6 +443,7 @@ export function RevenueCard({
         </div>
       )}
 
+      {!compact && !selectedDay && <SalesInPeriod compact start={win.start} end={win.end} method={methodFilter}/>}
       {/* Правка 31.08: партнёрский электротранспорт в выручку НЕ входит —
           сумма выше только по нашей технике. Строку оставляем справкой, но
           подписываем явно, чтобы её не приняли за часть выручки. */}

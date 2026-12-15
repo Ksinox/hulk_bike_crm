@@ -1,3 +1,4 @@
+import { SalesInPeriod } from "@/pages/dashboard/SalesInPeriod";
 import { useEffect, useMemo, useState } from "react";
 import { Maximize2, Minimize2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -257,6 +258,7 @@ export function RevenueListModal({
         </div>
 
         <div className="flex-1 overflow-y-auto scrollbar-thin p-4">
+          {scope==="all" && !selectedTypes.size && <SalesInPeriod start={start} end={end} method={methodFilter}/>}
           <RevenueDashboard
             a={analytics}
             periodLabel={periodLabel}
