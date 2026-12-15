@@ -182,10 +182,10 @@ export function SalesStock({
         ) : list.length === 0 ? (
           <EmptyState
             icon={<Package size={22} />}
-            title={q ? "Ничего не нашли" : "Техники в продаже нет"}
+            title={q||model||rented ? "Ничего не нашли" : "Техники в продаже нет"}
             text={
-              q
-                ? "Попробуйте другой запрос — ищем по модели, VIN, номеру двигателя и партии."
+              q||model||rented
+                ? "Измените модель, историю аренды или поисковый запрос."
                 : "Нажмите «Добавить на продажу» — новая техника сразу попадёт сюда. Уже заведённую переводят в «Продаётся» из карточки в «Скутерах»."
             }
           />
@@ -239,14 +239,14 @@ export function SalesStock({
                       <button
                         type="button"
                         onClick={() => setEditing(s)}
-                        className="ml-auto flex h-10 w-10 items-center justify-center rounded-full bg-surface-soft text-muted"
+                        aria-label="Изменить цену" className="ml-auto flex h-11 w-11 items-center justify-center rounded-full bg-surface-soft text-muted"
                       >
                         <Pencil size={15} />
                       </button>
                       <button
                         type="button"
                         onClick={() => onSell(s.id)}
-                        className="h-10 rounded-full bg-emerald-600 px-4 text-[13px] font-bold text-white"
+                        className="h-11 rounded-full bg-emerald-600 px-4 text-[13px] font-bold text-white"
                       >
                         Продать
                       </button>

@@ -118,7 +118,7 @@ export function Sales({onMobileSale}:{onMobileSale?:()=>void}={}) {
 
   const drawer = openDeal ? "deal" : openScooter ? "scooter" : null;
   const isMobile = useIsMobile();
-  usePageFab("Продажа",()=>onMobileSale?.(),!onMobileSale||tab==="urgent"||tab==="managers"||!!drawer||wizard.open);
+  usePageFab("Продажа",()=>onMobileSale?.(),!onMobileSale||tab==="urgent"||tab==="stock"||tab==="managers"||!!drawer||wizard.open);
 
   return (
     <main className="flex min-w-0 flex-1 flex-col gap-4">

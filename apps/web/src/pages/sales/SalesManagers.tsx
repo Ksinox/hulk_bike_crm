@@ -131,7 +131,7 @@ export function SalesManagers({ onOpenDeal }: { onOpenDeal: (id: number) => void
         </StatRow>
 
         <ManagerMotivation key={open.id} manager={open} sales={history} director={isDirector}/>
-        <SectionCard title="История продаж" hint={`${history.length} сделок`}>
+        <SectionCard title="История продаж" hint={`Всего · ${history.length}`}>
           {history.length === 0 ? (
             <div className="px-4 py-10 text-center text-[13px] text-muted">
               Сделок пока нет.
@@ -143,12 +143,12 @@ export function SalesManagers({ onOpenDeal }: { onOpenDeal: (id: number) => void
                   key={d.id}
                   type="button"
                   onClick={() => onOpenDeal(d.id)}
-                  className="flex items-center gap-3 border-b border-border/60 px-4 py-2.5 text-left transition-colors last:border-b-0 hover:bg-surface-soft/60"
+                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 border-b border-border/60 px-4 py-3 text-left transition-colors last:border-b-0 hover:bg-surface-soft/60 sm:flex sm:gap-3"
                 >
-                  <span className="w-[70px] shrink-0 text-[11.5px] text-muted-2">
+                  <span className="row-start-2 w-[70px] shrink-0 text-[11.5px] text-muted-2">
                     {ruDateShort(d.soldAt ?? d.createdAt)}
                   </span>
-                  <span className="min-w-0 flex-1">
+                  <span className="col-start-1 row-start-1 min-w-0 flex-1">
                     <span className="block truncate text-[13px] font-semibold text-ink">
                       {d.modelName || d.scooterName || "Техника"}
                     </span>
@@ -169,7 +169,7 @@ export function SalesManagers({ onOpenDeal }: { onOpenDeal: (id: number) => void
                   </span>
                   <span
                     className={cn(
-                      "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold",
+                      "col-start-2 row-start-2 max-w-36 justify-self-end text-right shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold sm:max-w-none",
                       STATUS_CLASS[d.status],
                     )}
                   >
