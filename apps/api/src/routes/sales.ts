@@ -535,7 +535,7 @@ export async function salesRoutes(app: FastifyInstance) {
           { label: "Было", value: fmtMoney(before.price) + " ₽" },
           { label: "Станет", value: fmtMoney(price) + " ₽" },
         ],
-      }))) return;
+      }))) return reply;
 
       const row = await changeDeal(before, {
           price,
@@ -704,7 +704,7 @@ export async function salesRoutes(app: FastifyInstance) {
       if (deal.status === "signed" && !await requireDirectorApproval(app, req, reply, "finance_delete", () => ({
         summary: "Отменить продажу №" + id + " и убрать приход",
         facts: [{ label: deal.scooterName || "Сумма", value: fmtMoney(deal.price) + " ₽" }],
-      }))) return;
+      }))) return reply;
       const row = await changeDeal(deal, { status: "cancelled", cancelReason: reason, updatedAt: new Date() });
       // Техника возвращается в продажу, если была помечена проданной.
       if (deal.scooterId && deal.status === "signed") {
@@ -737,7 +737,7 @@ export async function salesRoutes(app: FastifyInstance) {
       if (deal.status === "signed" && !await requireDirectorApproval(app, req, reply, "finance_delete", () => ({
         summary: "Удалить продажу №" + id + " вместе с документами и приходом",
         facts: [{ label: deal.scooterName || "Сумма", value: fmtMoney(deal.price) + " ₽" }],
-      }))) return;
+      }))) return reply;
       const docs = await db
         .select()
         .from(saleDealDocuments)
