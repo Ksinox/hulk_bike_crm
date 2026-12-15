@@ -20,6 +20,7 @@ export function DebtorPaymentScreen({
 }) {
   const q = useDebtor(id);
   const recordPay = useRecordPayment();
+  const [requestId]=useState(()=>crypto.randomUUID());
 
   // Целевой платёж: либо указанная строка графика, либо ближайший плановый.
   const target =
@@ -61,7 +62,7 @@ export function DebtorPaymentScreen({
     if (!q.data || numAmount <= 0) return;
     try {
       await recordPay.mutateAsync({
-        id,
+        id, requestId, expectedRemaining:remaining,
         amount: numAmount,
         method,
         cashAmount: method === "mixed" ? splitByMethod(numAmount, "mixed", cashPart).cash : undefined,
@@ -70,7 +71,7 @@ export function DebtorPaymentScreen({
       });
       toast.success(
         "Платёж зафиксирован",
-        `${numAmount.toLocaleString("ru-RU")} ₽ зачислено${willClose ? " · дело можно закрывать" : ""}`,
+        `${numAmount.toLocaleString("ru-RU")} ₽ зачислено${willClose ? " · дело закрыто" : ""}`,
       );
       onClose();
     } catch (e) {

@@ -85,7 +85,9 @@ export async function paymentsRoutes(app: FastifyInstance) {
       : await db.select().from(payments).orderBy(payments.id);
     if (req.query.rentalId) return { items:rows };
     // Только самостоятельные дела. У аренды и акта уже есть реальные строки в payments.
-    const extra = await db.select({ id:debtorPayments.id, debtorId:debtors.id, paidAt:debtorPayments.paidAt,
+    const receiptCases = await db.select({receiptId:debtorPayments.receiptId,debtorId:debtorPayments.debtorId}).from(debtorPayments).where(isNotNull(debtorPayments.receiptId));
+    const links = new Map(receiptCases.map(r=>[r.receiptId,r.debtorId]));
+    const extra = await db.select({ id:debtorPayments.id, debtorId:debtors.id,clientId:debtors.clientId,debtorReceiptId:debtorPayments.receiptId, paidAt:debtorPayments.paidAt,
       createdAt:debtorPayments.createdAt,amount:debtorPayments.paidAmount,method:debtorPayments.paidMethod,
       cash:debtorPayments.cashAmount,receivedByUserId:debtorPayments.paidByUserId,note:debtors.caseNumber,
     }).from(debtorPayments).innerJoin(debtors,eq(debtors.id,debtorPayments.debtorId)).where(and(
@@ -96,7 +98,7 @@ export async function paymentsRoutes(app: FastifyInstance) {
       return [cash,p.amount!-cash].map((amount,i)=>({...p,amount,id:-(p.id*2+i),type:"debtor",rentalId:null,
         paid:true,method:i?"transfer":"cash",excludedFromRevenue:false})).filter(p=>p.amount>0);
     });
-    return {items:[...rows,...standalone]};
+    return {items:[...rows.map(r=>r.debtorReceiptId?{...r,debtorId:links.get(r.debtorReceiptId)}:r),...standalone]};
   });
 
   // POST /api/payments

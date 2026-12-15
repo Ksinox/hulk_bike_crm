@@ -49,6 +49,7 @@ const READY: RouteId[] = [
   "clients",
   "rentals",
   "debtors",
+  "finance",
   "fleet",
   "warehouse",
   "sales",

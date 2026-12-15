@@ -5,6 +5,9 @@ import type { ListResponse, PaymentMethod } from "./types";
 export type ApiPayment = {
   id: number;
   rentalId: number;
+  debtorReceiptId?:string|null;
+  debtorId?:number;
+  clientId?:number|null;
   type:
     | "rent"
     | "deposit"

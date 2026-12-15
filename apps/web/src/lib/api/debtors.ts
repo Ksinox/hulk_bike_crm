@@ -33,10 +33,10 @@ function invalidateLinked(qc: ReturnType<typeof useQueryClient>) {
   qc.invalidateQueries({ queryKey: ["activity"] });
   // Партия 23.10: оплата по делу ущерба гасит акт в аренде — обновляем и её.
   qc.invalidateQueries({ queryKey: ["rental-debt"] });
-  qc.invalidateQueries({ queryKey: ["debtors"] });
   qc.invalidateQueries({ queryKey: ["debt-aggregate"] });
   qc.invalidateQueries({ queryKey: ["damage-reports"] });
   qc.invalidateQueries({ queryKey: ["payments"] });
+  return qc.invalidateQueries({queryKey:["debtors"]});
 }
 
 /**
@@ -268,6 +268,8 @@ export function useRecordPayment() {
     mutationFn: (args: {
       id: number;
       paymentN?: number;
+      requestId?:string;
+      expectedRemaining?:number;
       amount: number;
       method: PaymentMethod;
       /** 2.1: при «смешанно» — сколько наличными. */
@@ -278,6 +280,7 @@ export function useRecordPayment() {
     }) =>
       api.post<unknown>(`/api/debtors/${args.id}/payments`, {
         paymentN: args.paymentN,
+        requestId:args.requestId,expectedRemaining:args.expectedRemaining,
         amount: args.amount,
         method: args.method,
         cashAmount: args.cashAmount,
@@ -310,10 +313,7 @@ export function useLogCall() {
         promisedAmount:args.promisedAmount,followUpAt:args.followUpAt,
         note: args.note,
       }),
-    onSuccess: (_d, vars) => {
-      qc.invalidateQueries({ queryKey: keys.detail(vars.id) });
-      invalidateLinked(qc);
-    },
+    onSuccess: () => invalidateLinked(qc),
   });
 }
 
@@ -388,7 +388,7 @@ export function useReceipt(){
   return useMutation({
     mutationFn:(body:{requestId:string;cash:number;transfer:number;parts:{id:number;amount:number;expectedRemaining:number}[]})=>
       api.post("/api/debtors/receipt",body),
-    onSuccess:async()=>{invalidateLinked(qc);await qc.refetchQueries({queryKey:["debtors","workspace"],type:"active"})},
+    onSuccess:()=>invalidateLinked(qc),
     onError:()=>invalidateLinked(qc)
   });
 }

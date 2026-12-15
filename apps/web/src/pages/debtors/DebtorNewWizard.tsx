@@ -145,7 +145,7 @@ export function DebtorNewWizard({
           <h2 className="m-0 font-display text-[26px] font-bold tracking-[-0.018em] text-ink">
             {step === 1 && "Кто должник?"}
             {step === 2 && "Какой тип долга?"}
-            {step === 3 && "Сумма и приоритет"}
+            {step === 3 && "Основание и сумма"}
           </h2>
           <div className="mt-4 flex gap-1.5">
             {[1, 2, 3].map((s) => (
@@ -163,7 +163,7 @@ export function DebtorNewWizard({
           </div>
         </header>
 
-        <div className="p-6">
+        <div className="min-w-0 p-4 sm:p-6">
           {step === 1 && (
             <div className="space-y-4">
               {selectedClient ? (
@@ -368,7 +368,7 @@ export function DebtorNewWizard({
               </div>
               <div>
                 <label className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
-                  Психо-портрет клиента
+                  Как проходит общение
                 </label>
                 <div className="flex gap-1.5">
                   {[1, 2, 3, 4, 5].map((n) => (
@@ -387,7 +387,7 @@ export function DebtorNewWizard({
                   ))}
                 </div>
                 <div className="mt-1.5 text-[11.5px] text-muted">
-                  1 — сложный (мутный, кредиты, конфликты) · 5 — лояльный
+                  1 — трудно договориться · 5 — идёт навстречу
                 </div>
               </div>
               <div>
@@ -441,9 +441,7 @@ export function DebtorNewWizard({
               </div>
               {type && (
                 <div className="rounded-[10px] bg-surface-soft px-4 py-3 text-[12.5px] text-muted">
-                  Тип: <b className="text-ink">{TYPE_LABEL[type]}</b> ·
-                  стартовая стадия: <b className="text-ink">Заведено</b> →
-                  оператор переведёт дальше из карточки.
+                  <b className="text-ink">{selectedClient?.name||externalName}</b> · {TYPE_LABEL[type]} · {money(Number(totalAmount))}
                 </div>
               )}
             </div>

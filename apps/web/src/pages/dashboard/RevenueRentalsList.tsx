@@ -1,3 +1,4 @@
+import { navigate } from "@/app/navigationStore";
 import { useMemo, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -132,6 +133,7 @@ export const REVENUE_TYPE_LABEL: Record<RevenueTypeKey, string> = {
 
 /** Классифицирует платёж по виду; продление = rent с пометкой в note. */
 function paymentTypeKey(p: ApiPayment): Exclude<RevenueTypeFilter, "all"> {
+  if(p.debtorReceiptId)return "debtor";
   if (p.type === "rent")
     return p.note && /продлен/i.test(p.note) ? "extend" : "rent";
   if (p.type === "fine") return "fine";
@@ -209,7 +211,7 @@ export function RevenueRentalsList({
     const rentalById = new Map(rentals.map((r) => [r.id, r]));
     const clientById = new Map(clients.map((c) => [c.id, c]));
     const scooterById = new Map(scooters.map((s) => [s.id, s]));
-    return payments
+    const lines = payments
       .filter((p) => {
         if (!isRevenuePayment(p)) return false;
         // Правка 31.08: в списке выручки не должно быть НИ ОДНОЙ операции
@@ -227,9 +229,9 @@ export function RevenueRentalsList({
       })
       .map((p) => {
         const r = rentalById.get(p.rentalId);
-        const client = r ? clientById.get(r.clientId) : undefined;
+        const client = clientById.get(r?.clientId ?? p.clientId ?? -1);
         const scooter = r ? scooterById.get(r.scooterId ?? -1) : undefined;
-        const tk = paymentTypeKey(p);
+        const tk = p.debtorReceiptId ? "debtor" : paymentTypeKey(p);
         // v0.9.7: «тело» аренды для раскрытия — только у платежей аренды/
         // продления (где состав имеет смысл). Берём из самой аренды.
         const comp =
@@ -246,6 +248,8 @@ export function RevenueRentalsList({
             : null;
         return {
           paymentId: p.id,
+          receipt:p.debtorReceiptId,cashAmount:isCashPayment(p)?p.amount:0,
+          debtorId:p.debtorId, locked:!!p.debtorReceiptId,
           rentalId: p.rentalId,
           paidAt: p.paidAt!,
           amount: p.amount,
@@ -255,7 +259,7 @@ export function RevenueRentalsList({
           method: p.method,
           typeLabel: REVENUE_TYPE_LABEL[tk],
           clientName: client?.name ?? "—",
-          scooterName: scooter?.name ?? "—",
+          scooterName: scooter?.name ?? (p.debtorId ? p.note || "Долг" : "—"),
           comp,
         };
       })
@@ -263,6 +267,18 @@ export function RevenueRentalsList({
       // «дате оплаты». Иначе платёж, датированный задним числом (частый кейс
       // при продлении), тонул вниз, хотя приняли его только что.
       .sort((a, b) => b.paymentId - a.paymentId);
+    // Объединяем только строки, попавшие в выбранный срез кассы.
+    const groups = new Map<string|number,typeof lines[number]>();
+    for (const row of lines) {
+      const key=row.receipt??row.paymentId,prev=groups.get(key);
+      if(!prev)groups.set(key,row);
+      else {
+        prev.amount+=row.amount;
+        prev.cashAmount+=row.cashAmount;
+        if(prev.rentalId!==row.rentalId)prev.scooterName="Долг";
+      }
+    }
+    return [...groups.values()];
   }, [
     excludedRentals,
     rentals,
@@ -277,9 +293,7 @@ export function RevenueRentalsList({
   ]);
 
   const total = rows.reduce((s, r) => s + r.amount, 0);
-  const cashTotal = rows
-    .filter((r) => r.cash)
-    .reduce((s, r) => s + r.amount, 0);
+  const cashTotal = rows.reduce((s,r)=>s+r.cashAmount,0);
   const cashlessTotal = total - cashTotal;
 
   if (rows.length === 0) {
@@ -346,7 +360,8 @@ export function RevenueRentalsList({
                 <button
                   type="button"
                   onClick={() => {
-                    if (onRowClick) onRowClick(r.rentalId);
+                    if(r.debtorId)navigate({route:"debtors",debtorId:r.debtorId});
+                    else if (onRowClick) onRowClick(r.rentalId);
                     else drawer.openRental(r.rentalId);
                   }}
                   className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left @[380px]:gap-3"
@@ -365,7 +380,8 @@ export function RevenueRentalsList({
                       <span className="tabular-nums @[380px]:hidden">
                         {fmtDateTime(r.paidAt)} ·{" "}
                       </span>
-                      {r.typeLabel}
+                      {r.locked?"Погашение долга":r.typeLabel}
+                      {r.locked&&r.cashAmount>0&&r.cashAmount<r.amount&&(" · нал. "+fmt(r.cashAmount)+" ₽ · перевод "+fmt(r.amount-r.cashAmount)+" ₽")}
                     </div>
                   </div>
                   <div className="shrink-0 text-right text-[13px] font-bold tabular-nums text-ink @[380px]:w-[72px]">
@@ -374,12 +390,13 @@ export function RevenueRentalsList({
                 </button>
                 {/* Пункт 8: бейдж способа — кликабельный (нал ↔ безнал).
                     Вынесен из кнопки-строки: кнопка в кнопке невалидна. */}
-                <MethodBadge
+                {r.locked&&r.cashAmount>0&&r.cashAmount<r.amount?<span className="text-xs text-muted">Смеш.</span>:<MethodBadge
                   paymentId={r.paymentId}
+                  locked={r.locked}
                   method={r.method}
                   cash={r.cash}
                   amount={r.amount}
-                />
+                />}
                 {/* Шеврон «состав аренды» — только у платежей аренды/продления. */}
                 {r.comp ? (
                   <button
@@ -496,12 +513,14 @@ function CompositionRow({
  * залога/депозита (method='deposit') формат не меняют — бейдж статичен.
  */
 function MethodBadge({
+  locked,
   paymentId,
   method,
   cash,
   amount,
 }: {
   paymentId: number;
+  locked:boolean;
   method: ApiPayment["method"];
   cash: boolean;
   amount: number;
@@ -518,7 +537,7 @@ function MethodBadge({
       {cash ? "нал" : "безнал"}
     </span>
   );
-  if (method === "deposit") return <span className="shrink-0">{badge}</span>;
+  if (locked||method === "deposit") return <span className="shrink-0">{badge}</span>;
 
   const pick = async (m: "cash" | "transfer") => {
     setOpen(false);

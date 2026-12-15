@@ -13,7 +13,7 @@
  * записаны строкой дела и не дублируются (пометка «Должник» в примечании).
  */
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { db, db as pool } from "../db/index.js";
+import { db } from "../db/index.js";
 import {
   buyoutPayments,
   debtEntries,
@@ -28,6 +28,8 @@ import { overdueDailyRate } from "./overdueCharge.js";
 
 const MSK = "Europe/Moscow";
 const toMsk = (d: Date) => new Date(d.toLocaleString("en-US", { timeZone: MSK }));
+
+const pool=db;
 
 /** Платежи аренды, которыми гасят долг за аренду. */
 export const RENT_DEBT_PAY_TYPES = ["rent", "fine", "parking", "swap_fee", "equipment_fee"] as const;

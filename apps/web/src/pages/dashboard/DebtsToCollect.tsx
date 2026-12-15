@@ -265,7 +265,7 @@ function DebtRowView({
         >
           {isOverdue
             ? `Просрочка · ${days} дн`
-            : row.caseType === "damage"
+            : row.caseNumber?.includes(",") ? "Общий долг" : row.caseType === "damage"
               ? "Ущерб"
               : row.caseType === "rental_overdue"
                 ? "Долг аренды"

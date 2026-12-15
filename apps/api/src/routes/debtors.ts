@@ -716,6 +716,7 @@ type Options = { paidAt?: Date; paymentN?: number; allocate?: "term" | "total"; 
 async function postReceipt(app: FastifyInstance, req: FastifyRequest, reply: import("fastify").FastifyReply,
   input: Receipt, opts: Options = {}) {
   const { requestId, parts, cash, transfer } = input;
+  if(opts.paidAt && +opts.paidAt>Date.now()+60000)return reply.code(400).send({error:"date",message:"Платёж не может быть из будущего"});
   const ids = parts.map(p => p.id);
   if (new Set(ids).size !== ids.length || cash + transfer !== parts.reduce((s,p) => s + p.amount, 0)
     || cash < 0 || transfer < 0 || !Number.isInteger(cash + transfer) || (opts.paidAt && isNaN(+opts.paidAt))) {
@@ -1558,6 +1559,7 @@ export async function debtorsRoutes(app: FastifyInstance) {
     // 23.10: остаток — общим расчётом (у дела ущерба — по акту и пене).
     const remaining = (await caseFinance(d)).remaining;
     const total = parsed.data.totalAmount ?? remaining;
+    if (total>remaining||isClosed(d.stage as Stage)) return reply.code(409).send({error:"schedule_conflict",message:"Проверьте остаток по делу"});
     if (total <= 0) {
       return reply
         .code(400)

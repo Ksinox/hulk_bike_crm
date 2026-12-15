@@ -2408,7 +2408,7 @@ export function RentalCard({
       )}
       {/* v0.8.24: баннер «Запланирован паркинг» убран — эта информация теперь
           отображается стикером-заметкой (kind=parking, создаётся при постановке). */}
-      {isArchived && (
+      {isArchived && rental.archivedBy && (
         <div className="flex items-center gap-2 rounded-[12px] bg-surface-soft px-3 py-2 text-[12px] text-muted ring-1 ring-inset ring-border">
           <Trash2 size={14} className="shrink-0" />
           <div className="min-w-0 flex-1">
