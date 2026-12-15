@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { accounts, allocate, schedule, type RecordCase } from "./account";
 
+import { paymentChart, paymentPreview, parseRubles, remainingLate, shortcuts } from "./paymentTimeline";
+
 const make = (id: number, extra: Partial<RecordCase> = {}) =>
   ({
     id,
@@ -92,5 +94,76 @@ describe("Лицевой счёт должника", () => {
       today,
     );
     expect(a).toMatchObject({ due: "2026-12-17", handled: true, overdue: 4000, total: 12000 });
+  });
+});
+
+describe("Взносы и квитанции", () => {
+  const customer = make(10, {
+    remaining: 6500,
+    paid: 9500,
+    plan: [
+      { id: 3, n: 3, scheduledDate: "2026-12-11", scheduledAmount: 2500 },
+      { id: 4, n: 4, scheduledDate: "2026-12-18", scheduledAmount: 4000 },
+      {
+        id: 5,
+        paidAt: "2026-11-27T18:00:00Z",
+        paidAmount: 4000,
+        scheduleAllocations: [{ planId: 1, dueDate: "2026-11-27", amount: 4000 }],
+      },
+      {
+        id: 6,
+        paidAt: "2026-12-06T22:00:00Z",
+        paidAmount: 5500,
+        scheduleAllocations: [
+          { planId: 2, dueDate: "2026-12-04", amount: 4000 },
+          { planId: 3, dueDate: "2026-12-11", amount: 1500, remainingAfter: 2500 },
+        ],
+      },
+    ].map((p) => ({
+      debtorId: 10,
+      n: p.id,
+      scheduledDate: p.scheduledDate ?? p.scheduleAllocations![0]!.dueDate,
+      scheduledAmount: p.scheduledAmount ?? p.paidAmount!,
+      paidAt: null,
+      paidAmount: null,
+      paidMethod: null,
+      note: null,
+      createdAt: "2026-11-25T13:00:00Z",
+      ...p,
+    })),
+  });
+  const a = accounts([customer], today)[0]!;
+  it("различает срок и факт по Москве, не удваивает сумму при оплате за две даты", () => {
+    const points = paymentChart(a, today);
+    expect(points.map((x) => x.status)).toEqual(["paid", "late", "overdue", "future"]);
+    expect(points[1]!.lateDays).toBe(3);
+    expect(points[2]).toMatchObject({ left: 2500, paid: 1500, total: 4000, lateDays: 4, amended: false });
+    expect(points.reduce((sum, p) => sum + p.paid, 0)).toEqual(
+      a.receipts.reduce((sum, p) => sum + p.amount, 0),
+    );
+    expect(shortcuts(a).map((p) => p.amount)).toEqual([2500, 6500]);
+  });
+  it("раскладывает платёж в порядке сроков и позволяет менять основание", () => {
+    const combined = accounts([customer, damage], today)[0]!;
+    expect(paymentPreview(combined, allocate(combined, 4500)).map((p) => [p.d.id, p.amount, p.left])).toEqual(
+      [
+        [10, 2500, 0],
+        [2, 2000, 1500],
+      ],
+    );
+    expect(paymentPreview(combined, { 2: 0, 10: 4500 }).map((p) => p.left)).toEqual([0, 2000]);
+    expect(remainingLate(customer.plan, 6500, 1000, 3, "term", null, today)).toBe(1500);
+    expect(remainingLate(customer.plan, 6500, 3500, 4, "term", null, today)).toBe(2500);
+    expect(remainingLate(customer.plan, 6500, 3000, 3, "term", null, today)).toBe(0);
+  });
+  it("не объявляет старые оплаты своевременными и не теряет взносы на одну дату", () => {
+    const legacy = { ...customer, plan: customer.plan.map((p) => ({ ...p, scheduleAllocations: null })) };
+    const points = paymentChart(accounts([legacy, damage], today)[0]!, today);
+    expect(points.map((p) => p.status)).toEqual(["received", "received", "overdue", "future"]);
+    expect(points.at(-1)?.left).toBe(7500);
+  });
+  it("не превращает дроби, отрицательные суммы и ошибочную вставку в целые рубли", () => {
+    expect(["-120", "1,5", "1.05", "1e3", "2000000000"].map(parseRubles)).toEqual([0, 0, 0, 0, 0]);
+    expect(parseRubles("1 500,00 ₽")).toBe(1500);
   });
 });

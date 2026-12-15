@@ -44,18 +44,21 @@ export const source = (d: RecordCase) =>
 export const reason = (d: RecordCase) => d.report?.note || d.comment || TYPE_LABEL[d.type];
 export function schedule(d: RecordCase) {
   let left = isClosed(d.stage) ? 0 : d.remaining;
-  const rows = d.plan.filter((p) => !p.paidAt).sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
+  const rows = d.plan
+    .filter((p) => !p.paidAt)
+    .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate) || a.n - b.n);
   const result = rows
     .map((p) => {
       const amount = Math.min(left, p.scheduledAmount);
       left -= amount;
-      return { d, amount, date: p.scheduledDate, label: `Взнос по графику` };
+      return { d, amount, planId: p.id as number | null, date: p.scheduledDate, label: `Взнос по графику` };
     })
     .filter((p) => p.amount > 0);
   if (left)
     result.push({
       d,
       amount: left,
+      planId: null,
       date: d.paymentDueDate || "",
       label: d.paymentDueDate ? "Срок оплаты" : "Без графика",
     });

@@ -6,10 +6,8 @@ import {
   ArrowUpRight,
   CalendarDays,
   ChartNoAxesCombined,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Clock3,
   Ellipsis,
   FolderOpen,
   ListChecks,
@@ -39,6 +37,7 @@ import {
 } from "./account";
 import { AccountDialog, Basis, openRental, type Panel } from "./AccountDialog";
 import "./account.css";
+import { PaymentChart } from "./PaymentChart";
 
 const modes = ["Сегодня", "Календарь", "Контроль", "Все дела"] as const;
 const icons = [ListChecks, CalendarDays, ChartNoAxesCombined, FolderOpen];
@@ -585,63 +584,7 @@ function Card({
         </button>
       </div>
       <div className="db-tab" key={tab}>
-        {tab === 0 && (
-          <>
-            {a.plan.map((p, i) => (
-              <button
-                key={i}
-                className={"db-row " + (p.date && p.date < day() ? "db-late" : "")}
-                onClick={() => open(p.d.id)}
-              >
-                <span>
-                  {p.date ? p.date.slice(-2) : "—"}
-                  <small>{p.date ? pretty(p.date).split(" ")[1] : ""}</small>
-                </span>
-                <div>
-                  <b>{source(p.d)}</b>
-                  <small>{p.label}</small>
-                </div>
-                <span>
-                  {p.date && p.date < day() ? (
-                    <>
-                      <Clock3 size={15} />
-                      Просрочено
-                    </>
-                  ) : p.date ? (
-                    <>
-                      <CalendarDays size={15} />
-                      {p.date === day() ? "Сегодня" : "По плану"}
-                    </>
-                  ) : (
-                    "Назначить срок"
-                  )}
-                </span>
-                <b>{money(p.amount)}</b>
-                <ChevronRight size={15} />
-              </button>
-            ))}
-            {!!a.paid.length && <small className="db-label">Оплачено</small>}
-            {a.receipts.map((p) => (
-              <button key={p.id} className="db-row db-paid" onClick={() => go(2)}>
-                <span>
-                  {day(p.at).slice(-2)}
-                  <small>{pretty(p.at).split(" ")[1]}</small>
-                </span>
-                <div>
-                  <b>{p.lines.length > 1 ? "Общий платёж" : source(p.lines[0]!.d)}</b>
-                  <small>{p.method}</small>
-                </div>
-                <span>
-                  <CheckCircle2 size={15} />
-                  Оплачено
-                </span>
-                <b>{money(p.amount)}</b>
-                <ChevronRight size={15} />
-              </button>
-            ))}
-            {!a.plan.length && !a.paid.length && <p className="db-empty">Нет платежей по делу</p>}
-          </>
-        )}
+        {tab === 0 && <PaymentChart a={a} open={open} history={() => go(2)} />}
         {tab === 1 && a.all.map((d) => <Basis key={d.id} d={d} open={open} />)}
         {tab === 2 &&
           history.map((h, i) => (

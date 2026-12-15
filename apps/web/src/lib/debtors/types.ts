@@ -34,6 +34,7 @@ export type PaymentMethod = "transfer" | "cash" | "mixed";
 export type CallOutcome = "answered" | "no_answer" | "promised" | "refused";
 
 export type Debtor = {
+  scheduleKey?: string;
   assignedUserId?:number|null;
   id: number;
   caseNumber: string;
@@ -107,6 +108,7 @@ export function ruDate(ymd: string | null | undefined): string {
 }
 
 export type DebtorPayment = {
+  scheduleAllocations?: { planId:number|null; dueDate:string|null; amount:number; remainingAfter?:number }[] | null;
   id: number;
   debtorId: number;
   n: number;
