@@ -311,4 +311,17 @@
       font-size: 13px;
     }
   }
+  @container (max-width: 311px) {
+    & .pc-point {
+      flex-basis: 33.333%;
+      padding-inline: 1px;
+    }
+    & .pc-point > span:last-child {
+      font-size: 11px;
+      letter-spacing: -0.02em;
+    }
+    & .pc-point > b {
+      font-size: 14px;
+    }
+  }
 }

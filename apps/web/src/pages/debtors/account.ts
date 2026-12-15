@@ -21,7 +21,7 @@ export type RecordCase = Debtor & {
   report?: { createdAt: string; total: number; deposit: number; note: string | null };
 };
 export type Staff = { id: number; name: string }[];
-export const money = (n: number) => n.toLocaleString("ru-RU") + " ₽";
+export const money = (n: number) => n.toLocaleString("ru-RU") + "\u00a0₽";
 export const day = (at: string | number = Date.now()) =>
   new Date(new Date(at).getTime() + 10800000).toISOString().slice(0, 10);
 export const shift = (d: string, n: number) =>
