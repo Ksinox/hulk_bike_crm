@@ -23,7 +23,16 @@ export type SaleDealDocument = {
   uploadedAt: string;
 };
 
+export type Program = {
+  base:"profit"|"revenue"; mode:"month"|"progressive"; tiers:{from:number;pct:number}[];
+};
+export type SalesVisibility = {showCost:boolean; showProfit:boolean; showCommission:boolean};
+export type Investment = {name:string; amount:number};
 export type SaleDeal = {
+  profit?: number;
+  urgent?: boolean;
+  urgentCost?: number | null;
+  investments?: Investment[];
   manualBuyer?: boolean;
   id: number;
   status: SaleDealStatus;
@@ -62,6 +71,8 @@ export type SaleDeal = {
 };
 
 export type SaleManager = {
+  motivation?:Program|null;
+  personalProgram?:Program|null;
   id: number;
   name: string;
   phone: string | null;
@@ -119,6 +130,10 @@ export function useSalePlans() {
 }
 
 export type SaleDealInput = {
+  modelName?:string;
+  urgent?:boolean;
+  urgentCost?:number;
+  investments?:Investment[];
   manualBuyer?: boolean;
   clientId?: number | null;
   scooterId?: number | null;
@@ -335,7 +350,7 @@ export function emptyMetrics(): SaleMetrics {
 export function computeMetrics(deals: SaleDeal[]): SaleMetrics {
   const sold = deals.filter((d) => d.status === "signed");
   const revenue = sold.reduce((s, d) => s + d.price, 0);
-  const profit = sold.reduce((s, d) => s + (d.price - (d.purchasePrice ?? 0)), 0);
+  const profit = sold.reduce((s, d) => s + dealProfit(d), 0);
   return {
     units: sold.length,
     revenue,
@@ -347,5 +362,24 @@ export function computeMetrics(deals: SaleDeal[]): SaleMetrics {
 
 /** Прибыль одной сделки. */
 export function dealProfit(d: SaleDeal): number {
-  return d.price - (d.purchasePrice ?? 0);
+  return d.profit ?? (d.price - (d.purchasePrice ?? 0));
+}
+
+export function useSalesVisibility(enabled=true) {
+  return useQuery({queryKey:["sales","visibility"],enabled,staleTime:15000,refetchInterval:30000,
+    queryFn:()=>api.get<SalesVisibility>("/api/sales/visibility")});
+}
+export function useSalesStockMetrics(enabled:boolean) {
+  return useQuery({queryKey:["sales","stock-metrics"],enabled,
+    queryFn:()=>api.get<{items:{id:number;purchasePrice?:number;profit?:number}[]}>("/api/sales/stock-metrics")});
+}
+export function useChangeSalesVisibility() {
+  const qc=useQueryClient();
+  return useMutation({mutationFn:(v:SalesVisibility)=>api.put<SalesVisibility>("/api/sales/visibility",v),
+    onSuccess:()=>qc.invalidateQueries({queryKey:salesKeys.all})});
+}
+export function useProgram() {
+  const qc=useQueryClient();
+  return useMutation({mutationFn:({id,config}:{id:number;config:Program})=>api.put<SaleManager>(`/api/sales/managers/${id}/motivation`,config),
+    onSuccess:()=>qc.invalidateQueries({queryKey:salesKeys.all})});
 }

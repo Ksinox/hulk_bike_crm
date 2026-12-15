@@ -1,3 +1,4 @@
+import { useAdminFlags } from "./SalesAccess";
 import type { ReactNode } from "react";
 import { Fragment } from "react";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
@@ -9,9 +10,9 @@ import {
   type PeriodPreset,
   type Range,
 } from "./salesUtils";
-import { Sensitive } from "@/components/Sensitive";
+import { Sensitive, useSaleAccess } from "./SalesAccess";
 import { useSensitiveRevealed } from "@/lib/sensitive";
-import { useCan } from "@/lib/permissions";
+
 
 /** Мелкие переиспользуемые элементы блока «Продажи». */
 
@@ -76,7 +77,7 @@ export function StatTile({
 }) {
   // 14.09: нет права на прибыль — плитки нет, соседние растягиваются
   // (ряд — flex-wrap с flex-1, пустого места не остаётся).
-  const canProfit = useCan("data.profit");
+  const canProfit = useSaleAccess(label==="Вложено (закуп)"?"showCost":"showProfit");
   if (sensitive && !canProfit) return null;
   return (
     <div
@@ -109,7 +110,7 @@ export function StatTile({
             accent ? "text-white" : "text-ink",
           )}
         >
-          {sensitive ? <Sensitive>{value}</Sensitive> : value}
+          {sensitive ? <Sensitive metric={label==="Вложено (закуп)"?"showCost":"showProfit"}>{value}</Sensitive> : value}
         </span>
         {suffix && (
           <span
@@ -271,8 +272,9 @@ export function PlanBar({
   // Полоса — тот же факт, только нарисованный: у закрытых показателей её
   // не заливаем, иначе цифра считается по проценту заполнения.
   const revealed = useSensitiveRevealed();
-  const canProfit = useCan("data.profit");
-  const hidden = !!sensitive && !revealed;
+  const canProfit = useSaleAccess();
+  const flags=useAdminFlags();
+  const hidden = !!sensitive && !revealed && !flags?.showProfit;
   const done = pct >= 100;
   // 14.09: без права на прибыль строки плана по прибыли нет вовсе.
   if (sensitive && !canProfit) return null;

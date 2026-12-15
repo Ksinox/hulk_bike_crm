@@ -21,8 +21,8 @@ import {
 } from "@/lib/api/sales";
 import { ManagerAvatar } from "./SalesUI";
 import { fmt, ruDate, STATUS_CLASS, STATUS_LABEL } from "./salesUtils";
-import { Sensitive } from "@/components/Sensitive";
-import { useCan } from "@/lib/permissions";
+import { Sensitive, useSaleAccess } from "./SalesAccess";
+
 import { SignedDealEditor } from "./SignedDealEditor";
 
 /**
@@ -51,7 +51,7 @@ export function SaleDealDrawer({
   const [editing, setEditing] = useState(false);
   const canEditSigned = isDirector && deal.status === "signed";
 
-  const profit = deal.price - (deal.purchasePrice ?? 0);
+  const profit = (deal.profit ?? (deal.price - (deal.purchasePrice ?? 0)));
   const margin = deal.price > 0 ? Math.round((profit / deal.price) * 100) : 0;
   const unfinished = deal.status === "draft" || deal.status === "contract";
 
@@ -107,11 +107,11 @@ export function SaleDealDrawer({
               sensitive
               label="Прибыль"
               value={
-                deal.purchasePrice != null
+                (deal.purchasePrice != null || deal.profit != null)
                   ? `${profit >= 0 ? "+" : ""}${fmt(profit)} ₽`
                   : "—"
               }
-              hint={deal.purchasePrice != null ? `маржа ${margin}%` : undefined}
+              hint={deal.purchasePrice != null || deal.profit != null ? `маржа ${margin}%` : undefined}
               tone={profit >= 0 ? "good" : "bad"}
             />
           </div>
@@ -132,6 +132,10 @@ export function SaleDealDrawer({
           )}
 
           {/* Техника */}
+          {deal.urgent && <Section title="Срочный выкуп">
+            <Row label="Закуп техники" value={fmt(deal.urgentCost??0)+" ₽"}/>
+            {deal.investments?.map((v,i)=><Row key={i} label={v.name} value={fmt(v.amount)+" ₽"}/>)}
+          </Section>}
           <Section title="Техника">
             <button
               type="button"
@@ -394,8 +398,8 @@ function Money({
   /** 06.09 (п.11): закуп и прибыль — размыты без ключа директора. */
   sensitive?: boolean;
 }) {
-  const canProfit = useCan("data.profit");
-  const Wrap = sensitive ? Sensitive : Fragment;
+  const canProfit = useSaleAccess(label==="Закуп"?"showCost":"showProfit");
+  const Wrap = sensitive ? (props: {children: React.ReactNode}) => <Sensitive metric={label==="Закуп"?"showCost":"showProfit"}>{props.children}</Sensitive> : Fragment;
   if (sensitive && !canProfit) return null;
   return (
     <div

@@ -50,8 +50,8 @@ import {
   type Range,
   ruDateShort,
 } from "./salesUtils";
-import { Sensitive } from "@/components/Sensitive";
-import { useCan } from "@/lib/permissions";
+import { Sensitive, useSaleAccess } from "./SalesAccess";
+
 
 /**
  * Главный экран блока «Продажи» (31.08).
@@ -68,7 +68,8 @@ export function SalesOverview({
   onOpenStock: () => void;
   onOpenDeal: (id: number) => void;
 }) {
-  const canProfit = useCan("data.profit");
+  const canProfit = useSaleAccess();
+  const canCommission=useSaleAccess("showCommission");
   const { data: dealsData } = useSaleDeals();
   const { data: managersData } = useSaleManagers();
   const { data: plansData } = useSalePlans();
@@ -425,9 +426,9 @@ export function SalesOverview({
                         </span>
                       )}
                       <span>ср. чек {fmt(row.avgCheck)} ₽</span>
-                      {canProfit && row.commission > 0 && (
+                      {canCommission && row.commission > 0 && (
                         <span>
-                          ему <Sensitive>{fmt(row.commission)} ₽</Sensitive>
+                          ему <Sensitive metric="showCommission">{fmt(row.commission)} ₽</Sensitive>
                           {row.manager ? ` (${row.manager.commissionPct}%)` : ""}
                         </span>
                       )}
@@ -531,7 +532,7 @@ function RecentRow({
   latest?: boolean;
   onOpen: () => void;
 }) {
-  const canProfit = useCan("data.profit");
+  const canProfit = useSaleAccess();
   return (
     <button
       type="button"
@@ -569,7 +570,7 @@ function RecentRow({
         </span>
         {canProfit && (
           <span className="block text-[11px] tabular-nums text-emerald-700">
-            <Sensitive>+{fmt(deal.price - (deal.purchasePrice ?? 0))} ₽</Sensitive>
+            <Sensitive>+{fmt((deal.profit ?? (deal.price - (deal.purchasePrice ?? 0))))} ₽</Sensitive>
           </span>
         )}
       </span>

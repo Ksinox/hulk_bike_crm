@@ -305,7 +305,7 @@ export function NewSaleWizard({
                 {deal ? `Сделка #${String(deal.id).padStart(4, "0")}` : "Новая продажа"}
               </div>
               <div className="truncate text-[12px] text-muted">
-                Шаг {step + 1} из {STEPS.length} · {STEPS[step]}
+                {deal?.urgent ? "Срочный выкуп · "+deal.modelName : `Шаг ${step + 1} из ${STEPS.length} · ${STEPS[step]}`}
               </div>
             </div>
             <button
@@ -316,7 +316,7 @@ export function NewSaleWizard({
               <X size={18} />
             </button>
           </div>
-          <div className="mt-3 flex gap-1">
+          <div hidden={!!deal?.urgent} className={deal?.urgent ? "hidden" : "mt-3 flex gap-1"}>
             {STEPS.map((s, i) => (
               <button
                 key={s}
@@ -413,7 +413,7 @@ export function NewSaleWizard({
           )}
 
           {step === 3 && (
-            <StepManager
+            <StepManager price={priceNum}
               managers={managers}
               managerId={managerId}
               setManagerId={setManagerId}
@@ -518,7 +518,7 @@ export function NewSaleWizard({
             tabletLayout && "px-7 py-4",
           )}
         >
-          {step > 0 && (
+          {step > 0 && !deal?.urgent && (
             <button
               type="button"
               onClick={() => setStep((s) => s - 1)}
@@ -858,23 +858,27 @@ function StepPrice({
 }
 
 function StepManager({
+  price,
   managers,
   managerId,
   setManagerId,
   profit,
 }: {
-  managers: { id: number; name: string; avatarColor: string; commissionPct: number }[];
+  managers: import("@/lib/api/sales").SaleManager[];
+  price:number;
   managerId: number | null;
   setManagerId: (id: number | null) => void;
   profit: number | null;
 }) {
+  const {data:all}=useSaleDeals();
+  const month=(v:Date)=>v.toLocaleDateString("sv-SE",{timeZone:"Europe/Moscow"}).slice(0,7);
   const canProfit = useCan("data.profit");
   return (
     <div className="flex flex-col gap-3">
       <StepHint
         text={
           canProfit
-            ? "Кто провёл продажу. Его процент считается с прибыли сделки и фиксируется в момент подписания — последующая смена процента историю не изменит."
+            ? "Оценка вознаграждения за эту продажу с учётом текущей ступени. Итог зависит от продаж за месяц."
             : "Кто провёл продажу."
         }
       />
@@ -886,10 +890,11 @@ function StepManager({
       ) : (
         <div className="grid gap-2 sm:grid-cols-2">
           {managers.map((m) => {
-            const cut =
-              profit != null && m.commissionPct > 0
-                ? Math.max(0, Math.round((profit * m.commissionPct) / 100))
-                : null;
+            const count=1+(all?.items??[]).filter(d=>d.status==="signed"&&d.managerId===m.id&&d.soldAt&&month(new Date(d.soldAt))===month(new Date())).length;
+            const pct=m.motivation?.tiers.filter(t=>t.from<=count).at(-1)?.pct??m.commissionPct;
+            const revenue=m.motivation?.base==="revenue";
+            const basis=revenue?price:profit;
+            const cut=basis!=null&&pct>0?Math.max(0,Math.round(basis*pct/100)):null;
             return (
               <button
                 key={m.id}
@@ -909,7 +914,7 @@ function StepManager({
                   </span>
                   {canProfit && (
                     <span className="block text-[12px] text-muted">
-                      {m.commissionPct}% с прибыли
+                      {pct}% от {revenue?"выручки":"прибыли"}
                       {cut != null && (
                         <>
                           {" · ему "}
@@ -1010,6 +1015,10 @@ function StepSign({
   const docs = deal?.documents ?? [];
   return (
     <div className="flex flex-col gap-3">
+      {deal?.urgent && <div className="flex flex-wrap items-center justify-between gap-3">
+        <b>{deal.modelName} · {fmt(deal.price)} ₽</b>
+        <a target="_blank" rel="noopener" className="inline-flex min-h-12 items-center gap-2 rounded-full bg-blue px-4 font-bold text-white" href={saleContractUrl(deal.id,"html")}><Printer size={16}/>Распечатать договор</a>
+      </div>}
       <StepHint text="Распечатайте договор, подпишите его с клиентом, сфотографируйте подписанный экземпляр и приложите сюда. После этого сделка закрывается: техника переходит в статус «Продан», продажа попадает в отчёты." />
 
       <ol className="flex flex-col gap-2">

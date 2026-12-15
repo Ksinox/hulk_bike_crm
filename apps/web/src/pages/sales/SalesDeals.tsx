@@ -13,8 +13,8 @@ import {
   type PeriodPreset,
   type Range,
 } from "./salesUtils";
-import { Sensitive } from "@/components/Sensitive";
-import { useCan } from "@/lib/permissions";
+import { Sensitive, useSaleAccess } from "./SalesAccess";
+
 
 /**
  * «Сделки» — детализация продаж за период (31.08).
@@ -40,7 +40,8 @@ export function SalesDeals({
   onOpenDeal: (id: number) => void;
   onNewDeal: () => void;
 }) {
-  const canProfit = useCan("data.profit");
+  const canProfit = useSaleAccess();
+  const canCost=useSaleAccess("showCost");
   const { data, isLoading } = useSaleDeals();
   const deals = data?.items ?? [];
 
@@ -100,7 +101,7 @@ export function SalesDeals({
     return {
       units: signed.length,
       revenue: signed.reduce((s, d) => s + d.price, 0),
-      profit: signed.reduce((s, d) => s + (d.price - (d.purchasePrice ?? 0)), 0),
+      profit: signed.reduce((s, d) => s + ((d.profit ?? (d.price - (d.purchasePrice ?? 0)))), 0),
     };
   }, [filtered]);
 
@@ -211,7 +212,7 @@ export function SalesDeals({
                   <th className="hidden px-2 py-2 text-left font-bold xl:table-cell">Менеджер</th>
                   {/* 14.09: без права на прибыль колонок «Закуп» и «Прибыль» нет —
                       таблица просто уже, остальные колонки расходятся. */}
-                  {canProfit && (
+                  {canCost && (
                     <th className="hidden px-2 py-2 text-right font-bold 2xl:table-cell">Закуп</th>
                   )}
                   <th className="px-2 py-2 text-right font-bold">Продажа</th>
@@ -235,8 +236,8 @@ export function SalesDeals({
 
 /** Карточка сделки для телефона: то же содержимое, но в две строки. */
 function DealCard({ deal, onOpen }: { deal: SaleDeal; onOpen: () => void }) {
-  const canProfit = useCan("data.profit");
-  const profit = deal.price - (deal.purchasePrice ?? 0);
+  const canProfit = useSaleAccess();
+  const profit = (deal.profit ?? (deal.price - (deal.purchasePrice ?? 0)));
   return (
     <button
       type="button"
@@ -259,7 +260,7 @@ function DealCard({ deal, onOpen }: { deal: SaleDeal; onOpen: () => void }) {
           {deal.clientName ?? "клиент не указан"}
           {deal.vin && ` · VIN ${deal.vin}`}
         </span>
-        {canProfit && deal.purchasePrice != null && (
+        {canProfit && (deal.purchasePrice != null || deal.profit != null) && (
           <Sensitive
             className={cn(
               "shrink-0 tabular-nums",
@@ -302,8 +303,9 @@ function DealCard({ deal, onOpen }: { deal: SaleDeal; onOpen: () => void }) {
 }
 
 function DealRow({ deal, onOpen }: { deal: SaleDeal; onOpen: () => void }) {
-  const canProfit = useCan("data.profit");
-  const profit = deal.price - (deal.purchasePrice ?? 0);
+  const canProfit = useSaleAccess();
+  const canCost=useSaleAccess("showCost");
+  const profit = (deal.profit ?? (deal.price - (deal.purchasePrice ?? 0)));
   return (
     <tr
       onClick={onOpen}
@@ -339,9 +341,9 @@ function DealRow({ deal, onOpen }: { deal: SaleDeal; onOpen: () => void }) {
           <span className="text-muted-2">—</span>
         )}
       </td>
-      {canProfit && (
+      {canCost && (
         <td className="hidden whitespace-nowrap px-2 py-2.5 text-right tabular-nums text-muted 2xl:table-cell">
-          <Sensitive>{deal.purchasePrice != null ? `${fmt(deal.purchasePrice)} ₽` : "—"}</Sensitive>
+          <Sensitive metric="showCost">{deal.purchasePrice != null ? `${fmt(deal.purchasePrice)} ₽` : "—"}</Sensitive>
         </td>
       )}
       <td className="whitespace-nowrap px-2 py-2.5 text-right font-bold tabular-nums text-ink">
@@ -355,7 +357,7 @@ function DealRow({ deal, onOpen }: { deal: SaleDeal; onOpen: () => void }) {
           )}
         >
           <Sensitive>
-            {deal.purchasePrice != null ? `${profit >= 0 ? "+" : ""}${fmt(profit)} ₽` : "—"}
+            {(deal.purchasePrice != null || deal.profit != null) ? `${profit >= 0 ? "+" : ""}${fmt(profit)} ₽` : "—"}
           </Sensitive>
         </td>
       )}

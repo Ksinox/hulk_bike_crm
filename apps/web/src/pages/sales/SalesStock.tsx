@@ -1,3 +1,5 @@
+import { useSalesStockMetrics } from "@/lib/api/sales";
+import { useAdminFlags } from "./SalesAccess";
 import { useMemo, useState } from "react";
 import { Package, Pencil, Plus, Search, Tag, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -7,7 +9,7 @@ import type { ApiScooter } from "@/lib/api/types";
 import { useApiScooterModels } from "@/lib/api/scooter-models";
 import { EmptyState, SectionCard, StatRow, StatTile } from "./SalesUI";
 import { fmt, fmtCompact } from "./salesUtils";
-import { Sensitive } from "@/components/Sensitive";
+import { Sensitive, useSaleAccess } from "./SalesAccess";
 import { useCan } from "@/lib/permissions";
 import {
   AddScooterModal,
@@ -32,7 +34,11 @@ export function SalesStock({
   onSell: (scooterId: number) => void;
 }) {
   // 14.09: без права на прибыль нет закупа, прибыли и их колонок.
-  const canProfit = useCan("data.profit");
+  const canProfit = useSaleAccess();
+  const canCost = useSaleAccess("showCost");
+  const flags=useAdminFlags();
+  const {data:metrics}=useSalesStockMetrics(!!(flags?.showCost||flags?.showProfit));
+  const profitOf=(s:ApiScooter)=>flags?.showProfit ? metrics?.items.find(v=>v.id===s.id)?.profit : s.purchasePrice!=null ? (s.salePrice??0)-s.purchasePrice : null;
   const { data: scooters = [], isLoading } = useApiScooters();
   const { data: models = [] } = useApiScooterModels();
   const [q, setQ] = useState("");
@@ -53,7 +59,7 @@ export function SalesStock({
     .map(s => [String(s.modelId ?? s.model), (s.modelId && modelById.get(s.modelId)?.name) || s.model])).entries());
   const list = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return scooters
+    return scooters.map(s=>flags?.showCost?{...s,purchasePrice:metrics?.items.find(v=>v.id===s.id)?.purchasePrice??null}:s)
       .filter((s) => s.baseStatus === "for_sale" && !s.archivedAt && (!model || String(s.modelId ?? s.model) === model))
       .filter((s) => {
         if (rented && (s.exRentalSlot != null) !== (rented === "yes")) return false;
@@ -66,14 +72,14 @@ export function SalesStock({
           .includes(needle);
       })
       .sort((a, b) => (b.salePrice ?? 0) - (a.salePrice ?? 0));
-  }, [scooters, q, modelById, model, rented]);
+  }, [scooters, q, modelById, model, rented, flags, metrics]);
 
   const sums = useMemo(() => {
     const price = list.reduce((s, x) => s + (x.salePrice ?? 0), 0);
     const cost = list.reduce((s, x) => s + (x.purchasePrice ?? 0), 0);
     const noPrice = list.filter((x) => !x.salePrice).length;
-    return { price, cost, profit: price - cost, noPrice };
-  }, [list]);
+    return { price, cost, profit: list.reduce((sum,v)=>sum+(profitOf(v)??0),0), noPrice };
+  }, [list,metrics,flags]);
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
@@ -189,7 +195,7 @@ export function SalesStock({
             <div className="flex flex-col md:hidden">
               {list.map((s) => {
                 const model = s.modelId != null ? modelById.get(s.modelId) : null;
-                const profit = (s.salePrice ?? 0) - (s.purchasePrice ?? 0);
+                const profit = profitOf(s)??0;
                 return (
                   <div
                     key={s.id}
@@ -219,7 +225,7 @@ export function SalesStock({
                           цена не задана
                         </span>
                       )}
-                      {s.salePrice && s.purchasePrice != null && (
+                      {s.salePrice && profitOf(s) != null && (
                         <Sensitive
                           className={cn(
                             "text-[12px] tabular-nums",
@@ -256,7 +262,7 @@ export function SalesStock({
                   <th className="px-4 py-2 text-left font-bold">Техника</th>
                   <th className="px-2 py-2 text-left font-bold">Идентификация</th>
                   <th className="px-2 py-2 text-right font-bold">Пробег</th>
-                  {canProfit && <th className="px-2 py-2 text-right font-bold">Закуп</th>}
+                  {canCost && <th className="px-2 py-2 text-right font-bold">Закуп</th>}
                   <th className="px-2 py-2 text-right font-bold">Цена продажи</th>
                   {canProfit && <th className="px-2 py-2 text-right font-bold">Прибыль</th>}
                   <th className="px-4 py-2 text-right font-bold" />
@@ -265,7 +271,7 @@ export function SalesStock({
               <tbody>
                 {list.map((s) => {
                   const model = s.modelId != null ? modelById.get(s.modelId) : null;
-                  const profit = (s.salePrice ?? 0) - (s.purchasePrice ?? 0);
+                  const profit = profitOf(s)??0;
                   return (
                     <tr
                       key={s.id}
@@ -290,9 +296,9 @@ export function SalesStock({
                       <td className="px-2 py-2.5 text-right tabular-nums">
                         {s.mileageNeedsCheck ? "Сверить пробег" : `${fmt(s.mileage ?? 0)} км`}
                       </td>
-                      {canProfit && (
+                      {canCost && (
                         <td className="px-2 py-2.5 text-right tabular-nums text-muted">
-                          <Sensitive>{s.purchasePrice != null ? `${fmt(s.purchasePrice)} ₽` : "—"}</Sensitive>
+                          <Sensitive metric="showCost">{s.purchasePrice != null ? `${fmt(s.purchasePrice)} ₽` : "—"}</Sensitive>
                         </td>
                       )}
                       <td className="px-2 py-2.5 text-right">
@@ -314,7 +320,7 @@ export function SalesStock({
                           )}
                         >
                           <Sensitive>
-                            {s.salePrice && s.purchasePrice != null
+                            {s.salePrice && profitOf(s) != null
                               ? `${profit >= 0 ? "+" : ""}${fmt(profit)} ₽`
                               : "—"}
                           </Sensitive>
