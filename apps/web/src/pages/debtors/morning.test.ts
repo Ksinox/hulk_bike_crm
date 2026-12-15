@@ -30,6 +30,25 @@ const ring = (at: string) =>
   [{ createdAt: yesterday + "T06:00:00Z", outcome: "no_answer", followUpAt: at }] as RecordCase["contacts"];
 const rows = (...ds: RecordCase[]) => morning(accounts(ds, today), now);
 
+const entry = (
+  debtorId: number,
+  n: number,
+  scheduledDate: string,
+  scheduledAmount: number,
+  paidAt: string | null = null,
+): RecordCase["plan"][number] => ({
+  id: debtorId * 10 + n,
+  debtorId,
+  n,
+  scheduledDate,
+  scheduledAmount,
+  paidAt,
+  paidAmount: paidAt ? scheduledAmount : null,
+  paidMethod: paidAt ? "cash" : null,
+  note: null,
+  createdAt: yesterday + "T06:00:00Z",
+});
+
 describe("Очередь на сегодня", () => {
   it("объединяет клиента в плане и показывает суммы обещания и просрочки отдельно", () => {
     const q = rows(
@@ -53,24 +72,6 @@ describe("Очередь на сегодня", () => {
     expect(full.overdue[0]?.sum).toEqual(3200);
   });
   it("утром различает невыполненное и частично выполненное обещание без повторного начисления", () => {
-    const entry = (
-      debtorId: number,
-      n: number,
-      scheduledDate: string,
-      scheduledAmount: number,
-      paidAt: string | null = null,
-    ): RecordCase["plan"][number] => ({
-      id: debtorId * 10 + n,
-      debtorId,
-      n,
-      scheduledDate,
-      scheduledAmount,
-      paidAt,
-      paidAmount: paidAt ? scheduledAmount : null,
-      paidMethod: paidAt ? "cash" : null,
-      note: null,
-      createdAt: yesterday + "T06:00:00Z",
-    });
     const person = (id: number, paid: number) =>
       make(id, {
         contacts: promised(today, 3000, today + "T12:00:00Z"),
@@ -108,6 +109,85 @@ describe("Очередь на сегодня", () => {
         .promises.map((r) => r.sum)
         .sort(),
     ).toEqual([2000, 3000]);
+  });
+  it("оставляет просрочку при повторном обещании и возвращает в обзвон только после нового срока", () => {
+    const d = make(9, {
+      contacts: [
+        ...promised(today, 3000, today + "T06:00:00Z"),
+        ...promised("2026-12-19", 2000, tomorrow + "T06:00:00Z"),
+      ],
+      paid: 1000,
+      remaining: 7000,
+      paymentDueDate: null,
+      plan: [
+        entry(9, 1, today, 2000),
+        entry(9, 2, "2026-12-22", 5000),
+        entry(9, 3, today, 1000, today + "T17:00:00Z"),
+      ],
+    });
+    const check = (date: string) => morning(accounts([d], date), Date.parse(date + "T09:05:00+03:00"));
+    const first = check(tomorrow);
+    expect(first.calls).toHaveLength(0);
+    expect(first.done).toHaveLength(1);
+    expect(first.overdue[0]).toMatchObject({
+      section: "waiting",
+      sum: 2000,
+      lateDays: 1,
+      a: {
+        total: 7000,
+        promises: { missed: 1 },
+        promise: { paid: 0, amount: 2000 },
+      },
+    });
+    expect(check("2026-12-18").plan).toHaveLength(0);
+    expect(check("2026-12-19").promises[0]).toMatchObject({
+      sum: 2000,
+      lateDays: 4,
+    });
+    expect(check("2026-12-20").calls[0]).toMatchObject({
+      sum: 2000,
+      lateDays: 5,
+      a: { promises: { missed: 2 } },
+    });
+    d.plan.push(entry(9, 4, today, 2000, "2026-12-19T20:59:59Z"));
+    d.plan.shift();
+    d.remaining = 5000;
+    const [a] = accounts([d], "2026-12-20");
+    expect(a!.promises.missed).toBe(1);
+    expect([...a!.promises.results.values()]).toEqual([
+      { status: "kept", paid: 2000 },
+      { status: "missed", paid: 1000 },
+    ]);
+    expect(check("2026-12-20").calls).toHaveLength(0);
+  });
+  it("зачитывает платежи по делам клиента до полуночи в Москве, пропуск в срок не стирается", () => {
+    const d = make(1, {
+      contacts: promised(yesterday, 3000, yesterday + "T06:00:00Z"),
+    });
+    const second = make(2, {
+      clientId: 1,
+      plan: [
+        { paidAt: yesterday + "T20:59:59Z", paidAmount: 1000 },
+        { paidAt: yesterday + "T21:00:00Z", paidAmount: 2000 },
+        { paidAt: yesterday + "T05:10:00Z", paidAmount: 1000 },
+      ] as RecordCase["plan"],
+    });
+    const [a] = accounts([d, second], today);
+    expect(a!.promise).toBeNull();
+    expect([...a!.promises.results.values()]).toEqual([{ status: "missed", paid: 1000 }]);
+  });
+  it("исключает перенесённые заранее сроки, обычные звонки и старые записи без суммы", () => {
+    const d = make(1, {
+      contacts: [
+        ...promised(yesterday, 3000),
+        ...promised(today, 2000, yesterday + "T20:59:00Z"),
+        ...ring(today + "T07:00:00Z"),
+        ...promised("2026-12-10", 0, "2026-12-09T08:00:00Z"),
+      ],
+    });
+    const [a] = accounts([d], today);
+    expect([...a!.promises.results.values()].map((s) => s.status)).toEqual(["pending", "changed", "unknown"]);
+    expect(a!.promises.missed).toBe(0);
   });
   it("не подменяет остатком обещания другую просрочку", () => {
     const q = rows(make(1, { contacts: promised(yesterday, 3000) }));

@@ -64,6 +64,46 @@ export function schedule(d: RecordCase) {
     });
   return result;
 }
+export type PromiseResult = {
+  status: "missed" | "kept" | "pending" | "changed" | "unknown";
+  paid: number;
+};
+// Звонки и платежи идут от новых к старым по всему клиенту.
+// Зафиксированный результат на конец обещанного дня не меняют более поздние платежи.
+export function promiseHistory(calls: RecordCase["contacts"], payments: RecordCase["plan"], today: string) {
+  const promises = calls.filter((c) => c.outcome === "promised");
+  const results = new Map<RecordCase["contacts"][number], PromiseResult>();
+  let nextCall = Infinity;
+  for (const call of promises) {
+    const start = Date.parse(call.createdAt);
+    const date = call.promisedDate;
+    const target = call.promisedAmount;
+    if (!date || !target) {
+      results.set(call, { status: "unknown", paid: 0 });
+    } else {
+      const end = Date.parse(shift(date, 1) + "T00:00:00+03:00");
+      const until = Math.min(end, nextCall);
+      let paid = 0;
+      for (const payment of payments) {
+        if (!payment.paidAt) continue;
+        const at = Date.parse(payment.paidAt);
+        if (at < start) break;
+        if (at < until) paid += payment.paidAmount ?? 0;
+      }
+      const status =
+        paid >= target ? "kept" : nextCall < end ? "changed" : date < today ? "missed" : "pending";
+      results.set(call, { status, paid: Math.min(paid, target) });
+    }
+    nextCall = start;
+  }
+  const missed = [...results.values()].filter((r) => r.status === "missed").length;
+  return { results, missed };
+}
+export function missedLabel(count: number) {
+  const few = count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14);
+  return "Нарушил срок " + count + (few ? " раза" : " раз");
+}
+
 export function accounts(items: RecordCase[], today = day()) {
   const groups = new Map<string, RecordCase[]>();
   for (const d of items) {
@@ -87,7 +127,7 @@ export function accounts(items: RecordCase[], today = day()) {
       const overdue = arrears.reduce((s, p) => s + p.amount, 0);
       const calls = all
         .flatMap((d) => d.contacts.map((c) => ({ ...c, d })))
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id);
       const last = calls.find(
         (c) =>
           active.includes(c.d) ||
@@ -156,7 +196,9 @@ export function accounts(items: RecordCase[], today = day()) {
       const hint = !total
         ? "Открытых долгов нет"
         : promise
-          ? `Обещал к ${pretty(promise)} · осталось ${money(promiseLeft)}`
+          ? since
+            ? `Обещал к ${pretty(promise)} · осталось ${money(promiseLeft)}`
+            : `Обещал ${money(promiseLeft)} к ${pretty(promise)}`
           : follow && when
             ? `Перезвонить · ${pretty(follow)}, ${time(when)}`
             : overdue
@@ -179,6 +221,7 @@ export function accounts(items: RecordCase[], today = day()) {
         plan,
         overdue,
         calls,
+        promises: promiseHistory(calls, paid, today),
         paid,
         receipts,
         due,

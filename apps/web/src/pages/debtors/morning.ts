@@ -56,9 +56,9 @@ function task(a: Account, today: string, now: number) {
     );
   if (a.due > today)
     return row(
-      done ? "done" : "waiting",
+      done && !promise ? "done" : "waiting",
       promise
-        ? "Обещал к " + pretty(promise.date)
+        ? "Обещал " + money(promise.original ?? promise.amount) + " к " + pretty(promise.date)
         : callback
           ? "Звонок " + callWhen
           : "Следующий взнос " + pretty(a.due),
