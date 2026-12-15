@@ -99,7 +99,10 @@ export function localYmd(d: Date = new Date()): string {
 }
 
 export function ruDate(ymd: string | null | undefined): string {
-  return ymd ? ymd.slice(0, 10).split("-").reverse().join(".") : "—";
+  if (!ymd) return "—";
+  if (ymd.includes("T") && Number.isFinite(Date.parse(ymd)))
+    return new Date(ymd).toLocaleDateString("ru-RU", {timeZone:"Europe/Moscow"});
+  return ymd.slice(0, 10).split("-").reverse().join(".");
 }
 
 export type DebtorPayment = {
