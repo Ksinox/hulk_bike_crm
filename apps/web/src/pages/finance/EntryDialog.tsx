@@ -117,7 +117,7 @@ export function EntryDialog({
    */
   const sheet = useIsPhoneWidth();
   const cats = useMemo(() => categories.filter(c =>
-    c.kind === kind && (c.systemKey !== "sale" || edit?.categoryId === c.id)
+    c.kind === kind && (!c.systemKey || edit?.categoryId === c.id)
   ), [categories, kind, edit?.categoryId]);
   const word = kind === "income" ? "приход" : "расход";
 

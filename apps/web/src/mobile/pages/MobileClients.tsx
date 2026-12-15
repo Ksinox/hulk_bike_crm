@@ -220,7 +220,7 @@ function ClientRow({
         </div>
         {(client.allDebt ?? client.debt) > 0 && (
           <div className="shrink-0 text-right text-[13px] font-bold tabular-nums text-red">
-            {rub(client.allDebt ?? client.debt)} ₽
+            Должник · {rub(client.allDebt ?? client.debt)} ₽
           </div>
         )}
       </button>
@@ -234,4 +234,3 @@ function ClientRow({
     </div>
   );
 }
-

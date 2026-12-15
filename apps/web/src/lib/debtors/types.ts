@@ -34,6 +34,7 @@ export type PaymentMethod = "transfer" | "cash" | "mixed";
 export type CallOutcome = "answered" | "no_answer" | "promised" | "refused";
 
 export type Debtor = {
+  assignedUserId?:number|null;
   id: number;
   caseNumber: string;
   clientId: number | null;
@@ -148,6 +149,7 @@ export type DebtorNote = {
 
 /** Сводка по делу-должнику для карточки клиента (зеркало API). */
 export type DebtorCaseSummary = {
+  comment?:string|null;relatedRentalId?:number|null;damageReportId?:number|null;
   id: number;
   caseNumber: string;
   type: DebtType;

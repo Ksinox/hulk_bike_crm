@@ -21,6 +21,7 @@ import { rentalDebtDocument } from "../documents/rental-debt.js";
  *   POST   /api/debtors/:id/lawyer-update      запись от юриста
  *   POST   /api/debtors/:id/close              закрыть дело
  */
+import { requireRole } from "../auth/plugin.js";
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
@@ -125,7 +126,6 @@ const CreateBody = z.object({
 });
 
 const PatchBody = z.object({
-  assignedUserId: z.number().int().positive().nullable().optional(),
   comment: z.string().max(2000).nullable().optional(),
   psyRating: z.number().int().min(1).max(5).optional(),
   clientStatus: z.enum(["active", "closed"]).optional(),
@@ -827,6 +827,21 @@ export async function debtorsRoutes(app: FastifyInstance) {
     })};
   });
 
+  app.post("/assign",{preHandler:requireRole("director")},async(req,reply)=>{
+    const parsed=z.object({ids:z.array(z.number().int().positive()).min(1),userId:z.number().int().positive()}).safeParse(req.body);
+    if(!parsed.success)return reply.code(400).send({error:"validation"});
+    const {ids,userId}=parsed.data;
+    const [actor]=await db.select({name:users.name}).from(users).where(and(eq(users.id,userId),eq(users.active,true)));
+    if(!actor)return reply.code(409).send({error:"user"});
+    return db.transaction(async tx=>{
+      const rows=await tx.select().from(debtors).where(inArray(debtors.id,ids)).orderBy(debtors.id).for("update");
+      if(rows.length!==ids.length||rows.some(d=>isClosed(d.stage as Stage)||d.clientId!==rows[0]?.clientId||(!d.clientId&&ids.length>1)))
+        return reply.code(409).send({error:"cases_changed"});
+      await tx.update(debtors).set({assignedUserId:userId,updatedAt:new Date()}).where(inArray(debtors.id,ids));
+      for(const d of rows)await logActivity(req,{entity:"debtor",entityId:d.id,action:"assigned",summary:d.caseNumber+" · ответственный "+actor.name},tx);
+      return {ok:true};
+    });
+  });
   app.post("/receipt", async (req,reply) => {
     const parsed = receiptBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({error:"validation",message:"Проверьте суммы по делам"});

@@ -14,7 +14,7 @@ import { api } from "@/lib/api";
 export type FinanceKind = "income" | "expense";
 
 export type FinanceCategory = {
-  systemKey: "sale" | null;
+  systemKey: "sale" | "debtor" | null;
   monthlyBudget: number | null;
   id: number;
   kind: FinanceKind;
@@ -35,7 +35,8 @@ export type FinanceEntry = {
   at: string;
   periodKey: string;
   /** manual — внесли руками, recurring — из постоянной издержки. */
-  source: "manual" | "recurring" | "sale";
+  source: "manual" | "recurring" | "sale" | "debtor";
+  debtorId?:number;cash?:number;transfer?:number;
   sale?: { id: number; urgent: boolean; cash: number | null; transfer: number | null };
   recurringId: number | null;
   note: string | null;

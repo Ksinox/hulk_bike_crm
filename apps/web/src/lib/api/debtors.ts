@@ -29,7 +29,7 @@ const keys = {
  * клиентские данные, чтобы суммы/история подтягивались по всей системе.
  */
 function invalidateLinked(qc: ReturnType<typeof useQueryClient>) {
-  qc.invalidateQueries({ queryKey: ["clients"] });
+  for (const key of ["finance","rentals","buyout","debt-sources","clients"]) qc.invalidateQueries({queryKey:[key]});
   qc.invalidateQueries({ queryKey: ["activity"] });
   // Партия 23.10: оплата по делу ущерба гасит акт в аренде — обновляем и её.
   qc.invalidateQueries({ queryKey: ["rental-debt"] });
@@ -194,6 +194,7 @@ export function useCreateDebtor() {
       clientStatus?: "active" | "closed";
       comment?: string | null;
       insuranceCompany?: string | null;
+      addCharge?:boolean;
       relatedRentalId?: number | null;
       damageReportId?: number | null;
     }) => api.post<Debtor>("/api/debtors", body),
@@ -299,11 +300,14 @@ export function useLogCall() {
       id: number;
       outcome: CallOutcome;
       promisedDate?: string;
+      promisedAmount?:number;
+      followUpAt?:string;
       note?: string;
     }) =>
       api.post<unknown>(`/api/debtors/${args.id}/calls`, {
         outcome: args.outcome,
         promisedDate: args.promisedDate,
+        promisedAmount:args.promisedAmount,followUpAt:args.followUpAt,
         note: args.note,
       }),
     onSuccess: (_d, vars) => {
@@ -318,7 +322,7 @@ export function useAddNote() {
   return useMutation({
     mutationFn: (args: { id: number; text: string }) =>
       api.post<unknown>(`/api/debtors/${args.id}/notes`, { text: args.text }),
-    onSuccess: (_d, vars) => qc.invalidateQueries({ queryKey: keys.detail(vars.id) }),
+    onSuccess: () => invalidateLinked(qc),
   });
 }
 
@@ -377,5 +381,14 @@ export function useCloseDebtor() {
       qc.invalidateQueries({ queryKey: keys.all });
       invalidateLinked(qc);
     },
+  });
+}
+export function useReceipt(){
+  const qc=useQueryClient();
+  return useMutation({
+    mutationFn:(body:{requestId:string;cash:number;transfer:number;parts:{id:number;amount:number;expectedRemaining:number}[]})=>
+      api.post("/api/debtors/receipt",body),
+    onSuccess:async()=>{invalidateLinked(qc);await qc.refetchQueries({queryKey:["debtors","workspace"],type:"active"})},
+    onError:()=>invalidateLinked(qc)
   });
 }

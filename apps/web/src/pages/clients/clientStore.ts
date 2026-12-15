@@ -314,7 +314,7 @@ export function useAllClients(): Client[] {
           debt +
           (a.unpaidDamageDebt ?? 0) +
           (a.debtorCases ?? [])
-            .filter((x) => x.active && x.type !== "damage")
+            .filter((x) => x.active && x.type !== "damage" && !(x.type==="rental_overdue" && x.relatedRentalId && debtAgg?.some(d=>d.rentalId===x.relatedRentalId)))
             .reduce((s, x) => s + Math.max(0, x.totalAmount - x.paid), 0),
       };
     });

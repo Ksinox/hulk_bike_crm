@@ -204,8 +204,8 @@ function Group({
                         {c.fixed ? "постоянная" : "переменная"}
                       </button>
                     )}
-                    {c.systemKey === "sale" ? (
-                      <span className="text-[13px] text-muted">Из раздела «Продажи»</span>
+                    {c.systemKey ? (
+                      <span className="text-[13px] text-muted">{c.systemKey==="sale"?"Из раздела «Продажи»":"Из раздела «Должники»"}</span>
                     ) : <>
                     <Btn
                       className="h-10 px-3"
