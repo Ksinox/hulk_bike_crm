@@ -146,6 +146,9 @@ const PatchBody = z.object({
 
 /** Ответ на «Пришла ли оплата?» после срока из акта. */
 const PaymentCheckBody = z.object({
+  requestId: z.string().uuid().optional(),
+  expectedRemaining: z.number().int().positive().optional(),
+  expectedSchedule: z.string().max(8000).optional(),
   answer: z.enum(["yes", "partial", "no"]),
   amount: z.number().int().positive().optional(),
   method: z.enum(["transfer", "cash", "mixed"]).optional(),
@@ -714,7 +717,7 @@ const receiptBody = z.object({
   })).min(1).max(100),
 });
 type Receipt = z.infer<typeof receiptBody>;
-type Options = { paidAt?: Date; paymentN?: number; allocate?: "term" | "total"; note?: string };
+type Options = { checkDueDate?: string | null; paidAt?: Date; paymentN?: number; allocate?: "term" | "total"; note?: string };
 async function postReceipt(app: FastifyInstance, req: FastifyRequest, reply: import("fastify").FastifyReply,
   input: Receipt, opts: Options = {}) {
   const { requestId, parts, cash, transfer } = input;
@@ -785,6 +788,17 @@ async function postReceipt(app: FastifyInstance, req: FastifyRequest, reply: imp
         await logActivity(req,{entity:"debtor",entityId:d.id,action:"payment_received",
           summary:`${d.caseNumber} · принято ${p.amount} ₽ (${methodText(method,take,p.amount-take)}) · остаток ${after.remaining} ₽`,
           meta:{receiptId:requestId,scheduleAllocations,amount:p.amount,cash:take,transfer:p.amount-take,remaining:after.remaining}},tx);
+        if (opts.checkDueDate !== undefined) {
+          const due = opts.checkDueDate;
+          await tx.update(debtors).set({paymentDueDate:due,updatedAt:now}).where(eq(debtors.id,d.id));
+          const ru = (v:string) => v.split("-").reverse().join(".");
+          await logActivity(req, {
+            entity:"debtor",entityId:d.id,action:"payment_check",
+            summary:`${d.caseNumber} · ${due?"Частичная оплата":"Оплата полностью"} · ${p.amount} ₽ (${methodText(method,take,p.amount-take)})${due?` · остаток ${after.remaining} ₽ ждём до ${ru(due)}`:""}`,
+            diff:{due:{label:"Ждём оплату до",from:d.paymentDueDate?ru(d.paymentDueDate):"—",to:due?ru(due):"—",kind:"text"}},
+            meta:{receiptId:requestId},
+          },tx);
+        }
         await autoCloseIfPaid(req,d,tx);
       }
       return {ok:true,requestId};
@@ -1320,62 +1334,22 @@ export async function debtorsRoutes(app: FastifyInstance) {
       if (isClosed(d.stage as Stage))
         return reply.code(400).send({ error: "closed", message: "Дело уже закрыто" });
       const { answer } = parsed.data;
-      const userId = req.user?.userId ?? null;
-      const method = parsed.data.method ?? "cash";
-      const f = await caseFinance(d);
-      const ru = (v: string) => v.split("-").reverse().join(".");
-
-      const takePayment = async (amount: number, note: string) => {
-        const cash = method === "cash" ? amount : method === "mixed" ? parsed.data.cashAmount ?? -1 : 0;
-        await postReceipt(app,req,reply,{requestId:randomUUID(),parts:[{id,amount,expectedRemaining:f.remaining}],cash,transfer:amount-cash},{note});
-      };
-
-      if (answer === "yes") {
-        if (f.remaining > 0) await takePayment(f.remaining, "Оплата пришла в срок по акту");
-        if (reply.sent) return;
-        await logActivity(req, {
-          entity: "debtor",
-          entityId: id,
-          action: "payment_check",
-          summary: `${d.caseNumber}: «Пришла ли оплата?» — да, ${f.remaining.toLocaleString("ru-RU")} ₽ (${method === "mixed" ? "смешанно" : method === "cash" ? "наличными" : "переводом"})`,
-        });
-        await db
-          .update(debtors)
-          .set({ paymentDueDate: null, updatedAt: new Date() })
-          .where(eq(debtors.id, id));
-
-        return { ok: true };
-      }
-      if (answer === "partial") {
-        const amount = parsed.data.amount ?? 0;
-        if (amount <= 0 || amount >= f.remaining)
-          return reply.code(400).send({
-            error: "bad_amount",
-            message: `Частичная оплата — от 1 до ${(f.remaining - 1).toLocaleString("ru-RU")} ₽`,
-          });
-        const days = parsed.data.days ?? 3;
-        const due = addDaysYmd(mskTodayYmd(), days);
-        await takePayment(amount, "Частичная оплата по акту");
-        if (reply.sent) return;
-        await db
-          .update(debtors)
-          .set({ paymentDueDate: due, updatedAt: new Date() })
-          .where(eq(debtors.id, id));
-        await logActivity(req, {
-          entity: "debtor",
-          entityId: id,
-          action: "payment_check",
-          summary: `${d.caseNumber}: «Пришла ли оплата?» — частично, ${amount.toLocaleString("ru-RU")} ₽; остаток ${(f.remaining - amount).toLocaleString("ru-RU")} ₽ ждём до ${ru(due)}`,
-          diff: {
-            due: {
-              label: "Ждём оплату до",
-              from: d.paymentDueDate ? ru(d.paymentDueDate) : "—",
-              to: ru(due),
-              kind: "text",
-            },
-          },
-        });
-        return { ok: true, paymentDueDate: due };
+      if (answer !== "no") {
+        const f = await caseFinance(d);
+        const { method="cash", cashAmount, expectedSchedule, requestId, days=3 } = parsed.data;
+        const expectedRemaining = parsed.data.expectedRemaining ?? f.remaining;
+        const amount = answer === "yes" ? expectedRemaining : parsed.data.amount ?? 0;
+        if (amount <= 0 || (answer === "partial" && amount >= expectedRemaining))
+          return reply.code(400).send({error:"bad_amount",message:"Проверьте сумму оплаты и остаток долга"});
+        const cash = method === "cash" ? amount : method === "mixed" ? cashAmount ?? -1 : 0;
+        if (method === "mixed" && (cash <= 0 || cash >= amount))
+          return reply.code(400).send({error:"invalid_split",message:"Укажите обе части смешанной оплаты"});
+        const due = answer === "partial" ? addDaysYmd(mskTodayYmd(),days) : null;
+        const result = await postReceipt(app, req, reply, {
+          requestId:requestId ?? randomUUID(),parts:[{id,amount,expectedRemaining,expectedSchedule}],cash,transfer:amount-cash,
+        },{note:due?"Частичная оплата по акту":"Оплата по акту",checkDueDate:due});
+        if(reply.sent || !result) return;
+        return {...result, paymentDueDate:due};
       }
       // Нет — в работу.
       await db
