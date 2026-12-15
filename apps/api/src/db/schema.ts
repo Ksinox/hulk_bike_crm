@@ -2146,6 +2146,12 @@ export const debtorPayments = pgTable(
   "debtor_payments",
   {
     receiptId: text("receipt_id"),
+    scheduleAllocations: jsonb("schedule_allocations").$type<{
+      planId: number | null;
+      remainingAfter?: number;
+      dueDate: string | null;
+      amount: number;
+    }[]>(),
     id: bigserial("id", { mode: "number" }).primaryKey(),
     debtorId: bigint("debtor_id", { mode: "number" })
       .notNull()

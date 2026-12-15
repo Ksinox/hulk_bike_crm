@@ -24,6 +24,7 @@ import {
   rentals,
   users,
 } from "../db/schema.js";
+import { allocateReceipt, paymentBalances } from "./debtorAllocations.js";
 import { overdueDailyRate } from "./overdueCharge.js";
 
 const MSK = "Europe/Moscow";
@@ -244,12 +245,13 @@ export async function reconcileCaseHistory(caseIds?: number[]): Promise<number> 
       const ref = r[linkKey as "sourcePaymentId"];
       if (ref != null && !liveIds.has(ref)) {
         await db.delete(debtorPayments).where(eq(debtorPayments.id, r.id));
+        r.scheduleAllocations = null;
         changed++;
       }
     }
     // Новые платежи — строки добавляем.
     const linked = new Set(mine.map((r) => r[linkKey as "sourcePaymentId"]).filter((x) => x != null));
-    for (const s of src) {
+    for (const s of src.sort((a,b) => +a.at - +b.at || a.id-b.id)) {
       if (linked.has(s.id)) continue;
       if (s.note && FROM_DEBTORS.test(s.note)) continue; // принято в самих «Должниках»
       // Старые строки без ссылки (зеркало/дозапись до 23.10) — привязываем.
@@ -271,7 +273,10 @@ export async function reconcileCaseHistory(caseIds?: number[]): Promise<number> 
       }
       maxN += 1;
       const who = s.userId != null ? userNames.get(s.userId) : null;
-      await db.insert(debtorPayments).values({
+      // Платёж до согласования графика уже учтён в его начальном остатке.
+      const eligible = paymentBalances(mine).filter(p => !p.paidAt && p.createdAt <= s.at);
+      const [added] = await db.insert(debtorPayments).values({
+        scheduleAllocations: allocateReceipt(eligible, s.amount, s.at >= c.createdAt ? c.paymentDueDate : null),
         debtorId: c.id,
         n: maxN,
         scheduledDate: ymd(s.at),
@@ -282,7 +287,8 @@ export async function reconcileCaseHistory(caseIds?: number[]): Promise<number> 
         paidByUserId: s.userId,
         [linkKey]: s.id,
         note: `Принято ${s.what}${who ? ` · ${who}` : ""}`,
-      });
+      }).returning();
+      if (added) mine.push(added);
       changed++;
     }
   }

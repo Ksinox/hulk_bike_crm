@@ -44,11 +44,11 @@ import {
   debtorStageEvents,
   debtors,
 } from "../db/schema.js";
+import { allocateReceipt, paymentBalances, scheduleKey } from "../services/debtorAllocations.js";
 import { logActivity } from "../services/activityLog.js";
 import {
   buildSchedule,
   buildScheduleByAmount,
-  paidSoFar,
   progressPercent,
 } from "../services/debtorSchedule.js";
 import {
@@ -167,7 +167,7 @@ const ScheduleBody = z
     perPayment: z.number().int().positive().optional(),
     /** Сумма к разбивке. По умолчанию — остаток долга (total − оплачено). */
     totalAmount: z.number().int().positive().optional(),
-    startDate: z.string(), // YYYY-MM-DD
+    startDate: z.string().date(),
     frequency: z.enum(["daily", "weekly", "biweekly", "monthly"]),
   })
   .refine(
@@ -180,6 +180,7 @@ const PaymentBody = z.object({
   paymentN: z.number().int().min(1).optional(), // если фиксируем конкретный платёж графика
   requestId: z.string().uuid().optional(),
   expectedRemaining: z.number().int().positive().optional(),
+  expectedSchedule: z.string().max(8000).optional(),
   amount: z.number().int().positive(),
   method: z.enum(["transfer", "cash", "mixed"]),
   /** 2.1: при «смешанно» — сколько наличными (остальное переводом). */
@@ -256,7 +257,7 @@ async function loadPayments(debtorId: number) {
     .select()
     .from(debtorPayments)
     .where(eq(debtorPayments.debtorId, debtorId))
-    .orderBy(asc(debtorPayments.n));
+    .orderBy(asc(debtorPayments.n)).then(paymentBalances);
 }
 
 /**
@@ -709,6 +710,7 @@ const receiptBody = z.object({
     id: z.number().int().positive(),
     amount: z.number().int().positive().max(1_000_000_000),
     expectedRemaining: z.number().int().positive(),
+    expectedSchedule: z.string().max(8000).optional(),
   })).min(1).max(100),
 });
 type Receipt = z.infer<typeof receiptBody>;
@@ -760,30 +762,21 @@ async function postReceipt(app: FastifyInstance, req: FastifyRequest, reply: imp
         const f = await caseFinance(d, tx);
         if (p.expectedRemaining !== f.remaining || p.amount > f.remaining || p.amount <= 0)
           throw new AccountConflict("Остаток изменился. Обновите дело и проверьте сумму");
-        const plan = await tx.select().from(debtorPayments).where(eq(debtorPayments.debtorId,d.id))
+        const rawPlan = await tx.select().from(debtorPayments).where(eq(debtorPayments.debtorId,d.id))
           .orderBy(debtorPayments.scheduledDate,debtorPayments.n).for("update");
-        const unpaid = plan.filter(r=>!r.paidAt);
-        const target = unpaid.find(r=>r.n===opts.paymentN);
-        if (opts.paymentN != null && !target) throw new AccountConflict("Взнос уже оплачен или график изменился");
+        const plan = paymentBalances(rawPlan);
+        if (p.expectedSchedule != null && scheduleKey(plan, d.paymentDueDate) !== p.expectedSchedule)
+          throw new AccountConflict("График изменился. Обновите дело и проверьте сроки");
+        const scheduleAllocations = allocateReceipt(plan, p.amount, d.paymentDueDate, opts);
+        if (!scheduleAllocations) throw new AccountConflict("Взнос уже оплачен или график изменился");
         const take = Math.min(available,p.amount);
         available -= take;
         const method = take === 0 ? "transfer" : take === p.amount ? "cash" : "mixed";
         const result = await applyMoney(req,approved.has(d.id),d,p.amount,method,now,take,tx,requestId);
         if (!result.ok) throw new AccountConflict("Проверьте состояние сделки выкупа");
-        // План и факт храним раздельно. Частичный взнос оставляет остаток на исходной дате.
-        let left = p.amount;
-        const rest = unpaid.filter(r=>r!==target);
-        if (opts.allocate === "total") rest.reverse();
-        for (const row of target ? [target,...rest] : rest) {
-          if (left <= 0) break;
-          const amount = Math.min(left,row.scheduledAmount);
-          if (row.scheduledAmount === amount) await tx.delete(debtorPayments).where(eq(debtorPayments.id,row.id));
-          else await tx.update(debtorPayments).set({scheduledAmount:row.scheduledAmount-amount}).where(eq(debtorPayments.id,row.id));
-          left -= amount;
-        }
         await tx.insert(debtorPayments).values({
-          debtorId:d.id, receiptId:requestId, n: Math.max(0,...plan.map(r=>r.n))+1,
-          scheduledDate: target?.scheduledDate ?? mskTodayYmd(now), scheduledAmount:p.amount,
+          debtorId:d.id, receiptId:requestId, n: Math.max(0,...rawPlan.map(r=>r.n))+1, scheduleAllocations,
+          scheduledDate: scheduleAllocations[0]?.dueDate ?? mskTodayYmd(now), scheduledAmount:p.amount,
           paidAt:now, paidAmount:p.amount, paidByUserId:userId, penaltyAmount: result.penaltyPart,
           ...methodCols(method,take,p.amount-take), note:opts.note ?? null,
         });
@@ -791,7 +784,7 @@ async function postReceipt(app: FastifyInstance, req: FastifyRequest, reply: imp
         if (after.remaining !== f.remaining-p.amount) throw new AccountConflict("Сумма в основании изменилась. Платёж не проведён");
         await logActivity(req,{entity:"debtor",entityId:d.id,action:"payment_received",
           summary:`${d.caseNumber} · принято ${p.amount} ₽ (${methodText(method,take,p.amount-take)}) · остаток ${after.remaining} ₽`,
-          meta:{receiptId:requestId,amount:p.amount,cash:take,transfer:p.amount-take,remaining:after.remaining}},tx);
+          meta:{receiptId:requestId,scheduleAllocations,amount:p.amount,cash:take,transfer:p.amount-take,remaining:after.remaining}},tx);
         await autoCloseIfPaid(req,d,tx);
       }
       return {ok:true,requestId};
@@ -898,9 +891,10 @@ export async function debtorsRoutes(app: FastifyInstance) {
     const items = sorted.map((r) => {
       const c = r.clientId ? nameMap.get(r.clientId) ?? null : null;
       const f = fin.get(r.id);
+      const plan = details ? paymentBalances(details[0].filter(v=>v.debtorId===r.id)) : [];
       return {
         ...r,
-        ...(details ? {plan:details[0].filter(v=>v.debtorId===r.id), contacts:details[1].filter(v=>v.debtorId===r.id),
+        ...(details ? {plan, scheduleKey:scheduleKey(plan,r.paymentDueDate), contacts:details[1].filter(v=>v.debtorId===r.id),
           memo:details[2].filter(v=>v.debtorId===r.id), events:details[3].filter(v=>v.debtorId===r.id),
           rental:details[5].find(v=>v.id===r.relatedRentalId), report:details[6].find(v=>v.id===r.damageReportId)} : {}),
         clientName: c?.name ?? r.externalName ?? null,
@@ -956,7 +950,7 @@ export async function debtorsRoutes(app: FastifyInstance) {
         psyRating: r.psyRating,
         clientStatus: r.clientStatus as "active" | "closed",
         clientName: cd.name,
-        payments: (paymentsByDebtor.get(r.id) ?? []).map((p) => ({
+        payments: paymentBalances(paymentsByDebtor.get(r.id) ?? []).map((p) => ({
           scheduledDate: p.scheduledDate,
           scheduledAmount: p.scheduledAmount,
           paidAt: p.paidAt,
@@ -984,15 +978,19 @@ export async function debtorsRoutes(app: FastifyInstance) {
     }
 
     const activeRows = rows.filter((r) => !isClosed(r.stage as Stage));
+    const balances = await loadCaseFinance(activeRows);
     const overdueCases: { id: number; type: string; sum: number; caseNumber: string }[] = [];
     let totalOverdue = 0;
     for (const r of activeRows) {
-      const ps = (paymentsByDebtor.get(r.id) ?? []).map((p) => ({
+      const ps = paymentBalances(paymentsByDebtor.get(r.id) ?? []).map((p) => ({
         scheduledDate: p.scheduledDate,
         scheduledAmount: p.scheduledAmount,
         paidAt: p.paidAt,
       }));
-      const sum = overdueAmount(ps);
+      const remaining = balances.get(r.id)?.remaining ?? 0;
+      const scheduled = ps.reduce((s,p)=>s + (p.paidAt ? 0 : p.scheduledAmount),0);
+      const outside = r.paymentDueDate && r.paymentDueDate < mskTodayYmd() ? Math.max(0,remaining-scheduled) : 0;
+      const sum = Math.min(remaining, overdueAmount(ps) + outside);
       if (sum > 0) {
         overdueCases.push({
           id: r.id,
@@ -1140,6 +1138,7 @@ export async function debtorsRoutes(app: FastifyInstance) {
     return {
       ...d,
       totalAmount: fin.total,
+      scheduleKey: scheduleKey(payments,d.paymentDueDate),
       displayName: display.name,
       displayPhone: display.phone,
       clientPhotoKey: photoKey,
@@ -1546,103 +1545,99 @@ export async function debtorsRoutes(app: FastifyInstance) {
     if (!parsed.success) {
       return reply.code(400).send({ error: "validation", issues: parsed.error.issues });
     }
-    const d = await getDebtor(id);
-    if (!d) return reply.code(404).send({ error: "not found" });
+    return db.transaction(async tx => {
+      const [d] = await tx.select().from(debtors).where(eq(debtors.id,id)).for("update");
+      if (!d) return reply.code(404).send({ error: "not found" });
+      const existing = await tx.select().from(debtorPayments).where(eq(debtorPayments.debtorId,id)).for("update");
+      const remaining = (await caseFinance(d,tx)).remaining;
+      const total = parsed.data.totalAmount ?? remaining;
+      if (total>remaining||isClosed(d.stage as Stage)) return reply.code(409).send({error:"schedule_conflict",message:"Проверьте остаток по делу"});
+      if (total <= 0) {
+        return reply
+          .code(400)
+          .send({ error: "nothing_to_schedule", message: "Долг уже погашен" });
+      }
 
-    // График строим на ОСТАТОК долга (всё, что ещё не оплачено), чтобы
-    // уже зачисленные платежи не задваивались.
-    const existing = await loadPayments(id);
-    const paid = paidSoFar(
-      existing.map((p) => ({ paidAt: p.paidAt, paidAmount: p.paidAmount })),
-    );
-    void paid;
-    // 23.10: остаток — общим расчётом (у дела ущерба — по акту и пене).
-    const remaining = (await caseFinance(d)).remaining;
-    const total = parsed.data.totalAmount ?? remaining;
-    if (total>remaining||isClosed(d.stage as Stage)) return reply.code(409).send({error:"schedule_conflict",message:"Проверьте остаток по делу"});
-    if (total <= 0) {
-      return reply
-        .code(400)
-        .send({ error: "nothing_to_schedule", message: "Долг уже погашен" });
-    }
+      if (parsed.data.mode === "by_count" && total < parsed.data.count!)
+        return reply.code(400).send({error:"schedule_failed",message:"Каждый взнос должен быть не меньше 1 ₽"});
+      const [yS, mS, dS] = parsed.data.startDate.split("-").map(Number);
+      const startDate = new Date(yS!, mS! - 1, dS!, 0, 0, 0, 0);
+      let schedule;
+      try {
+        schedule =
+          parsed.data.mode === "by_amount"
+            ? buildScheduleByAmount({
+                totalAmount: total,
+                perPayment: parsed.data.perPayment!,
+                startDate,
+                frequency: parsed.data.frequency,
+              })
+            : buildSchedule({
+                totalAmount: total,
+                count: parsed.data.count!,
+                startDate,
+                frequency: parsed.data.frequency,
+              });
+      } catch (e) {
+        return reply.code(400).send({ error: "schedule_failed", message: (e as Error).message });
+      }
 
-    const [yS, mS, dS] = parsed.data.startDate.split("-").map(Number);
-    const startDate = new Date(yS!, mS! - 1, dS!, 0, 0, 0, 0);
-    let schedule;
-    try {
-      schedule =
-        parsed.data.mode === "by_amount"
-          ? buildScheduleByAmount({
-              totalAmount: total,
-              perPayment: parsed.data.perPayment!,
-              startDate,
-              frequency: parsed.data.frequency,
-            })
-          : buildSchedule({
-              totalAmount: total,
-              count: parsed.data.count!,
-              startDate,
-              frequency: parsed.data.frequency,
-            });
-    } catch (e) {
-      return reply.code(400).send({ error: "schedule_failed", message: (e as Error).message });
-    }
+      // Удаляем существующие НЕоплаченные плановые платежи; оплаченные строки
+      // (история) сохраняем, а новые нумеруем после них.
+      await tx
+        .delete(debtorPayments)
+        .where(
+          sql`${debtorPayments.debtorId} = ${id} AND ${debtorPayments.paidAt} IS NULL`,
+        );
+      const paidRows = existing.filter((p) => p.paidAt != null);
+      const nOffset = paidRows.reduce((m, p) => Math.max(m, p.n), 0);
 
-    // Удаляем существующие НЕоплаченные плановые платежи; оплаченные строки
-    // (история) сохраняем, а новые нумеруем после них.
-    await db
-      .delete(debtorPayments)
-      .where(
-        sql`${debtorPayments.debtorId} = ${id} AND ${debtorPayments.paidAt} IS NULL`,
-      );
-    const paidRows = existing.filter((p) => p.paidAt != null);
-    const nOffset = paidRows.reduce((m, p) => Math.max(m, p.n), 0);
+      const inserted = await tx
+        .insert(debtorPayments)
+        .values(
+          schedule.map((s) => ({
+            debtorId: id,
+            n: nOffset + s.n,
+            scheduledDate: `${s.date.getFullYear()}-${String(s.date.getMonth() + 1).padStart(2, "0")}-${String(s.date.getDate()).padStart(2, "0")}`,
+            scheduledAmount: s.amount,
+          })),
+        )
+        .returning();
 
-    const inserted = await db
-      .insert(debtorPayments)
-      .values(
-        schedule.map((s) => ({
+      // Создание графика = вход в стадию «График платежей». Переводим явно
+      // (минуя строгий state-machine), т.к. это действие по смыслу и есть
+      // переход — иначе график без стадии выглядит несвязно.
+      const userId = req.user?.userId ?? null;
+      if (d.stage !== "payment_schedule" && !isClosed(d.stage as Stage)) {
+        const now = new Date();
+        await tx
+          .update(debtors)
+          .set({ stage: "payment_schedule", stageEnteredAt: now, updatedAt: now })
+          .where(eq(debtors.id, id));
+        await tx.insert(debtorStageEvents).values({
           debtorId: id,
-          n: nOffset + s.n,
-          scheduledDate: `${s.date.getFullYear()}-${String(s.date.getMonth() + 1).padStart(2, "0")}-${String(s.date.getDate()).padStart(2, "0")}`,
-          scheduledAmount: s.amount,
-        })),
-      )
-      .returning();
+          fromStage: d.stage as Stage,
+          toStage: "payment_schedule",
+          reason: "создан график платежей",
+          userId,
+        });
+      }
 
-    // Создание графика = вход в стадию «График платежей». Переводим явно
-    // (минуя строгий state-machine), т.к. это действие по смыслу и есть
-    // переход — иначе график без стадии выглядит несвязно.
-    const userId = req.user?.userId ?? null;
-    if (d.stage !== "payment_schedule" && !isClosed(d.stage as Stage)) {
-      const now = new Date();
-      await db
-        .update(debtors)
-        .set({ stage: "payment_schedule", stageEnteredAt: now, updatedAt: now })
-        .where(eq(debtors.id, id));
-      await db.insert(debtorStageEvents).values({
-        debtorId: id,
-        fromStage: d.stage as Stage,
-        toStage: "payment_schedule",
-        reason: "создан график платежей",
-        userId,
-      });
-    }
+      const freqLabel: Record<string, string> = {
+        daily: "ежедневно",
+        weekly: "еженедельно",
+        biweekly: "раз в 2 недели",
+        monthly: "ежемесячно",
+      };
+      await logActivity(req, {
+        entity: "debtor",
+        entityId: id,
+        action: "schedule_created",
+        summary: `${d.caseNumber}: график на ${inserted.length} платежей · ${freqLabel[parsed.data.frequency] ?? parsed.data.frequency} · ${total.toLocaleString("ru-RU")} ₽`,
+      }, tx);
 
-    const freqLabel: Record<string, string> = {
-      daily: "ежедневно",
-      weekly: "еженедельно",
-      biweekly: "раз в 2 недели",
-      monthly: "ежемесячно",
-    };
-    await logActivity(req, {
-      entity: "debtor",
-      entityId: id,
-      action: "schedule_created",
-      summary: `${d.caseNumber}: график на ${inserted.length} платежей · ${freqLabel[parsed.data.frequency] ?? parsed.data.frequency} · ${total.toLocaleString("ru-RU")} ₽`,
+      return { schedule: inserted };
     });
-
-    return { schedule: inserted };
   });
 
   // ---------- POST /:id/payments ----------
@@ -1655,10 +1650,12 @@ export async function debtorsRoutes(app: FastifyInstance) {
     const d = await getDebtor(id);
     if (!d) return reply.code(404).send({ error: "not found" });
     const p = parsed.data;
+    if (p.method === "mixed" && (p.cashAmount == null || p.cashAmount <= 0 || p.cashAmount >= p.amount))
+      return reply.code(400).send({error:"invalid_split",message:"Укажите обе части смешанной оплаты"});
     const f = await caseFinance(d);
     const cash = p.method === "cash" ? p.amount : p.method === "mixed" ? p.cashAmount ?? -1 : 0;
     return postReceipt(app,req,reply,{requestId: p.requestId ?? randomUUID(),
-      parts:[{id,amount:p.amount,expectedRemaining:p.expectedRemaining ?? f.remaining}],cash,transfer:p.amount-cash},
+      parts:[{id,amount:p.amount,expectedRemaining:p.expectedRemaining ?? f.remaining,expectedSchedule:p.expectedSchedule}],cash,transfer:p.amount-cash},
       {note:p.note,paymentN:p.paymentN,allocate:p.allocate,paidAt:p.paidAt ? new Date(p.paidAt) : undefined});
   });
 
