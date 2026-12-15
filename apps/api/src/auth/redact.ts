@@ -1,3 +1,4 @@
+import { salesAccess } from "../services/salesVisibility.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { PermissionKey, Perms } from "./permissions.js";
 
@@ -26,6 +27,8 @@ const FIELD_RULES: FieldRule[] = [
       "commissionPct",
       "managerCommission",
       "managerCommissionPct",
+      "motivation",
+      "motivationSnapshot",
     ],
   },
   { prefix: "/api/scooters", perm: "data.profit", keys: ["purchasePrice"] },
@@ -185,6 +188,12 @@ export function registerRedaction(app: FastifyInstance): void {
       if (path.startsWith(rule.prefix) && !perms[rule.perm]) {
         rule.keys.forEach((k) => keys.add(k));
       }
+    }
+    if (path.startsWith("/api/sales/") && keys.size && req.user?.role === "admin") {
+      const flags = await salesAccess();
+      if (flags.showCost) keys.delete("purchasePrice");
+      if (flags.showProfit) { keys.delete("profit"); keys.delete("marginPct"); }
+      if (flags.showCommission) for (const k of ["commission","commissionPct","managerCommission","managerCommissionPct","motivation"]) keys.delete(k);
     }
     if (!keys.size) return payload;
     const copy = JSON.parse(JSON.stringify(payload));
