@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { parseRubles, paymentPreview, shortcuts } from "./paymentTimeline";
 import { createPortal } from "react-dom";
 import { CheckCircle2, Clock3, X, ArrowUpRight } from "lucide-react";
 import { navigate } from "@/app/navigationStore";
@@ -24,8 +25,16 @@ export function openRental(rentalId: number) {
 export function Basis({ d, open }: { d: RecordCase; open: (id: number) => void }) {
   return (
     <section className="db-basis">
-      <strong>{source(d)}</strong>
-      <p>{reason(d)}</p>
+      <div className="db-basis-sum">
+        <strong>{source(d)}</strong>
+        <b>{d.stage.startsWith("closed_") ? "Закрыто" : money(d.remaining)}</b>
+      </div>
+      <small>
+        Начислено {money(d.remaining + d.paid)} · внесено {money(d.paid)}
+      </small>
+      {(d.comment || d.report?.note || d.damageReportId || d.relatedRentalId || d.buyoutDealId) && (
+        <p>{reason(d)}</p>
+      )}
       {d.rental && (
         <p>
           Аренда с {pretty(d.rental.start)} · план до {pretty(d.rental.planned)}
@@ -40,10 +49,6 @@ export function Basis({ d, open }: { d: RecordCase; open: (id: number) => void }
         </p>
       )}
       {!!d.penalty && <p>В том числе пеня {money(d.penalty)}</p>}
-      <div>
-        Начислено {money(d.remaining + d.paid)} · внесено {money(d.paid)} ·{" "}
-        <b>{d.stage.startsWith("closed_") ? "Закрыто" : "остаток " + money(d.remaining)}</b>
-      </div>
       <div className="db-links">
         {d.relatedRentalId && (
           <button onClick={() => openRental(d.relatedRentalId!)}>
@@ -58,7 +63,6 @@ export function Basis({ d, open }: { d: RecordCase; open: (id: number) => void }
   );
 }
 
-import { parseRubles, paymentPreview, shortcuts } from "./paymentTimeline";
 export function AccountDialog({
   a,
   panel,
@@ -71,7 +75,7 @@ export function AccountDialog({
   open: (id: number) => void;
 }) {
   const choices = shortcuts(a);
-  const initial = panel === "pay" ? (choices[0]?.amount ?? a.total) : a.total;
+  const initial = panel === "pay" ? choices[0]?.amount || a.total : a.total;
   const [input, setInput] = useState(String(initial));
   const amount = parseRubles(input);
   const [mode, setMode] = useState("cash");
@@ -98,6 +102,8 @@ export function AccountDialog({
     0,
     a.overdue - distribution.reduce((s, p) => s + (p.date && p.date < day() ? p.amount : 0), 0),
   );
+  const single = distribution.length === 1 ? distribution[0] : undefined;
+  const lateInRow = single?.date && single.date < day() && single.left === lateAfter && lateAfter > 0;
   const root = useRef<HTMLDivElement>(null);
   const paying = panel === "pay",
     calling = panel === "call",
@@ -130,6 +136,31 @@ export function AccountDialog({
       ?.focus({ preventScroll: true });
     return () => back?.focus({ preventScroll: true });
   }, [paying]);
+  useEffect(() => {
+    // Клик по тексту может снять фокус с поля, но клавиатура остаётся в диалоге.
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || !root.current) return;
+      if (e.key === "Escape" && !pending) {
+        e.preventDefault();
+        onClose();
+      }
+      if (e.key !== "Tab") return;
+      const nodes = root.current.querySelectorAll<HTMLElement>(
+        "button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled)",
+      );
+      const first = nodes[0],
+        last = nodes[nodes.length - 1];
+      if (
+        !root.current.contains(document.activeElement) ||
+        document.activeElement === (e.shiftKey ? first : last)
+      ) {
+        e.preventDefault();
+        (e.shiftKey ? last : first)?.focus();
+      }
+    };
+    document.addEventListener("keydown", handleKey);
+    return () => document.removeEventListener("keydown", handleKey);
+  }, [pending, onClose]);
   const save = async () => {
     if (pending || invalid || pay.isError) return;
     setError("");
@@ -179,28 +210,11 @@ export function AccountDialog({
       }}
     >
       <div
-        className="db-dialog"
+        className={"db-dialog" + (paying ? " db-payment" : "")}
         ref={root}
         role="dialog"
         aria-modal="true"
         aria-labelledby="db-title"
-        onKeyDown={(e) => {
-          if (e.key === "Escape" && !pending) onClose();
-          if (e.key === "Tab") {
-            const nodes = root.current!.querySelectorAll<HTMLElement>(
-              "button:not(:disabled),input,textarea,select",
-            );
-            const first = nodes[0],
-              last = nodes[nodes.length - 1];
-            if (e.shiftKey && document.activeElement === first) {
-              last?.focus();
-              e.preventDefault();
-            } else if (!e.shiftKey && document.activeElement === last) {
-              first?.focus();
-              e.preventDefault();
-            }
-          }
-        }}
       >
         <header>
           <div>
@@ -216,7 +230,8 @@ export function AccountDialog({
               }
             </h2>
             <small>
-              {a.name} · {money(a.total)}
+              {a.name}
+              {!paying && panel !== "explain" && " · " + money(a.total)}
             </small>
           </div>
           <button aria-label="Закрыть" className="db-btn" disabled={pending} onClick={onClose}>
@@ -317,7 +332,7 @@ export function AccountDialog({
               )}
               {!invalid && (
                 <div className="db-forecast" aria-live="polite">
-                  <strong>Как зачтётся платёж</strong>
+                  {distribution.length > 1 && <strong>По взносам</strong>}
                   {distribution.map((p, i) => (
                     <div key={i}>
                       {p.left ? <Clock3 size={18} /> : <CheckCircle2 size={18} />}
@@ -326,7 +341,7 @@ export function AccountDialog({
                         {a.active.length > 1 ? " · " + source(p.d) : ""}
                         <small className={p.left && p.date && p.date < day() ? "db-red" : ""}>
                           {p.left
-                            ? (p.date && p.date < day() ? "Остаток по взносу " : "Останется ") + money(p.left)
+                            ? (lateInRow ? "Останется просрочено " : "Останется ") + money(p.left)
                             : p.date
                               ? "Взнос закроется"
                               : "Погашено полностью"}
@@ -335,17 +350,13 @@ export function AccountDialog({
                       <b>{money(p.amount)}</b>
                     </div>
                   ))}
-                  {a.overdue > 0 && (
+                  {a.overdue > 0 && !lateInRow && (
                     <small className={lateAfter ? "db-red" : ""}>
-                      {lateAfter
-                        ? "Вся просрочка после оплаты " + money(lateAfter)
-                        : "Просрочка будет погашена"}
+                      {lateAfter ? "Просрочка после оплаты " + money(lateAfter) : "Просрочка будет погашена"}
                     </small>
                   )}
                   <strong>
-                    {amount === a.total
-                      ? "Долг будет погашен"
-                      : "Общий остаток после оплаты " + money(a.total - amount)}
+                    {amount === a.total ? "Долг будет погашен" : "Остаток долга " + money(a.total - amount)}
                   </strong>
                 </div>
               )}

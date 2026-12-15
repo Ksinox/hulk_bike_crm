@@ -1,0 +1,102 @@
+import { ChevronRight, Clock3, CircleCheck, CalendarDays, PhoneCall, Wallet } from "lucide-react";
+import { day, money, pretty, type Account } from "./account";
+import type { Panel } from "./AccountDialog";
+import { paymentFocus } from "./paymentTimeline";
+
+function Lines() {
+  return (
+    <svg
+      className="db-engraving"
+      aria-hidden="true"
+      viewBox="0 0 640 220"
+      preserveAspectRatio="none"
+      fill="none"
+    >
+      {Array.from({ length: 34 }, (_, i) => (
+        <path
+          key={i}
+          stroke="currentColor"
+          strokeWidth={i % 6 === 0 ? 1.1 : 0.7}
+          d={`M -15 ${231 + i * 3} C 246 ${224 - i * 4}, 348 ${225 + i * 3}, 450 ${101 - i * 3} S 541 ${-28 + i * 3}, 690 ${-15 + i * 3}`}
+        />
+      ))}
+    </svg>
+  );
+}
+
+export function Operations({ dialog }: { dialog: (p: Panel) => void }) {
+  return (
+    <>
+      <button className="db-btn db-primary" onClick={() => dialog("pay")}>
+        <Wallet size={18} />
+        Принять платёж
+      </button>
+      <button className="db-btn" onClick={() => dialog("call")}>
+        <PhoneCall size={17} />
+        Итог звонка
+      </button>
+    </>
+  );
+}
+
+export function Balance({
+  a,
+  dialog,
+  showSources,
+}: {
+  a: Account;
+  dialog: (p: Panel) => void;
+  showSources: () => void;
+}) {
+  const today = day();
+  const focus = paymentFocus(a, today);
+  const closed = !a.total;
+  const follow = a.action === "Перезвонить" || a.action === "Проверить обещание";
+  const label = closed
+    ? "Долг закрыт"
+    : focus.kind === "overdue"
+      ? "Просрочено с " + pretty(focus.date)
+      : focus.kind === "undated"
+        ? "Без срока оплаты"
+        : focus.kind === "today"
+          ? "К оплате сегодня"
+          : "Ближайший взнос · " + pretty(focus.date);
+  const Icon = closed ? CircleCheck : a.overdue ? Clock3 : CalendarDays;
+  return (
+    <>
+      <section className="db-balance" data-kind={focus.kind} aria-label="Сумма к оплате">
+        <Lines />
+        <div className="db-figures">
+          <span>
+            <Icon size={17} />
+            {label}
+          </span>
+          <strong data-long={a.total >= 1000000 || undefined}>{money(focus.amount)}</strong>
+          <button onClick={showSources}>
+            {closed
+              ? "Закрытые дела"
+              : a.total === focus.amount
+                ? "Из чего сложился долг"
+                : "Общий долг " + money(a.total)}
+            <ChevronRight size={17} />
+          </button>
+        </div>
+        {!closed && (
+          <div className="db-actions">
+            <Operations dialog={dialog} />
+          </div>
+        )}
+      </section>
+      {!closed && (follow || a.action === "Обсудить с юристом" || a.action === "Согласовать срок") && (
+        <button
+          className="db-follow"
+          onClick={() => dialog(follow || a.action === "Согласовать срок" ? "call" : "details")}
+        >
+          <Clock3 size={16} />
+          {follow ? a.hint : a.action}
+          <ChevronRight size={16} />
+        </button>
+      )}
+    </>
+  );
+}

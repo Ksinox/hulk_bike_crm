@@ -3,7 +3,7 @@
     --ok: hsl(var(--green-ink));
     --danger: hsl(var(--red-ink));
     container-type: inline-size;
-    padding: 16px 0 8px;
+    padding: 20px 0 0;
   }
   & .pc [data-state] {
     --fg: var(--sub);
@@ -76,10 +76,12 @@
     }
     &[aria-pressed="true"]::before {
       background: var(--fill);
-      box-shadow: inset 0 0 0 1.5px var(--stroke);
+      box-shadow: inset 0 0 0 1px hsl(var(--ink) / 0.035);
     }
-    &:hover::before {
-      background: var(--fill);
+    @media (hover: hover) {
+      &:hover:not([aria-pressed="true"])::before {
+        background: hsl(var(--ink) / 0.035);
+      }
     }
     &::after {
       content: "";
@@ -120,6 +122,10 @@
         grid-column: 2;
       }
     }
+    &[data-next]:first-child::after,
+    &[data-linked]:last-child::after {
+      background: hsl(var(--green));
+    }
     &:first-child::after {
       left: 50%;
     }
@@ -131,6 +137,7 @@
       line-height: 20px;
     }
     & > span:last-child {
+      min-height: 17px;
       font-size: 12px;
       line-height: 17px;
       color: var(--fg);
@@ -180,74 +187,84 @@
     box-shadow: 0 0 0 2px var(--paper);
   }
   & .pc-detail {
-    animation: db-enter 0.18s ease-out;
-    padding: 4px 16px 5px;
-    background: hsl(var(--surface-soft));
-    border-radius: var(--r-lg);
-    scroll-margin-block-end: 100px;
+    border-top: 1px solid var(--line);
+    margin-top: 6px;
+    padding-top: 12px;
+    scroll-margin-block-end: 108px;
   }
   & .pc-nav,
   & .pc-line,
-  & .pc-split,
-  & .pc-nav > div {
+  & .pc-peek {
     display: flex;
     align-items: center;
     gap: 10px;
   }
-  & .pc-nav {
-    min-height: 50px;
-    & strong {
-      font-size: 16px;
-      letter-spacing: -0.02em;
-    }
-    & > span {
-      font-size: 13px;
-      color: var(--fg);
-      font-weight: 600;
-    }
-    & > div {
-      margin-left: auto;
-      gap: 0;
-      flex-shrink: 0;
-    }
-    & button {
-      display: grid;
-      place-items: center;
-      width: 44px;
-      height: 44px;
-      border-radius: var(--r-md);
-    }
-    & button:disabled {
-      opacity: 0.3;
-    }
-    & button:not(:disabled):hover {
-      background: var(--soft);
-    }
+  & .pc-nav > button:not(.pc-peek) {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: hsl(var(--bg));
+  }
+  & .pc-nav > button:disabled {
+    opacity: 0.42;
+  }
+  & .pc-peek {
+    flex: 1;
+    text-align: left;
+    justify-content: space-between;
+    min-height: 66px;
+    scroll-margin-block-end: 104px;
+  }
+  & .pc-peek > span:first-child {
+    display: grid;
+    gap: 4px;
+    flex: 1;
+    animation: db-enter 0.18s ease-out;
+  }
+  & .pc-peek > span:last-child {
+    display: flex;
+    align-items: center;
+    color: var(--accent);
+    gap: 4px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  & .pc-peek[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+  }
+  & .pc-peek strong {
+    font-size: 17px;
+    letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
   }
   & .pc-meter {
-    height: 8px;
-    overflow: hidden;
-    border-radius: 12px;
-    background: var(--stroke);
-    display: flex;
-    margin: 4px 0 8px;
+    display: block;
+    width: min(295px, 100%);
+    height: 6px;
+    border-radius: 10px;
+    background: var(--line);
+    margin-top: 5px;
   }
   & .pc-meter i {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
     background: hsl(var(--green));
-    border-right: 2px solid var(--paper);
-    transition: width 0.25s ease-out;
   }
-  & .pc-split {
-    justify-content: space-between;
-    margin-bottom: 12px;
-    font-size: 13px;
-    & b:first-child {
-      color: var(--ok);
-    }
-    & b:last-child {
-      color: var(--rest);
-      text-align: right;
-    }
+  & .pc-empty {
+    padding-top: 20px;
+    display: grid;
+    justify-items: center;
+    gap: 12px;
+    color: var(--sub);
+  }
+  & .pc-more {
+    scroll-margin-bottom: 104px;
+    margin-top: 12px;
+    animation: db-enter 0.16s ease-out;
   }
   & .pc-line {
     border-top: 1px solid var(--line);
@@ -278,7 +295,7 @@
   & .pc-credit > b {
     color: var(--ok);
   }
-  & .pc-detail > small {
+  & .pc-more > small {
     padding-bottom: 10px;
   }
   @container (max-width: 470px) {
@@ -290,21 +307,21 @@
       font-size: 15px;
     }
     & .pc-nav {
-      display: grid;
-      grid-template-columns: 1fr auto;
+      gap: 6px;
+    }
+    & .pc-nav > button:not(.pc-peek) {
+      width: 40px;
+      height: 44px;
+    }
+    & .pc-peek {
+      gap: 6px;
+    }
+    & .pc-peek > span:last-child {
+      font-size: 0;
       gap: 0;
-      padding: 7px 0;
     }
-    & .pc-nav > div {
-      grid-column: 2;
-      grid-row: 1/3;
-      margin-right: -10px;
-    }
-    & .pc-nav > span {
-      grid-row: 2;
-    }
-    & .pc-detail {
-      padding: 4px 12px;
+    & .pc-peek strong {
+      font-size: 14px;
     }
     & .pc-line {
       gap: 7px;
@@ -322,6 +339,43 @@
     }
     & .pc-point > b {
       font-size: 14px;
+    }
+  }
+  & .pc-point:hover:not(:disabled) {
+    color: hsl(var(--ink));
+  }
+  @media (max-width: 580px) and (max-height: 755px) {
+    & .pc {
+      padding-top: 9px;
+    }
+    & .pc-rail {
+      padding-bottom: 6px;
+    }
+    & .pc-detail {
+      margin-top: 0;
+      padding-top: 5px;
+    }
+    & .pc-peek {
+      min-height: 56px;
+    }
+    & .pc-point:not(:only-child) {
+      padding-block: 4px;
+    }
+    & .pc-point::after {
+      top: 50px;
+    }
+  }
+}
+@media (max-width: 580px) and (max-height: 700px) {
+  .db-ui {
+    & .pc-peek:has(.pc-meter) small {
+      display: none;
+    }
+    & .pc-peek {
+      min-height: 48px;
+    }
+    & .pc-peek strong {
+      font-size: 13px;
     }
   }
 }

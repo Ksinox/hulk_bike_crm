@@ -13,9 +13,7 @@ import {
   ListChecks,
   MessageSquareText,
   Phone,
-  PhoneCall,
   Plus,
-  Wallet,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/api/auth";
@@ -27,7 +25,6 @@ import {
   day,
   money,
   pretty,
-  reason,
   shift,
   source,
   time,
@@ -35,7 +32,8 @@ import {
   type Staff,
   type Account,
 } from "./account";
-import { AccountDialog, Basis, openRental, type Panel } from "./AccountDialog";
+import { Balance, Operations } from "./Balance";
+import { AccountDialog, Basis, type Panel } from "./AccountDialog";
 import "./account.css";
 import { PaymentChart } from "./PaymentChart";
 
@@ -341,16 +339,14 @@ export function DebtorWorkspace({
                   <b>{a.name}</b>
                   <b>{money(a.total)}</b>
                 </span>
-                <span className={a.urgent ? "db-red" : ""}>
-                  {a.action}
-                  <ChevronRight size={15} />
-                </span>
-                <small>
+                <small className={a.urgent ? "db-alert" : ""}>
                   {mode === "Календарь" && a.due !== date
                     ? pretty(date) +
                       " · " +
                       money(a.plan.filter((p) => p.date === date).reduce((s, p) => s + p.amount, 0))
-                    : a.hint}
+                    : a.action === "Обсудить с юристом"
+                      ? a.action
+                      : a.hint}
                 </small>
               </button>
             </div>
@@ -453,25 +449,13 @@ function Card({
       text: p.method + "\n" + p.breakdown,
     })),
   ].sort((a, b) => b.date.localeCompare(a.date));
-  const actions = (
-    <>
-      <button className="db-btn db-primary" onClick={() => dialog("call")}>
-        <PhoneCall size={16} />
-        Итог звонка
-      </button>
-      <button className="db-btn" onClick={() => dialog("pay")}>
-        <Wallet size={16} />
-        Принять платёж
-      </button>
-    </>
-  );
   const nextBtn = next && (
     <button className="db-btn db-next" onClick={next}>
       Следующий <ArrowRight size={16} />
     </button>
   );
   return (
-    <article>
+    <article className="db-account">
       <div className="db-back">
         <button onClick={back}>
           <ArrowLeft size={18} />
@@ -533,71 +517,67 @@ function Card({
           <Ellipsis size={18} />
         </button>
       </header>
-      <section className="db-summary">
-        <div className="db-total">
-          <span>{a.total ? "Общий долг" : "Долг закрыт"}</span>
-          <b>{money(a.total)}</b>
-          {!!a.overdue && <div className="db-red">Из них просрочено {money(a.overdue)}</div>}
-          {!!a.total && (
-            <button onClick={() => dialog("explain")}>
-              <MessageSquareText size={16} />
-              Как объяснить долг
-            </button>
-          )}
-        </div>
-        <div className="db-sources">
-          {(a.total ? a.active : a.all).map((d) => (
-            <button
-              key={d.id}
-              onClick={() =>
-                d.relatedRentalId && !d.damageReportId ? openRental(d.relatedRentalId) : open(d.id)
-              }
-            >
-              <div>
-                <b>{source(d)}</b>
-                <small>{reason(d)}</small>
-              </div>
-              <b>{a.total ? money(d.remaining) : STAGE_LABEL[d.stage]}</b>
-              <ChevronRight size={16} />
+      <Balance a={a} dialog={dialog} showSources={() => go(1)} />
+      <section className="db-ledger">
+        <div className="db-tabs" role="group" aria-label="Разделы клиента">
+          {["График", "Состав долга", "История"].map((t, i) => (
+            <button type="button" aria-pressed={i === tab} key={t} onClick={() => go(i)}>
+              {t}
             </button>
           ))}
+        </div>
+        <div className="db-tab" hidden={tab !== 0}>
+          <PaymentChart a={a} open={open} history={() => go(2)} />
+        </div>
+        <div className="db-tab" key={tab} hidden={tab === 0}>
+          {tab === 1 && (
+            <>
+              {!!a.total && (
+                <div className="db-tab-head">
+                  {a.active.length > 1 && <strong>Всего {money(a.total)}</strong>}
+                  <button onClick={() => dialog("explain")}>
+                    <MessageSquareText size={16} />
+                    Как объяснить долг
+                  </button>
+                </div>
+              )}
+              {(a.total ? a.active : a.all).map((d) => (
+                <Basis key={d.id} d={d} open={open} />
+              ))}
+            </>
+          )}
+          {tab === 2 && (
+            <>
+              <div className="db-tab-head">
+                <strong>События</strong>
+                <button onClick={() => dialog("note")}>
+                  <Plus size={16} />
+                  Заметка
+                </button>
+              </div>
+              {history.map((h, i) => (
+                <details className="db-event" key={i}>
+                  <summary>
+                    <span>
+                      <b>{h.title}</b>
+                      <small>
+                        {pretty(h.date)} · {time(h.date)}
+                      </small>
+                    </span>
+                    <ChevronRight size={16} />
+                  </summary>
+                  <p>{h.text || "Без комментария"}</p>
+                </details>
+              ))}
+            </>
+          )}
         </div>
       </section>
       {!!a.total && (
-        <section className="db-step">
-          <div>
-            <strong>{a.action}</strong>
-            <small>{a.hint}</small>
-          </div>
-          <div className="db-actions">{actions}</div>
-        </section>
+        <div className="db-dock">
+          <Operations dialog={dialog} />
+        </div>
       )}
-      <div className="db-tabs">
-        {["График", "Расчёт", "История"].map((t, i) => (
-          <button aria-pressed={i === tab} key={t} onClick={() => go(i)}>
-            {t}
-          </button>
-        ))}
-        <button onClick={() => dialog("note")}>
-          <Plus size={15} />
-          Заметка
-        </button>
-      </div>
-      <div className="db-tab" key={tab}>
-        {tab === 0 && <PaymentChart a={a} open={open} history={() => go(2)} />}
-        {tab === 1 && a.all.map((d) => <Basis key={d.id} d={d} open={open} />)}
-        {tab === 2 &&
-          history.map((h, i) => (
-            <section className="db-basis" key={i}>
-              <small>
-                {pretty(h.date)} · {time(h.date)}
-              </small>
-              <b>{h.title}</b>
-              <p>{h.text}</p>
-            </section>
-          ))}
-      </div>
-      {!!a.total && <div className="db-dock">{actions}</div>}
     </article>
   );
 }
