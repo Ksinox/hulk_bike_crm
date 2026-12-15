@@ -275,7 +275,7 @@ export function NewBuyoutWizard({
         if (customTariff && !Number(price)) return toast.error("Укажите сумму договора");
         if (calc.total <= 0) return toast.error("Укажите стоимость техники");
         if (calc.financed <= 0) {
-          return toast.error("Взнос покрывает всю сумму — это продажа, не выкуп");
+          return toast.error("Взнос покрывает всю сумму. Для разовой оплаты оформите продажу.");
         }
         if (customOn && customSum !== calc.financed) {
           return toast.error(
