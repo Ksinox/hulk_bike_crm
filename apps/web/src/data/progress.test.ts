@@ -21,6 +21,11 @@ describe("Развитие по периодам", () => {
     expect(progressSummary(moved)).toMatchObject({ total: 7, live: 7, percent: 100 });
   });
 
+  it("продолжает нумерацию и оставляет приёмку новых задач заказчику", () => {
+    expect(currentProgressItems.map(v=>v.num)).toEqual(Array.from({length:33},(_,i)=>String(i+1)));
+    expect(currentProgressItems.slice(7).every(item=>item.group.endsWith("-december"))).toBe(true);
+  });
+
   it("не теряет пункты и не дублирует их между вкладками", () => {
     const all = PROGRESS_STAGES.flatMap(stage => stageItems(stage));
     expect(new Set(all.map(item => item.id)).size).toBe(progressItems.length);
