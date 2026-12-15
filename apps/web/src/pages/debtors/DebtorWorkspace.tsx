@@ -28,6 +28,7 @@ import {
   shift,
   source,
   time,
+  type PromiseResult,
   type RecordCase,
   type Staff,
   type Account,
@@ -447,6 +448,25 @@ export function DebtorWorkspace({
     </div>
   );
 }
+function promiseOutcome(result: PromiseResult, amount?: number) {
+  switch (result.status) {
+    case "kept":
+      return "Выполнено в срок";
+    case "changed":
+      return "Передоговорились до срока";
+    case "missed":
+      return result.paid && amount
+        ? "К сроку внёс " + money(result.paid) + " из " + money(amount)
+        : "К сроку оплаты не было";
+    case "pending":
+      return result.paid && amount
+        ? "Внёс " + money(result.paid) + " · осталось " + money(amount - result.paid)
+        : "Ждём оплату";
+    case "unknown":
+      return "Недостаточно данных";
+  }
+}
+
 function Card({
   a,
   staff,
@@ -467,6 +487,11 @@ function Card({
   title: string;
 }) {
   const [tab, go] = useState(0);
+  const [onlyPromises, filterPromises] = useState(false);
+  const showPromises = () => {
+    filterPromises(true);
+    go(2);
+  };
   const qc = useQueryClient();
   const assign = useMutation({
     mutationFn: (id: number) =>
@@ -475,9 +500,17 @@ function Card({
     onError: (e) => toast.error("Не удалось назначить", e.message),
   });
   const actor = (id?: number | null) => staff.find((s) => s.id === id)?.name;
-  const history = [
+  const history: {
+    date: string;
+    title: string;
+    text?: string | null;
+    result?: PromiseResult;
+    amount?: number;
+  }[] = [
     ...a.calls.map((c) => ({
       date: c.createdAt,
+      result: a.promises.results.get(c),
+      amount: c.promisedAmount,
       title:
         { promised: "Обещал внести", no_answer: "Не ответил", answered: "Перезвонить", refused: "Отказался" }[
           c.outcome
@@ -569,17 +602,32 @@ function Card({
           <Ellipsis size={18} />
         </button>
       </header>
-      <Balance a={a} dialog={dialog} showSources={() => go(1)} />
+      <Balance a={a} dialog={dialog} showSources={() => go(1)} showPromises={showPromises} />
       <section className="db-ledger">
         <div className="db-tabs" role="group" aria-label="Разделы клиента">
           {["График", "Состав долга", "История"].map((t, i) => (
-            <button type="button" aria-pressed={i === tab} key={t} onClick={() => go(i)}>
+            <button
+              type="button"
+              aria-pressed={i === tab}
+              key={t}
+              onClick={() => {
+                filterPromises(false);
+                go(i);
+              }}
+            >
               {t}
             </button>
           ))}
         </div>
         <div className="db-tab" hidden={tab !== 0}>
-          <PaymentChart a={a} open={open} history={() => go(2)} />
+          <PaymentChart
+            a={a}
+            open={open}
+            history={() => {
+              filterPromises(false);
+              go(2);
+            }}
+          />
         </div>
         <div className="db-tab" key={tab} hidden={tab === 0}>
           {tab === 1 && (
@@ -601,26 +649,46 @@ function Card({
           {tab === 2 && (
             <>
               <div className="db-tab-head">
-                <strong>События</strong>
+                {a.promises.results.size ? (
+                  <div className="db-history-views" role="group" aria-label="Фильтр истории">
+                    <button aria-pressed={!onlyPromises} onClick={() => filterPromises(false)}>
+                      Все
+                    </button>
+                    <button aria-pressed={onlyPromises} onClick={() => filterPromises(true)}>
+                      Обещания · {a.promises.results.size}
+                    </button>
+                  </div>
+                ) : (
+                  <strong>События</strong>
+                )}
                 <button onClick={() => dialog("note")}>
                   <Plus size={16} />
                   Заметка
                 </button>
               </div>
-              {history.map((h, i) => (
-                <details className="db-event" key={i}>
-                  <summary>
-                    <span>
-                      <b>{h.title}</b>
-                      <small>
-                        {pretty(h.date)} · {time(h.date)}
-                      </small>
-                    </span>
-                    <ChevronRight size={16} />
-                  </summary>
-                  <p>{h.text || "Без комментария"}</p>
-                </details>
-              ))}
+              {history.map((h, i) => {
+                const result = h.result;
+                if (onlyPromises && !result) return null;
+                return (
+                  <details className="db-event" key={i}>
+                    <summary>
+                      <span>
+                        <b>{h.title}</b>
+                        {result && (
+                          <span className="db-promise-outcome" data-status={result.status}>
+                            {promiseOutcome(result, h.amount)}
+                          </span>
+                        )}
+                        <small>
+                          {pretty(h.date)} · {time(h.date)}
+                        </small>
+                      </span>
+                      <ChevronRight size={16} />
+                    </summary>
+                    <p>{h.text || "Без комментария"}</p>
+                  </details>
+                );
+              })}
             </>
           )}
         </div>

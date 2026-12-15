@@ -11,7 +11,7 @@ import {
   X,
   CalendarCheck2,
 } from "lucide-react";
-import { day, money, type Account } from "./account";
+import { day, missedLabel, money, type Account } from "./account";
 import { sections, type Task, type View, type morning } from "./morning";
 import { PromiseStatus } from "./PromiseStatus";
 import "./morning.css";
@@ -32,8 +32,7 @@ const names = {
 function TaskRow({ row, view, select, log }: { row: Task; view: View; select: () => void; log: () => void }) {
   const { a, caption, sum, late, calls, section, callable } = row;
   const showPhone = calls && view !== "done" && section !== "later";
-  const progress =
-    a.promise && (a.promise.missed || (section === "promised" && a.promise.paid > 0)) ? a.promise : null;
+  const progress = a.promise && (a.promise.missed || a.promise.paid > 0) ? a.promise : null;
   const agreement =
     section === "due" ? "Взнос " + money(sum) : section === "agree" ? "Уточнить срок" : row.detail;
   const amountLate = caption === "Просрочено";
@@ -71,21 +70,24 @@ function TaskRow({ row, view, select, log }: { row: Task; view: View; select: ()
           </span>
         </span>
         <span className="mq-action">
-          {progress ? (
-            <PromiseStatus promise={progress} amountShown={sum === progress.amount} />
-          ) : (
-            <>
-              {row.at > 0 && <Clock3 size={15} />}
-              <span className="mq-full">{agreement}</span>
-              <span
-                className={
-                  "mq-mini" + (late && section === "promised" && view !== "overdue" ? " mq-red" : "")
-                }
-              >
-                {detail}
-              </span>
-            </>
-          )}
+          <span className="mq-summary">
+            {progress ? (
+              <PromiseStatus promise={progress} amountShown={sum === progress.amount} />
+            ) : (
+              <>
+                {row.at > 0 && <Clock3 size={15} />}
+                <span className="mq-full">{agreement}</span>
+                <span
+                  className={
+                    "mq-mini" + (late && section === "promised" && view !== "overdue" ? " mq-red" : "")
+                  }
+                >
+                  {detail}
+                </span>
+              </>
+            )}
+            {a.promises.missed > 0 && <span className="db-missed">{missedLabel(a.promises.missed)}</span>}
+          </span>
         </span>
         <span className={"mq-age mq-full" + (late ? " mq-red" : "")}>
           {late ? (

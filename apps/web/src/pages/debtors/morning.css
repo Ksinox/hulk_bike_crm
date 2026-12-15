@@ -540,6 +540,95 @@
   }
 }
 .db-ui {
+  & .mq-summary {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+  & .db-missed {
+    display: block;
+    color: var(--wine);
+    font-size: 13px;
+    font-weight: 550;
+    margin-top: 3px;
+  }
+  & .db-review > span {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px 16px;
+    color: hsl(var(--ink));
+  }
+  & .db-review .db-missed {
+    margin-top: 0;
+  }
+  & .db-review:hover > span {
+    color: var(--accent);
+  }
+  & .db-review > span > b {
+    font-weight: 600;
+  }
+  & .db-history-views {
+    display: flex;
+    gap: 4px;
+    padding: 3px;
+    border-radius: var(--r-md);
+    background: hsl(var(--surface-soft));
+  }
+  & .db-history-views button {
+    justify-content: center;
+    padding-inline: 12px;
+    border-radius: var(--r-sm);
+    color: var(--sub);
+    font-weight: 600;
+  }
+  & .db-history-views button[aria-pressed="true"] {
+    color: var(--accent);
+    background: var(--paper);
+    box-shadow: 0 1px 5px hsl(var(--ink) / 0.1);
+  }
+  & .db-tab-head:has(.db-history-views) {
+    padding-block: 4px 10px;
+  }
+  & .db-promise-outcome {
+    display: block;
+    color: var(--sub);
+    font-size: 13px;
+    margin-top: 4px;
+    font-weight: 550;
+  }
+  & .db-promise-outcome[data-status="missed"],
+  & .db-late-note {
+    color: var(--wine, hsl(var(--red-ink)));
+  }
+  & .db-promise-outcome[data-status="kept"] {
+    color: hsl(var(--green-ink));
+  }
+  & .db-promise-outcome[data-status="pending"] {
+    color: var(--accent);
+  }
+  @media (max-width: 600px) {
+    & .mq .db-missed {
+      font-size: 12px;
+    }
+    & .db-review > span {
+      display: grid;
+      font-size: 13px;
+    }
+  }
+  @media (max-width: 380px) {
+    & .db-history-views button {
+      padding-inline: 7px;
+    }
+  }
+  @media (max-width: 580px) and (max-height: 700px) {
+    & .db-tab-head:has(.db-history-views) {
+      padding-block: 0 4px;
+      margin-top: 4px;
+    }
+    & .db-tab:has(.db-history-views) .db-event summary {
+      padding-block: 8px;
+    }
+  }
   & .db-promise {
     display: grid;
     gap: 3px;

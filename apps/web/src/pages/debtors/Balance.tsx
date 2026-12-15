@@ -1,5 +1,5 @@
 import { ChevronRight, Clock3, CircleCheck, CalendarDays, PhoneCall, Wallet } from "lucide-react";
-import { day, money, pretty, type Account } from "./account";
+import { day, missedLabel, money, pretty, type Account } from "./account";
 import type { Panel } from "./AccountDialog";
 import { PromiseStatus } from "./PromiseStatus";
 import { paymentFocus } from "./paymentTimeline";
@@ -44,15 +44,19 @@ export function Balance({
   a,
   dialog,
   showSources,
+  showPromises,
 }: {
   a: Account;
   dialog: (p: Panel) => void;
   showSources: () => void;
+  showPromises: () => void;
 }) {
   const today = day();
   const focus = paymentFocus(a, today);
   const closed = !a.total;
   const follow = a.action === "Перезвонить" || a.action === "Проверить обещание";
+  const missed = a.promises.missed;
+  const needsAction = follow || a.action === "Обсудить с юристом" || a.action === "Согласовать срок";
   const label = closed
     ? "Долг закрыт"
     : focus.kind === "overdue"
@@ -88,7 +92,27 @@ export function Balance({
           </div>
         )}
       </section>
-      {!closed && (follow || a.action === "Обсудить с юристом" || a.action === "Согласовать срок") && (
+      {missed > 0 ? (
+        <button
+          className="db-follow db-review"
+          onClick={showPromises}
+          aria-label={"История обещаний. " + missedLabel(missed)}
+        >
+          <Clock3 size={16} />
+          <span>
+            {a.promise && (a.promise.missed || a.promise.paid > 0) ? (
+              <PromiseStatus promise={a.promise} />
+            ) : a.promise ? (
+              <b>{a.hint}</b>
+            ) : (
+              <b>Обещания клиента</b>
+            )}
+            <span className="db-missed">{missedLabel(missed)}</span>
+          </span>
+          <ChevronRight size={16} />
+        </button>
+      ) : null}
+      {!closed && needsAction && !(missed && a.promise) && (
         <button
           className="db-follow"
           onClick={() => dialog(follow || a.action === "Согласовать срок" ? "call" : "details")}

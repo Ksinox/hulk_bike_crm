@@ -75,7 +75,12 @@ export function AccountDialog({
   open: (id: number) => void;
 }) {
   const choices = shortcuts(a);
-  const initial = panel === "pay" ? choices[0]?.amount || a.total : a.total;
+  const initial =
+    panel === "pay"
+      ? choices[0]?.amount || a.total
+      : panel === "call"
+        ? a.promise?.amount || a.overdue || choices[0]?.amount || a.total
+        : a.total;
   const [input, setInput] = useState(String(initial));
   const amount = parseRubles(input);
   const [mode, setMode] = useState("cash");
@@ -231,7 +236,7 @@ export function AccountDialog({
             </h2>
             <small>
               {a.name}
-              {!paying && panel !== "explain" && " · " + money(a.total)}
+              {!paying && panel !== "explain" && (calling ? " · общий долг " : " · ") + money(a.total)}
             </small>
           </div>
           <button aria-label="Закрыть" className="db-btn" disabled={pending} onClick={onClose}>
@@ -375,6 +380,11 @@ export function AccountDialog({
                 </label>
               )}
             </div>
+          )}
+          {promised && a.overdue > 0 && (
+            <small className="db-late-note">
+              Просрочка {money(a.overdue)} с {pretty(a.plan[0]!.date)} сохранится до оплаты.
+            </small>
           )}
           {(calling || panel === "note") && (
             <label>
