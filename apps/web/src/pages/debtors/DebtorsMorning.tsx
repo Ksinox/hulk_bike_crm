@@ -379,7 +379,7 @@ type CaseRow = TodayDebtor & { action: TodayAction | null };
 const REASON_LABEL: Record<DebtType, string> = {
   damage: "Ущерб",
   rental_overdue: "Аренда",
-  buyout_overdue: "Выкуп",
+  buyout_overdue: "Аренда с выкупом",
   dtp_guilty: "ДТП",
   dtp_victim: "ДТП (страховая)",
   theft: "Угон",

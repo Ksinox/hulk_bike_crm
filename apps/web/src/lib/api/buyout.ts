@@ -45,6 +45,8 @@ export type BuyoutProgress = {
 export type CustomScheduleRow = { dueDate: string; amount: number; paidAt?: string | null };
 
 export type BuyoutDeal = {
+  purchasePrice?: number | null;
+  customTariff?: boolean;
   id: number;
   status: BuyoutStatus;
   /** Свой график до подписания; null — автоматический. */
@@ -127,6 +129,7 @@ export function useBuyoutMarkups() {
 }
 
 export type BuyoutDealInput = {
+  customTariff?: boolean;
   clientId?: number | null;
   scooterId?: number | null;
   managerId?: number | null;

@@ -289,7 +289,7 @@ export function TabletHome({
       key: `m${r.id}`,
       kind: investor ? "investor" : "buyout",
       name: r.title,
-      reason: investor ? "Инвестор" : "Выкуп",
+      reason: investor ? "Инвестор" : "Аренда с выкупом",
       detail: r.subtitle,
       amount: r.amount,
       phones: [r.phone],

@@ -41,6 +41,7 @@ function niceStep(max: number, lines: number): number {
 
 export function SalesChart({
   points,
+  milestones,
   forecast,
   bucket,
   metric = "revenue",
@@ -49,6 +50,7 @@ export function SalesChart({
   onPan,
 }: {
   points: Point[];
+  milestones?: Map<string, string>;
   forecast: Point | null;
   bucket: Bucket;
   /** Что рисуем: деньги или штуки. */
@@ -271,6 +273,7 @@ export function SalesChart({
               const v = value(p);
               const h = top > 0 ? Math.max((v / top) * height, v > 0 ? 4 : 2) : 2;
               const active = hover === p.key;
+              const milestone = milestones?.get(p.key);
               const showLabel = p.forecast || all.length <= 12 || i % every === 0;
               return (
                 <div
@@ -283,6 +286,9 @@ export function SalesChart({
                   className="group relative flex h-full min-w-0 flex-1 flex-col justify-end"
                   style={{ maxWidth: 72 }}
                 >
+                  {milestone && <span title={milestone} aria-label={milestone} role="img"
+                    className="absolute left-1/2 z-10 size-3 -translate-x-1/2 rounded-full border-2 border-white bg-blue-600 ring-2 ring-blue-600"
+                    style={{ bottom: Math.max(0, h - 6) }} />}
                   <div
                     className={cn(
                       "w-full origin-bottom rounded-t-[5px]",

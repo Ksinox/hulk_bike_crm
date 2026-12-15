@@ -77,7 +77,7 @@ function buildMainItems(canManageStaff: boolean, canFinance: boolean): NavItem[]
     items.push({ id: "staff", label: "Сотрудники", icon: UserCog, ready: true });
   }
   items.push({ id: "progress", label: "Развитие", icon: TrendingUp, ready: true });
-  items.push({ id: "rassrochki", label: "Выкуп", icon: Receipt, ready: true });
+  items.push({ id: "rassrochki", label: "Аренда с выкупом", icon: Receipt, ready: true });
   // Разделы «скоро» — всегда в конце списка.
   // Аналитика открыта с 06.09 — доска показателей и экран на второй монитор.
   items.push({ id: "analytics", label: "Аналитика", icon: BarChart3, ready: true });

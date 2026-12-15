@@ -162,7 +162,7 @@ export function RemindersCard({ className }: { className?: string }) {
 
       {items.length > 6 && (
         <div className="border-t border-border/60 px-4 py-2 text-[11.5px] text-muted">
-          и ещё {items.length - 6} — весь список в разделе «Выкуп»
+          и ещё {items.length - 6} — весь список в разделе «Аренда с выкупом»
         </div>
       )}
     </div>

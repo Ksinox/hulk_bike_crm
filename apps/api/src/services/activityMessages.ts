@@ -8,7 +8,7 @@ export const SCOOTER_STATUS_RU: Record<string, string> = {
   ready: "Не распределён",
   rental_pool: "Парк аренды",
   repair: "Ремонт",
-  buyout: "Выкуп",
+  buyout: "Аренда с выкупом",
   for_sale: "На продаже",
   sold: "Продан",
   disassembly: "В разборке",

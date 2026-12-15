@@ -272,7 +272,7 @@ export const TYPE_LABEL: Record<DebtType, string> = {
   damage: "Ущерб",
   theft: "Угон",
   rental_overdue: "Долг за аренду",
-  buyout_overdue: "Долг по выкупу",
+  buyout_overdue: "Долг по аренде с выкупом",
 };
 
 export const STAGE_LABEL: Record<Stage, string> = {

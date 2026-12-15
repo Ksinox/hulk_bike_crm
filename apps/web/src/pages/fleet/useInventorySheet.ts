@@ -62,7 +62,7 @@ export function useInventorySheet(): { groups: InventoryGroup[]; html: string; t
           rental.push(row(s, "разборка"));
           break;
         case "buyout":
-          if (!byScooter.has(s.id)) buyout.push(row(s, "доступен для выкупа"));
+          if (!byScooter.has(s.id)) buyout.push(row(s, "доступен для аренды с выкупом"));
           break;
         case "for_sale":
           sale.push(row(s, "доступен для продажи"));
@@ -76,7 +76,7 @@ export function useInventorySheet(): { groups: InventoryGroup[]; html: string; t
     }
     const groups: InventoryGroup[] = [
       { title: "Аренда", hint: "в аренде · готов · ремонт · ДТП · разборка", rows: rental.sort(bySlot) },
-      { title: "Выкуп", hint: "доступны для выкупа, не у клиента", rows: buyout.sort(bySlot) },
+      { title: "Аренда с выкупом", hint: "доступны для аренды с выкупом, не у клиента", rows: buyout.sort(bySlot) },
       { title: "Продажи", hint: "доступны для продажи", rows: sale.sort(bySlot) },
       { title: "Не распределены", hint: "подразделение ещё не выбрано", rows: free.sort(bySlot) },
     ];

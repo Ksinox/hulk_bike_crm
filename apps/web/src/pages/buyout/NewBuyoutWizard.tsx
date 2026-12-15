@@ -111,6 +111,7 @@ export function NewBuyoutWizard({
   const [scooterId, setScooterId] = useState<number | null>(
     deal?.scooterId ?? presetScooterId ?? null,
   );
+  const [customTariff, setCustomTariff] = useState(!!deal?.customTariff);
   const [termMonths, setTermMonths] = useState(deal?.termMonths ?? 3);
   const [period, setPeriod] = useState<"month" | "week">(deal?.period ?? "month");
   const [down, setDown] = useState(String(deal?.downPayment ?? ""));
@@ -143,6 +144,7 @@ export function NewBuyoutWizard({
     setBlacklistChecked(deal.blacklistChecked);
     setScooterId(deal.scooterId);
     setTermMonths(deal.termMonths);
+    setCustomTariff(!!deal.customTariff);
     setPeriod(deal.period);
     setDown(String(deal.downPayment || ""));
     setPrice(String(deal.scooterPrice || ""));
@@ -210,7 +212,7 @@ export function NewBuyoutWizard({
       scooter?.marketValue ||
       scooter?.purchasePrice ||
       0;
-    const markup = Number(markups[String(termMonths)] ?? 0);
+    const markup = customTariff ? 0 : Number(markups[String(termMonths)] ?? 0);
     const total = base + markup;
     const downNum = Math.min(Number(down) || 0, total);
     const financed = total - downNum;
@@ -218,7 +220,7 @@ export function NewBuyoutWizard({
     const payment = count > 0 ? Math.ceil(financed / count / 100) * 100 : 0;
     const last = Math.max(0, financed - payment * (count - 1));
     return { base, markup, total, downNum, financed, count, payment, last };
-  }, [price, scooter, markups, termMonths, down, period]);
+  }, [price, scooter, markups, termMonths, down, period, customTariff]);
 
   const hasPassport = !!(
     client &&
@@ -269,6 +271,8 @@ export function NewBuyoutWizard({
         const created = await persist({ scooterId });
         if (!price && created?.scooterPrice) setPrice(String(created.scooterPrice));
       } else if (step === 3) {
+        if (!termMonths || termMonths > 24) return toast.error("Срок от 1 до 24 месяцев");
+        if (customTariff && !Number(price)) return toast.error("Укажите сумму договора");
         if (calc.total <= 0) return toast.error("Укажите стоимость техники");
         if (calc.financed <= 0) {
           return toast.error("Взнос покрывает всю сумму — это продажа, не выкуп");
@@ -280,6 +284,7 @@ export function NewBuyoutWizard({
           );
         }
         await persist({
+          customTariff,
           scooterPrice: calc.base,
           termMonths,
           downPayment: calc.downNum,
@@ -306,7 +311,7 @@ export function NewBuyoutWizard({
     setBusy(true);
     try {
       await signDeal.mutateAsync(dealId);
-      toast.success("Выкуп начат — график платежей построен");
+      toast.success("Аренда с выкупом начата — график платежей построен");
       onClose();
     } catch {
       toast.error("Не удалось подписать сделку");
@@ -356,7 +361,7 @@ export function NewBuyoutWizard({
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
               <div className="text-[16px] font-bold text-ink">
-                {deal ? `Выкуп #${String(deal.id).padStart(4, "0")}` : "Аренда с выкупом"}
+                {deal ? `Аренда с выкупом #${String(deal.id).padStart(4, "0")}` : "Аренда с выкупом"}
               </div>
               <div className="truncate text-[12px] text-muted">
                 Шаг {step + 1} из {STEPS.length} · {STEPS[step]}
@@ -495,7 +500,7 @@ export function NewBuyoutWizard({
             <div className="flex flex-col gap-3">
               <Hint text="Техника уезжает к клиенту до полной оплаты, поэтому проверка обязательна: посмотрите клиента по чёрным спискам и своим заметкам. Отметка — ваша ответственность, она остаётся в сделке." />
               {client?.blacklisted && (
-                <Warn text="Клиент в чёрном списке CRM. Оформлять выкуп на него — плохая идея." />
+                <Warn text="Клиент в чёрном списке CRM. Оформлять аренду с выкупом на него — плохая идея." />
               )}
               <button
                 type="button"
@@ -539,7 +544,7 @@ export function NewBuyoutWizard({
 
           {step === 2 && (
             <div className="flex flex-col gap-3">
-              <Hint text="Здесь техника из категории «Выкуп» в Скутерах, которая сейчас не у клиента. Стоимость подставится из карточки — на следующем шаге её можно изменить." />
+              <Hint text="Здесь техника из категории «Аренда с выкупом» в Скутерах, которая сейчас не у клиента. Стоимость подставится из карточки — на следующем шаге её можно изменить." />
               <div className="relative">
                 <Search
                   size={15}
@@ -555,10 +560,10 @@ export function NewBuyoutWizard({
               {stock.length === 0 && (
                 <div className="rounded-2xl border border-dashed border-border px-4 py-6 text-center">
                   <div className="text-[13.5px] font-bold text-ink">
-                    Нет техники, доступной для выкупа
+                    Нет техники, доступной для аренды с выкупом
                   </div>
                   <div className="mt-1 text-[12.5px] text-muted">
-                    Переведите скутер в категорию «Выкуп» в разделе Скутеры (карточка
+                    Переведите скутер в категорию «Аренда с выкупом» в разделе Скутеры (карточка
                     техники → статус) — он появится здесь.
                   </div>
                 </div>
@@ -623,11 +628,20 @@ export function NewBuyoutWizard({
 
           {step === 3 && (
             <div className="flex flex-col gap-3">
-              <Hint text="Калькулятор считает всё сразу: наценка зависит от срока, взнос уменьшает остаток, остаток делится на равные платежи. Последний платёж добирает копейки округления." />
+              <div className="flex flex-wrap gap-1 rounded-xl bg-surface-soft p-1">
+                {["По тарифу", "Произвольный тариф"].map((label, i) =>
+                  <button type="button" key={label} aria-pressed={customTariff === !!i}
+                    className="min-h-12 flex-1 rounded-[10px] px-3 text-sm font-bold aria-pressed:bg-surface aria-pressed:text-blue-700"
+                    onClick={() => { if (!i && termMonths > 6) setTermMonths(6); setCustomTariff(!!i); }}>
+                    {label}
+                  </button>)}
+              </div>
+              <Hint text={customTariff ? "Введите итог договора со всеми наценками. Первоначальный взнос вычитается из этой суммы." :
+                "Наценка зависит от срока. После вычета взноса остаток делится на равные платежи."} />
 
               <label className="flex flex-col gap-1.5">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-muted-2">
-                  Стоимость техники
+                  {customTariff ? "Итоговая стоимость по договору" : "Стоимость техники"}
                 </span>
                 <span className="relative">
                   <input
@@ -645,9 +659,11 @@ export function NewBuyoutWizard({
 
               <div>
                 <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-2">
-                  Срок выкупа
+                  Срок аренды с выкупом
                 </div>
-                <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
+                {customTariff ? <input aria-label="Срок в месяцах" type="number" min={1} max={24} inputMode="numeric"
+                  value={termMonths || ""} onChange={e => setTermMonths(Math.trunc(Number(e.target.value)))}
+                  className="h-12 w-full rounded-xl border border-border px-3 text-base font-bold focus:border-blue" /> : <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
                   {TERMS.map((t) => (
                     <button
                       key={t}
@@ -666,7 +682,7 @@ export function NewBuyoutWizard({
                       </span>
                     </button>
                   ))}
-                </div>
+                </div>}
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
@@ -962,7 +978,7 @@ export function NewBuyoutWizard({
 
           {step === 5 && (
             <div className="flex flex-col gap-3">
-              <Hint text="Проверьте условия — они уйдут в договор аренды с правом выкупа вместе с графиком платежей. Подписание построит график и переведёт технику в статус «Выкуп»." />
+              <Hint text="Проверьте условия — они уйдут в договор аренды с правом выкупа вместе с графиком платежей. Подписание построит график и переведёт технику в статус «Аренда с выкупом»." />
               <div className="flex flex-col gap-2 rounded-2xl bg-surface-soft p-3">
                 <Row label="Клиент" value={client?.name ?? "—"} warn={!hasPassport} />
                 <Row

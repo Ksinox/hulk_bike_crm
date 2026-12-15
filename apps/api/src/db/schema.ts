@@ -2482,6 +2482,7 @@ export const buyoutDeals = pgTable(
     managerId: bigint("manager_id", { mode: "number" }),
     /** Базовая стоимость техники на момент сделки. */
     scooterPrice: integer("scooter_price").notNull().default(0),
+    customTariff: boolean("custom_tariff").notNull().default(false),
     termMonths: integer("term_months").notNull().default(1),
     /** Наценка за срок — из справочника, но в сделке это снимок. */
     markup: integer("markup").notNull().default(0),

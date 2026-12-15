@@ -941,7 +941,7 @@ export function DebtorCase({
     <div data-case-source="buyout" className="rounded-2xl border border-border bg-surface p-5 shadow-card-sm">
       <div className="mb-3 flex items-center justify-between gap-2">
         <div className="text-[14px] font-semibold text-ink">
-          Выкуп #{String(bd.id).padStart(4, "0")}
+          Аренда с выкупом #{String(bd.id).padStart(4, "0")}
           {bd.scooterName && <span className="font-normal text-muted"> · {bd.scooterName}</span>}
         </div>
         <button
@@ -985,7 +985,7 @@ export function DebtorCase({
       <div className="mt-3 rounded-[10px] bg-surface-soft px-3 py-2 text-[12px] leading-snug text-muted">
         {bd.status === "defaulted"
           ? "Сделка сорвана — к взысканию весь остаток."
-          : "К взысканию — просроченные платежи. Платёж здесь гасит ближайшие строки графика выкупа; клиент догнал график — дело закроется само."}
+          : "К взысканию — просроченные платежи. Платёж здесь гасит ближайшие строки графика аренды с выкупом; клиент догнал график — дело закроется само."}
       </div>
     </div>
   ) : canPay && d.type === "rental_overdue" && d.relatedRentalId && closedRental.data?.status === "completed" ? (

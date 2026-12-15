@@ -316,7 +316,7 @@ export type Point = {
   forecast?: boolean;
 };
 
-function bucketKey(d: Date, b: Bucket): string {
+export function bucketKey(d: Date, b: Bucket): string {
   switch (b) {
     case "hour":
       return `${isoDate(d)}T${String(d.getHours()).padStart(2, "0")}`;
