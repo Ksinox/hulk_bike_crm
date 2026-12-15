@@ -225,6 +225,7 @@ const CategoryBody = z
 
 const EntryBody = z
   .object({
+    separateFromSale: z.number().int().positive().optional(),
     kind: z.enum(["income", "expense"]),
     categoryId: z.number().int().positive().nullable().optional(),
     name: z.string().trim().min(1).max(200),
@@ -233,6 +234,29 @@ const EntryBody = z
     note: z.string().max(500).nullable().optional(),
   })
   .strict();
+
+// Разные поступления могут совпасть по дате и сумме. Требуем явного подтверждения
+// для конкретной продажи, но не удаляем и не объединяем операции по совпадению.
+async function saleConflict(rows: {
+  kind: string; at: string; amount: number; separateFromSale?: number;
+}[]) {
+  const dates = [...new Set(rows.filter(r => r.kind === "income").map(r => r.at))];
+  if (!dates.length) return null;
+  const day = sql<string>`to_char(${saleDeals.soldAt} at time zone 'Europe/Moscow', 'YYYY-MM-DD')`;
+  const signed = await db.select({
+    id: saleDeals.id, price: saleDeals.price, cash: saleDeals.payCash, transfer: saleDeals.payTransfer, day,
+  }).from(saleDeals).where(and(eq(saleDeals.status, "signed"), inArray(day, dates)))
+    .orderBy(desc(saleDeals.id));
+  const conflicts = rows.flatMap((r, index) => {
+    if (r.kind !== "income" || r.amount <= 0) return [];
+    const found = signed.find(d => d.day === r.at && (r.amount === d.price ||
+      (d.cash + d.transfer === d.price && (r.amount === d.cash || r.amount === d.transfer))));
+    return !found || r.separateFromSale === found.id ? [] : [{ index, id: found.id, at: r.at, amount: r.amount }];
+  });
+  return conflicts.length ? {
+    error: "sale_overlap", conflicts, message: "Такая сумма уже учтена в продажах. Проверьте поступление.",
+  } : null;
+}
 
 const RecurringBody = z
   .object({
@@ -400,12 +424,15 @@ export async function financeRoutes(app: FastifyInstance) {
     if (!parsed.success) return reply.code(400).send({ error: "bad_request" });
     if (await automaticCategory(parsed.data.categoryId)) return reply.code(409).send(automaticSale);
     if (!await validCategories([parsed.data])) return reply.code(400).send({ error: "category", message: "Выберите категорию операции" });
+    const conflict = await saleConflict([parsed.data]);
+    if (conflict) return reply.code(409).send(conflict);
+    const { separateFromSale: _sale, ...entry } = parsed.data;
     const a = await anchors();
     const periodKey = keyOf(parseISO(parsed.data.at), a);
     const [row] = await db
       .insert(financeEntries)
       .values({
-        ...parsed.data,
+        ...entry,
         periodKey,
         createdBy: req.user?.userId ?? null,
       })
@@ -434,11 +461,13 @@ export async function financeRoutes(app: FastifyInstance) {
       .where(eq(financeCategories.systemKey, "sale"));
     if (parsed.data.items.some(r => r.categoryId === auto?.id)) return reply.code(409).send(automaticSale);
     if (!await validCategories(parsed.data.items)) return reply.code(400).send({ error: "category", message: "Выберите категорию операции" });
+    const conflict = await saleConflict(parsed.data.items);
+    if (conflict) return reply.code(409).send(conflict);
     const a = await anchors();
     const rows = await db
       .insert(financeEntries)
       .values(
-        parsed.data.items.map((it) => ({
+        parsed.data.items.map(({ separateFromSale: _sale, ...it }) => ({
           ...it,
           periodKey: keyOf(parseISO(it.at), a),
           createdBy: req.user?.userId ?? null,
@@ -503,8 +532,14 @@ export async function financeRoutes(app: FastifyInstance) {
       return reply.code(409).send(automaticSale);
     if ((parsed.data.categoryId !== undefined || parsed.data.kind) && !await validCategories([{ ...before, ...parsed.data }]))
       return reply.code(400).send({ error: "category", message: "Выберите категорию операции" });
+    const { separateFromSale, ...patch } = parsed.data;
+    const updated = { ...before, ...patch };
+    if (updated.amount !== before.amount || updated.at !== before.at || updated.kind !== before.kind) {
+      const conflict = await saleConflict([{ ...updated, separateFromSale }]);
+      if (conflict) return reply.code(409).send(conflict);
+    }
     const a = await anchors();
-    const next: Record<string, unknown> = { ...parsed.data, updatedAt: new Date() };
+    const next: Record<string, unknown> = { ...patch, updatedAt: new Date() };
     if (parsed.data.at) next.periodKey = keyOf(parseISO(parsed.data.at), a);
     const diff: DiffPayload = {};
     if (parsed.data.amount !== undefined && parsed.data.amount !== before.amount) {
