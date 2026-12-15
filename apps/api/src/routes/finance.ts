@@ -5,6 +5,7 @@ import { z } from "zod";
 import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
 import {
+  debtorPayments, debtors,
   billingPeriodAnchors,
   financeCategories,
   financeEntries,
@@ -197,7 +198,28 @@ async function entriesBetween(from: string, to: string, a: BillingAnchorRow[]) {
       sql`${saleDeals.soldAt} < ((${to}::date + 1)::timestamp at time zone 'Europe/Moscow')`,
     )),
   ]);
-  return [...manual, ...sales.map(d => ({ ...saleIncome(d, category.id, a), createdAt: d.createdAt }))]
+  const [debtCategory] = await db.select({id:financeCategories.id}).from(financeCategories).where(eq(financeCategories.systemKey,"debtor"));
+  if (!debtCategory) throw new Error("Не настроена категория погашения долгов");
+  // Кассовый приход отображаем один раз на всю операцию, независимо от числа оснований.
+  const receipts = await db.select({
+    id:sql<number>`min(${debtorPayments.id})`.mapWith(Number),
+    debtorId:sql<number>`min(${debtors.id})`.mapWith(Number),
+    name:sql<string>`string_agg(${debtors.caseNumber}, ', ' ORDER BY ${debtors.id})`,
+    at:sql<string>`to_char(min(${debtorPayments.paidAt}) at time zone 'Europe/Moscow','YYYY-MM-DD')`,
+    createdAt:sql<string>`min(${debtorPayments.paidAt})`,
+    amount:sql<number>`sum(${debtorPayments.paidAmount})`.mapWith(Number),
+    cash:sql<number>`sum(case when ${debtorPayments.paidMethod}='cash' then ${debtorPayments.paidAmount} else coalesce(${debtorPayments.cashAmount},0) end)`.mapWith(Number),
+  }).from(debtorPayments).innerJoin(debtors,eq(debtors.id,debtorPayments.debtorId)).where(and(
+    sql`${debtorPayments.receiptId} is not null`,
+    sql`${debtorPayments.paidAt} >= (${from}::date::timestamp at time zone 'Europe/Moscow')`,
+    sql`${debtorPayments.paidAt} < ((${to}::date + 1)::timestamp at time zone 'Europe/Moscow')`,
+  )).groupBy(debtorPayments.receiptId);
+  const income = receipts.map(r=>({
+    ...r, id: -10_000_000_000-r.id, kind:"income" as const, categoryId:debtCategory.id,source:"debtor" as const,
+    name:"Погашение долга · "+r.name, periodKey:toISODate(periodFor(new Date(r.at+"T12:00:00"),a).start),
+    recurringId:null,note:null,transfer:r.amount-r.cash,
+  }));
+  return [...manual, ...income, ...sales.map(d => ({ ...saleIncome(d, category.id, a), createdAt: d.createdAt }))]
     .sort((x, y) => y.at.localeCompare(x.at) || Math.abs(y.id) - Math.abs(x.id));
 }
 
@@ -205,7 +227,7 @@ async function automaticCategory(id: number | null | undefined) {
   if (!id) return false;
   const [c] = await db.select({ systemKey: financeCategories.systemKey }).from(financeCategories)
     .where(eq(financeCategories.id, id));
-  return c?.systemKey === "sale";
+  return c?.systemKey != null;
 }
 
 async function validCategories(rows: { kind: string; categoryId?: number | null }[]) {
@@ -328,7 +350,7 @@ export async function financeRoutes(app: FastifyInstance) {
     if (!parsed.success) return reply.code(400).send({ error: "bad_request" });
     const [before] = await db.select().from(financeCategories).where(eq(financeCategories.id, id));
     if (!before) return reply.code(404).send({ error: "not_found" });
-    if (before.systemKey === "sale" || ((parsed.data.kind ?? before.kind) === "income" &&
+    if (before.systemKey != null || ((parsed.data.kind ?? before.kind) === "income" &&
         reservedIncomeName(parsed.data.name ?? before.name))) return reply.code(409).send(automaticSale);
     const [row] = await db
       .update(financeCategories)
@@ -365,7 +387,7 @@ export async function financeRoutes(app: FastifyInstance) {
     const id = Number(req.params.id);
     const [before] = await db.select().from(financeCategories).where(eq(financeCategories.id, id));
     if (!before) return reply.code(404).send({ error: "not_found" });
-    if (before.systemKey === "sale") return reply.code(409).send(automaticSale);
+    if (before.systemKey != null) return reply.code(409).send(automaticSale);
     const usedRows = await db
       .select({ used: sql<number>`count(*)::int` })
       .from(financeEntries)
@@ -457,9 +479,9 @@ export async function financeRoutes(app: FastifyInstance) {
       .strict()
       .safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "bad_request" });
-    const [auto] = await db.select({ id: financeCategories.id }).from(financeCategories)
-      .where(eq(financeCategories.systemKey, "sale"));
-    if (parsed.data.items.some(r => r.categoryId === auto?.id)) return reply.code(409).send(automaticSale);
+    const auto = await db.select({ id: financeCategories.id }).from(financeCategories)
+      .where(inArray(financeCategories.systemKey, ["sale","debtor"]));
+    if (parsed.data.items.some(r => auto.some(c=>c.id === r.categoryId))) return reply.code(409).send(automaticSale);
     if (!await validCategories(parsed.data.items)) return reply.code(400).send({ error: "category", message: "Выберите категорию операции" });
     const conflict = await saleConflict(parsed.data.items);
     if (conflict) return reply.code(409).send(conflict);

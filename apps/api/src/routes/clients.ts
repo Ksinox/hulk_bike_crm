@@ -58,6 +58,7 @@ const PatchClientBody = CreateClientBody.partial().extend({
 
 /** Краткая сводка по делу-должнику для карточки клиента. */
 export type DebtorCaseSummary = {
+  comment:string|null; relatedRentalId:number|null; damageReportId:number|null;
   id: number;
   caseNumber: string;
   type: string;
@@ -119,6 +120,7 @@ async function debtorCasesByClient(
     const summary: DebtorCaseSummary = {
       id: d.id,
       caseNumber: d.caseNumber,
+      comment:d.comment, relatedRentalId:d.relatedRentalId, damageReportId:d.damageReportId,
       type: d.type,
       stage: d.stage,
       totalAmount: total,

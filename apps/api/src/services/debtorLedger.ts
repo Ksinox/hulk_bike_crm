@@ -12,8 +12,8 @@
  * платёж — строка уходит. Платежи, принятые в самих «Должниках», уже
  * записаны строкой дела и не дублируются (пометка «Должник» в примечании).
  */
-import { and, eq, inArray } from "drizzle-orm";
-import { db } from "../db/index.js";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { db, db as pool } from "../db/index.js";
 import {
   buyoutPayments,
   debtEntries,
@@ -36,7 +36,7 @@ export const RENT_DEBT_PAY_TYPES = ["rent", "fine", "parking", "swap_fee", "equi
 const FROM_DEBTORS = /«Должник/;
 
 /** Текущий долг по аренде (без ущерба) — для дел «долг за аренду». */
-export async function rentOutstanding(rentalIds: number[]): Promise<Map<number, number>> {
+export async function rentOutstanding(rentalIds: number[], db: Pick<typeof pool, "select"> = pool): Promise<Map<number, number>> {
   const out = new Map<number, number>();
   if (rentalIds.length === 0) return out;
   const rows = await db
@@ -100,6 +100,7 @@ export async function rentOutstanding(rentalIds: number[]): Promise<Map<number, 
 /** Оплачено по аренде с момента заведения дела (любым путём). */
 export async function rentPaidSince(
   cases: { id: number; relatedRentalId: number; createdAt: Date }[],
+  db: Pick<typeof pool, "select"> = pool,
 ): Promise<Map<number, number>> {
   const out = new Map<number, number>();
   if (cases.length === 0) return out;
@@ -115,6 +116,7 @@ export async function rentPaidSince(
       and(
         inArray(payments.rentalId, cases.map((c) => c.relatedRentalId)),
         inArray(payments.type, [...RENT_DEBT_PAY_TYPES]),
+        sql`COALESCE(${payments.note}, '') NOT LIKE 'Пеня по п. 5.7%'`,
         eq(payments.paid, true),
       ),
     );
@@ -208,7 +210,7 @@ export async function reconcileCaseHistory(caseIds?: number[]): Promise<number> 
       const ps =
         c.damageReportId != null
           ? allDamage.filter((p) => p.damageReportId === c.damageReportId)
-          : allRent.filter((p) => p.rentalId === c.relatedRentalId);
+          : allRent.filter((p) => p.rentalId === c.relatedRentalId && !p.note?.startsWith('Пеня по п. 5.7'));
       src = ps
         .filter((p) => p.paid)
         .filter(
@@ -251,7 +253,7 @@ export async function reconcileCaseHistory(caseIds?: number[]): Promise<number> 
       // Старые строки без ссылки (зеркало/дозапись до 23.10) — привязываем.
       const legacy = mine.find(
         (r) =>
-          r[linkKey as "sourcePaymentId"] == null &&
+          !r.receiptId && r[linkKey as "sourcePaymentId"] == null &&
           r.paidAt &&
           r.paidAmount === s.amount &&
           ymd(r.paidAt) === ymd(s.at),

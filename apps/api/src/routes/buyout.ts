@@ -855,8 +855,9 @@ export async function recordBuyoutPayment(
   req: FastifyRequest,
   id: number,
   data: BuyoutPayInput,
+  tx?: Parameters<Parameters<typeof db.transaction>[0]>[0],
 ): Promise<{ status: number; body: unknown }> {
-  const [deal] = await db
+  const [deal] = await (tx ?? db)
     .select()
     .from(buyoutDeals)
     .where(eq(buyoutDeals.id, id));
@@ -865,7 +866,7 @@ export async function recordBuyoutPayment(
     return { status: 409, body: { error: "deal_not_active" } };
   }
 
-  const rows = await db
+  const rows = await (tx ?? db)
     .select()
     .from(buyoutSchedule)
     .where(eq(buyoutSchedule.dealId, id))
@@ -889,7 +890,7 @@ export async function recordBuyoutPayment(
     return { status: 400, body: { error: "bad paidAt" } };
   }
   for (const u of updates) {
-    await db
+    await (tx ?? db)
       .update(buyoutSchedule)
       .set({ paidAmount: u.paidAmount, paidAt: u.closed ? now : null })
       .where(eq(buyoutSchedule.id, u.id));
@@ -910,7 +911,7 @@ export async function recordBuyoutPayment(
         ? 0
         : Math.min(amount, Math.max(0, data.cashAmount ?? 0));
   const transferPart = amount - cashPart;
-  await db.insert(buyoutPayments).values({
+  await (tx ?? db).insert(buyoutPayments).values({
     dealId: id,
     amount,
     method,
@@ -922,7 +923,7 @@ export async function recordBuyoutPayment(
     note: data.note ?? null,
   });
 
-  const after = await db
+  const after = await (tx ?? db)
     .select()
     .from(buyoutSchedule)
     .where(eq(buyoutSchedule.dealId, id))
@@ -931,18 +932,18 @@ export async function recordBuyoutPayment(
   let closed = false;
   if (p2.left <= 0) {
     closed = true;
-    await db
+    await (tx ?? db)
       .update(buyoutDeals)
       .set({ status: "closed", closedAt: now, updatedAt: now })
       .where(eq(buyoutDeals.id, id));
     // Техника окончательно уходит клиенту.
     if (deal.scooterId) {
-      const [sc] = await db
+      const [sc] = await (tx ?? db)
         .select()
         .from(scooters)
         .where(eq(scooters.id, deal.scooterId));
       if (sc) {
-        await db
+        await (tx ?? db)
           .update(scooters)
           .set({ baseStatus: "sold" })
           .where(eq(scooters.id, deal.scooterId));
@@ -952,7 +953,7 @@ export async function recordBuyoutPayment(
           action: "status_changed",
           summary: `Статус ${scooterLabel(sc.name, sc.rentalSlot)}: «Аренда с выкупом» → «Продан» · аренда с выкупом #${String(id).padStart(4, "0")} закрыт, техника перешла клиенту`,
           meta: { statusFrom: sc.baseStatus, statusTo: "sold", buyoutId: id },
-        });
+        }, tx);
       }
     }
   }
@@ -972,6 +973,6 @@ export async function recordBuyoutPayment(
         `закрыто ${p2.paidCount} из ${after.length} · остаток ${fmtMoney(p2.left)} ₽` +
         (kind === "early_partial" ? " · досрочно" : ""),
     meta: { amount, kind, method, cashPart, transferPart, left: p2.left },
-  });
+  }, tx);
   return { status: 200, body: { ok: true, closed, progress: p2 } };
 }
