@@ -1,3 +1,5 @@
+import { useSaleDeals, type SaleDeal } from "@/lib/api/sales";
+import { useSaleAccess } from "../sales/SalesAccess";
 import { useEffect, useState } from "react";
 import { Check, Plus, Trash2, UserRound, X } from "lucide-react";
 import { toast, confirmDialog } from "@/lib/toast";
@@ -51,6 +53,7 @@ export function FinancePayroll({
   openSignal?: number;
   hideAdd?: boolean;
 }) {
+  const canCompare = useSaleAccess("showCommission");
   const { data: people = [] } = useFinancePeople();
   const updateRow = useUpdateFinancePayroll();
   const createPerson = useCreateFinancePerson();
@@ -126,6 +129,7 @@ export function FinancePayroll({
         )
       }
     >
+      {canCompare && rows.length>0 && <CompareSales rows={rows}/>}
       {adding && (
         <div className="mb-3 rounded-2xl border border-ink/15 bg-surface-soft p-3">
           <div className="mb-2 flex items-center justify-between">
@@ -320,4 +324,46 @@ function Total({ label, value, strong = false }: { label: string; value: number;
       </div>
     </div>
   );
+}
+
+// Календарный месяц программы и расчётный месяц ФОТ могут начинаться в разные дни.
+// Не сопоставляем однофамильцев и не прибавляем премию к уже внесённой вручную.
+function CompareSales({rows}:{rows:FinancePayrollRow[]}) {
+  const {data,isLoading,isError}=useSaleDeals();
+  const [managerId,setManagerId]=useState("");
+  const [rowId,setRowId]=useState("");
+  const [selected,setSelected]=useState("");
+  const periods=[...new Set(rows.map(r=>r.periodKey.slice(0,7)))].sort().reverse();
+  const monthOf=(d:SaleDeal)=>d.soldAt ? new Date(d.soldAt).toLocaleDateString("sv-SE",{timeZone:"Europe/Moscow"}).slice(0,7) : "";
+  const sales=(data?.items??[]).filter(d=>d.status==="signed"&&d.managerId&&d.soldAt);
+  const months=[...new Set([...periods,...sales.map(monthOf)])].sort().reverse();
+  const month=selected||periods[0];
+  const inMonth=sales.filter(d=>monthOf(d)===month);
+  const options=new Map(inMonth.map(d=>[String(d.managerId),d.managerName]));
+  const matches=inMonth.filter(d=>String(d.managerId)===managerId);
+  const amount=matches.reduce((n,d)=>n+(d.managerCommission??0),0);
+  const row=rows.find(r=>String(r.id)===rowId);
+  const field="mt-1 h-11 w-full rounded-xl border border-border bg-white px-2 text-sm text-ink";
+  const monthLabel=(v:string)=>new Date(v+"-01T12:00:00Z").toLocaleDateString("ru-RU",{month:"long",year:"numeric"});
+  return <details className="mb-3 rounded-xl bg-surface-soft px-3 text-sm text-ink">
+    <summary className="cursor-pointer py-3 font-semibold">Сверить премию с продажами</summary>
+    <p className="text-[13px] text-muted">Программа продаж действует с 1-го числа. Выберите месяц и сравните начисление с премией в ФОТ. Сверка не меняет начислений.</p>
+    <div className="my-3 grid gap-2 sm:grid-cols-2">
+      <label className="min-w-0">Месяц продаж<select className={field} value={month} onChange={e=>{setSelected(e.target.value);setManagerId("")}}>
+        {months.map(m=><option key={m} value={m}>{monthLabel(m)}</option>)}</select></label>
+      <label className="min-w-0">Менеджер<select className={field} value={managerId} onChange={e=>setManagerId(e.target.value)}>
+        <option value="">{isLoading?"Загрузка…":isError?"Не удалось загрузить продажи":options.size?"Выберите менеджера":"Нет продаж за месяц"}</option>
+        {[...options].map(([id,name])=><option value={id} key={id}>{name||"Менеджер"} · №{id}</option>)}</select></label>
+      <label className="min-w-0 sm:col-span-2">Сотрудник и начало периода ФОТ<select className={field} value={rowId} onChange={e=>setRowId(e.target.value)}>
+        <option value="">Выберите строку ФОТ</option>
+        {rows.map(r=><option key={r.id} value={r.id}>{r.personName} · {r.periodKey.split("-").reverse().join(".")}</option>)}</select></label>
+    </div>
+    {!!matches.length && <div className="space-y-2 pb-3" aria-live="polite">
+      <div className="flex justify-between gap-2"><span>По продажам · {matches.length} шт.</span><b>{fmtMoney(amount)}</b></div>
+      {row && <>
+        <div className="flex justify-between gap-2"><span>Премия в ФОТ</span><b>{fmtMoney(row.salesBonus)}</b></div>
+        <div className="border-t border-border pt-2 font-semibold">{amount===row.salesBonus?"Суммы совпадают":(amount>row.salesBonus?"В ФОТ меньше на ":"В ФОТ больше на ")+fmtMoney(Math.abs(amount-row.salesBonus))}</div>
+      </>}
+    </div>}
+  </details>;
 }
