@@ -238,7 +238,7 @@ export function NewSaleWizard({
     try {
       const parts = splitByMethod(deal?.price ?? 0, payMethod, payCash);
       await signDeal.mutateAsync({ id: dealId, payMethod, payCash: parts.cash });
-      toast.success("Продажа оформлена — техника переведена в «Продан»");
+      toast.success("Продажа оформлена. Сумма учтена в финансах.");
       onClose();
     } catch {
       toast.error("Не удалось завершить сделку");
@@ -1019,7 +1019,7 @@ function StepSign({
         <b>{deal.modelName} · {fmt(deal.price)} ₽</b>
         <a target="_blank" rel="noopener" className="inline-flex min-h-12 items-center gap-2 rounded-full bg-blue px-4 font-bold text-white" href={saleContractUrl(deal.id,"html")}><Printer size={16}/>Распечатать договор</a>
       </div>}
-      <StepHint text="Подпишите договор с покупателем и примите оплату. Скан договора можно приложить сейчас или позже." />
+      <StepHint text="Подпишите договор с покупателем и примите оплату. После завершения продажи сумма автоматически попадёт в «Финансы». Скан можно приложить позже." />
 
       <ol className="flex flex-col gap-2">
         <CheckItem done={!!deal?.contractAt} text="Договор сформирован" />

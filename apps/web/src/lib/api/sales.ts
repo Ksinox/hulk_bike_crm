@@ -170,6 +170,12 @@ export function useGenerateSaleContract() {
   });
 }
 
+function invalidateSaleReports(qc: ReturnType<typeof useQueryClient>) {
+  for (const key of ["sales", "finance", "analytics", "scooters", "activity"]) {
+    void qc.invalidateQueries({ queryKey: [key] });
+  }
+}
+
 /** Договор подписан → продажа состоялась, техника уходит в «Продан». */
 export function useSignSaleDeal() {
   const qc = useQueryClient();
@@ -189,9 +195,7 @@ export function useSignSaleDeal() {
         ...(payMethod === "mixed" ? { payCash: payCash ?? 0 } : {}),
       }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: salesKeys.all });
-      qc.invalidateQueries({ queryKey: ["scooters"] });
-      qc.invalidateQueries({ queryKey: ["activity"] });
+      invalidateSaleReports(qc);
     },
   });
 }
@@ -211,8 +215,7 @@ export function useEditSignedDeal() {
       managerCommissionPct?: number;
     }) => api.patch<SaleDeal>(`/api/sales/deals/${id}/signed`, body),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: salesKeys.all });
-      qc.invalidateQueries({ queryKey: ["analytics"] });
+      invalidateSaleReports(qc);
     },
   });
 }
@@ -223,8 +226,7 @@ export function useCancelSaleDeal() {
     mutationFn: ({ id, reason }: { id: number; reason?: string }) =>
       api.post<SaleDeal>(`/api/sales/deals/${id}/cancel`, { reason }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: salesKeys.all });
-      qc.invalidateQueries({ queryKey: ["scooters"] });
+      invalidateSaleReports(qc);
     },
   });
 }
@@ -234,7 +236,9 @@ export function useDeleteSaleDeal() {
   return useMutation({
     mutationFn: (id: number) =>
       api.delete<{ ok: true }>(`/api/sales/deals/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: salesKeys.all }),
+    onSuccess: () => {
+      invalidateSaleReports(qc);
+    },
   });
 }
 

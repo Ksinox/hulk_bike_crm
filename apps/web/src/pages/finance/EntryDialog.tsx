@@ -14,7 +14,7 @@ import { toast } from "@/lib/toast";
 import { DatePicker } from "@/components/ui/date-picker";
 import { SuggestInput } from "@/components/SuggestInput";
 import { useIsMobile, useIsPhoneWidth } from "@/lib/useIsMobile";
-import type { FinanceCategory, FinanceKind } from "@/lib/api/finance";
+import type { FinanceCategory, FinanceEntry, FinanceKind } from "@/lib/api/finance";
 import { fmtMoney } from "./Finance";
 import { Btn, MoneyInput } from "./ui";
 
@@ -44,6 +44,7 @@ import { Btn, MoneyInput } from "./ui";
  */
 
 export type EntryDraft = {
+  separateFromSale?: number;
   categoryId: number | null;
   name: string;
   amount: number;
@@ -86,6 +87,7 @@ export function EntryDialog({
   kind,
   categories,
   suggestions,
+  sales = [],
   bounds,
   edit,
   onSaveEdit,
@@ -96,6 +98,7 @@ export function EntryDialog({
   kind: FinanceKind;
   categories: FinanceCategory[];
   suggestions: string[];
+  sales?: FinanceEntry[];
   bounds: { from: string; to: string };
   /** Правка существующей строки: окно работает по одной записи. */
   edit?: (EntryDraft & { id: number }) | null;
@@ -113,12 +116,20 @@ export function EntryDialog({
    * лист во всю ширину там выглядит нелепо.
    */
   const sheet = useIsPhoneWidth();
-  const cats = useMemo(() => categories.filter((c) => c.kind === kind), [categories, kind]);
+  const cats = useMemo(() => categories.filter(c =>
+    c.kind === kind && (c.systemKey !== "sale" || edit?.categoryId === c.id)
+  ), [categories, kind, edit?.categoryId]);
   const word = kind === "income" ? "приход" : "расход";
 
   const [draft, setDraft] = useState<EntryDraft>(
     edit ?? { categoryId: null, name: "", amount: 0, at: todayISO(bounds.from, bounds.to) },
   );
+  const [confirmed, setConfirmed] = useState("");
+  const matches = sales.filter(e => e.at === draft.at && draft.amount > 0 &&
+    (e.amount === draft.amount || e.sale?.cash === draft.amount || e.sale?.transfer === draft.amount))
+    .sort((a, b) => b.sale!.id - a.sale!.id);
+  const matchKey = JSON.stringify([draft.at, draft.amount, draft.name, draft.categoryId, matches.map(e => e.id)]);
+  const needsCheck = !!matches.length && matchKey !== confirmed;
   const [rows, setRows] = useState<EntryRow[]>([]);
   const [step, setStep] = useState<Step>("category");
   const [catIndex, setCatIndex] = useState(-1);
@@ -209,15 +220,18 @@ export function EntryDialog({
       setStep("name");
       return;
     }
+    if (needsCheck) { setStep("amount"); return; }
+    const separateFromSale = matches[0]?.sale?.id;
     if (edit && onSaveEdit) {
       setBusy(true);
-      try { await onSaveEdit({ ...d, name, id: edit.id }); }
+      try { await onSaveEdit({ ...d, name, separateFromSale, id: edit.id }); }
       catch { toast.error("Операция не изменена"); return; }
       finally { setBusy(false); }
       onClose();
       return;
     }
-    setRows((r) => [...r, { ...d, name, key: `${Date.now()}-${r.length}` }]);
+    setConfirmed("");
+    setRows((r) => [...r, { ...d, name, separateFromSale, key: `${Date.now()}-${r.length}` }]);
     setDraft({ categoryId: null, name: "", amount: 0, at: d.at });
     setStep("category");
     // Новая строка внизу списка — показываем её.
@@ -343,6 +357,16 @@ export function EntryDialog({
           </div>
         )}
 
+        {step === "amount" && matches.length > 0 && (
+          <div className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-950">
+            <p>В этот день {fmtMoney(draft.amount)} уже учтены в продаже {matches[0]?.name}.</p>
+            <label className="flex min-h-11 cursor-pointer items-center gap-2 font-semibold">
+              <input type="checkbox" className="size-5 shrink-0" checked={!needsCheck}
+                onChange={e => setConfirmed(e.target.checked ? matchKey : "")} />
+              Это другое поступление
+            </label>
+          </div>
+        )}
         {step === "amount" && (
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <div className="min-w-0 flex-1">
@@ -359,7 +383,7 @@ export function EntryDialog({
               <Btn className="h-12" onClick={() => setStep("name")}>
                 <ArrowLeft size={15} /> Назад
               </Btn>
-              <Btn tone="primary" className="h-12 flex-1" disabled={busy} onClick={() => commit(draft)}>
+              <Btn tone="primary" className="h-12 flex-1" disabled={busy || needsCheck} onClick={() => commit(draft)}>
                 {edit ? "Сохранить" : "В список"} <Check size={15} />
               </Btn>
             </div>
@@ -368,6 +392,11 @@ export function EntryDialog({
 
         {step === "category" && (
           <div>
+            {kind === "income" && (
+              <p className="mb-3 text-[13px] leading-5 text-ink">
+                Продажи техники учитываются автоматически. Здесь добавляйте другие поступления.
+              </p>
+            )}
             <div className="mb-1.5 text-[12px] text-muted">
               {isMobile ? "Выберите категорию" : "Выберите категорию мышью или клавишами 1–9"}
             </div>
@@ -407,6 +436,10 @@ export function EntryDialog({
                     if (e.key === "Enter") {
                       e.preventDefault();
                       const name = catDraft.trim();
+                      if (kind === "income" && name.toLowerCase().replace(/\s+/g, " ") === "продажа техники") {
+                        toast.error("Эта категория заполняется автоматически");
+                        return;
+                      }
                       if (!name) return;
                       const id = await onAddCategory(name);
                       setCatDraft("");

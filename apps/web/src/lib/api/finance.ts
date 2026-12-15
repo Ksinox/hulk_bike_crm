@@ -4,10 +4,8 @@ import { api } from "@/lib/api";
 /**
  * Блок «Финансы» (20.09) — форма ДДС.
  *
- * Блок изолирован: суммы вносятся руками, из аренд/ремонтов/продаж ничего не
- * подтягивается (решение заказчика — чтобы цифры не спорили). Период общий
- * для CRM — расчётный (у заказчика с 15-го). Ключ периода — дата первого дня.
- *
+ * Приход от продажи техники берётся прямо из подписанной сделки.
+ * Ручные операции и постоянные расходы хранятся отдельно.
  * Показатели считает фронт по списку движений: записей за год — сотни, а
  * разрезы (период, статья, постоянные/переменные, динамика) на клиенте
  * мгновенные и не требуют запроса на каждое переключение.
@@ -16,6 +14,7 @@ import { api } from "@/lib/api";
 export type FinanceKind = "income" | "expense";
 
 export type FinanceCategory = {
+  systemKey: "sale" | null;
   monthlyBudget: number | null;
   id: number;
   kind: FinanceKind;
@@ -36,7 +35,8 @@ export type FinanceEntry = {
   at: string;
   periodKey: string;
   /** manual — внесли руками, recurring — из постоянной издержки. */
-  source: "manual" | "recurring";
+  source: "manual" | "recurring" | "sale";
+  sale?: { id: number; urgent: boolean; cash: number | null; transfer: number | null };
   recurringId: number | null;
   note: string | null;
   createdAt: string;
@@ -108,6 +108,9 @@ export function useFinanceEntries(periodKey: string | undefined, back = 13) {
 export function useFinanceEntriesRange(from: string | undefined, to: string | undefined) {
   return useQuery({
     queryKey: [...KEY, "entries-range", from, to],
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
+    refetchInterval: 60_000,
     enabled: !!from && !!to,
     queryFn: async () =>
       await api.get<EntriesResponse>(`/api/finance/entries?from=${from}&to=${to}`),
@@ -159,6 +162,7 @@ function useFinanceMutation<TArgs, TRes>(fn: (args: TArgs) => Promise<TRes>) {
 }
 
 export type EntryInput = {
+  separateFromSale?: number;
   kind: FinanceKind;
   categoryId: number | null;
   name: string;

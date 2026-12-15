@@ -82,6 +82,7 @@ export function SaleDealDrawer({
         <button
           type="button"
           onClick={onClose}
+          aria-label="Закрыть сделку"
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-2 hover:bg-surface-soft hover:text-ink"
         >
           <X size={18} />
@@ -297,7 +298,7 @@ export function SaleDealDrawer({
                 title: "Отменить сделку?",
                 message:
                   deal.status === "signed"
-                    ? deal.urgent ? "Продажа исчезнет из показателей. Карточка переместится в отменённые срочные выкупы." : "Продажа будет отменена, техника вернётся в статус «Продаётся», а сделка перестанет учитываться в показателях."
+                    ? deal.urgent ? "Приход от сделки будет исключён из финансов. Карточка останется в отменённых срочных выкупах." : "Приход от сделки будет исключён из финансов. Техника вернётся в статус «Продаётся»."
                     : "Сделка будет помечена отменённой. Технику это не затронет.",
                 confirmText: "Отменить сделку",
                 danger: true,
@@ -323,7 +324,8 @@ export function SaleDealDrawer({
               const ok = await confirmDialog({
                 title: `Удалить сделку #${String(deal.id).padStart(4, "0")}?`,
                 message:
-                  "Сделка и приложенные файлы будут удалены навсегда. В журнале останется запись с полными данными.",
+                  "Сделка и приложенные файлы будут удалены навсегда. " +
+                    (deal.status === "signed" ? "Сумма уйдёт из прихода. " : "") + "Запись останется в журнале.",
                 confirmText: "Удалить навсегда",
                 danger: true,
               });
