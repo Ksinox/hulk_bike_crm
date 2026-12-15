@@ -155,7 +155,7 @@ export function SensitiveToggle({ className }: { className?: string }) {
           ? "Скрыть прибыль и закупочную стоимость"
           : unlocked
             ? "Показать прибыль — ключ уже вводили в этой вкладке"
-            : "Показать прибыль и закуп — только директор, по ключу"
+            : "Показать прибыль и закуп в этой вкладке"
       }
       className={cn(
         "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] font-bold transition-colors",
