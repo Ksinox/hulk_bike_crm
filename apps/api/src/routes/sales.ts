@@ -1,10 +1,10 @@
 import { program, rewards, saleMonth } from "../services/saleMotivation.js";
 import { hidden, salesAccess, visibilityKey, visibility } from "../services/salesVisibility.js";
 import { appSettings } from "../db/schema.js";
-import { isDirectorSession } from "./approvals.js";
+import { isDirectorSession, requireDirectorApproval } from "./approvals.js";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { activeRentalIds, activeRentalConflict } from "../services/rentalGuard.js";
 import {
@@ -529,6 +529,13 @@ export async function salesRoutes(app: FastifyInstance) {
         parts.push(`менеджеру ${fmtMoney(before.managerCommission ?? 0)} → ${fmtMoney(commission)} ₽`);
       }
       if (parts.length === 0) return before;
+      if (price !== before.price && !await requireDirectorApproval(app, req, reply, "finance_edit", () => ({
+        summary: "Изменить приход от продажи №" + id,
+        facts: [
+          { label: "Было", value: fmtMoney(before.price) + " ₽" },
+          { label: "Станет", value: fmtMoney(price) + " ₽" },
+        ],
+      }))) return;
 
       const row = await changeDeal(before, {
           price,
@@ -664,7 +671,7 @@ export async function salesRoutes(app: FastifyInstance) {
       entityId: id,
       action: "signed",
       summary:
-        `ПРОДАНО: ${dealLabel(row!)} · цена ${fmtMoney(row!.price)} ₽` +
+        `ПРОДАНО: ${dealLabel(row!)} · в приходе ${fmtMoney(row!.price)} ₽` +
         (row!.purchasePrice != null
           ? ` · закуп ${fmtMoney(row!.purchasePrice)} ₽ · прибыль ${fmtMoney(profit)} ₽`
           : "") +
@@ -692,7 +699,12 @@ export async function salesRoutes(app: FastifyInstance) {
         .from(saleDeals)
         .where(eq(saleDeals.id, id));
       if (!deal) return reply.code(404).send({ error: "not found" });
+      if (deal.status === "cancelled") return reply.code(409).send({ error: "already_cancelled" });
       const reason = (req.body?.reason ?? "").slice(0, 500) || null;
+      if (deal.status === "signed" && !await requireDirectorApproval(app, req, reply, "finance_delete", () => ({
+        summary: "Отменить продажу №" + id + " и убрать приход",
+        facts: [{ label: deal.scooterName || "Сумма", value: fmtMoney(deal.price) + " ₽" }],
+      }))) return;
       const row = await changeDeal(deal, { status: "cancelled", cancelReason: reason, updatedAt: new Date() });
       // Техника возвращается в продажу, если была помечена проданной.
       if (deal.scooterId && deal.status === "signed") {
@@ -705,7 +717,8 @@ export async function salesRoutes(app: FastifyInstance) {
         entity: "sale_deal",
         entityId: id,
         action: "cancelled",
-        summary: `Отменена ${dealLabel(row!)}${reason ? ` · причина: ${reason}` : ""}`,
+        summary: `Отменена ${dealLabel(row!)}${reason ? ` · причина: ${reason}` : ""}` +
+          (deal.status === "signed" ? ` · из прихода исключено ${fmtMoney(deal.price)} ₽` : ""),
       });
       return row;
     },
@@ -721,19 +734,27 @@ export async function salesRoutes(app: FastifyInstance) {
         .from(saleDeals)
         .where(eq(saleDeals.id, id));
       if (!deal) return reply.code(404).send({ error: "not found" });
+      if (deal.status === "signed" && !await requireDirectorApproval(app, req, reply, "finance_delete", () => ({
+        summary: "Удалить продажу №" + id + " вместе с документами и приходом",
+        facts: [{ label: deal.scooterName || "Сумма", value: fmtMoney(deal.price) + " ₽" }],
+      }))) return;
       const docs = await db
         .select()
         .from(saleDealDocuments)
         .where(eq(saleDealDocuments.dealId, id));
+      await updateSales(async tx => {
+        const [deleted] = await tx.delete(saleDeals).where(and(
+          eq(saleDeals.id, id), eq(saleDeals.status, deal.status),
+          sql`date_trunc('milliseconds', ${saleDeals.updatedAt})=${deal.updatedAt.toISOString()}::timestamptz`,
+        )).returning();
+        if (!deleted) throw Object.assign(new Error("Сделка изменилась. Откройте её заново."), { statusCode: 409 });
+        if (deleted.status === "signed") await recalc(tx, deleted.managerId, deleted.soldAt);
+      });
       for (const d of docs) {
         try {
           await removeObject(d.fileKey);
         } catch {}
       }
-      await updateSales(async tx => {
-        const [deleted] = await tx.delete(saleDeals).where(eq(saleDeals.id, id)).returning();
-        if (deleted?.status === "signed") await recalc(tx,deleted.managerId,deleted.soldAt);
-      });
       await logActivity(req, {
         entity: "sale_deal",
         entityId: id,

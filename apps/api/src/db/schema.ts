@@ -2767,6 +2767,7 @@ export const serviceOrderItemsRelations = relations(serviceOrderItems, ({ one })
  * ──────────────────────────────────────────────────────────────────────── */
 
 export const financeCategories = pgTable("finance_categories", {
+  systemKey: text("system_key"),
   id: bigserial("id", { mode: "number" }).primaryKey(),
   /** income — приход, expense — расход. */
   kind: text("kind").notNull(),
