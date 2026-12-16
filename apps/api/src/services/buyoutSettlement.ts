@@ -37,6 +37,10 @@ export function payoffQuote(deal: Terms, rows: Row[], date: string) {
 }
 
 export type Settlement = ReturnType<typeof payoffQuote> & {
+  agreement?: {
+    reason: string;
+    approval?: { requestId?: number; directorId?: number; name: string };
+  };
   changes: { id: number; original: number; amount: number }[];
 };
 
@@ -52,4 +56,20 @@ export function settlementChanges(rows: Row[], reduction: number): Settlement["c
   }
   if (rest) throw new Error("Снижение больше неоплаченного остатка");
   return changes;
+}
+
+// Сумма к приёму — новый платёж. Внесённое ранее уже вычтено из остатка.
+export function agreedSettlement(quote: ReturnType<typeof payoffQuote>, rows: Row[],
+  amount: number, expectedReduction: number, reason: string): Settlement | null {
+  const reduction = quote.left - amount;
+  if (!Number.isSafeInteger(amount) || amount <= 0 || reduction <= 0 ||
+      expectedReduction !== reduction || !reason.trim() || reason.trim().length > 240) return null;
+  return {
+    ...quote,
+    payable: amount,
+    finalTotal: quote.paid + amount,
+    reduction,
+    changes: settlementChanges(rows, reduction),
+    agreement: { reason: reason.trim() },
+  };
 }

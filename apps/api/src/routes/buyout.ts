@@ -1,4 +1,4 @@
-import { moscowDay, payoffStart, payoffQuote, settlementChanges, type Settlement } from "../services/buyoutSettlement.js";
+import { agreedSettlement, moscowDay, payoffStart, payoffQuote, settlementChanges, type Settlement } from "../services/buyoutSettlement.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
@@ -19,7 +19,7 @@ import {
 } from "../db/schema.js";
 import { logActivity } from "../services/activityLog.js";
 import { requireRole } from "../auth/plugin.js";
-import { requireDirectorApproval } from "./approvals.js";
+import { keyRequired, requireDirectorApproval } from "./approvals.js";
 import { scooterLabel } from "./scooters.js";
 import {
   applyPayment,
@@ -538,7 +538,7 @@ export async function buyoutRoutes(app: FastifyInstance) {
       const [last] = await db.select({at: buyoutPayments.paidAt}).from(buyoutPayments)
         .where(eq(buyoutPayments.dealId, id)).orderBy(desc(buyoutPayments.paidAt)).limit(1);
       const earliest = [payoffStart(deal) ?? "", last ? moscowDay(last.at) : ""].sort()[1]!;
-      return { ...payoffQuote(deal, rows, date), earliest };
+      return { ...payoffQuote(deal, rows, date), earliest, agreementKey: await keyRequired("buyout_agreed") };
     },
   );
 
@@ -548,6 +548,7 @@ export async function buyoutRoutes(app: FastifyInstance) {
       const Body = z.object({
         amount: z.number().int().min(0).max(1_000_000_000),
         reduction: z.number().int().positive().optional(),
+        agreement: z.object({ reason: z.string().trim().min(1).max(240) }).strict().optional(),
         /** Наличные, перевод или смешанно (правка 01.09). */
         method: z.enum(["cash", "transfer", "mixed"]).optional(),
         /** Доли смешанной оплаты — нужны для сведения с кассой. */
@@ -565,26 +566,42 @@ export async function buyoutRoutes(app: FastifyInstance) {
         return reply.code(400).send({ error: "bad request" });
       }
       const data = parsed.data;
+      if (data.agreement && (!data.reduction || !data.amount || !data.method)) {
+        return reply.code(400).send({ error: "invalid_agreement" });
+      }
       if (data.reduction && (!data.payoff || !data.paidAt || !validPaymentDate(data.paidAt))) {
         return reply.code(400).send({ error: "invalid_payoff" });
       }
       const r = await db.transaction(tx => recordBuyoutPayment(req, id, data, tx, async (deal, quote) =>
-        requireDirectorApproval(app, req, reply, "buyout_settle", () => ({
-          summary: "Досрочный выкуп №" + id + " · " + (deal.scooterName ?? "техника"),
+        requireDirectorApproval(app, req, reply, quote.agreement ? "buyout_agreed" : "buyout_settle", () => ({
+          summary: (quote.agreement ? "Выкуп по договорённости №" : "Досрочный выкуп №") + id + " · " + (deal.scooterName ?? "техника"),
           facts: [
             { label: "Клиент", value: "№" + deal.clientId },
             { label: "Дата закрытия", value: quote.date.split("-").reverse().join(".") },
-            { label: "Срок", value: quote.elapsed + " из " + quote.span + " дн." },
-            { label: "Цена по договору", value: fmtMoney(quote.originalTotal) + " ₽" },
-            { label: "Снижение наценки", value: fmtMoney(quote.reduction) + " ₽" },
-            { label: "Итоговая стоимость", value: fmtMoney(quote.finalTotal) + " ₽" },
-            { label: "Внесено ранее", value: fmtMoney(quote.paid) + " ₽" },
+            ...(quote.agreement ? [
+              { label: "Итоговая стоимость", from: fmtMoney(quote.originalTotal) + " ₽", to: fmtMoney(quote.finalTotal) + " ₽" },
+              { label: "Внесено ранее", value: fmtMoney(quote.paid) + " ₽" },
+              { label: "Остаток по договору", value: fmtMoney(quote.left) + " ₽" },
+              { label: "Скидка", value: fmtMoney(quote.reduction) + " ₽" },
+              ...(quote.finalTotal < deal.scooterPrice ? [
+                { label: "Ниже цены техники", value: fmtMoney(deal.scooterPrice - quote.finalTotal) + " ₽" },
+              ] : []),
+              { label: "Причина", value: quote.agreement.reason },
+            ] : [
+              { label: "Срок", value: quote.elapsed + " из " + quote.span + " дн." },
+              { label: "Цена по договору", value: fmtMoney(quote.originalTotal) + " ₽" },
+              { label: "Снижение наценки", value: fmtMoney(quote.reduction) + " ₽" },
+              { label: "Итоговая стоимость", value: fmtMoney(quote.finalTotal) + " ₽" },
+              { label: "Внесено ранее", value: fmtMoney(quote.paid) + " ₽" },
+            ]),
             { label: "Принять", value: fmtMoney(quote.payable) + " ₽" },
             ...(quote.payable ? [{label: "Способ",value: data.method === "mixed"
               ? fmtMoney(data.cashAmount!) + " ₽ наличными и " + fmtMoney(data.transferAmount!) + " ₽ переводом"
               : data.method === "transfer" ? "Переводом" : "Наличными"}] : []),
           ],
-        }))
+        }), decision => {
+          if (quote.agreement) quote.agreement.approval = decision;
+        })
       ));
       if (reply.sent) return reply;
       if (r.status !== 200) return reply.code(r.status).send(r.body);
@@ -887,6 +904,7 @@ function validPaymentDate(day: string) {
 
 export type BuyoutPayInput = {
   source?: "debtors";
+  agreement?: { reason: string };
   reduction?: number;
   amount: number;
   method?: "cash" | "transfer" | "mixed";
@@ -953,13 +971,21 @@ export async function recordBuyoutPayment(
   }
 
   let settlement: Settlement | null = null;
+  if (data.agreement && !reduction) return invalid("Проверьте согласованную сумму");
   if (reduction) {
     const quote = payoffQuote(deal, rows, date);
-    if (!data.payoff || !approve || reduction !== quote.reduction || amount !== quote.payable ||
-      quote.left + progress.paid + deal.downPayment !== deal.total) {
-      return invalid("Условия изменились. Проверьте сумму перерасчёта");
+    if (!data.payoff || !approve || quote.left + progress.paid + deal.downPayment !== deal.total) {
+      return invalid("Условия изменились. Проверьте сумму закрытия");
     }
-    settlement = { ...quote, changes: settlementChanges(rows, reduction) };
+    if (data.agreement) {
+      settlement = agreedSettlement(quote, rows, amount, reduction, data.agreement.reason);
+      if (!settlement) return invalid("Проверьте согласованную сумму и причину скидки");
+    } else {
+      if (reduction !== quote.reduction || amount !== quote.payable) {
+        return invalid("Условия изменились. Проверьте сумму перерасчёта");
+      }
+      settlement = { ...quote, changes: settlementChanges(rows, reduction) };
+    }
     if (!await approve(deal, settlement)) return {status: 428, body: {error: "director_key_required"}};
     for (const change of settlement.changes) {
       const row = rows.find(r => r.id === change.id)!;
@@ -1002,7 +1028,7 @@ export async function recordBuyoutPayment(
     kind,
     paidAt: now,
     userId: req.user?.userId ?? null,
-    note: data.note ?? null,
+    note: settlement?.agreement?.reason ?? data.note ?? null,
   });
 
   const after = await tx
@@ -1045,7 +1071,9 @@ export async function recordBuyoutPayment(
     entity: "buyout",
     entityId: id,
     action: closed ? "closed" : "payment",
-    summary: settlement
+    summary: settlement?.agreement
+      ? `Выкуп №${String(id).padStart(4, "0")} закрыт по договорённости · ${settlement.date} · по договору ${fmtMoney(deal.total)} ₽ · внесено ранее ${fmtMoney(settlement.paid)} ₽ · скидка ${fmtMoney(reduction)} ₽ · принято ${fmtMoney(amount)} ₽ (наличными ${fmtMoney(cashPart)} ₽, переводом ${fmtMoney(transferPart)} ₽) · итог ${fmtMoney(settlement.finalTotal)} ₽ · остаток 0 ₽ · ${settlement.agreement.approval ? "согласование — " + settlement.agreement.approval.name : "согласование отключено в настройках"} · причина — ${settlement.agreement.reason}`
+      : settlement
       ? `Досрочный выкуп №${id} · ${settlement.date} · ${settlement.elapsed} из ${settlement.span} дн. · по договору ${fmtMoney(deal.total)} ₽ · снижение на ${fmtMoney(reduction)} ₽ · итог ${fmtMoney(settlement.finalTotal)} ₽ · ранее внесено ${fmtMoney(settlement.paid)} ₽ · принято ${fmtMoney(amount)} ₽ (наличными ${fmtMoney(cashPart)} ₽, переводом ${fmtMoney(transferPart)} ₽) · остаток 0 ₽`
       : closed
       ? `ВЫКУП ЗАКРЫТ: ${dealLabel(deal)} · последний платёж ${fmtMoney(amount)} ₽ · выплачено полностью ${fmtMoney(deal.total)} ₽`

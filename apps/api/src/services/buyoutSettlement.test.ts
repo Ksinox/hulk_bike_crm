@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyPayment, computeProgress } from "./buyoutMath.js";
-import { payoffQuote, settlementChanges, moscowDay } from "./buyoutSettlement.js";
+import { agreedSettlement, payoffQuote, settlementChanges, moscowDay } from "./buyoutSettlement.js";
 
 const deal = { startDate: "2026-11-16", scooterPrice: 80000, total: 100000, downPayment: 20000, markup: 20000 };
 const rows = [
@@ -53,5 +53,36 @@ describe("Досрочный выкуп", () => {
   });
   it("берёт дату поступления по Москве",()=>{
     expect(moscowDay(new Date("2026-12-15T21:15:00Z"))).toBe("2026-12-16");
+  });
+});
+
+describe("Выкуп по договорённости", () => {
+  const quote = payoffQuote(deal, rows, "2026-12-16");
+  it("закрывает остаток 68 000 за 60 000, сохраняя первый взнос и частичную оплату", () => {
+    const chosen = agreedSettlement(quote, rows, 60000, 8000, "  Досрочная оплата одним платежом  ")!;
+    expect(chosen).toMatchObject({
+      paid: 32000, originalTotal: 100000, payable: 60000, reduction: 8000, finalTotal: 92000,
+      agreement: { reason: "Досрочная оплата одним платежом" },
+      changes: [{id:9,original:40000,amount:32000}],
+    });
+    const updated = rows.map(r => ({...r,amount:chosen.changes.find(c=>c.id===r.id)?.amount??r.amount}));
+    const payment = applyPayment(updated, chosen.payable);
+    expect(payment.rest).toBe(0);
+    const paid = updated.map((r,i) => ({...r,paidAmount:payment.updates[i]!.paidAmount}));
+    const p = computeProgress({...deal,earlySettlement:chosen},paid);
+    expect(p).toMatchObject({left:0,percent:100,paid:72000});
+    expect(deal.downPayment + p.paid).toBe(chosen.finalTotal);
+    expect(quote.payable).toBe(57836);
+  });
+  it.each([
+    [0,68000,"причина"],[68000,0,"причина"],[69000,-1000,"причина"],
+    [59999,8000,"причина"],[60000,8000,"  "],[60000,8000,"я".repeat(241)],[60000.5,7999.5,"причина"],
+  ] as const)("не принимает платёж %s со скидкой %s при неверных условиях", (sum, reduction, reason) => {
+    expect(agreedSettlement(quote,rows,sum,reduction,reason)).toBeNull();
+  });
+  it("уменьшает только неоплаченные части, даже если скидка больше последнего взноса", () => {
+    const result = agreedSettlement(quote,rows,25000,43000,"Согласовано с директором")!;
+    expect(result.changes).toEqual([{id:9,original:40000,amount:0},{id:8,original:40000,amount:37000}]);
+    expect(result.finalTotal).toBe(57000);
   });
 });
