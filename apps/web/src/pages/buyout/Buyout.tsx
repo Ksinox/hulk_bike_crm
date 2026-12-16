@@ -488,7 +488,7 @@ function Overview({
     const overdue = problem.reduce((s, d) => s + d.progress.overdueAmount, 0);
     const markup = deals
       .filter((d) => d.status === "active" || d.status === "closed")
-      .reduce((s, d) => s + d.markup, 0);
+      .reduce((s, d) => s + d.markup - (d.earlySettlement?.reduction ?? 0), 0);
     return { portfolio, collected, overdue, markup };
   }, [deals, active, problem, inRange]);
 
@@ -1111,4 +1111,3 @@ function ClientsRating({
     </div>
   );
 }
-

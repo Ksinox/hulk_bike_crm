@@ -44,7 +44,23 @@ export type BuyoutProgress = {
 /** Строка своего графика (06.09, п.15); paidAt — «уже оплачено» на дату. */
 export type CustomScheduleRow = { dueDate: string; amount: number; paidAt?: string | null };
 
+export type PayoffQuote = {
+  start: string | null; end: string; date: string; span: number; elapsed: number;
+  unused: number; markup: number; reduction: number; left: number; paid: number;
+  originalTotal: number; finalTotal: number; payable: number;
+};
+
+export function usePayoffQuote(id: number, date: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...buyoutKeys.all, "payoff", id, date],
+    queryFn: () => api.get<PayoffQuote & { earliest: string }>(
+      `/api/buyout/deals/${id}/payoff?date=${encodeURIComponent(date)}`),
+    enabled: enabled && !!date, retry: false, gcTime: 0,
+  });
+}
+
 export type BuyoutDeal = {
+  earlySettlement?: (PayoffQuote & { changes: {id:number; original:number; amount:number}[] }) | null;
   purchasePrice?: number | null;
   customTariff?: boolean;
   id: number;
@@ -201,6 +217,7 @@ export function useBuyoutPayment() {
       note?: string | null;
       /** Полное досрочное погашение — сервер сам возьмёт остаток. */
       payoff?: boolean;
+      reduction?: number;
       /** 06.09 (п.15): дата платежа задним числом, YYYY-MM-DD. */
       paidAt?: string;
     }) =>
@@ -212,6 +229,9 @@ export function useBuyoutPayment() {
       qc.invalidateQueries({ queryKey: buyoutKeys.all });
       qc.invalidateQueries({ queryKey: ["scooters"] });
       qc.invalidateQueries({ queryKey: ["activity"] });
+      for (const key of ["finance", "clients", "payments", "reminders"]) {
+        qc.invalidateQueries({ queryKey: [key] });
+      }
       // 23.10: платёж по выкупу может закрыть дело в «Должниках».
       qc.invalidateQueries({ queryKey: ["debtors"] });
     },

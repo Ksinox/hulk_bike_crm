@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
   Ban,
   Check,
@@ -12,15 +12,10 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast, confirmDialog } from "@/lib/toast";
-import {
-  PayMethodPicker,
-  splitByMethod,
-  type PayMethod,
-} from "@/components/PayMethodPicker";
+import { PaymentDialog } from "./PaymentDialog";
 import { useMe } from "@/lib/api/auth";
 import {
   buyoutContractUrl,
-  useBuyoutPayment,
   useBuyoutPayments,
   useBuyoutToDebtors,
   useCancelBuyoutDeal,
@@ -31,7 +26,6 @@ import {
 } from "@/lib/api/buyout";
 import { fmt, ruDate } from "@/pages/sales/salesUtils";
 import { BuyoutContractPreview } from "./BuyoutContractPreview";
-import { DatePicker } from "@/components/ui/date-picker";
 import { navigate } from "@/app/navigationStore";
 
 /**
@@ -59,7 +53,8 @@ export function BuyoutDealCard({
   const detail = useBuyoutPayments(deal.id);
   const cancel = useCancelBuyoutDeal();
   const del = useDeleteBuyoutDeal();
-  const [payOpen, setPayOpen] = useState(false);
+  const [payOpen, setPayOpen] = useState<"regular" | "close" | null>(null);
+  const settlement = deal.earlySettlement;
   // 23.10: «Передать в «Должники»» — окно с обязательным комментарием.
   const toDebtors = useBuyoutToDebtors();
   const [debtorsOpen, setDebtorsOpen] = useState(false);
@@ -151,16 +146,21 @@ export function BuyoutDealCard({
 
           {/* Условия */}
           <Section title="Условия сделки">
-            <Row label="Выкупная стоимость" value={`${fmt(deal.total)} ₽`} />
+            {settlement && <>
+              <Row label="Стоимость по договору" value={fmt(deal.total) + " ₽"} />
+              <Row label={"Перерасчёт · " + ruDate(settlement.date)} value={"−" + fmt(settlement.reduction) + " ₽"} />
+            </>}
+            <Row label="Выкупная стоимость" value={fmt(settlement?.finalTotal ?? deal.total) + " ₽"} />
             <Row
               label="Из них наценка"
-              value={`${fmt(deal.markup)} ₽ за ${deal.termMonths} мес`}
+              value={settlement ? fmt(deal.markup - settlement.reduction) + " ₽ за " + settlement.elapsed + " дн."
+                : `${fmt(deal.markup)} ₽ за ${deal.termMonths} мес`}
             />
             <Row label="Первоначальный взнос" value={`${fmt(deal.downPayment)} ₽`} />
             <Row
               label="График"
               value={
-                deal.customSchedule?.length || (deal.schedule.length > 1 && new Set(deal.schedule.map((r) => r.amount)).size > 2)
+                settlement ? "Закрыт досрочно" : deal.customSchedule?.length || (deal.schedule.length > 1 && new Set(deal.schedule.map((r) => r.amount)).size > 2)
                   ? `${deal.schedule.length || deal.paymentsCount} платежей по своему графику`
                   : `${deal.paymentsCount} × ${fmt(deal.paymentAmount)} ₽ ${deal.period === "week" ? "еженедельно" : "ежемесячно"}`
               }
@@ -199,6 +199,7 @@ export function BuyoutDealCard({
             <Section title={`График платежей · ${deal.schedule.length}`}>
               <div className="max-h-[320px] overflow-y-auto">
                 {deal.schedule.map((r) => {
+                  const original = settlement?.changes.find(c => c.id === r.id)?.original;
                   const closed = r.paidAmount >= r.amount;
                   const overdue =
                     !closed && new Date(`${r.dueDate}T23:59:59`) < new Date();
@@ -223,6 +224,9 @@ export function BuyoutDealCard({
                         <span className="block text-[12.5px] font-semibold text-ink">
                           {ruDate(r.dueDate)}
                         </span>
+                        {original != null && <span className="block text-xs text-emerald-700">
+                          Снижение на {fmt(original - r.amount)} ₽
+                        </span>}
                         {r.paidAmount > 0 && !closed && (
                           <span className="block text-[11px] text-muted">
                             внесено {fmt(r.paidAmount)} из {fmt(r.amount)} ₽
@@ -237,10 +241,10 @@ export function BuyoutDealCard({
                       <span
                         className={cn(
                           "shrink-0 text-[13px] font-bold tabular-nums",
-                          closed ? "text-muted-2 line-through" : "text-ink",
+                          closed && !original ? "text-muted-2 line-through" : "text-ink",
                         )}
                       >
-                        {fmt(r.amount)} ₽
+                        {r.amount ? fmt(r.amount) + " ₽" : "Снят"}
                       </span>
                     </div>
                   );
@@ -337,10 +341,16 @@ export function BuyoutDealCard({
         {active && (
           <button
             type="button"
-            onClick={() => setPayOpen(true)}
+            onClick={() => setPayOpen("regular")}
             className="inline-flex h-10 items-center gap-1.5 rounded-full bg-emerald-600 px-5 text-[13px] font-bold text-white transition-transform active:scale-[0.98]"
           >
             <Wallet size={15} /> Принять платёж
+          </button>
+        )}
+        {active && p.left > 0 && (
+          <button type="button" onClick={() => setPayOpen("close")}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-blue-50 px-4 text-[13px] font-bold text-blue-700 hover:bg-blue-100">
+            <Zap size={15} /> Закрыть выкуп
           </button>
         )}
         {deal.debtorCase ? (
@@ -421,7 +431,7 @@ export function BuyoutDealCard({
       </footer>
 
       {payOpen && (
-        <PaymentDialog deal={deal} onClose={() => setPayOpen(false)} />
+        <PaymentDialog deal={deal} closeInitially={payOpen === "close"} onClose={() => setPayOpen(null)} />
       )}
       {debtorsOpen && (
         <div className="fixed inset-0 z-[120] flex items-end justify-center bg-ink/45 p-0 sm:items-center sm:p-4">
@@ -475,215 +485,6 @@ export function BuyoutDealCard({
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-/**
- * Приём платежа (переработано 01.09 по фидбэку).
- *
- * Подсказки сумм — только осмысленные и никогда больше остатка: раньше
- * предлагался «регулярный платёж» 60 000 при остатке 45 000, то есть
- * переплата. Теперь первым идёт то, что реально нужно внести сейчас
- * (просрочка или ближайший платёж), затем суммы, которыми клиент платил
- * раньше, и только в конце — весь остаток.
- *
- * Способ оплаты как везде в CRM: наличные, перевод или смешанно — с
- * разбивкой, иначе смешанную оплату не свести с кассой.
- */
-function PaymentDialog({
-  deal,
-  onClose,
-}: {
-  deal: BuyoutDeal;
-  onClose: () => void;
-}) {
-  const pay = useBuyoutPayment();
-  const detail = useBuyoutPayments(deal.id);
-  const p = deal.progress;
-
-  /** Сколько нужно внести прямо сейчас — но не больше остатка. */
-  const dueNow = Math.min(
-    p.left,
-    p.overdueAmount > 0 ? p.overdueAmount : p.nextDue?.amount ?? deal.paymentAmount,
-  );
-
-  const suggestions = useMemo(() => {
-    const out: { value: number; label: string }[] = [];
-    const add = (value: number, label: string) => {
-      const v = Math.min(Math.round(value), p.left);
-      if (v <= 0 || out.some((x) => x.value === v)) return;
-      out.push({ value: v, label });
-    };
-    if (p.overdueAmount > 0) add(p.overdueAmount, "просрочка");
-    if (p.nextDue) add(p.nextDue.amount, "ближайший");
-    // Суммы, которыми клиент платил раньше — самые частые сверху.
-    const freq = new Map<number, number>();
-    for (const x of detail.data?.payments ?? []) {
-      if (x.kind === "down_payment") continue;
-      freq.set(x.amount, (freq.get(x.amount) ?? 0) + 1);
-    }
-    [...freq.entries()]
-      .sort((a, b) => b[1] - a[1] || b[0] - a[0])
-      .slice(0, 2)
-      .forEach(([v]) => add(v, "как обычно"));
-    add(p.left, "весь остаток");
-    return out.slice(0, 4);
-  }, [p, detail.data, deal.paymentAmount]);
-
-  const [amount, setAmount] = useState(String(dueNow || ""));
-  const [method, setMethod] = useState<PayMethod>("cash");
-  const [cashPart, setCashPart] = useState(0);
-  /** 06.09 (п.15): платёж можно провести задним числом. */
-  const todayIso = new Date().toISOString().slice(0, 10);
-  const [paidAt, setPaidAt] = useState(todayIso);
-
-  const value = Number(amount) || 0;
-  const { cash, transfer } = splitByMethod(Math.min(value, p.left), method, cashPart);
-  const overpay = value > p.left;
-
-  const send = async (payoff: boolean) => {
-    const sum = payoff ? p.left : Math.min(value, p.left);
-    if (sum <= 0) {
-      toast.error("Укажите сумму");
-      return;
-    }
-    try {
-      const res = await pay.mutateAsync({
-        id: deal.id,
-        amount: sum,
-        method: payoff ? "cash" : method,
-        cashAmount: method === "mixed" ? cash : undefined,
-        transferAmount: method === "mixed" ? transfer : undefined,
-        payoff,
-        paidAt: paidAt && paidAt !== todayIso ? paidAt : undefined,
-      });
-      toast.success(
-        res.closed
-          ? "Выкуп закрыт — техника перешла клиенту"
-          : `Платёж принят · остаток ${fmt(res.progress.left)} ₽`,
-      );
-      onClose();
-    } catch {
-      toast.error("Не удалось принять платёж");
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 z-[85] flex items-center justify-center bg-black/40 p-4 animate-backdrop-in">
-      <div className="w-full max-w-[420px] rounded-2xl bg-surface p-5 shadow-card-lg animate-modal-in">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <div className="text-[16px] font-bold text-ink">Платёж по аренде с выкупом</div>
-            <div className="mt-0.5 text-[12px] text-muted">
-              Деньги гасят ближайшие непогашенные платежи. Осталось{" "}
-              <b className="text-ink">{fmt(p.left)} ₽</b>.
-            </div>
-          </div>
-          <button type="button" onClick={onClose} className="text-muted-2 hover:text-ink">
-            <X size={18} />
-          </button>
-        </div>
-
-        {p.overdueAmount > 0 && (
-          <div className="mt-3 rounded-xl bg-red-soft px-3 py-2 text-[12.5px] text-red-ink">
-            Просрочено {fmt(p.overdueAmount)} ₽ ({p.overdueCount} платеж
-            {p.overdueCount === 1 ? "" : p.overdueCount < 5 ? "а" : "ей"})
-          </div>
-        )}
-
-        <label className="mt-4 flex flex-col gap-1.5">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-muted-2">
-            Сумма платежа
-          </span>
-          <span className="relative">
-            <input
-              autoFocus
-              inputMode="numeric"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value.replace(/[^\d]/g, ""))}
-              className={cn(
-                "h-14 w-full rounded-[16px] border-2 bg-surface pl-4 pr-10 font-display text-[24px] font-extrabold tabular-nums outline-none",
-                overpay ? "border-orange-300" : "border-border focus:border-emerald-500",
-              )}
-            />
-            <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[18px] font-bold text-muted-2">
-              ₽
-            </span>
-          </span>
-        </label>
-        {overpay && (
-          <div className="mt-1.5 text-[11.5px] text-orange-ink">
-            Это больше остатка — примем {fmt(p.left)} ₽.
-          </div>
-        )}
-
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {suggestions.map((sg) => (
-            <button
-              key={sg.value}
-              type="button"
-              onClick={() => setAmount(String(sg.value))}
-              className={cn(
-                "rounded-full px-2.5 py-1 text-[11.5px] font-semibold transition-colors",
-                Number(amount) === sg.value
-                  ? "bg-ink text-white"
-                  : "bg-surface-soft text-muted hover:text-ink",
-              )}
-            >
-              {fmt(sg.value)} ₽
-              <span className="ml-1 opacity-60">{sg.label}</span>
-            </button>
-          ))}
-        </div>
-
-        <label className="mt-3 flex items-center gap-2 text-[12px] text-muted">
-          <span className="shrink-0">Дата платежа</span>
-          <span className="min-w-0 flex-1">
-            <DatePicker
-              value={paidAt || null}
-              maxDate={todayIso}
-              onChange={(v) => setPaidAt(v ?? "")}
-            />
-          </span>
-          {paidAt !== todayIso && (
-            <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10.5px] font-bold text-amber-800">
-              задним числом
-            </span>
-          )}
-        </label>
-
-        <div className="mt-3">
-          <PayMethodPicker
-            total={Math.min(value, p.left)}
-            method={method}
-            onMethod={setMethod}
-            cash={cashPart}
-            onCash={setCashPart}
-            compact
-          />
-        </div>
-
-        <button
-          type="button"
-          onClick={() => send(false)}
-          disabled={pay.isPending || value <= 0}
-          className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-full bg-emerald-600 text-[14px] font-bold text-white disabled:opacity-60"
-        >
-          <Check size={16} /> Принять{" "}
-          {value > 0 ? `${fmt(Math.min(value, p.left))} ₽` : "платёж"}
-        </button>
-        {dueNow < p.left && (
-          <button
-            type="button"
-            onClick={() => send(true)}
-            disabled={pay.isPending || p.left <= 0}
-            className="mt-2 flex h-10 w-full items-center justify-center gap-2 rounded-full bg-ink text-[13px] font-bold text-white disabled:opacity-50"
-          >
-            <Zap size={14} /> Погасить остаток целиком — {fmt(p.left)} ₽
-          </button>
-        )}
-      </div>
     </div>
   );
 }
