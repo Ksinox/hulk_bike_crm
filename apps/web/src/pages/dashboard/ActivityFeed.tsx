@@ -168,7 +168,9 @@ function FeedList({
 export function ActivityFeed({
   className,
   compact = false,
+  onJournal,
 }: {
+  onJournal?: () => void;
   className?: string;
   compact?: boolean;
 }) {
@@ -196,7 +198,7 @@ export function ActivityFeed({
           )}
           <button
             type="button"
-            onClick={() => setOpenFull(true)}
+            onClick={onJournal ?? (() => setOpenFull(true))}
             className="inline-flex items-center gap-1.5 rounded-[10px] bg-surface-soft px-3 py-1.5 text-xs font-semibold text-ink-2 transition-colors hover:bg-blue-50 hover:text-blue-700"
           >
             <Maximize2 size={12} /> Весь журнал
