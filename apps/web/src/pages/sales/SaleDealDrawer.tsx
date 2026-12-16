@@ -23,6 +23,7 @@ import { ManagerAvatar } from "./SalesUI";
 import { fmt, ruDate, STATUS_CLASS, STATUS_LABEL } from "./salesUtils";
 import { Sensitive, useSaleAccess, useSaleMasked } from "./SalesAccess";
 
+import { UrgentReceipt } from "./UrgentReceipt";
 import { SignedDealEditor } from "./SignedDealEditor";
 
 /**
@@ -61,7 +62,7 @@ export function SaleDealDrawer({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="font-display text-[19px] font-extrabold text-ink">
-              Сделка #{String(deal.id).padStart(4, "0")}
+              {deal.urgent ? "Срочный выкуп №" : "Сделка #"}{String(deal.id).padStart(4, "0")}
             </h2>
             <span
               className={cn(
@@ -83,7 +84,7 @@ export function SaleDealDrawer({
           type="button"
           onClick={onClose}
           aria-label="Закрыть сделку"
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-2 hover:bg-surface-soft hover:text-ink"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-2 hover:bg-surface-soft hover:text-ink"
         >
           <X size={18} />
         </button>
@@ -94,6 +95,7 @@ export function SaleDealDrawer({
           {editing && canEditSigned && (
             <SignedDealEditor key={deal.updatedAt} deal={deal} onDone={() => setEditing(false)} />
           )}
+          {deal.urgent ? (!editing && <UrgentReceipt deal={deal}/>) : <>
           {/* Деньги */}
           {/* 14.09: без права на прибыль «Закуп» и «Прибыль» уходят, «Продажа»
               остаётся одна и занимает всю ширину. */}
@@ -101,7 +103,7 @@ export function SaleDealDrawer({
             <Money label="Продажа" value={`${fmt(deal.price)} ₽`} accent />
             <Money
               sensitive
-              label={deal.urgent?"Себестоимость":"Закуп"}
+              label="Закуп"
               value={deal.purchasePrice != null ? `${fmt(deal.purchasePrice)} ₽` : "—"}
             />
             <Money
@@ -133,10 +135,6 @@ export function SaleDealDrawer({
           )}
 
           {/* Техника */}
-          {deal.urgent && <Section title="Срочный выкуп">
-            <Row label="Закуп техники" value={fmt(deal.urgentCost??0)+" ₽"}/>
-            {deal.investments?.map((v,i)=><Row key={i} label={v.name} value={fmt(v.amount)+" ₽"}/>)}
-          </Section>}
           <Section title="Техника">
             <button
               type="button"
@@ -195,6 +193,7 @@ export function SaleDealDrawer({
             </div>
           </Section>
 
+          </>}
           {deal.comment && (
             <Section title="Комментарий">
               <div className="px-4 py-3 text-[13px] leading-relaxed text-ink-2">
@@ -210,19 +209,19 @@ export function SaleDealDrawer({
           )}
 
           {/* Документы */}
-          <Section title="Документы">
+          {(!deal.urgent || !!deal.contractAt) && <Section title="Документы">
             <div className="flex flex-wrap gap-2 px-4 py-3">
               <button
                 type="button"
                 onClick={() => window.open(saleContractUrl(deal.id, "html"), "_blank")}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-ink px-4 text-[12.5px] font-bold text-white"
+                className="inline-flex h-11 items-center gap-1.5 rounded-full bg-ink px-4 text-[12.5px] font-bold text-white"
               >
                 <Printer size={14} /> Договор
               </button>
               <button
                 type="button"
                 onClick={() => window.open(saleContractUrl(deal.id, "docx"), "_blank")}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-surface-soft px-4 text-[12.5px] font-semibold text-ink"
+                className="inline-flex h-11 items-center gap-1.5 rounded-full bg-surface-soft px-4 text-[12.5px] font-semibold text-ink"
               >
                 <FileText size={14} /> Word
               </button>
@@ -264,7 +263,7 @@ export function SaleDealDrawer({
                 Копия подписанного договора не приложена.
               </div>
             )}
-          </Section>
+          </Section>}
         </div>
       </div>
 

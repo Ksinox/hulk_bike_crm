@@ -147,16 +147,16 @@ export function useCreateSaleDeal() {
   return useMutation({
     mutationFn: (input: SaleDealInput) =>
       api.post<SaleDeal>("/api/sales/deals", input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: salesKeys.all }),
+    onSuccess: () => invalidateSaleReports(qc),
   });
 }
 
 export function usePatchSaleDeal() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...input }: SaleDealInput & { id: number }) =>
+    mutationFn: ({ id, ...input }: SaleDealInput & { id: number; expectedUpdatedAt?: string }) =>
       api.patch<SaleDeal>(`/api/sales/deals/${id}`, input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: salesKeys.all }),
+    onSuccess: () => invalidateSaleReports(qc),
   });
 }
 
@@ -164,16 +164,19 @@ export function usePatchSaleDeal() {
 export function useGenerateSaleContract() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) =>
-      api.post<SaleDeal>(`/api/sales/deals/${id}/contract`, {}),
-    onSuccess: () => qc.invalidateQueries({ queryKey: salesKeys.all }),
+    mutationFn: (input: number | {id: number; expectedUpdatedAt: string}) => {
+      const id = typeof input === "number" ? input : input.id;
+      const body = typeof input === "number" ? {} : {expectedUpdatedAt: input.expectedUpdatedAt};
+      return api.post<SaleDeal>(`/api/sales/deals/${id}/contract`, body);
+    },
+    onSuccess: () => invalidateSaleReports(qc),
   });
 }
 
 function invalidateSaleReports(qc: ReturnType<typeof useQueryClient>) {
-  for (const key of ["sales", "finance", "analytics", "scooters", "activity"]) {
-    void qc.invalidateQueries({ queryKey: [key] });
-  }
+  return Promise.all(["sales", "finance", "analytics", "scooters", "activity"].map(key =>
+    qc.invalidateQueries({ queryKey: [key] })
+  ));
 }
 
 /** Договор подписан → продажа состоялась, техника уходит в «Продан». */
@@ -184,19 +187,20 @@ export function useSignSaleDeal() {
       id,
       payMethod,
       payCash,
+      expectedUpdatedAt,
     }: {
       id: number;
+      expectedUpdatedAt?: string;
       /** Чем рассчитались за технику (01.09). */
       payMethod?: "cash" | "transfer" | "mixed";
       payCash?: number;
     }) =>
       api.post<SaleDeal>(`/api/sales/deals/${id}/sign`, {
+        ...(expectedUpdatedAt ? {expectedUpdatedAt} : {}),
         ...(payMethod ? { payMethod } : {}),
         ...(payMethod === "mixed" ? { payCash: payCash ?? 0 } : {}),
       }),
-    onSuccess: () => {
-      invalidateSaleReports(qc);
-    },
+    onSuccess: () => invalidateSaleReports(qc),
   });
 }
 

@@ -129,11 +129,11 @@ export function Sales({onMobileSale}:{onMobileSale?:()=>void}={}) {
         {!isMobile && <h1 className="font-display text-[34px] font-extrabold leading-none text-ink">
           Продажи
         </h1>}
-        <span className="rounded-full bg-emerald-100 px-3 py-1 text-[11.5px] font-bold text-emerald-700">
+        {tab!=="urgent" && <span className="rounded-full bg-emerald-100 px-3 py-1 text-[11.5px] font-bold text-emerald-700">
           {stockCount} в продаже
-        </span>
+        </span>}
         <SensitiveToggle />
-        {inWork > 0 && (
+        {tab!=="urgent" && inWork > 0 && (
           <button
             type="button"
             onClick={() => setTab("deals")}
@@ -152,12 +152,12 @@ export function Sales({onMobileSale}:{onMobileSale?:()=>void}={}) {
       <div className="flex min-w-0 items-start gap-4">
         <div className="flex min-w-0 flex-1 flex-col gap-4">
           <BottomTabs>
-            <div className="grid w-full max-w-full grid-cols-12 gap-1 rounded-2xl bg-surface p-1 sm:flex sm:w-fit sm:flex-wrap sm:rounded-full shadow-card-sm">
+            <div className="ur-navigation grid w-full max-w-full grid-cols-12 gap-1 rounded-2xl bg-surface p-1 sm:flex sm:w-fit sm:flex-wrap sm:rounded-full shadow-card-sm">
               {TABS.map((t) => (
                 <button
                   key={t.id}
                   type="button"
-                  aria-pressed={tab===t.id} onClick={() => {setTab(t.id);setOpenDealId(null);setOpenScooterId(null)}}
+                  aria-pressed={tab===t.id} onClick={e => {setTab(t.id);setOpenDealId(null);setOpenScooterId(null);e.currentTarget.scrollIntoView({block:"nearest",inline:"nearest"})}}
                   className={cn(
                     "inline-flex min-h-11 flex-auto items-center justify-center gap-1.5 rounded-full px-2 py-2 text-[13px] sm:px-4 font-semibold transition-colors",
                     t.id==="urgent"?"col-span-6":t.id==="stock"||t.id==="managers"?"col-span-6":"col-span-3",
@@ -172,7 +172,7 @@ export function Sales({onMobileSale}:{onMobileSale?:()=>void}={}) {
           </BottomTabs>
 
           {tab==="urgent" && <UrgentSales deals={dealsData?.items??[]} start={urgentId} onReset={()=>setUrgentId(null)}
-              onSign={id=>setWizard({open:true,dealId:id})} onView={id=>{setOpenScooterId(null);setOpenDealId(id)}}/>}
+              onView={id=>{setOpenScooterId(null);setOpenDealId(id)}}/>}
             {tab === "overview" && (
             <SalesOverview
               onOpenStock={() => setTab("stock")}
@@ -221,7 +221,7 @@ export function Sales({onMobileSale}:{onMobileSale?:()=>void}={}) {
                 onClose={() => setOpenDealId(null)}
                 onContinue={(id) => {
                   setOpenDealId(null);
-                  if(openDeal?.urgent && openDeal.status==="draft"){setTab("urgent");setUrgentId(id)}else setWizard({ open: true, dealId: id });
+                  if(openDeal?.urgent){setTab("urgent");setUrgentId(id)}else setWizard({ open: true, dealId: id });
                 }}
                 onOpenScooter={(id) => {
                   setOpenDealId(null);
@@ -246,7 +246,7 @@ export function Sales({onMobileSale}:{onMobileSale?:()=>void}={}) {
                 onClose={() => setOpenDealId(null)}
                 onContinue={(id) => {
                   setOpenDealId(null);
-                  if(openDeal?.urgent && openDeal.status==="draft"){setTab("urgent");setUrgentId(id)}else setWizard({ open: true, dealId: id });
+                  if(openDeal?.urgent){setTab("urgent");setUrgentId(id)}else setWizard({ open: true, dealId: id });
                 }}
                 onOpenScooter={(id) => {
                   setOpenDealId(null);
