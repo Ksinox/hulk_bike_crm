@@ -148,7 +148,11 @@ async function checkTariff(app: FastifyInstance, req: Parameters<typeof requireD
       { label: "Взнос", value: fmtMoney(Number(values.downPayment)) + " ₽" },
       { label: "Остаток", value: fmtMoney(Number(values.financed)) + " ₽" },
       { label: "Первый платёж", value: String(values.startDate ?? "—").split("-").reverse().join(".") },
-      ...(rows.length ? [{label:"Свой график", value: rows.map(r => r.dueDate.split("-").reverse().join(".") + " · " + fmtMoney(r.amount) + " ₽" + (r.paidAt ? " (оплачено " + r.paidAt + ")" : "")).join(", ")}]
+      ...(rows.length ? [{label:"Свой график", value:rows.length<=12
+        ? rows.map(r => r.dueDate.split("-").reverse().join(".") + " · " + fmtMoney(r.amount) + " ₽" + (r.paidAt ? " (оплачено " + r.paidAt + ")" : "")).join(", ")
+        : rows.length+" пл. до "+rows.at(-1)!.dueDate.split("-").reverse().join(".")+
+          " · от "+fmtMoney(Math.min(...rows.map(r=>r.amount)))+" до "+fmtMoney(Math.max(...rows.map(r=>r.amount)))+
+          " ₽ · внесено ранее "+fmtMoney(rows.reduce((n,r)=>n+(r.paidAt?r.amount:0),0))+" ₽"}]
         : [{label: values.period === "week" ? "Еженедельно" : "Ежемесячно", value: values.paymentsCount + " пл. · первый " + fmtMoney(Number(values.paymentAmount)) + " ₽"}]),
     ],
   }));
@@ -638,16 +642,17 @@ export async function buyoutRoutes(app: FastifyInstance) {
         error: "comment_required",
         message: "Добавьте комментарий: что случилось и о чём договорились",
       });
-    const [deal] = await db.select().from(buyoutDeals).where(eq(buyoutDeals.id, id));
+    return db.transaction(async tx=>{
+    const [deal] = await tx.select().from(buyoutDeals).where(eq(buyoutDeals.id, id)).for("update");
     if (!deal) return reply.code(404).send({ error: "not found" });
-    const [open] = await db
+    const [open] = await tx
       .select()
       .from(debtors)
       .where(
         and(eq(debtors.buyoutDealId, id), sql`${debtors.stage}::text NOT LIKE 'closed_%'`),
       );
     if (open) return { debtor: open, existed: true };
-    const rows = await db
+    const rows = await tx
       .select()
       .from(buyoutSchedule)
       .where(eq(buyoutSchedule.dealId, id))
@@ -660,14 +665,14 @@ export async function buyoutRoutes(app: FastifyInstance) {
         error: "no_debt",
         message: "По графику выкупа сейчас нет просрочки — передавать нечего",
       });
-    const [mx] = await db
+    const [mx] = await tx
       .select({
         n: sql<number>`COALESCE(MAX(CAST(SUBSTRING(case_number FROM 3) AS INTEGER)), 0)`,
       })
       .from(debtors);
     const caseNumber = `D-${String(Number(mx?.n ?? 0) + 1).padStart(3, "0")}`;
     const userId = req.user?.userId ?? null;
-    const [row] = await db
+    const [row] = await tx
       .insert(debtors)
       .values({
         caseNumber,
@@ -681,7 +686,7 @@ export async function buyoutRoutes(app: FastifyInstance) {
       })
       .returning();
     if (!row) return reply.code(500).send({ error: "insert failed" });
-    await db.insert(debtorStageEvents).values({
+    await tx.insert(debtorStageEvents).values({
       debtorId: row.id,
       fromStage: null,
       toStage: "created",
@@ -698,14 +703,15 @@ export async function buyoutRoutes(app: FastifyInstance) {
       action: "to_debtors",
       summary: `Выкуп ${dealLabel(deal)} передан в «Должники» — дело ${caseNumber}: ${what}`,
       meta: { debtorId: row.id, debt },
-    });
+    },tx);
     await logActivity(req, {
       entity: "debtor",
       entityId: row.id,
       action: "created",
       summary: `Заведено дело ${caseNumber} · Долг по аренде с выкупом · ${fmtMoney(debt)} ₽ — из выкупа #${String(id).padStart(4, "0")}`,
-    });
+    },tx);
     return { debtor: row, existed: false };
+    });
   });
 
   app.post<{ Params: { id: string }; Body: { reason?: string; status?: string } }>(
@@ -1065,6 +1071,27 @@ export async function recordBuyoutPayment(
     .orderBy(asc(buyoutSchedule.seq));
   const p2 = computeProgress({ ...deal, earlySettlement: settlement }, after);
   if (data.payoff && p2.left !== 0) throw new Error("Остаток не закрыт");
+  // Встречный путь через «Должников» закрывает дело сам. Прямой приём
+  // денег должен убрать дело сразу, даже если у договора есть будущие взносы.
+  if (data.source !== "debtors" && !p2.overdueAmount) {
+    const linked = await tx.select({id:debtors.id,stage:debtors.stage})
+      .from(debtors).where(and(eq(debtors.buyoutDealId,id),
+        sql`${debtors.stage}::text NOT LIKE 'closed_%'`))
+      .orderBy(debtors.id).for("update");
+    for (const item of linked) {
+      await tx.update(debtors).set({
+        stage:"closed_paid",clientStatus:"closed",stageEnteredAt:sql`now()`,
+        closedAt:sql`now()`,updatedAt:sql`now()`,closedReason:"Просрочка по выкупу погашена",
+      }).where(eq(debtors.id,item.id));
+      await tx.insert(debtorStageEvents).values({
+        debtorId:item.id,fromStage:item.stage,toStage:"closed_paid",userId:req.user?.userId ?? null,
+        reason:`Нет просрочки по договору №${id}. Будущие платежи — ${fmtMoney(p2.left)} ₽`,
+      });
+      await logActivity(req,{entity:"debtor",entityId:item.id,action:"closed",
+        summary:`Погашена просрочка по аренде с выкупом №${id} · дело закрыто · остаток графика ${fmtMoney(p2.left)} ₽`,
+        meta:{buyoutId:id,remaining:p2.left}},tx);
+    }
+  }
   let closed = false;
   if (p2.left <= 0) {
     closed = true;
