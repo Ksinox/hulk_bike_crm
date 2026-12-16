@@ -9,6 +9,8 @@ import {
   Ellipsis, UserRound, Bike, History, Phone, ChevronLeft, ArrowDownLeft, Clock3, Minus,
 } from "lucide-react";
 import "./buyoutCard.css";
+import {Recovery} from "./Recovery";
+import {signed} from "./portfolio";
 import { useApiScooters } from "@/lib/api/scooters";
 import { useApiScooterModels } from "@/lib/api/scooter-models";
 import { fileUrl } from "@/lib/files";
@@ -88,7 +90,7 @@ export function BuyoutDealCard({
   const modelLabel = deal.scooterName || deal.modelName || "Скутер";
   const [failed,setFailed] = useState(false);
   const num = String(deal.id).padStart(4,"0");
-  const canCancel = deal.status !== "cancelled" && !finished;
+  const canCancel = active || unfinished;
   const showActions = canCancel || isDirector || !!deal.clientId;
   useEffect(()=>{
     if (!more) return;
@@ -265,6 +267,7 @@ export function BuyoutDealCard({
               </button>}
             </>}
             {tab==="receipts" && <>
+              {signed(deal) && <Recovery cost={deal.purchasePrice} payments={detail.data?.payments}/> }
               {detail.isLoading ? <p className="bo-empty">Загружаем платежи…</p> : detail.isError ?
                 <button className="bo-last" onClick={()=>detail.refetch()}>Загрузить платежи повторно</button> :
                 !payments.length && <p className="bo-empty">Платежей пока нет</p>}
@@ -288,8 +291,10 @@ export function BuyoutDealCard({
                 <button onClick={()=>window.open(buyoutContractUrl(deal.id,"docx"),"_blank")} type="button"><FileText size={17}/>Word</button>
               </div>
               <dl className="bo-info">
-                <Field name="Цена техники" value={cash(deal.scooterPrice)}/>
-                <Field name={"Наценка за "+deal.termMonths+" мес."} value={cash(deal.markup)}/>
+                {deal.customTariff?<Field name="Тариф" value={"Произвольный · "+deal.termMonths+" мес."}/>:<>
+                  <Field name="Цена техники" value={cash(deal.scooterPrice)}/>
+                  <Field name={"Наценка за "+deal.termMonths+" мес."} value={cash(deal.markup)}/>
+                </>}
                 <Field name="По договору" value={cash(deal.total)}/>
                 {settlement && <>
                   <Field name={settlement.agreement ? "Скидка по договорённости" : "Перерасчёт за "+settlement.elapsed+" дн."} value={"−"+cash(settlement.reduction)}/>

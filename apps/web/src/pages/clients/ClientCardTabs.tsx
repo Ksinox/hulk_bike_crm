@@ -32,6 +32,7 @@ import {
 import { effectiveRentalStatus } from "@/lib/rentalStatus";
 import { useClientRentalList } from "@/pages/rentals/rentalsStore";
 import { useScooterNaming } from "@/lib/scooterNaming";
+import { useBuyoutDeals, BUYOUT_STATUS_LABEL } from "@/lib/api/buyout";
 import { navigate } from "@/app/navigationStore";
 
 function fmt(n: number): string {
@@ -281,46 +282,25 @@ function DetailLine({ label, value }: { label: string; value: string }) {
 
 /* =================== Рассрочки =================== */
 
-export function InstalmentsTab({ d }: { d: ClientDetails }) {
-  const naming = useScooterNaming();
-  if (d.instalments.length === 0)
-    return <Empty text="Нет активных рассрочек" />;
+export function InstalmentsTab({clientId}: {clientId:number}) {
+  const deals=useBuyoutDeals();
+  const rows=deals.data?.items.filter(row=>row.clientId===clientId)??[];
+  if(deals.isPending)return <Empty text="Загружаем договоры…"/>;
+  if(deals.isError)return <button onClick={()=>void deals.refetch()}>Договоры не загрузились. Повторить</button>;
+  if (!rows.length) return <Empty text="Договоров аренды с выкупом пока нет" />;
   return (
     <div className="flex flex-col gap-2">
-      {d.instalments.map((x, i) => {
-        const progress = Math.round((x.paid / x.total) * 100);
-        return (
-          <div
-            key={i}
-            className="rounded-[14px] border border-border p-3"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="font-semibold text-ink">
-                {naming.render(x.scooter, { size: "sm" })}
-              </div>
-              <span className="text-[11px] text-muted-2">
-                с {x.start}
-              </span>
-            </div>
-            <div className="mt-2 grid grid-cols-3 gap-2 text-[12px]">
-              <Metric label="Всего" value={`${fmt(x.total)} ₽`} />
-              <Metric label="Оплачено" value={`${fmt(x.paid)} ₽`} tone="green" />
-              <Metric label="Остаток" value={`${fmt(x.left)} ₽`} tone="orange" />
-            </div>
-            <div className="mt-2 h-2 overflow-hidden rounded-full bg-surface-soft">
-              <div
-                className="h-full bg-blue-600"
-                style={{ width: `${progress}%` }}
-              />
-            </div>
-            <div className="mt-1.5 flex items-center justify-between text-[11px]">
-              <span className="text-muted-2">Оплачено {progress}%</span>
-              <span className="font-semibold text-orange-ink">
-                Следующий платёж: {x.next}
-              </span>
-            </div>
-          </div>
-        );
+      {rows.map(row=>{
+        const draft=["draft","contract"].includes(row.status);
+        const late=row.status==="active"&&row.progress.overdueAmount>0;
+        return <button key={"buyout"+row.id} type="button" className="rounded-2xl border border-border p-4 text-left text-sm hover:bg-surface-soft"
+          onClick={()=>navigate({route:"rassrochki",buyoutDealId:row.id})}>
+          <div className="flex items-center justify-between gap-2"><b>№{String(row.id).padStart(4,"0")} · {row.scooterName||"Договор"}</b>
+            <span className={late?"text-red-ink":"text-muted"}>{late?"Просрочено "+fmt(row.progress.overdueAmount)+" ₽":BUYOUT_STATUS_LABEL[row.status]}</span></div>
+          {!draft&&<><div className="mt-3 h-1.5 rounded-full bg-surface-soft"><div className="h-full rounded-full bg-blue-600" style={{width:row.progress.percent+"%"}}/></div>
+          <div className="mt-2 flex flex-wrap justify-between text-xs"><span>Внесено {fmt(row.downPayment+row.progress.paid)} ₽</span><b>Остаток {fmt(row.progress.left)} ₽</b></div></>}
+          <div className="mt-3 font-semibold text-blue-600">Открыть договор →</div>
+        </button>
       })}
     </div>
   );

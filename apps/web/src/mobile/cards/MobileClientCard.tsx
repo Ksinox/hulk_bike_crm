@@ -163,7 +163,7 @@ export function MobileClientCard({
       ? [{ id: "debtor" as CardTab, label: "Долговая история" }]
       : []),
     { id: "timeline", label: "Лента событий" },
-    { id: "instalments", label: "Рассрочки" },
+    { id: "instalments", label: "Аренда с выкупом" },
     { id: "incidents", label: "Инциденты" },
     { id: "docs", label: "Документы" },
   ];
@@ -532,7 +532,7 @@ export function MobileClientCard({
           {tab === "rentals" && <RentalsTab client={client} />}
           {tab === "debtor" && <ClientDebtorsTab cases={debtorCases} />}
           {tab === "timeline" && <ClientTimelineTab clientId={client.id} />}
-          {tab === "instalments" && <InstalmentsTab d={d} />}
+          {tab === "instalments" && <InstalmentsTab clientId={client.id} />}
           {tab === "incidents" && <IncidentsTab d={d} />}
           {tab === "docs" && <DocsTab key={client.id} client={client} d={d} />}
         </section>

@@ -200,6 +200,7 @@ export function useSignBuyoutDeal() {
       qc.invalidateQueries({ queryKey: ["scooters"] });
       qc.invalidateQueries({ queryKey: ["finance"] });
       qc.invalidateQueries({ queryKey: ["payments"] });
+      for(const key of ["clients","reminders","activity"]) qc.invalidateQueries({queryKey:[key]});
     },
   });
 }

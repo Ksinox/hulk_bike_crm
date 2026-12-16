@@ -242,7 +242,7 @@ function MobilePage({
       // Раздел свёрстан адаптивно: списки — карточками, мастер выкупа
       // полноэкранный (паритет с десктопом).
       return (
-        <WithFab label="Аренда с выкупом" onClick={() => openDeal("buyout")}>
+        <WithFab label="Договор" onClick={() => openDeal("buyout")}>
           <Buyout />
         </WithFab>
       );
