@@ -22,8 +22,15 @@ describe("Развитие по периодам", () => {
   });
 
   it("продолжает нумерацию задач декабрьского этапа", () => {
-    expect(currentProgressItems.slice(0,34).map(v=>v.num)).toEqual(Array.from({length:34},(_,i)=>String(i+1)));
-    expect(currentProgressItems.slice(7,34).every(item=>item.group.endsWith("-december"))).toBe(true);
+    expect(currentProgressItems.slice(0,36).map(v=>v.num)).toEqual(Array.from({length:36},(_,i)=>String(i+1)));
+    expect(currentProgressItems.slice(7,36).every(item=>item.group.endsWith("-december"))).toBe(true);
+  });
+
+  it("различает выпуск и проверку без отметки заказчика", () => {
+    const published = new Set([8,9,10,11,12,13,14,15,16,17,20,28,29,30,31,32,33,34,35]);
+    for (const item of currentProgressItems.slice(7,36)) {
+      expect(item.status).toBe(published.has(Number(item.num)) ? "live" : "done");
+    }
   });
 
   it("не теряет пункты и не дублирует их между вкладками", () => {

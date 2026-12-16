@@ -7896,7 +7896,7 @@ export const progressItems: ProgressItem[] = [
     "updatedAt": "2026-12-15",
     "group": "service-december",
     "title": "Контакты в анкете аренды",
-    "status": "done",
+    "status": "live",
     "note": "У клиента есть ссылка на общий чат и телефон администратора. Директор меняет их и подсказку в профиле.",
     "story": [
       {
@@ -7923,7 +7923,7 @@ export const progressItems: ProgressItem[] = [
     "updatedAt": "2026-12-15",
     "group": "service-december",
     "title": "Экипировка в договоре и актах",
-    "status": "done",
+    "status": "live",
     "note": "Документы показывают фактическую выдачу. Когда экипировки нет, лишние позиции не подставляются.",
     "story": [
       {
@@ -7956,7 +7956,7 @@ export const progressItems: ProgressItem[] = [
     "updatedAt": "2026-12-15",
     "group": "service-december",
     "title": "Черновики из заявок",
-    "status": "done",
+    "status": "live",
     "note": "После выдачи аренды предложение продолжить её оформление исчезает. Незавершённое оформление можно продолжить.",
     "story": [
       {
@@ -7983,7 +7983,7 @@ export const progressItems: ProgressItem[] = [
     "updatedAt": "2026-12-15",
     "group": "service-december",
     "title": "Склад экипировки",
-    "status": "done",
+    "status": "live",
     "note": "Модели собраны на складе. При добавлении можно указать общее количество. В карточке видны выданные и свободные предметы.",
     "story": [
       {
@@ -8010,7 +8010,7 @@ export const progressItems: ProgressItem[] = [
     "updatedAt": "2026-12-15",
     "group": "service-december",
     "title": "Ревизия и контроль выдачи",
-    "status": "done",
+    "status": "live",
     "note": "После первого пересчёта система предупреждает о нехватке и блокирует выдачу сверх остатка. До пересчёта показывает, какие модели нужно сверить.",
     "story": [
       {
@@ -8037,7 +8037,7 @@ export const progressItems: ProgressItem[] = [
     "updatedAt": "2026-12-15",
     "group": "service-december",
     "title": "Замена скутера через ремонт",
-    "status": "done",
+    "status": "live",
     "note": "При замене в активной аренде администратор может отправить скутер в ремонт или выдать отремонтированный без отдельного ключа.",
     "story": [
       {
@@ -8064,7 +8064,7 @@ export const progressItems: ProgressItem[] = [
     "updatedAt": "2026-12-15",
     "group": "service-december",
     "title": "Списание долга и штрафа",
-    "status": "done",
+    "status": "live",
     "note": "Сумма и основание операции видны в журнале. По умолчанию списание согласует директор.",
     "story": [
       {
@@ -8086,7 +8086,7 @@ export const progressItems: ProgressItem[] = [
     "updatedAt": "2026-12-15",
     "group": "service-december",
     "title": "Долг после сдачи",
-    "status": "done",
+    "status": "live",
     "note": "При возврате можно оставить задолженность по аренде. Оставшаяся сумма переходит в «Должники», новые дни просрочки за закрытую аренду не начисляются.",
     "story": [
       {
@@ -8108,7 +8108,7 @@ export const progressItems: ProgressItem[] = [
     "updatedAt": "2026-12-15",
     "group": "service-december",
     "title": "Претензия и расписка",
-    "status": "done",
+    "status": "live",
     "note": "Из закрытой аренды и дела должника можно распечатать документы на текущий остаток с учётом платежей.",
     "story": [
       {
@@ -8130,7 +8130,7 @@ export const progressItems: ProgressItem[] = [
     "updatedAt": "2026-12-15",
     "group": "service-december",
     "title": "Правила согласования",
-    "status": "done",
+    "status": "live",
     "note": "Директор в профиле управляет ключом отдельно для каждой операции. Изменения попадают в журнал.",
     "story": [
       {
@@ -8214,7 +8214,7 @@ export const progressItems: ProgressItem[] = [
     "updatedAt": "2026-12-15",
     "group": "sales-december",
     "title": "Видимость данных продаж",
-    "status": "done",
+    "status": "live",
     "note": "В профиле директора можно отдельно открыть администраторам закуп, прибыль с маржой и вознаграждения.",
     "story": [
       {
@@ -8410,7 +8410,7 @@ export const progressItems: ProgressItem[] = [
     "updatedAt": "2026-12-15",
     "group": "money-december",
     "title": "Постоянные расходы на зарплаты",
-    "status": "done",
+    "status": "live",
     "note": "При формировании ФОТ учитывается дата добавления сотрудника. Повторный расчёт периода не создаёт второе начисление. Сверка показывает разницу между премией и начислением из продаж за календарный месяц.",
     "story": [
       {
@@ -8437,7 +8437,7 @@ export const progressItems: ProgressItem[] = [
     "updatedAt": "2026-12-15",
     "group": "money-december",
     "title": "Категории с детализацией",
-    "status": "done",
+    "status": "live",
     "note": "У каждой категории есть сумма за период. Разверните строку, чтобы увидеть операции.",
     "story": [
       {
@@ -8464,7 +8464,7 @@ export const progressItems: ProgressItem[] = [
     "updatedAt": "2026-12-15",
     "group": "money-december",
     "title": "Бюджет по категориям",
-    "status": "done",
+    "status": "live",
     "note": "Установите лимит на расчётный месяц. В обзоре видны остаток или сумма перерасхода.",
     "story": [
       {
@@ -8491,7 +8491,7 @@ export const progressItems: ProgressItem[] = [
     "updatedAt": "2026-12-15",
     "group": "money-december",
     "title": "Порядок добавления операции",
-    "status": "done",
+    "status": "live",
     "note": "Сначала выберите категорию, затем укажите название и сумму. Категория заранее не выбрана.",
     "story": [
       {
@@ -8518,7 +8518,7 @@ export const progressItems: ProgressItem[] = [
     "updatedAt": "2026-12-15",
     "group": "money-december",
     "title": "Согласование правок в финансах",
-    "status": "done",
+    "status": "live",
     "note": "Изменения и удаления проведённых операций, включая массовые, по умолчанию требуют ключ директора.",
     "story": [
       {
@@ -8545,7 +8545,7 @@ export const progressItems: ProgressItem[] = [
     "updatedAt": "2026-12-15",
     "group": "money-december",
     "title": "Обзор финансов",
-    "status": "done",
+    "status": "live",
     "note": "Диаграммы показывают распределение доходов и расходов по категориям. Рядом можно сверить суммы с бюджетом.",
     "story": [
       {
@@ -8575,7 +8575,7 @@ export const progressItems: ProgressItem[] = [
     updatedAt: "2026-12-15",
     group: "money-december",
     title: "Приход от продажи техники без повторного ввода",
-    status: "done",
+    status: "live",
     note: "Подписанная продажа учитывается один раз. При изменении цены или отмене сделки обновляются приход, категория и обзор финансов.",
     story: [
       {
@@ -8591,6 +8591,50 @@ export const progressItems: ProgressItem[] = [
         imgs: [{ src: "/progress/dec-2026/budgets390.png" }],
       },
     ],
+  },
+  {
+    "id": "dec-35",
+    "num": "35",
+    "updatedAt": "2026-12-16",
+    "group": "money-december",
+    "title": "График должника и план звонков",
+    "status": "live",
+    "note": "Общий долг клиента, частичная оплата, история обещаний и ближайший взнос видны в одном месте.",
+    "story": [
+      {
+        "text": "В разделе «Должники» откройте «Сегодня». Выберите клиента с просрочкой, затем проверьте график и состав долга.",
+        "imgs": [
+          {
+            "src": "/release/2.2.0/now-debtors390.png"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "dec-36",
+    "num": "36",
+    "updatedAt": "2026-12-16",
+    "group": "sales-december",
+    "title": "Досрочное закрытие аренды с выкупом",
+    "status": "done",
+    "note": "При закрытии можно сохранить цену договора или снизить наценку пропорционально оставшимся дням.",
+    "story": [
+      {
+        "text": "В действующем договоре нажмите «Закрыть выкуп». Сравните остаток по договору и сумму с перерасчётом. Нажмите на итоговую стоимость, чтобы проверить срок.",
+        "imgs": [
+          {
+            "src": "/progress/dec-2026/payoff390.png"
+          }
+        ]
+      },
+      {
+        "text": "Выберите способ оплаты и проверьте сумму до подтверждения. Согласуйте снижение с директором, если включён ключ. Закрытая сделка сохраняет исходную стоимость и сумму перерасчёта."
+      },
+      {
+        "text": "Сверьте поступление за дату оплаты в финансах и на главной. Смешанная оплата отображается одной операцией. Скидка в выручку не входит."
+      }
+    ]
   },
 ];
 
