@@ -43,7 +43,7 @@ export function SalesVisibilitySettings() {
   const change=useChangeSalesVisibility();
   return <details className="rounded-2xl border border-border px-4 text-ink">
     <summary className="cursor-pointer py-4 text-sm font-bold">Продажи · доступ администратора</summary>
-    <p className="pb-2 text-[13px] text-muted">Включённые показатели видны без ключа всем администраторам в продажах. Закуп срочного выкупа указывает сам менеджер.</p>
+    <p className="pb-2 text-[13px] text-muted">Включённые показатели видны без ключа всем администраторам в продажах.</p>
     {isError && <button type="button" className="min-h-11 text-blue" onClick={()=>refetch()}>Повторить загрузку</button>}
     {data && rows.map(([k,label])=><button type="button" key={k} role="switch" aria-checked={data[k]}
       className="flex min-h-12 w-full items-center justify-between gap-2 border-t border-border text-left text-sm"

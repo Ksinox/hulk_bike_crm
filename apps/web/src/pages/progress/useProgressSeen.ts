@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { currentProgressItems } from "@/data/progress";
+import { progressItems } from "@/data/progress";
 import { markChangelogSeen } from "@/pages/whats-new/useUnreadChangelog";
 
 /**
@@ -52,7 +52,7 @@ export function useProgressSeen() {
   // Зашли в раздел — всё прочитано (в хранилище), значок в меню гаснет.
   useEffect(() => {
     const all: SeenMap = { ...load() };
-    for (const i of currentProgressItems) if (i.updatedAt) all[i.id] = i.updatedAt;
+    for (const i of progressItems) if (i.updatedAt) all[i.id] = i.updatedAt;
     save(all);
     // и вкладка «Что уже сделано» — значок раздела складывается из обеих
     markChangelogSeen();
@@ -76,7 +76,7 @@ export function useProgressSeen() {
   }, []);
 
   const freshCount = useMemo(
-    () => currentProgressItems.filter((i) => isFresh(i.id, i.updatedAt)).length,
+    () => progressItems.filter((i) => isFresh(i.id, i.updatedAt)).length,
     [isFresh],
   );
 

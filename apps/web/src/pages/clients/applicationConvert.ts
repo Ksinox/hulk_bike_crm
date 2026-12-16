@@ -13,7 +13,6 @@ import type { UploadedFile } from "./DocUpload";
  */
 
 export type ApplicationFormInit = {
-  sale?:boolean;
   name: string;
   phone: string;
   phone2: string;
@@ -75,7 +74,6 @@ export function applicationToFormInit(
   app: ApiApplication,
 ): ApplicationFormInit {
   return {
-    sale:app.purpose==="sale",
     name: app.name ?? "",
     phone: app.phone ?? "",
     phone2: app.extraPhone ?? "",

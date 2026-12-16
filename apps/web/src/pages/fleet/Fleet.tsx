@@ -138,7 +138,7 @@ const MODE_OF: Record<ScooterDisplayStatus, FleetMode> = {
 const MODE_TITLE: Record<FleetMode, string> = {
   rental: "Парк аренды",
   sale: "На продажу",
-  buyout: "Аренда с выкупом",
+  buyout: "Выкуп",
   unassigned: "Не распределены",
 };
 
@@ -762,7 +762,7 @@ function FleetRow({
             </span>
           </div>
         ) : status === "buyout" ? (
-          <span className="text-[13px] italic text-green-ink">Доступен для аренды с выкупом</span>
+          <span className="text-[13px] italic text-green-ink">Доступен для выкупа</span>
         ) : rental ? (
           <div className="flex items-center gap-2">
             <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-50 text-[11px] font-bold text-blue-700">
@@ -880,7 +880,7 @@ function FleetTile({
           {buyout
             ? (buyout.clientName ?? "у клиента")
             : status === "buyout"
-              ? "Доступен для аренды с выкупом"
+              ? "Доступен для выкупа"
               : rental
                 ? rental.clientName
                 : status === "ready"
@@ -1097,7 +1097,7 @@ function ParkOverview({
             {
               key: "buyout",
               label: "У клиентов",
-              hint: "по договору аренды с выкупом",
+              hint: "по договору выкупа",
               extra: "пока платят — техника наша",
               value: counters.buyout,
               icon: HandCoins,
@@ -1105,7 +1105,7 @@ function ParkOverview({
             },
             {
               key: "buyout_free",
-              label: "Доступны для аренды с выкупом",
+              label: "Доступны для выкупа",
               hint: "сделки ещё нет",
               extra: "их предлагает мастер выкупа",
               value: counters.buyout_free,

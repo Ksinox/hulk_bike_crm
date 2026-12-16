@@ -55,7 +55,7 @@ export function buildMoreItems(
     // Блок «Продажи» (31.08): сделки, техника в продаже, менеджеры.
     { id: "sales", label: "Продажи", icon: Wallet, ready: true },
     // Блок «Аренда с выкупом» (01.09).
-    { id: "rassrochki", label: "Аренда с выкупом", icon: Receipt, ready: true },
+    { id: "rassrochki", label: "Выкуп", icon: Receipt, ready: true },
     // Пункт 11: выплаты инвестору по партнёрской технике.
     { id: "partners", label: "Партнёрка", icon: Handshake, ready: true },
     // Аналитика (06.09): доска показателей.
@@ -99,7 +99,7 @@ export function routeTitle(route: RouteId): string {
     analytics: "Аналитика",
     settings: "Настройки",
     sales: "Продажи",
-    rassrochki: "Аренда с выкупом",
+    rassrochki: "Выкуп",
     progress: "Развитие",
     finance: "Финансы",
   };

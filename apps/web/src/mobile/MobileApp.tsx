@@ -237,12 +237,22 @@ function MobilePage({
     case "progress":
       return <MobileProgress />;
     case "sales":
-      return <Sales onMobileSale={()=>openDeal("sale")}/>;
+      // Раздел свёрстан адаптивно: на телефоне таблицы заменяются
+      // карточными списками, мастер продажи — полноэкранный.
+      //
+      // 07.09: на компьютере новую сделку заводят из шапки, которая видна на
+      // любой странице. На телефоне шапки нет, поэтому кнопка живёт прямо в
+      // разделе — иначе за продажей пришлось бы возвращаться на «Главную».
+      return (
+        <WithFab label="Продажа" onClick={() => openDeal("sale")}>
+          <Sales />
+        </WithFab>
+      );
     case "rassrochki":
       // Раздел свёрстан адаптивно: списки — карточками, мастер выкупа
       // полноэкранный (паритет с десктопом).
       return (
-        <WithFab label="Аренда с выкупом" onClick={() => openDeal("buyout")}>
+        <WithFab label="Выкуп" onClick={() => openDeal("buyout")}>
           <Buyout />
         </WithFab>
       );

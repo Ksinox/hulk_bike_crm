@@ -2360,7 +2360,6 @@ export const saleDealStatusEnum = pgEnum("sale_deal_status", [
 ]);
 
 export const saleManagers = pgTable("sale_managers", {
-  motivation: jsonb("motivation").$type<import("../services/saleMotivation.js").Motivation>(),
   id: bigserial("id", { mode: "number" }).primaryKey(),
   name: text("name").notNull(),
   phone: text("phone"),
@@ -2384,11 +2383,6 @@ export const saleDeals = pgTable(
   {
     id: bigserial("id", { mode: "number" }).primaryKey(),
     status: saleDealStatusEnum("status").notNull().default("draft"),
-    urgent: boolean("urgent").notNull().default(false),
-    urgentCost: integer("urgent_cost"),
-    investments: jsonb("investments").$type<{ name: string; amount: number }[]>().notNull().default([]),
-    motivationSnapshot: jsonb("motivation_snapshot").$type<import("../services/saleMotivation.js").Motivation>(),
-    manualBuyer: boolean("manual_buyer").notNull().default(false),
     clientId: bigint("client_id", { mode: "number" }),
     scooterId: bigint("scooter_id", { mode: "number" }),
     managerId: bigint("manager_id", { mode: "number" }),
@@ -2498,7 +2492,6 @@ export const buyoutDeals = pgTable(
     managerId: bigint("manager_id", { mode: "number" }),
     /** Базовая стоимость техники на момент сделки. */
     scooterPrice: integer("scooter_price").notNull().default(0),
-    customTariff: boolean("custom_tariff").notNull().default(false),
     termMonths: integer("term_months").notNull().default(1),
     /** Наценка за срок — из справочника, но в сделке это снимок. */
     markup: integer("markup").notNull().default(0),

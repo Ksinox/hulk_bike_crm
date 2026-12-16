@@ -25,7 +25,6 @@ export function SignedDealEditor({ deal, onDone }: { deal: SaleDeal; onDone: () 
   const [managerId, setManagerId] = useState<number | null>(deal.managerId);
   const [pct, setPct] = useState(String(deal.managerCommissionPct ?? 0));
 
-  const hasProgram=!!managers.find(m=>m.id===managerId)?.motivation;
   const priceN = Number(price || 0);
   const purchaseN = purchase === "" ? null : Number(purchase);
   const pctN = managerId == null ? 0 : Math.min(100, Number(pct || 0));
@@ -60,7 +59,7 @@ export function SignedDealEditor({ deal, onDone }: { deal: SaleDeal; onDone: () 
     changes.push(`закуп ${deal.purchasePrice != null ? fmt(deal.purchasePrice) : "—"} → ${purchaseN != null ? fmt(purchaseN) : "—"} ₽`);
   if (managerId !== deal.managerId)
     changes.push(`менеджер ${deal.managerName ?? "—"} → ${options.find((m) => m.id === managerId)?.name ?? "—"}`);
-  if (canProfit && !hasProgram && managerId != null && pctN !== (deal.managerCommissionPct ?? 0))
+  if (canProfit && managerId != null && pctN !== (deal.managerCommissionPct ?? 0))
     changes.push(`процент ${deal.managerCommissionPct ?? 0} → ${pctN}%`);
 
   const valid = priceN >= 1 && (purchaseN == null || purchaseN >= 0) && pctN >= 0 && pctN <= 100;
@@ -79,7 +78,7 @@ export function SignedDealEditor({ deal, onDone }: { deal: SaleDeal; onDone: () 
         ...(priceN !== deal.price ? { price: priceN } : {}),
         ...(canProfit && (purchaseN ?? null) !== (deal.purchasePrice ?? null) ? { purchasePrice: purchaseN } : {}),
         ...(managerId !== deal.managerId ? { managerId } : {}),
-        ...(canProfit && !hasProgram && managerId != null ? { managerCommissionPct: pctN } : {}),
+        ...(canProfit && managerId != null ? { managerCommissionPct: pctN } : {}),
       });
       toast.success("Сделка исправлена", changes.join(" · "));
       onDone();
@@ -106,11 +105,11 @@ export function SignedDealEditor({ deal, onDone }: { deal: SaleDeal; onDone: () 
           />
         </Field>
         {canProfit && (
-          <Field label={deal.urgent?"Себестоимость, ₽":"Закуп, ₽"}>
+          <Field label="Закуп, ₽">
             <Sensitive block>
               <input
                 inputMode="numeric"
-                readOnly={deal.urgent} value={purchase}
+                value={purchase}
                 onChange={(e) => setPurchase(e.target.value.replace(/\D/g, "").slice(0, 9))}
                 placeholder="—"
                 aria-label="Закуп"
@@ -144,7 +143,7 @@ export function SignedDealEditor({ deal, onDone }: { deal: SaleDeal; onDone: () 
             type="button"
             role="radio"
             aria-checked={managerId == null}
-            disabled={deal.urgent} hidden={deal.urgent} onClick={() => pickManager(null)}
+            onClick={() => pickManager(null)}
             className={cn(
               "inline-flex h-11 items-center rounded-full px-3.5 text-[13.5px] font-semibold transition-colors",
               managerId == null ? "bg-ink text-white" : "bg-surface text-muted shadow-card-sm hover:bg-border",
@@ -155,8 +154,7 @@ export function SignedDealEditor({ deal, onDone }: { deal: SaleDeal; onDone: () 
         </div>
       </div>
 
-      {hasProgram && <p className="text-[13px] text-muted">Вознаграждение пересчитается по программе менеджера.</p>}
-      {canProfit && !hasProgram && managerId != null && (
+      {canProfit && managerId != null && (
         <div className="grid grid-cols-[120px_1fr] items-end gap-2.5">
           <Field label="% с прибыли">
             <input

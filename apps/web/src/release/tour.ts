@@ -1664,6 +1664,133 @@ const RELEASE_2_1_2: ReleaseTourConfig = {
   ],
 };
 
+const RELEASE_2_2_0: ReleaseTourConfig = {
+  "version": "2.2.0",
+  "label": "2.2",
+  "major": false,
+  "date": "2026-12-16",
+  "subtitle": "Склад экипировки, план звонков и учёт поступлений",
+  "items": [
+    {
+      "id": "debtors-220",
+      "kind": "changed",
+      "title": "Кому позвонить сегодня",
+      "route": "debtors",
+      "headline": "Откройте план на сегодня. Бордовым выделены просрочки, рядом — обещания и звонки.",
+      "why": "В карточке видны все долги клиента и история договорённостей.",
+      "points": [
+        "Выберите клиента, чтобы увидеть график и состав долга",
+        "После частичной оплаты останется только недостающая сумма"
+      ],
+      "audience": "all",
+      "devices": [
+        "desktop",
+        "phone"
+      ],
+      "img": {
+        "desktop": "/release/2.2.0/now-debtors1200.png",
+        "phone": "/release/2.2.0/now-debtors390.png"
+      },
+      "before": {
+        "desktop": "/release/2.2.0/was-debtors1200.png",
+        "phone": "/release/2.2.0/was-debtors390.png"
+      }
+    },
+    {
+      "id": "warehouse-220",
+      "kind": "new",
+      "title": "Сколько экипировки свободно",
+      "route": "warehouse",
+      "headline": "Укажите при ревизии общее количество вместе с выданными предметами.",
+      "why": "Склад сам вычитает то, что сейчас у клиентов.",
+      "points": [
+        "Серый прочерк означает, что ревизии ещё не было",
+        "После сверки выдать больше остатка нельзя"
+      ],
+      "audience": "all",
+      "devices": [
+        "desktop",
+        "phone"
+      ],
+      "img": {
+        "desktop": "/release/2.2.0/now-warehouse1200.png",
+        "phone": "/release/2.2.0/now-warehouse390.png"
+      }
+    },
+    {
+      "id": "kit-220",
+      "kind": "changed",
+      "title": "Что клиент получил при выдаче",
+      "route": "rentals",
+      "headline": "Проверьте комплект перед оформлением. Названия выданных предметов попадут в договор и акты.",
+      "why": "При возврате легко сверить, что нужно принять у клиента.",
+      "points": [
+        "В примере выданы шлем, держатель, цепь, багажник и муфты",
+        "Если предметов нет, документ прямо укажет это"
+      ],
+      "audience": "all",
+      "devices": [
+        "desktop",
+        "phone"
+      ],
+      "img": {
+        "desktop": "/release/2.2.0/now-kit.png",
+        "phone": "/release/2.2.0/now-kit.png"
+      }
+    },
+    {
+      "id": "finance-220",
+      "kind": "changed",
+      "title": "Продажи уже в приходе",
+      "route": "finance",
+      "headline": "После подписания сделки её сумма появится в финансах автоматически.",
+      "why": "Повторно вносить приход вручную не нужно.",
+      "points": [
+        "Из строки прихода можно открыть сделку",
+        "В обзоре видны бюджеты и превышение лимита"
+      ],
+      "audience": "all",
+      "devices": [
+        "desktop",
+        "phone"
+      ],
+      "img": {
+        "desktop": "/release/2.2.0/now-finance1200.png",
+        "phone": "/release/2.2.0/now-finance390.png"
+      },
+      "before": {
+        "desktop": "/release/2.2.0/was-finance1200.png",
+        "phone": "/release/2.2.0/was-finance390.png"
+      }
+    },
+    {
+      "id": "profile-220",
+      "kind": "changed",
+      "title": "Какие операции требуют ключа",
+      "route": "settings",
+      "headline": "Откройте свой профиль и разверните «Ключ директора».",
+      "why": "Для каждого действия можно включить согласование отдельно.",
+      "points": [
+        "Отдельно настраивается доступ к показателям продаж",
+        "В разделе «Анкета аренды» можно изменить контакты"
+      ],
+      "audience": "managers",
+      "devices": [
+        "desktop",
+        "phone"
+      ],
+      "img": {
+        "desktop": "/release/2.2.0/now-profile.png",
+        "phone": "/release/2.2.0/now-profile.png"
+      },
+      "before": {
+        "desktop": "/release/2.2.0/was-profile.png",
+        "phone": "/release/2.2.0/was-profile.png"
+      }
+    }
+  ]
+};
+
 /** Все выпуски с показом — от старого к новому. */
 export const RELEASE_TOURS: ReleaseTourConfig[] = [
   RELEASE_2_0,
@@ -1676,6 +1803,7 @@ export const RELEASE_TOURS: ReleaseTourConfig[] = [
   RELEASE_2_1,
   RELEASE_2_1_1,
   RELEASE_2_1_2,
+  RELEASE_2_2_0,
 ];
 
 /** Последний выпуск — для «кто посмотрел» и меток. */

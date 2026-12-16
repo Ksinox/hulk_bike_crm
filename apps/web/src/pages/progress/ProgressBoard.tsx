@@ -4,12 +4,12 @@ import { Check, ChevronDown, Download, Loader2, Maximize2, X } from "lucide-reac
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import {
-  completedStages,
-  currentProgressItems,
-  currentStage,
+  PROGRESS_STAGES,
   progressGroups,
+  progressItems,
   progressSummary,
   stageItems,
+  stageOf,
   type ProgressStage,
   type ProgressItem,
   type ProgressStatus,
@@ -47,10 +47,9 @@ function fmtDate(iso: string, withYear = false): string {
   const [y, m, d] = iso.split("-").map(Number);
   return `${d} ${MONTHS_RU[(m ?? 1) - 1]}${withYear ? ` ${y}` : ""}`;
 }
-/** Если этап переходит через Новый год, указываем год у обеих дат. */
+/** «24 августа — 24 сентября 2026» или «с 13 октября 2026» у открытого этапа. */
 function stagePeriod(st: ProgressStage): string {
-  const crossYear = st.from.slice(0, 4) !== st.to?.slice(0, 4);
-  return st.to ? `${fmtDate(st.from, crossYear)} — ${fmtDate(st.to, true)}` : `с ${fmtDate(st.from, true)}`;
+  return st.to ? `${fmtDate(st.from)} — ${fmtDate(st.to, true)}` : `с ${fmtDate(st.from, true)}`;
 }
 function pluralRu(n: number, one: string, few: string, many: string): string {
   const m10 = n % 10;
@@ -65,7 +64,7 @@ const STATUS_META: Record<
   { label: string; pill: string; dot: string; ring: string }
 > = {
   live: {
-    label: "Выпущено",
+    label: "В работе",
     pill: "bg-green-soft text-green-ink",
     dot: "bg-green-ink",
     ring: "ring-green-soft",
@@ -103,10 +102,45 @@ const DOT_TEXTURE = {
   backgroundSize: "22px 22px",
 };
 
-function useProgressCards(seen?: ReturnType<typeof useProgressSeen>) {
+export function ProgressBoard() {
+  /**
+   * 13.10: страница делится на этапы. Открытый (сейчас — «Исправление
+   * багов») — вверху со своей статистикой; закрытые («Порядок улучшений»,
+   * 24.08–24.09) свёрнуты в карточку и раскрываются по нажатию.
+   */
+  const current = PROGRESS_STAGES.find((st) => !st.closed) ?? PROGRESS_STAGES[0]!;
+  const archive = PROGRESS_STAGES.filter((st) => st !== current);
+  const curItems = useMemo(() => stageItems(current), [current]);
+  const s = useMemo(() => progressSummary(curItems), [curItems]);
+  const [archiveOpen, setArchiveOpen] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<Set<string>>(new Set());
   // Лайтбокс: клик по скриншоту → полный экран.
   const [zoom, setZoom] = useState<StoryImage | null>(null);
+  const { isFresh, markSeen, freshCount } = useProgressSeen();
+  /**
+   * Правка 31.08 (заказчик): вместо плашки — окно при входе. Кнопка ведёт
+   * к первому непросмотренному пункту: раскрывает его и подводит к нему
+   * страницу. Отдельной «отметить всё» нет — открыл, значит посмотрел.
+   */
+  const [newsOpen, setNewsOpen] = useState(freshCount > 0);
+  const firstFresh = useMemo(
+    () => progressItems.find((i) => isFresh(i.id, i.updatedAt)) ?? null,
+    [isFresh],
+  );
+
+  const goToFresh = () => {
+    setNewsOpen(false);
+    if (!firstFresh) return;
+    const st = stageOf(firstFresh);
+    if (st?.closed) setArchiveOpen((prev) => new Set(prev).add(st.key));
+    setOpen((prev) => new Set(prev).add(firstFresh.id));
+    markSeen(firstFresh.id, firstFresh.updatedAt);
+    window.setTimeout(() => {
+      document
+        .getElementById(`progress-item-${firstFresh.id}`)
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 80);
+  };
   const toggle = (id: string) =>
     setOpen((prev) => {
       const next = new Set(prev);
@@ -119,84 +153,53 @@ function useProgressCards(seen?: ReturnType<typeof useProgressSeen>) {
       key={it.id}
       item={it}
       expanded={open.has(it.id)}
-      fresh={seen?.isFresh(it.id, it.updatedAt) ?? false}
+      fresh={isFresh(it.id, it.updatedAt)}
       onToggle={() => {
         toggle(it.id);
-        seen?.markSeen(it.id, it.updatedAt);
+        markSeen(it.id, it.updatedAt);
       }}
       onZoom={setZoom}
     />
   );
-  const lightbox = zoom && <Lightbox img={zoom} onClose={() => setZoom(null)} />;
-  return { renderItem, setOpen, lightbox };
-}
 
-export function ProgressBoard() {
-  const s = useMemo(() => progressSummary(currentProgressItems), []);
-  const seen = useProgressSeen();
-  const { isFresh, markSeen, freshCount } = seen;
-  const { renderItem, setOpen, lightbox } = useProgressCards(seen);
-  /**
-   * Правка 31.08 (заказчик): вместо плашки — окно при входе. Кнопка ведёт
-   * к первому непросмотренному пункту: раскрывает его и подводит к нему
-   * страницу. Отдельной «отметить всё» нет — открыл, значит посмотрел.
-   */
-  const [newsOpen, setNewsOpen] = useState(freshCount > 0);
-  const firstFresh = useMemo(
-    () => currentProgressItems.find((i) => isFresh(i.id, i.updatedAt)) ?? null,
-    [isFresh],
-  );
-
-  const goToFresh = () => {
-    setNewsOpen(false);
-    if (!firstFresh) return;
-    setOpen((prev) => new Set(prev).add(firstFresh.id));
-    markSeen(firstFresh.id, firstFresh.updatedAt);
-    window.setTimeout(() => {
-      document
-        .getElementById(`progress-item-${firstFresh.id}`)
-        ?.scrollIntoView({ behavior: "smooth", block: "center" });
-    }, 80);
-  };
   return (
     <div className="flex flex-col">
       <style>{`@keyframes wnFadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}`}</style>
 
       {/* ─────────────── ТИТУЛ ─────────────── */}
       <header
-        className="relative overflow-hidden rounded-3xl bg-ink px-5 py-6 text-white shadow-card sm:px-10 sm:py-10"
+        className="relative overflow-hidden rounded-3xl bg-ink px-6 py-8 text-white shadow-card sm:px-10 sm:py-12"
         style={{ animation: "wnFadeUp .5s ease-out both" }}
       >
         <div className="pointer-events-none absolute inset-0" style={DOT_TEXTURE} />
         <div className="pointer-events-none absolute -right-24 -top-28 h-72 w-72 rounded-full bg-blue-600/35 blur-[90px]" />
         <div className="pointer-events-none absolute -bottom-32 -left-20 h-64 w-64 rounded-full bg-blue-700/20 blur-[90px]" />
 
-        <div className="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 sm:gap-x-8">
+        <div className="relative flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between lg:gap-12">
           <div className="min-w-0 max-w-2xl">
             <div className="flex items-center gap-2.5">
               <span className="h-px w-8 bg-blue-400/70" />
               <span className="text-[10px] font-bold uppercase tracking-[0.28em] text-blue-300">
-                {currentStage.eyebrow}
+                {current.eyebrow}
               </span>
             </div>
-            <h1 className="mt-3 font-display text-[clamp(26px,8.5vw,34px)] font-extrabold leading-[1.05] tracking-tight sm:text-[44px] lg:text-[50px]">
-              {currentStage.title[0]}
+            <h1 className="mt-4 font-display text-[34px] font-extrabold leading-[1.05] tracking-tight sm:text-[48px] lg:text-[56px]">
+              {current.title[0]}
               <br />
-              {currentStage.title[1]}
+              {current.title[1]}
             </h1>
-          </div>
-          <div className="col-span-2 sm:col-span-1">
-            <p className="mt-4 text-[14px] font-semibold text-white/80 sm:text-[17px]">
-              {stagePeriod(currentStage)}
+            <p className="mt-5 text-[15px] font-semibold text-white/80 sm:text-[17px]">
+              {stagePeriod(current)}
             </p>
-            <p className="mt-2 max-w-md text-[13px] leading-relaxed text-white/70">
+            <p className="mt-2 max-w-md text-[13px] leading-relaxed text-white/50">
               {s.done > 0 ? (
                 <>
                   <b className="text-white/85">
                     {s.done} {pluralRu(s.done, "пункт", "пункта", "пунктов")}
                   </b>{" "}
                   {pluralRu(s.done, "готов и ждёт", "готовы и ждут", "готовы и ждут")}{" "}
-                  вашей проверки. В каждом пункте есть шаги для проверки на превью.
+                  вашей проверки — у каждого история «было → стало» со
+                  скриншотами. Принятое переносится в рабочую систему.
                 </>
               ) : (
                 <>
@@ -204,7 +207,8 @@ export function ProgressBoard() {
                     {s.live} {pluralRu(s.live, "пункт", "пункта", "пунктов")}
                   </b>{" "}
                   {pluralRu(s.live, "уже работает", "уже работают", "уже работают")} в
-                  CRM.
+                  CRM. Новые пункты сначала проходят проверку на тестовой
+                  версии и переносятся в рабочую систему после согласования.
                 </>
               )}
             </p>
@@ -222,7 +226,7 @@ export function ProgressBoard() {
         )}
         style={{ animation: "wnFadeUp .5s ease-out both", animationDelay: "80ms" }}
       >
-        <Stat value={s.live} label="Выпущено" tone="green" />
+        <Stat value={s.live} label="В работе" tone="green" />
         {s.accepted > 0 && <Stat value={s.accepted} label="Принято" tone="green" />}
         <Stat value={s.done} label="На проверке" tone="blue" />
         <Stat value={s.inProgress} label="В разработке" tone="amber" />
@@ -243,17 +247,17 @@ export function ProgressBoard() {
               {
                 n: "1",
                 t: "Откройте пункт",
-                d: "Прочитайте, что изменилось и какой результат нужно проверить.",
+                d: "Внутри — короткая история со скриншотами: как было, что нажимали, как стало.",
               },
               {
                 n: "2",
                 t: "Проверьте вживую",
-                d: "Повторите шаги на тестовых данных и сверьте результат.",
+                d: "Всё уже работает на тестовой версии CRM — повторите шаги из истории своими руками.",
               },
               {
                 n: "3",
-                t: "Сообщите результат",
-                d: "Укажите номера принятых пунктов и замечания. Выпуск в рабочую систему согласуем отдельно.",
+                t: "Напишите «принял»",
+                d: "Сообщение в чат — «пункт N принял» — и он уезжает в рабочую систему.",
               },
             ].map((st) => (
               <div key={st.n} className="flex gap-3">
@@ -272,144 +276,12 @@ export function ProgressBoard() {
         </div>
       )}
 
-      <StageChapters stage={currentStage} entries={currentProgressItems} renderItem={renderItem} />
-
-      {newsOpen && freshCount > 0 && (
-        <div
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-ink/45 p-4 backdrop-blur-sm"
-          role="dialog"
-          aria-label="Свежие правки"
-          aria-modal="true"
-          onKeyDown={event => { if (event.key === "Escape") setNewsOpen(false); }}
-          onClick={() => setNewsOpen(false)}
-        >
-          <div
-            className="w-full max-w-[420px] overflow-hidden rounded-[22px] bg-surface shadow-card-lg animate-modal-in"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="relative overflow-hidden bg-gradient-to-br from-ink to-[#1b2a4a] px-6 pb-7 pt-6 text-white">
-              <span className="absolute -right-10 -top-12 h-36 w-36 rounded-full bg-amber-400/20 blur-2xl" />
-              <div className="relative flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.14em] text-amber-300">
-                <span className="inline-block h-2 w-2 rounded-full bg-amber-400" />
-                Свежие правки
-              </div>
-              <div className="relative mt-2 font-display text-[26px] font-extrabold leading-tight">
-                {freshCount}{" "}
-                {freshCount === 1
-                  ? "пункт обновлён"
-                  : freshCount < 5
-                    ? "пункта обновлены"
-                    : "пунктов обновлено"}
-              </div>
-              <div className="relative mt-1.5 text-[13px] leading-relaxed text-white/70">
-                Жёлтой точкой отмечены изменения текущего этапа с вашего
-                прошлого посещения. Откройте пункт, чтобы увидеть подробности.
-              </div>
-            </div>
-            <div className="flex flex-col gap-2 p-4">
-              <button
-                type="button"
-                autoFocus
-                onClick={goToFresh}
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-blue-600 text-[14px] font-bold text-white transition-colors hover:bg-blue-700"
-              >
-                Посмотреть новые изменения
-              </button>
-              <button
-                type="button"
-                onClick={() => setNewsOpen(false)}
-                className="h-9 text-[13px] font-semibold text-muted transition-colors hover:text-ink"
-              >
-                Позже
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <footer className="mt-14 border-t border-border pt-5 text-[12px] leading-relaxed text-muted-2">
-        Завершённые этапы и историю выпусков можно посмотреть на вкладке «Что уже сделано».
-      </footer>
-
-      {lightbox}
-    </div>
-  );
-}
-
-/** На вкладке «Что уже сделано» открываем историю по этапам, отдельно от выпусков. */
-export function CompletedStages() {
-  const [archiveOpen, setArchiveOpen] = useState<Set<string>>(new Set());
-  const { renderItem, lightbox } = useProgressCards();
-  return (
-    <section aria-label="Завершённые этапы">
-      <h2 className="font-display text-[18px] font-bold text-ink">Завершённые этапы</h2>
-      {completedStages.map((st) => {
-        const items = stageItems(st);
-        const opened = archiveOpen.has(st.key);
-        return (
-          <section key={st.key} className="mt-3">
-            <button
-              type="button"
-              onClick={() =>
-                setArchiveOpen((prev) => {
-                  const next = new Set(prev);
-                  if (next.has(st.key)) next.delete(st.key);
-                  else next.add(st.key);
-                  return next;
-                })
-              }
-              aria-expanded={opened}
-              className="flex w-full items-center gap-3 rounded-2xl border border-border bg-surface px-4 py-4 text-left shadow-card-sm transition-colors hover:border-border-strong sm:px-6 sm:py-5"
-            >
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-green-soft text-green-ink">
-                <Check size={20} strokeWidth={2.6} />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-[10.5px] font-bold uppercase tracking-[0.22em] text-muted-2">
-                  {st.eyebrow} · завершён
-                </span>
-                <span className="mt-0.5 block font-display text-[19px] font-extrabold leading-tight text-ink sm:text-[22px]">
-                  {st.title[0]} {st.title[1]}
-                </span>
-                <span className="mt-0.5 block text-[13px] text-muted">
-                  {stagePeriod(st)}
-                  <span className="hidden sm:inline"> · </span>
-                  <span className="block whitespace-nowrap sm:inline">
-                    {items.length} {pluralRu(items.length, "пункт", "пункта", "пунктов")}
-                  </span>
-                </span>
-              </span>
-              <span className="hidden shrink-0 text-[13px] font-semibold text-blue-600 sm:inline">
-                {opened ? "Свернуть" : "Развернуть"}
-              </span>
-              <ChevronDown
-                size={20}
-                className={cn("shrink-0 text-muted-2 transition-transform", opened && "rotate-180")}
-              />
-            </button>
-
-            {opened && (
-              <StageChapters stage={st} entries={items} renderItem={renderItem} />
-            )}
-          </section>
-        );
-      })}
-      {lightbox}
-    </section>
-  );
-}
-
-function StageChapters({ stage, entries, renderItem }: {
-  stage: ProgressStage;
-  entries: ProgressItem[];
-  renderItem: (item: ProgressItem) => React.ReactNode;
-}) {
-  return (
-    <div className="mt-9 flex flex-col gap-12">
-      {progressGroups
-        .filter((g) => stage.groups.includes(g.key))
-        .map((g, gi) => {
-          const items = entries.filter((i) => i.group === g.key);
+      {/* ─────────────── ГЛАВЫ ─────────────── */}
+      <div className="mt-12 flex flex-col gap-14">
+        {progressGroups
+          .filter((g) => current.groups.includes(g.key))
+          .map((g, gi) => {
+          const items = progressItems.filter((i) => i.group === g.key);
           if (items.length === 0) return null;
           const acc = items.filter((i) => i.status === "accepted" || i.status === "live").length;
           return (
@@ -448,6 +320,152 @@ function StageChapters({ stage, entries, renderItem }: {
             </section>
           );
         })}
+      </div>
+
+      {/* ─────────────── ЗАКРЫТЫЕ ЭТАПЫ ─────────────── */}
+      {archive.map((st) => {
+        const items = stageItems(st);
+        const sum = progressSummary(items);
+        const opened = archiveOpen.has(st.key);
+        return (
+          <section key={st.key} className="mt-14">
+            <button
+              type="button"
+              onClick={() =>
+                setArchiveOpen((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(st.key)) next.delete(st.key);
+                  else next.add(st.key);
+                  return next;
+                })
+              }
+              aria-expanded={opened}
+              className="flex w-full items-center gap-4 rounded-2xl border border-border bg-surface px-5 py-4 text-left shadow-card-sm transition-colors hover:border-border-strong sm:px-6 sm:py-5"
+            >
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-green-soft text-green-ink">
+                <Check size={20} strokeWidth={2.6} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[10.5px] font-bold uppercase tracking-[0.22em] text-muted-2">
+                  {st.eyebrow} · завершён
+                </span>
+                <span className="mt-0.5 block font-display text-[19px] font-extrabold leading-tight text-ink sm:text-[22px]">
+                  {st.title[0]} {st.title[1].toLowerCase()}
+                </span>
+                <span className="mt-0.5 block text-[13px] text-muted">
+                  {stagePeriod(st)} · {items.length}{" "}
+                  {pluralRu(items.length, "пункт", "пункта", "пунктов")}
+                  {sum.live + sum.accepted === items.length
+                    ? " — всё в работе"
+                    : ` — в работе ${sum.live + sum.accepted}`}
+                </span>
+              </span>
+              <span className="hidden shrink-0 text-[13px] font-semibold text-blue-600 sm:inline">
+                {opened ? "Свернуть" : "Развернуть"}
+              </span>
+              <ChevronDown
+                size={20}
+                className={cn("shrink-0 text-muted-2 transition-transform", opened && "rotate-180")}
+              />
+            </button>
+
+            {opened && (
+              <div className="mt-10 flex flex-col gap-14">
+                {progressGroups
+                  .filter((g) => st.groups.includes(g.key))
+                  .map((g, gi) => {
+                    const gItems = items.filter((i) => i.group === g.key);
+                    if (gItems.length === 0) return null;
+                    const acc = gItems.filter(
+                      (i) => i.status === "accepted" || i.status === "live",
+                    ).length;
+                    return (
+                      <section key={g.key}>
+                        <div className="flex items-start gap-4 sm:gap-6">
+                          <span className="select-none font-display text-[40px] font-extrabold leading-none text-border-strong sm:text-[54px]">
+                            {String(gi + 1).padStart(2, "0")}
+                          </span>
+                          <div className="min-w-0 flex-1 pt-1">
+                            <h2 className="font-display text-[19px] font-extrabold leading-tight text-ink sm:text-[23px]">
+                              {g.title}
+                            </h2>
+                            {g.hint && (
+                              <p className="mt-1 text-[13px] leading-snug text-muted">{g.hint}</p>
+                            )}
+                          </div>
+                          <span className="shrink-0 rounded-full bg-surface-soft px-3 py-1 text-[12px] font-bold tabular-nums text-muted">
+                            {acc}
+                            <span className="text-muted-2">/{gItems.length}</span>
+                          </span>
+                        </div>
+                        <div className="relative mt-5 pl-7 sm:pl-9">
+                          <span className="absolute bottom-3 left-[9px] top-3 w-px bg-border sm:left-[11px]" />
+                          <div className="flex flex-col gap-2">{gItems.map(renderItem)}</div>
+                        </div>
+                      </section>
+                    );
+                  })}
+              </div>
+            )}
+          </section>
+        );
+      })}
+
+      {newsOpen && freshCount > 0 && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-ink/45 p-4 backdrop-blur-sm"
+          onClick={() => setNewsOpen(false)}
+        >
+          <div
+            className="w-full max-w-[420px] overflow-hidden rounded-[22px] bg-surface shadow-card-lg animate-modal-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="relative overflow-hidden bg-gradient-to-br from-ink to-[#1b2a4a] px-6 pb-7 pt-6 text-white">
+              <span className="absolute -right-10 -top-12 h-36 w-36 rounded-full bg-amber-400/20 blur-2xl" />
+              <div className="relative flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.14em] text-amber-300">
+                <span className="inline-block h-2 w-2 rounded-full bg-amber-400" />
+                Свежие правки
+              </div>
+              <div className="relative mt-2 font-display text-[26px] font-extrabold leading-tight">
+                {freshCount}{" "}
+                {freshCount === 1
+                  ? "пункт обновлён"
+                  : freshCount < 5
+                    ? "пункта обновлены"
+                    : "пунктов обновлено"}
+              </div>
+              <div className="relative mt-1.5 text-[13px] leading-relaxed text-white/70">
+                С прошлого визита правки доехали до тестовой версии. Обновлённые
+                пункты помечены жёлтой точкой — открыли пункт, точка гаснет.
+              </div>
+            </div>
+            <div className="flex flex-col gap-2 p-4">
+              <button
+                type="button"
+                onClick={goToFresh}
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-blue-600 text-[14px] font-bold text-white transition-colors hover:bg-blue-700"
+              >
+                Посмотреть новые изменения
+              </button>
+              <button
+                type="button"
+                onClick={() => setNewsOpen(false)}
+                className="h-9 text-[13px] font-semibold text-muted transition-colors hover:text-ink"
+              >
+                Позже
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <footer className="mt-14 border-t border-border pt-5 text-[12px] leading-relaxed text-muted-2">
+        Страница обновляется по мере выполнения работ. По завершённым пунктам
+        доступны материалы «было / стало» — любой скриншот открывается на весь
+        экран по клику.
+      </footer>
+
+      {zoom && <Lightbox img={zoom} onClose={() => setZoom(null)} />}
     </div>
   );
 }
@@ -504,8 +522,8 @@ function ProgressRing({ percent }: { percent: number }) {
   const C = 2 * Math.PI * R;
   const filled = (Math.min(100, Math.max(0, percent)) / 100) * C;
   return (
-    <div className="col-start-2 row-start-1 sm:row-span-2 sm:row-start-1">
-      <div className="relative h-[100px] w-[100px] sm:h-[148px] sm:w-[148px]">
+    <div className="flex shrink-0 items-center justify-center gap-5 lg:justify-end">
+      <div className="relative h-[132px] w-[132px] sm:h-[148px] sm:w-[148px]">
         <svg viewBox="0 0 128 128" className="h-full w-full -rotate-90">
           <circle
             cx="64"
@@ -540,11 +558,11 @@ function ProgressRing({ percent }: { percent: number }) {
           </defs>
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <div className="font-display text-[25px] font-extrabold leading-none tabular-nums sm:text-[38px]">
+          <div className="font-display text-[34px] font-extrabold leading-none tabular-nums sm:text-[38px]">
             {percent}
-            <span className="text-[14px] text-white/65 sm:text-[18px]">%</span>
+            <span className="text-[18px] text-white/45">%</span>
           </div>
-          <div className="mt-1 text-[8px] font-bold uppercase tracking-wider text-white/70 sm:text-[9.5px] sm:tracking-[0.18em]">
+          <div className="mt-1 text-[9.5px] font-bold uppercase tracking-[0.18em] text-white/50">
             готовность
           </div>
         </div>
@@ -747,16 +765,17 @@ function ItemCard({
               </figure>
             ))}
 
-            {/* Заказчик отдельно подтверждает приёмку и выпуск. */}
+            {/* CTA приёмки: пункт готов — что сделать, чтобы он уехал в прод */}
             {item.status === "done" && (
               <div className="mt-4 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3">
                 <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white">
                   <Check size={13} strokeWidth={3} />
                 </span>
                 <p className="text-[12.5px] leading-relaxed text-ink-2">
-                  <b>Готово к вашей проверке.</b> Повторите шаги на превью.
-                  Если всё устраивает, напишите в чат «Пункт {item.num ?? item.id} принял».
-                  Выпуск в рабочую систему согласуем отдельно.
+                  <b>Готово к вашей проверке.</b> Повторите шаги на тестовой
+                  версии CRM — и, если всё устраивает, напишите в чат:{" "}
+                  <b>«пункт {item.num ?? item.id} принял»</b>. После этого изменение
+                  переедет в рабочую систему.
                 </p>
               </div>
             )}

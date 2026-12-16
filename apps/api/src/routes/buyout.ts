@@ -73,7 +73,6 @@ const DealBody = z
     scooterId: z.number().int().positive().optional().nullable(),
     managerId: z.number().int().positive().optional().nullable(),
     scooterPrice: z.number().int().min(0).optional(),
-    customTariff: z.boolean().optional(),
     termMonths: z.number().int().min(1).max(24).optional(),
     downPayment: z.number().int().min(0).optional(),
     period: z.enum(["month", "week"]).optional(),
@@ -105,12 +104,12 @@ type ScheduleRowLike = { seq: number; dueDate: string; amount: number };
 const fmtMoney = (n: number) => n.toLocaleString("ru-RU");
 
 function dealLabel(d: { id: number; scooterName: string | null }) {
-  return `аренда с выкупом #${String(d.id).padStart(4, "0")}${d.scooterName ? ` · ${d.scooterName}` : ""}`;
+  return `выкуп #${String(d.id).padStart(4, "0")}${d.scooterName ? ` · ${d.scooterName}` : ""}`;
 }
 
 /** Пересчёт условий сделки по текущим полям. */
 async function recalc(deal: typeof buyoutDeals.$inferSelect) {
-  const markups = deal.customTariff ? { [deal.termMonths]: 0 } : await loadMarkups();
+  const markups = await loadMarkups();
   return computeTerms({
     scooterPrice: deal.scooterPrice,
     termMonths: deal.termMonths,
@@ -118,36 +117,6 @@ async function recalc(deal: typeof buyoutDeals.$inferSelect) {
     period: deal.period as BuyoutPeriod,
     markups,
   });
-}
-
-async function checkTariff(app: FastifyInstance, req: Parameters<typeof requireDirectorApproval>[1],
-  reply: Parameters<typeof requireDirectorApproval>[2], values: Record<string, unknown>, before: typeof buyoutDeals.$inferSelect | null) {
-  const months = Number(values.termMonths);
-  if (!values.customTariff) {
-    if (months <= 6 || (before?.termMonths === months && !before.customTariff)) return true;
-    reply.code(400).send({ error: "custom_required", message: "Выберите произвольный тариф" });
-    return false;
-  }
-  const total = Number(values.total);
-  if (!total || total > 1000000000 || Number(values.downPayment) >= total) {
-    reply.code(400).send({ error: "invalid_tariff" });
-    return false;
-  }
-  if (before?.customTariff && before.total === total && before.termMonths === months &&
-      before.period === values.period && before.downPayment === values.downPayment &&
-      (values.scooterId === undefined || before.scooterId === values.scooterId) &&
-      (values.clientId === undefined || before.clientId === values.clientId)) return true;
-  return requireDirectorApproval(app, req, reply, "buyout_custom", () => ({
-    summary: "Аренда с выкупом · произвольный тариф",
-    facts: [
-      { label: "Техника", value: String(values.scooterName ?? before?.scooterName ?? "Не выбрана") },
-      { label: "Клиент", value: "№" + (values.clientId ?? before?.clientId ?? "—") },
-      { label: "Срок", value: months + " мес." },
-      { label: "Итого", value: fmtMoney(total) + " ₽" },
-      { label: "Взнос", value: fmtMoney(Number(values.downPayment)) + " ₽" },
-      { label: values.period === "week" ? "В неделю" : "В месяц", value: fmtMoney(Number(values.paymentAmount)) + " ₽" },
-    ],
-  }));
 }
 
 export async function buyoutRoutes(app: FastifyInstance) {
@@ -195,7 +164,6 @@ export async function buyoutRoutes(app: FastifyInstance) {
         deal: buyoutDeals,
         clientName: clients.name,
         clientPhone: clients.phone,
-        purchasePrice: scooters.purchasePrice,
         blacklisted: clients.blacklisted,
         managerName: saleManagers.name,
         managerColor: saleManagers.avatarColor,
@@ -203,7 +171,6 @@ export async function buyoutRoutes(app: FastifyInstance) {
       })
       .from(buyoutDeals)
       .leftJoin(clients, eq(clients.id, buyoutDeals.clientId))
-      .leftJoin(scooters, eq(scooters.id, buyoutDeals.scooterId))
       .leftJoin(saleManagers, eq(saleManagers.id, buyoutDeals.managerId))
       .leftJoin(users, eq(users.id, buyoutDeals.createdByUserId))
       .orderBy(desc(buyoutDeals.createdAt))
@@ -242,7 +209,6 @@ export async function buyoutRoutes(app: FastifyInstance) {
         const dc = openCases.find((c) => c.dealId === r.deal.id);
         return {
           ...r.deal,
-          purchasePrice: r.purchasePrice,
           debtorCase: dc ? { id: dc.id, caseNumber: dc.caseNumber } : null,
           clientName: r.clientName,
           clientPhone: r.clientPhone,
@@ -296,7 +262,6 @@ export async function buyoutRoutes(app: FastifyInstance) {
       if (busy.length) return reply.code(409).send(activeRentalConflict(busy));
     }
     const values = await buildValues(parsed.data, null);
-    if (!await checkTariff(app, req, reply, values, null)) return;
     const [row] = await db
       .insert(buyoutDeals)
       .values({ ...values, createdByUserId: req.user?.userId ?? null })
@@ -333,7 +298,6 @@ export async function buyoutRoutes(app: FastifyInstance) {
       if (busy.length) return reply.code(409).send(activeRentalConflict(busy));
     }
     const values = await buildValues(parsed.data, before);
-    if (!await checkTariff(app, req, reply, values, before)) return;
     const [row] = await db
       .update(buyoutDeals)
       .set({ ...values, updatedAt: new Date() })
@@ -374,7 +338,7 @@ export async function buyoutRoutes(app: FastifyInstance) {
         entity: "buyout",
         entityId: id,
         action: "contract_generated",
-        summary: `Сформирован договор аренды с выкупом · ${dealLabel(row!)} · ${fmtMoney(row!.total)} ₽ за ${row!.termMonths} мес`,
+        summary: `Сформирован договор выкупа · ${dealLabel(row!)} · ${fmtMoney(row!.total)} ₽ за ${row!.termMonths} мес`,
       });
       return row;
     },
@@ -499,7 +463,7 @@ export async function buyoutRoutes(app: FastifyInstance) {
         entity: "scooter",
         entityId: deal.scooterId,
         action: "status_changed",
-        summary: `Статус ${scooterLabel(sc.name, sc.rentalSlot)}: «${sc.baseStatus}» → «Аренда с выкупом» · передан клиенту по аренде с выкупом #${String(id).padStart(4, "0")} · из парка выбыл`,
+        summary: `Статус ${scooterLabel(sc.name, sc.rentalSlot)}: «${sc.baseStatus}» → «Выкуп» · передан клиенту по выкупу #${String(id).padStart(4, "0")} · из парка выбыл`,
         meta: { statusFrom: sc.baseStatus, statusTo: "buyout", buyoutId: id },
       });
     }
@@ -626,7 +590,7 @@ export async function buyoutRoutes(app: FastifyInstance) {
       entity: "debtor",
       entityId: row.id,
       action: "created",
-      summary: `Заведено дело ${caseNumber} · Долг по аренде с выкупом · ${fmtMoney(debt)} ₽ — из выкупа #${String(id).padStart(4, "0")}`,
+      summary: `Заведено дело ${caseNumber} · Долг по выкупу · ${fmtMoney(debt)} ₽ — из выкупа #${String(id).padStart(4, "0")}`,
     });
     return { debtor: row, existed: false };
   });
@@ -734,12 +698,12 @@ export async function buyoutRoutes(app: FastifyInstance) {
       if (!bundle) return reply.code(404).send({ error: "not found" });
       if (req.query.format === "docx") {
         const wordHtml = await renderBuyoutHtmlForWord(bundle);
-        const filename = `Договор аренды с выкупом ${String(id).padStart(4, "0")}.doc`;
+        const filename = `Договор выкупа ${String(id).padStart(4, "0")}.doc`;
         await logActivity(req, {
           entity: "buyout",
           entityId: id,
           action: "document_downloaded",
-          summary: `Скачан договор аренды с выкупом (Word) по сделке #${id}`,
+          summary: `Скачан договор выкупа (Word) по сделке #${id}`,
         });
         return reply
           .header("Content-Type", "application/msword; charset=utf-8")
@@ -815,14 +779,12 @@ async function buildValues(
     }
   }
 
-  const customTariff = input.customTariff ?? before?.customTariff ?? false;
-  values.customTariff = customTariff;
   const terms = computeTerms({
     scooterPrice,
     termMonths: input.termMonths ?? before?.termMonths ?? 1,
     downPayment: input.downPayment ?? before?.downPayment ?? 0,
     period: (input.period ?? before?.period ?? "month") as BuyoutPeriod,
-    markups: customTariff ? {} : await loadMarkups(),
+    markups: await loadMarkups(),
   });
   values.scooterPrice = terms.scooterPrice;
   values.termMonths = terms.termMonths;

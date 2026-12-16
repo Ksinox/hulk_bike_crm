@@ -101,7 +101,7 @@ export function SaleDealDrawer({
             <Money label="Продажа" value={`${fmt(deal.price)} ₽`} accent />
             <Money
               sensitive
-              label={deal.urgent?"Себестоимость":"Закуп"}
+              label="Закуп"
               value={deal.purchasePrice != null ? `${fmt(deal.purchasePrice)} ₽` : "—"}
             />
             <Money
@@ -133,10 +133,6 @@ export function SaleDealDrawer({
           )}
 
           {/* Техника */}
-          {deal.urgent && <Section title="Срочный выкуп">
-            <Row label="Закуп техники" value={fmt(deal.urgentCost??0)+" ₽"}/>
-            {deal.investments?.map((v,i)=><Row key={i} label={v.name} value={fmt(v.amount)+" ₽"}/>)}
-          </Section>}
           <Section title="Техника">
             <button
               type="button"
@@ -298,7 +294,7 @@ export function SaleDealDrawer({
                 title: "Отменить сделку?",
                 message:
                   deal.status === "signed"
-                    ? deal.urgent ? "Приход от сделки будет исключён из финансов. Карточка останется в отменённых срочных выкупах." : "Приход от сделки будет исключён из финансов. Техника вернётся в статус «Продаётся»."
+                    ? "Приход от сделки будет исключён из финансов. Техника вернётся в статус «Продаётся»."
                     : "Сделка будет помечена отменённой. Технику это не затронет.",
                 confirmText: "Отменить сделку",
                 danger: true,

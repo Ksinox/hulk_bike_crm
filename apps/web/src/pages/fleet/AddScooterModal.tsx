@@ -118,9 +118,9 @@ const CATEGORY_CARDS: {
   },
   {
     id: "buyout",
-    title: "В аренду с выкупом",
+    title: "В выкуп",
     lead: "Клиент выкупает по графику",
-    points: ["без арендного номера", "договор аренды с выкупом — в разделе «Аренда с выкупом»"],
+    points: ["без арендного номера", "договор выкупа — в разделе «Выкуп»"],
     icon: HandCoins,
   },
   {
@@ -142,7 +142,7 @@ const RENTAL_STATES: { value: RentalState; label: string }[] = [
 const CATEGORY_TITLE: Record<Category, string> = {
   rental: "В аренду",
   sale: "На продажу",
-  buyout: "В аренду с выкупом",
+  buyout: "В выкуп",
   unassigned: "Пока не решили",
 };
 

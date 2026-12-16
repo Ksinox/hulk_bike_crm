@@ -1,4 +1,4 @@
-import { currentProgressItems } from "@/data/progress";
+import { progressItems } from "@/data/progress";
 
 /**
  * Сколько пунктов «Развития» изменилось с последнего просмотра.
@@ -15,7 +15,7 @@ export function countFreshProgress(): number {
   } catch {
     seen = {};
   }
-  return currentProgressItems.filter(
+  return progressItems.filter(
     (i) => i.updatedAt && (!seen[i.id] || seen[i.id]! < i.updatedAt),
   ).length;
 }

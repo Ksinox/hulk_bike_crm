@@ -41,7 +41,6 @@ function niceStep(max: number, lines: number): number {
 
 export function SalesChart({
   points,
-  milestones,
   forecast,
   bucket,
   metric = "revenue",
@@ -50,7 +49,6 @@ export function SalesChart({
   onPan,
 }: {
   points: Point[];
-  milestones?: Map<string, string>;
   forecast: Point | null;
   bucket: Bucket;
   /** Что рисуем: деньги или штуки. */
@@ -133,17 +131,7 @@ export function SalesChart({
   const grid = [top, top * (2 / 3), top / 3, 0];
 
   // Подписи прореживаем: при месяце по дням их 31, все не влезут.
-  const [labelCount,setLabelCount]=useState(4);
-  useLayoutEffect(()=>{
-    const field=fieldRef.current;
-    if (!field) return;
-    const measure=()=>setLabelCount(Math.max(2,Math.min(12,Math.floor(field.clientWidth/62))));
-    measure();
-    const observer=new ResizeObserver(measure);
-    observer.observe(field);
-    return ()=>observer.disconnect();
-  },[mode,all.length]);
-  const every = Math.max(1,Math.ceil(all.length/labelCount));
+  const every = Math.ceil(all.length / 12);
 
   // Линия: измеряем центры колонок после раскладки и при ресайзе.
   useLayoutEffect(() => {
@@ -283,8 +271,7 @@ export function SalesChart({
               const v = value(p);
               const h = top > 0 ? Math.max((v / top) * height, v > 0 ? 4 : 2) : 2;
               const active = hover === p.key;
-              const milestone = milestones?.get(p.key);
-              const showLabel = p.forecast || (i % every === 0 && (!forecast || all.length-1-i >= every));
+              const showLabel = p.forecast || all.length <= 12 || i % every === 0;
               return (
                 <div
                   key={p.key}
@@ -296,9 +283,6 @@ export function SalesChart({
                   className="group relative flex h-full min-w-0 flex-1 flex-col justify-end"
                   style={{ maxWidth: 72 }}
                 >
-                  {milestone && <span title={milestone} aria-label={milestone} role="img"
-                    className="absolute left-1/2 z-10 size-3 -translate-x-1/2 rounded-full border-2 border-white bg-blue-600 ring-2 ring-blue-600"
-                    style={{ bottom: Math.max(0, h - 6) }} />}
                   <div
                     className={cn(
                       "w-full origin-bottom rounded-t-[5px]",
@@ -377,7 +361,7 @@ export function SalesChart({
         </div>
         <span>{BUCKET_AXIS[bucket]}</span>
         {(onZoom || onPan) && (
-          <span className="hidden text-muted-2 [@media(pointer:fine)]:inline">
+          <span className="text-muted-2">
             · колесо — масштаб, перетаскивание — сдвиг по времени
           </span>
         )}

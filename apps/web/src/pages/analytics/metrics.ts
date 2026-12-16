@@ -73,7 +73,7 @@ export const METRIC_GROUP_LABEL: Record<MetricGroup, string> = {
   rent: "Аренда",
   sales: "Продажи",
   service: "Ремонты",
-  buyout: "Аренда с выкупом",
+  buyout: "Выкуп",
   plan: "Сводка",
 };
 
@@ -247,7 +247,7 @@ export const METRICS: MetricDef[] = [
   {
     id: "buyout.overdue",
     group: "buyout",
-    title: "Договоры с просрочкой",
+    title: "Выкупы с просрочкой",
     about: "Сделки, по которым платёж не пришёл в срок.",
     format: count,
   },

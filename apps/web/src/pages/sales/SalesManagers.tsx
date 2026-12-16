@@ -1,4 +1,3 @@
-import { ManagerMotivation } from "./ManagerMotivation";
 import { useMemo, useState } from "react";
 import { ChevronLeft, Pencil, Trash2, UserPlus, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -96,7 +95,7 @@ export function SalesManagers({ onOpenDeal }: { onOpenDeal: (id: number) => void
           <div className="min-w-0">
             <div className="text-[17px] font-bold text-ink">{open.name}</div>
             <div className="text-[12px] text-muted">
-              {[canCommission ? (open.motivation?"По программе мотивации":`${open.commissionPct}% с прибыли`) : null, open.phone]
+              {[canCommission ? `${open.commissionPct}% с прибыли` : null, open.phone]
                 .filter(Boolean)
                 .join(" · ")}
             </div>
@@ -130,8 +129,7 @@ export function SalesManagers({ onOpenDeal }: { onOpenDeal: (id: number) => void
           )}
         </StatRow>
 
-        <ManagerMotivation key={open.id} manager={open} sales={history} director={isDirector}/>
-        <SectionCard title="История продаж" hint={`Всего · ${history.length}`}>
+        <SectionCard title="История продаж" hint={`${history.length} сделок`}>
           {history.length === 0 ? (
             <div className="px-4 py-10 text-center text-[13px] text-muted">
               Сделок пока нет.
@@ -229,7 +227,7 @@ export function SalesManagers({ onOpenDeal }: { onOpenDeal: (id: number) => void
                         {m.name}
                       </span>
                       <span className="block text-[12px] text-muted">
-                        {canCommission && (m.motivation?"По программе · ":`${m.commissionPct}% с прибыли · `)}продано {t.units} ед.
+                        {canCommission && `${m.commissionPct}% с прибыли · `}продано {t.units} ед.
                       </span>
                     </span>
                     <span className="shrink-0 text-right">
@@ -283,7 +281,7 @@ export function SalesManagers({ onOpenDeal }: { onOpenDeal: (id: number) => void
                       </td>
                       {canCommission && (
                         <td className="px-2 py-2.5 text-right font-bold tabular-nums text-ink">
-                          {m.motivation?"от ":""}{m.commissionPct}%
+                          {m.commissionPct}%
                         </td>
                       )}
                       <td className="px-2 py-2.5 text-right tabular-nums">{t.units}</td>
@@ -385,7 +383,7 @@ function ManagerForm({
       name: name.trim(),
       phone: phone.trim() || null,
       // Без права на прибыль процент не трогаем — поля в форме нет.
-      ...(canProfit && !initial?.motivation ? { commissionPct: Math.min(100, Number(pct) || 0) } : {}),
+      ...(canProfit ? { commissionPct: Math.min(100, Number(pct) || 0) } : {}),
       avatarColor: color,
       note: note.trim() || null,
     };
@@ -460,7 +458,7 @@ function ManagerForm({
               className="h-10 rounded-[12px] border border-border bg-surface px-3 text-[14px] outline-none focus:border-emerald-500"
             />
           </label>
-          {canProfit && !initial?.motivation && (
+          {canProfit && (
           <label className="flex flex-col gap-1">
             <span className="text-[11px] font-bold uppercase tracking-wider text-muted-2">
               Процент с прибыли
