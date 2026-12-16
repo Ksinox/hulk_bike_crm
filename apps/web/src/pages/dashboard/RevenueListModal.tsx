@@ -117,7 +117,7 @@ export function RevenueListModal({
       : period === "week"
         ? "Эта неделя"
         : billingPeriodLabel();
-  const scopeLabel = scope === "rentals" ? "аренды" : "все операции";
+  const scopeLabel = scope === "rentals" ? "аренды" : "без продаж техники";
   const heading = title ?? (scope === "rentals" ? "Выручка — аренды" : "Выручка");
 
   const requestClose = () => {

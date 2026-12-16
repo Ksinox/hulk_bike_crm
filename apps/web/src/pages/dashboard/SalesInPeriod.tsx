@@ -3,8 +3,8 @@ import { Sensitive, useSaleAccess } from "../sales/SalesAccess";
 import { fmt } from "../sales/salesUtils";
 
 // Договоры купли-продажи не создают платежей аренды. Показываем отдельный итог.
-export function SalesInPeriod({start,end,method,compact=false}:{
-  start:Date; end:Date; method:string; compact?:boolean
+export function SalesInPeriod({start,end,method,compact=false,onDetails}:{
+  start:Date; end:Date; method:string; compact?:boolean; onDetails?:()=>void
 }) {
   const {data}=useSaleDeals();
   const canProfit=useSaleAccess();
@@ -13,6 +13,10 @@ export function SalesInPeriod({start,end,method,compact=false}:{
   if (!items.length) return null;
   const total=items.reduce((s,d)=>s+(d.amount??0),0);
   const profit=items.reduce((s,d)=>s+dealProfit(d),0);
+  if(compact && onDetails) return <button type="button" onClick={onDetails}
+    className="mb-1.5 flex min-h-9 w-full shrink-0 flex-wrap items-center justify-between gap-1 rounded-lg bg-blue-50 px-2 text-[13px] text-blue-700 hover:bg-blue-100">
+    <span>Отдельно · продажи техники ({items.length})</span><strong>{fmt(total)} ₽</strong>
+  </button>;
   if(compact) return <div className="mt-2 flex flex-wrap items-baseline justify-between gap-1 text-[13px]">
     <span>Отдельно · продажи техники ({items.length})</span><strong>{fmt(total)} ₽</strong>
   </div>;

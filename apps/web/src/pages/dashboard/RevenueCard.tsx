@@ -450,7 +450,10 @@ export function RevenueCard({
         </div>
       )}
 
-      {!compact && !selectedDay && <SalesInPeriod compact start={win.start} end={win.end} method={methodFilter}/>}
+      {!compact && <SalesInPeriod compact onDetails={!selectedDay ? ()=>setFullscreen(true) : undefined}
+        start={selectedDay ? new Date(selectedDay+"T00:00:00") : win.start}
+        end={selectedDay ? new Date(new Date(selectedDay+"T00:00:00").getTime()+86_400_000) : win.end}
+        method={methodFilter}/>}
       {/* Правка 31.08: партнёрский электротранспорт в выручку НЕ входит —
           сумма выше только по нашей технике. Строку оставляем справкой, но
           подписываем явно, чтобы её не приняли за часть выручки. */}
@@ -529,6 +532,8 @@ export function RevenueCard({
             : "mt-4",
         )}
       >
+        {compact && <SalesInPeriod compact onDetails={()=>setFullscreen(true)}
+          start={win.start} end={win.end} method={methodFilter}/>}
         <div
           className={cn(
             "flex items-center justify-between gap-2",
