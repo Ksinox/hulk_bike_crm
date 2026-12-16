@@ -83,6 +83,56 @@ function categoryCondition(cat: string): SQL | undefined {
   }
 }
 
+/** Выбираем записи по связям с сущностями, а не по вхождению номера в текст.
+ * Номера клиента, аренды и выкупа могут совпасть. Продления одной аренды
+ * объединены так же, как в её истории. Соседние аренды клиента не попадают. */
+function journalSubject(kind: "client" | "rental", id: number): SQL {
+  const client = kind === "client" ? id : null;
+  const seed = kind === "client" ? sql`r.client_id = ${id}` : sql`r.id = ${id}`;
+  return sql`${activityLog.id} IN (
+    WITH RECURSIVE linked(id, client_id, parent_rental_id) AS (
+      SELECT r.id, r.client_id, r.parent_rental_id FROM rentals r WHERE ${seed}
+      UNION
+      SELECT r.id, r.client_id, r.parent_rental_id
+        FROM rentals r JOIN linked l ON r.client_id = l.client_id
+        AND (r.id = l.parent_rental_id OR r.parent_rental_id = l.id)
+    ), reports AS (
+      SELECT id FROM damage_reports WHERE rental_id IN (SELECT id FROM linked)
+    ), buyouts AS (
+      SELECT id FROM buyout_deals WHERE client_id = ${client}::bigint
+    ), sales AS (
+      SELECT id FROM sale_deals WHERE client_id = ${client}::bigint
+    ), cases AS (
+      SELECT id FROM debtors WHERE client_id = ${client}::bigint
+        OR related_rental_id IN (SELECT id FROM linked)
+        OR damage_report_id IN (SELECT id FROM reports)
+        OR buyout_deal_id IN (SELECT id FROM buyouts)
+    ), requests AS (
+      SELECT id, payload_json->>'u' AS path FROM approval_requests
+    ), decisions AS (
+      SELECT id FROM requests WHERE
+        substring(path from '^/api/rentals/([0-9]+)(?:/|$)') IN (SELECT id::text FROM linked)
+        OR substring(path from '^/api/clients/([0-9]+)(?:/|$)') = ${client}::text
+        OR substring(path from '^/api/buyout/deals/([0-9]+)(?:/|$)') IN (SELECT id::text FROM buyouts)
+        OR substring(path from '^/api/sales/deals/([0-9]+)(?:/|$)') IN (SELECT id::text FROM sales)
+        OR substring(path from '^/api/debtors/([0-9]+)(?:/|$)') IN (SELECT id::text FROM cases)
+    )
+    SELECT a.id FROM activity_log a WHERE
+         (a.entity='client' AND a.entity_id = ${client}::bigint)
+      OR (a.entity='rental' AND a.entity_id IN (SELECT id FROM linked))
+      OR (a.entity='damage_report' AND a.entity_id IN (SELECT id FROM reports))
+      OR (a.entity='debtor' AND a.entity_id IN (SELECT id FROM cases))
+      OR (a.entity='payment' AND a.entity_id IN (SELECT id FROM payments WHERE rental_id IN (SELECT id FROM linked)))
+      OR (a.entity='buyout' AND a.entity_id IN (SELECT id FROM buyouts))
+      OR (a.entity='sale_deal' AND a.entity_id IN (SELECT id FROM sales))
+      OR (a.entity='approval' AND a.entity_id IN (SELECT id FROM decisions))
+      OR (a.entity='scooter' AND (a.meta->>'buyoutId' IN (SELECT id::text FROM buyouts)
+        OR a.meta->>'dealId' IN (SELECT id::text FROM sales)))
+      OR a.meta->>'rentalId' IN (SELECT id::text FROM linked)
+      OR a.meta->>'clientId' = ${client}::text
+  )`;
+}
+
 /**
  * GET /api/activity?limit=50&offset=0&from=YYYY-MM-DD&to=YYYY-MM-DD&category=...
  * Лента последних действий. Видна всем авторизованным ролям.
@@ -99,8 +149,10 @@ export async function activityRoutes(app: FastifyInstance) {
       to?: string;
       category?: string;
       role?: string;
+      subject?: "client" | "rental";
+      subjectId?: string;
     };
-  }>("/", async (req) => {
+  }>("/", async (req, reply) => {
     const Q = z.object({
       limit: z.coerce.number().int().min(1).max(500).optional(),
       offset: z.coerce.number().int().min(0).optional(),
@@ -130,13 +182,19 @@ export async function activityRoutes(app: FastifyInstance) {
         .optional(),
       // Фильтр по исполнителю (роли): director / admin / creator / mechanic / accountant.
       role: z.string().max(40).optional(),
+      subject: z.enum(["client","rental"]).optional(),
+      subjectId: z.coerce.number().int().positive().safe().optional(),
     });
     const parsed = Q.safeParse(req.query);
-    const data = parsed.success ? parsed.data : {};
+    if (!parsed.success || !!parsed.data.subject !== !!parsed.data.subjectId) {
+      return reply.code(400).send({ error: "invalid_activity_filters" });
+    }
+    const data = parsed.data;
     const limit = data.limit ?? 50;
     const offset = data.offset ?? 0;
 
     const conds: SQL[] = [];
+    if (data.subject && data.subjectId) conds.push(journalSubject(data.subject, data.subjectId));
     // Даты журнала — календарные сутки CRM по Москве, включая 00:00–02:59.
     if (data.from) {
       conds.push(gte(activityLog.createdAt, new Date(`${data.from}T00:00:00.000+03:00`)));

@@ -19,6 +19,8 @@ export type ActivityFilters = {
   from?: string; // YYYY-MM-DD
   to?: string; // YYYY-MM-DD
   category?: string;
+  subject?: "client" | "rental";
+  subjectId?: number;
   role?: string; // фильтр по исполнителю (роли): director / admin / ...
 };
 
@@ -35,6 +37,7 @@ export const activityKeys = {
       filters?.to ?? "",
       filters?.category ?? "",
       filters?.role ?? "",
+      filters?.subject ?? "", filters?.subjectId ?? 0,
     ] as const,
 };
 
@@ -73,6 +76,10 @@ export function fetchActivityPage(limit: number, offset: number, filters?: Activ
   if (filters?.from) qs.set("from", filters.from);
   if (filters?.to) qs.set("to", filters.to);
   if (filters?.category) qs.set("category", filters.category);
+  if (filters?.subject && filters.subjectId) {
+    qs.set("subject", filters.subject);
+    qs.set("subjectId", String(filters.subjectId));
+  }
   if (filters?.role) qs.set("role", filters.role);
   return api.get<{ items: ApiActivityItem[]; total: number }>(
     `/api/activity?${qs.toString()}`,
