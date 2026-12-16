@@ -104,7 +104,7 @@ export function FinanceFlows({
   const total = rows.reduce((s, e) => s + e.amount, 0);
   /** Что уже вписывали в этот вид движений — предложим при следующем вводе. */
   const names = useMemo(
-    () => rankSuggestions(allEntries.filter((e) => e.kind === kind && e.source !== "sale" && e.source !== "debtor").map((e) => e.name)),
+    () => rankSuggestions(allEntries.filter((e) => e.kind === kind && e.source !== "sale" && e.source !== "debtor" && e.source !== "buyout").map((e) => e.name)),
     [allEntries, kind],
   );
 
@@ -214,8 +214,8 @@ export function FinanceFlows({
       ) : (
         <div className="flex flex-col gap-1.5">
           {rows.map((e) => {
-            if(e.debtorId)return <button key={e.id} className="flex items-center justify-between gap-3 rounded-xl border border-border bg-white px-3 py-3 text-left hover:bg-blue-50"
-              onClick={()=>navigate({route:"debtors",debtorId:e.debtorId!})}>
+            if(e.debtorId || e.buyoutDealId)return <button key={e.id} className="flex items-center justify-between gap-3 rounded-xl border border-border bg-white px-3 py-3 text-left hover:bg-blue-50"
+              onClick={()=>navigate(e.buyoutDealId ? {route:"rassrochki",buyoutDealId:e.buyoutDealId} : {route:"debtors",debtorId:e.debtorId!})}>
               <span><b>{e.name} ↗</b><span className="block text-xs text-muted">{dayLabel(e.at)} · {[e.cash?"наличными "+fmtMoney(e.cash):"",e.transfer?"переводом "+fmtMoney(e.transfer):""].filter(Boolean).join(" · ")}</span></span>
               <b className="whitespace-nowrap text-emerald-700">+{fmtMoney(e.amount)}</b>
             </button>;

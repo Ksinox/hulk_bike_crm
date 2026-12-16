@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { eq, and, isNull, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.js";
-import { payments, rentals, debtorPayments, debtors } from "../db/schema.js";
+import { payments, rentals, debtorPayments, debtors, buyoutPayments, buyoutDeals } from "../db/schema.js";
 import { requireDirectorApproval } from "./approvals.js";
 import { briefPayment } from "../services/approvalBrief.js";
 import { mirrorRentalPaymentToDebtor } from "../services/debtorMirror.js";
@@ -98,7 +98,17 @@ export async function paymentsRoutes(app: FastifyInstance) {
       return [cash,p.amount!-cash].map((amount,i)=>({...p,amount,id:-(p.id*2+i),type:"debtor",rentalId:null,
         paid:true,method:i?"transfer":"cash",excludedFromRevenue:false})).filter(p=>p.amount>0);
     });
-    return {items:[...rows.map(r=>r.debtorReceiptId?{...r,debtorId:links.get(r.debtorReceiptId)}:r),...standalone]};
+    // Выкуп через дело уже включён в standalone. Прямой приём делим по кассам под общей квитанцией.
+    const direct = await db.select({ id:buyoutPayments.id, buyoutDealId:buyoutPayments.dealId,
+      clientId:buyoutDeals.clientId, note:buyoutDeals.scooterName, amount:buyoutPayments.amount,
+      cash:buyoutPayments.cashAmount, paidAt:buyoutPayments.paidAt, receivedByUserId:buyoutPayments.userId,
+    }).from(buyoutPayments).innerJoin(buyoutDeals, eq(buyoutDeals.id,buyoutPayments.dealId))
+      .where(eq(buyoutPayments.directReceipt,true));
+    const buyouts = direct.flatMap(p => [p.cash, p.amount-p.cash].map((amount,i)=>({
+      ...p, amount, id:-20_000_000_000-p.id*2-i, type:"buyout", buyoutReceiptId:"buyout-"+p.id,
+      createdAt:p.paidAt, rentalId:null, paid:true, method:i?"transfer":"cash", excludedFromRevenue:false,
+    })).filter(r=>r.amount>0));
+    return {items:[...buyouts,...rows.map(r=>r.debtorReceiptId?{...r,debtorId:links.get(r.debtorReceiptId)}:r),...standalone]};
   });
 
   // POST /api/payments

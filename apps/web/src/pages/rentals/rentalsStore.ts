@@ -28,6 +28,7 @@ export type PaymentType =
   | "equipment_fee"
   | "parking"
   | "deposit_forfeit"
+  | "buyout"
   | "debtor";
 
 export type Payment = {

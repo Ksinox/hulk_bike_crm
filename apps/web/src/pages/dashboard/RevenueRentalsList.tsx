@@ -114,6 +114,7 @@ export type RevenueTypeFilter =
   | "equipment_fee"
   | "swap_fee"
   | "parking"
+  | "buyout"
   | "debtor";
 
 /** Конкретный вид операции (без «all») — для мультифильтра выручки. */
@@ -128,11 +129,13 @@ export const REVENUE_TYPE_LABEL: Record<RevenueTypeKey, string> = {
   equipment_fee: "Экипировка",
   swap_fee: "Замена скутера",
   parking: "Паркинг",
+  buyout: "Аренда с выкупом",
   debtor: "Долги (Должники)",
 };
 
 /** Классифицирует платёж по виду; продление = rent с пометкой в note. */
 function paymentTypeKey(p: ApiPayment): Exclude<RevenueTypeFilter, "all"> {
+  if(p.buyoutDealId)return "buyout";
   if(p.debtorReceiptId)return "debtor";
   if (p.type === "rent")
     return p.note && /продлен/i.test(p.note) ? "extend" : "rent";
@@ -248,8 +251,8 @@ export function RevenueRentalsList({
             : null;
         return {
           paymentId: p.id,
-          receipt:p.debtorReceiptId,cashAmount:isCashPayment(p)?p.amount:0,
-          debtorId:p.debtorId, locked:!!p.debtorReceiptId,
+          receipt:p.buyoutReceiptId??p.debtorReceiptId,cashAmount:isCashPayment(p)?p.amount:0,
+          debtorId:p.debtorId, buyoutDealId:p.buyoutDealId, locked:!!(p.debtorReceiptId||p.buyoutDealId),
           rentalId: p.rentalId,
           paidAt: p.paidAt!,
           amount: p.amount,
@@ -259,7 +262,7 @@ export function RevenueRentalsList({
           method: p.method,
           typeLabel: REVENUE_TYPE_LABEL[tk],
           clientName: client?.name ?? "—",
-          scooterName: scooter?.name ?? (p.debtorId ? p.note || "Долг" : "—"),
+          scooterName: scooter?.name ?? (p.buyoutDealId ? p.note || "Выкуп" : p.debtorId ? p.note || "Долг" : "—"),
           comp,
         };
       })
@@ -360,7 +363,8 @@ export function RevenueRentalsList({
                 <button
                   type="button"
                   onClick={() => {
-                    if(r.debtorId)navigate({route:"debtors",debtorId:r.debtorId});
+                    if(r.buyoutDealId)navigate({route:"rassrochki",buyoutDealId:r.buyoutDealId});
+                    else if(r.debtorId)navigate({route:"debtors",debtorId:r.debtorId});
                     else if (onRowClick) onRowClick(r.rentalId);
                     else drawer.openRental(r.rentalId);
                   }}
@@ -380,7 +384,7 @@ export function RevenueRentalsList({
                       <span className="tabular-nums @[380px]:hidden">
                         {fmtDateTime(r.paidAt)} ·{" "}
                       </span>
-                      {r.locked?"Погашение долга":r.typeLabel}
+                      {r.buyoutDealId ? "Выкуп №"+r.buyoutDealId : r.locked?"Погашение долга":r.typeLabel}
                       {r.locked&&r.cashAmount>0&&r.cashAmount<r.amount&&(" · нал. "+fmt(r.cashAmount)+" ₽ · перевод "+fmt(r.amount-r.cashAmount)+" ₽")}
                     </div>
                   </div>

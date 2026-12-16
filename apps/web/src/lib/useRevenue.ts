@@ -152,7 +152,7 @@ export function useBillingPeriodRevenue(
       .sort((a, b) => a.date.localeCompare(b.date));
     return {
       total,
-      count: new Set(filtered.map(p=>p.debtorReceiptId??p.id)).size,
+      count: new Set(filtered.map(p=>p.buyoutReceiptId??p.debtorReceiptId??p.id)).size,
       /** Сколько операций по электротранспорту не показано в выручке. */
       partnerExcluded,
       period,

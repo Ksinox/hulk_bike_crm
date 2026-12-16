@@ -452,6 +452,7 @@ export async function buyoutRoutes(app: FastifyInstance) {
       await db.insert(buyoutPayments).values({
         dealId: id,
         amount: r.amount,
+        directReceipt: true,
         cashAmount: r.amount,
         transferAmount: 0,
         method: "cash",
@@ -467,6 +468,7 @@ export async function buyoutRoutes(app: FastifyInstance) {
       await db.insert(buyoutPayments).values({
         dealId: id,
         amount: deal.downPayment,
+        directReceipt: true,
         cashAmount: deal.downPayment,
         paidAt: start < todayIso ? new Date(`${start}T12:00:00`) : now,
         kind: "down_payment",
@@ -881,6 +883,7 @@ function validPaymentDate(day: string) {
 }
 
 export type BuyoutPayInput = {
+  source?: "debtors";
   reduction?: number;
   amount: number;
   method?: "cash" | "transfer" | "mixed";
@@ -989,6 +992,7 @@ export async function recordBuyoutPayment(
   if (amount > 0) await tx.insert(buyoutPayments).values({
     dealId: id,
     amount,
+    directReceipt: data.source !== "debtors",
     method,
     cashAmount: cashPart,
     transferAmount: transferPart,

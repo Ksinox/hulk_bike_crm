@@ -197,6 +197,8 @@ export function useSignBuyoutDeal() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: buyoutKeys.all });
       qc.invalidateQueries({ queryKey: ["scooters"] });
+      qc.invalidateQueries({ queryKey: ["finance"] });
+      qc.invalidateQueries({ queryKey: ["payments"] });
     },
   });
 }
@@ -228,8 +230,10 @@ export function useBuyoutPayment() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: buyoutKeys.all });
       qc.invalidateQueries({ queryKey: ["scooters"] });
+      qc.invalidateQueries({ queryKey: ["finance"] });
+      qc.invalidateQueries({ queryKey: ["payments"] });
       qc.invalidateQueries({ queryKey: ["activity"] });
-      for (const key of ["finance", "clients", "payments", "reminders"]) {
+      for (const key of ["clients", "reminders"]) {
         qc.invalidateQueries({ queryKey: [key] });
       }
       // 23.10: платёж по выкупу может закрыть дело в «Должниках».
@@ -272,6 +276,8 @@ export function useCancelBuyoutDeal() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: buyoutKeys.all });
       qc.invalidateQueries({ queryKey: ["scooters"] });
+      qc.invalidateQueries({ queryKey: ["finance"] });
+      qc.invalidateQueries({ queryKey: ["payments"] });
     },
   });
 }
@@ -281,7 +287,9 @@ export function useDeleteBuyoutDeal() {
   return useMutation({
     mutationFn: (id: number) =>
       api.delete<{ ok: true }>(`/api/buyout/deals/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: buyoutKeys.all }),
+    onSuccess: () => {
+      for (const key of ["buyout","payments","finance","debtors","scooters"]) qc.invalidateQueries({ queryKey: [key] });
+    },
   });
 }
 

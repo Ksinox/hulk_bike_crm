@@ -2573,6 +2573,7 @@ export const buyoutPayments = pgTable(
     id: bigserial("id", { mode: "number" }).primaryKey(),
     dealId: bigint("deal_id", { mode: "number" }).notNull(),
     amount: integer("amount").notNull(),
+    directReceipt: boolean("direct_receipt").notNull().default(false),
     paidAt: timestamp("paid_at", { withTimezone: true }).notNull().defaultNow(),
     /** cash | transfer | mixed — как пришли деньги (правка 01.09). */
     method: text("method").notNull().default("cash"),
