@@ -8,6 +8,8 @@ import {
   saleContractUrl, useSaleManagers, useCreateSaleDeal, usePatchSaleDeal, useGenerateSaleContract,
   useSignSaleDeal, useSaleDeals, useUploadSaleDocument, useDeleteSaleDocument, type SaleDeal,
 } from "@/lib/api/sales";
+import { nextCommissionPct } from "./salesUtils";
+import { useSaleAccess, useSaleMasked } from "./SalesAccess";
 import { money, numberOf, signedMoney } from "./urgentModel";
 
 type Props = {
@@ -115,6 +117,10 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
   const total = parts.reduce((s,v)=>s+Number(v.amount),0);
   const costPrice = total+Number(cost);
   const profit = Number(price)-costPrice;
+  const allowCommission = useSaleAccess("showCommission");
+  const maskedCommission = useSaleMasked("showCommission");
+  const rate = seller && data && profitVisible && allowCommission && !maskedCommission
+    ? nextCommissionPct(seller,data.items) : null;
   const purchase = step==="purchase";
   const sale = step==="sale";
   const paying = step==="payment";
@@ -256,9 +262,11 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
             {purchase?<><dt>Закуп</dt><dd>{money(Number(cost))}</dd><dt>Вложения</dt><dd>{money(total)}</dd></>:<>
               <dt>Себестоимость</dt><dd>{money(costPrice)}</dd>
               {profitVisible && !!Number(price) && <><dt>Прибыль до премии</dt><dd className={profit<0?"ur-loss":"ur-gain"}>{signedMoney(profit)}</dd></>}
+              {rate!=null && !!Number(price) && <><dt>Премия · {rate}% от прибыли</dt><dd>{money(Math.round(Math.max(0,profit)*rate/100))}</dd></>}
               {paying && <><dt>Менеджер</dt><dd>{seller?.name??"Проверьте менеджера"}</dd></>}
             </>}
           </dl>
+          {purchase && <small>Закупку и вложения вносите в расходы вручную в разделе «Финансы».</small>}
         </aside>
       </div>
       <footer>

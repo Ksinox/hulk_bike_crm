@@ -30,7 +30,6 @@ export type SalesVisibility = {showCost:boolean; showProfit:boolean; showCommiss
 export type Investment = {name:string; amount:number};
 export type SaleDeal = {
   profit?: number;
-  motivationSnapshot?: Program | null;
   urgent?: boolean;
   urgentCost?: number | null;
   investments?: Investment[];

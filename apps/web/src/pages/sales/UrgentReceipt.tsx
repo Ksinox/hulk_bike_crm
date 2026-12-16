@@ -10,6 +10,8 @@ export function UrgentReceipt({deal}:{deal:SaleDeal}) {
   const maskedProfit = useSaleMasked("showProfit");
   const allowCommission = useSaleAccess("showCommission");
   const maskedCommission = useSaleMasked("showCommission");
+  const reward = sold && allowCommission && !maskedCommission ? deal.managerCommission : null;
+  const net = reward==null ? null : profit - reward;
   return <section className="ur ur-receipt">
     <h2>{deal.modelName}</h2>
     <div className="ur-received">
@@ -24,17 +26,20 @@ export function UrgentReceipt({deal}:{deal:SaleDeal}) {
       <dt>Закуп</dt><dd>{money(deal.urgentCost??0)}</dd>
       {deal.investments?.map((v,i)=><div key={i}><dt>{v.name}</dt><dd>{money(v.amount)}</dd></div>)}
       <div className="ur-subtotal"><dt>Себестоимость</dt><dd>{money(costOf(deal))}</dd></div>
-      {sold && allowProfit && !maskedProfit && <div className={profit<0?"ur-loss":"ur-gain"}>
+      {sold && allowProfit && !maskedProfit && <div className={net==null?(profit<0?"ur-loss":"ur-gain"):""}>
         <dt>Прибыль до премии</dt><dd>{signedMoney(profit)}</dd>
+      </div>}
+      {reward!=null && <div>
+        <dt>Премия · {deal.managerCommissionPct}% от прибыли</dt><dd>{money(reward)}</dd>
+      </div>}
+      {net!=null && allowProfit && !maskedProfit && <div className={"ur-subtotal "+(net<0?"ur-loss":"ur-gain")}>
+        <dt>После премии</dt><dd>{signedMoney(net)}</dd>
       </div>}
     </dl>
     <dl>
       <dt>Покупатель</dt><dd>{deal.manualBuyer?"От руки в ДКП":deal.clientName??"Не указан"}</dd>
       {deal.clientPhone && <div><dt>Телефон</dt><dd>{deal.clientPhone}</dd></div>}
       <dt>Менеджер</dt><dd>{deal.managerName??"Не выбран"}</dd>
-      {sold && allowCommission && !maskedCommission && deal.managerCommission!=null && <div>
-        <dt>Премия · {deal.managerCommissionPct}% от {deal.motivationSnapshot?.base==="revenue"?"выручки":"прибыли"}</dt><dd>{money(deal.managerCommission)}</dd>
-      </div>}
     </dl>
   </section>;
 }

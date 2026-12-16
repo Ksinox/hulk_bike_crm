@@ -143,6 +143,7 @@
 .ur .ur-amount input {padding-right:29px;font-weight:700}
 .ur input::placeholder {color:var(--u-muted);font-weight:450}
 .ur-check {position:sticky;top:0;padding:18px;border-radius:16px;background:#eef3ff;overflow-wrap:anywhere}
+.ur-check small {grid-column:1/-1;margin-top:12px}
 .ur-check strong {display:block;margin-top:6px;font-size:29px}
 .ur-check dl {grid-template-columns:minmax(0,1.3fr) minmax(96px,1fr);font-size:13px;border-top:1px solid #d4dff5;margin-top:18px;padding:16px 0 0}
 .ur-parts {border-top:1px solid var(--u-line);padding-top:10px}
@@ -193,6 +194,7 @@
   .ur-check {position:static;order:-1;flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:8px;padding:15px}
   .ur-check strong {font-size:21px;margin:0}
   .ur-check h3 {font-size:15px}
+  .ur-check small {margin-top:0;font-size:12px}
   .ur-check dl {grid-column:span 2;font-size:13px;padding:10px 0 0;margin-top:2px;gap:5px}
   .ur-line {gap:6px;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr) 44px}
   .ur-line .ur-field input {padding-left:8px}

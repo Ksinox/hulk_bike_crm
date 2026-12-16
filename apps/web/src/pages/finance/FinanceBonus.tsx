@@ -89,7 +89,7 @@ function Deals({deals}:{deals:BonusLine[]}){
     {deals.map(d=><div key={d.id} className="fb-deal">
       <div><b>{d.name}</b><b>{fmtMoney(d.price)}</b></div>
       <small>{dealId(d.id)} · {dateOf(d.at,true)}</small>
-      <div className="fb-formula"><span>{d.base==="revenue"?d.pct+"% от выручки":"Маржа "+fmtMoney(d.basis)+" × "+d.pct+"%"}</span><strong>{fmtMoney(d.amount)}</strong></div>
+      <div className="fb-formula"><span>{d.base==="revenue"?d.pct+"% от выручки":"Прибыль "+fmtMoney(d.basis)+" × "+d.pct+"%"}</span><strong>{fmtMoney(d.amount)}</strong></div>
     </div>)}
   </div>;
 }

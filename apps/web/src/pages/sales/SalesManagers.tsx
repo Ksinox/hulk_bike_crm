@@ -484,7 +484,7 @@ function ManagerForm({
           )}
         </div>
 
-        {setup&&<fieldset className="mt-4"><legend className="mb-2 text-sm font-semibold">От чего считать премию</legend>
+        {setup&&<fieldset className="mt-4"><legend className="mb-2 text-sm font-semibold">Премия за обычные продажи</legend>
           <div className="grid grid-cols-2 gap-1 rounded-xl bg-surface-soft p-1">
             {(["revenue","profit"] as const).map(v=><button type="button" key={v} onClick={()=>setBase(v)}
               aria-pressed={base===v} className={cn("min-h-11 rounded-lg text-sm font-semibold",base===v?"bg-white text-blue shadow-sm":"text-muted")}>
@@ -492,6 +492,7 @@ function ManagerForm({
             </button>)}
           </div>
           <p className="mt-2 text-[13px] text-muted">{base==="revenue"?"Вся сумма продажи":"Цена продажи за вычетом закупки"} × {Math.min(100,Number(pct)||0)}%</p>
+          <p className="mt-1 text-[13px] text-muted">Срочный выкуп всегда считаем с прибыли после закупки и вложений.</p>
         </fieldset>}
         <label className="mt-3 flex flex-col gap-1">
           <span className="text-[11px] font-bold uppercase tracking-wider text-muted-2">
