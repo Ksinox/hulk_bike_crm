@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { CalendarRange, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { DateRangePicker } from "@/components/ui/date-picker";
+import { InlineRangeCalendar } from "@/components/ui/date-picker";
 import { Btn } from "./ui";
 
 /**
@@ -117,6 +117,7 @@ export function PeriodBar({
               className="h-9 px-2.5"
               title="Вернуться к расчётному периоду"
               onClick={() => {
+                setPickOpen(false);
                 onCustom(null);
                 onMode("period");
               }}
@@ -133,7 +134,7 @@ export function PeriodBar({
 
       {pickOpen && (
         <div className="flex flex-wrap items-center justify-center gap-2 border-t border-border pt-2">
-          <DateRangePicker
+          <InlineRangeCalendar
             from={custom?.from ?? null}
             to={custom?.to ?? null}
             onChange={(r) => {
@@ -143,10 +144,10 @@ export function PeriodBar({
                 setPickOpen(false);
               }
             }}
-            placeholder="Выберите даты"
+            className="max-w-full border-0 p-0"
           />
           <span className="text-[12px] text-muted">
-            любые даты — хоть за неделю, хоть за два года
+            Выберите первый и последний день
           </span>
         </div>
       )}

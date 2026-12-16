@@ -90,6 +90,7 @@ export function EntryDialog({
   sales = [],
   bounds,
   edit,
+  initialCategory,
   onSaveEdit,
   onSubmitBatch,
   onAddCategory,
@@ -101,6 +102,7 @@ export function EntryDialog({
   sales?: FinanceEntry[];
   bounds: { from: string; to: string };
   /** Правка существующей строки: окно работает по одной записи. */
+  initialCategory?: number;
   edit?: (EntryDraft & { id: number }) | null;
   onSaveEdit?: (d: EntryDraft & { id: number }) => Promise<void>;
   /** Записать всю пачку. */
@@ -122,7 +124,7 @@ export function EntryDialog({
   const word = kind === "income" ? "приход" : "расход";
 
   const [draft, setDraft] = useState<EntryDraft>(
-    edit ?? { categoryId: null, name: "", amount: 0, at: todayISO(bounds.from, bounds.to) },
+    edit ?? { categoryId: initialCategory ?? null, name: "", amount: 0, at: todayISO(bounds.from, bounds.to) },
   );
   const [confirmed, setConfirmed] = useState("");
   const matches = sales.filter(e => e.at === draft.at && draft.amount > 0 &&
@@ -131,7 +133,7 @@ export function EntryDialog({
   const matchKey = JSON.stringify([draft.at, draft.amount, draft.name, draft.categoryId, matches.map(e => e.id)]);
   const needsCheck = !!matches.length && matchKey !== confirmed;
   const [rows, setRows] = useState<EntryRow[]>([]);
-  const [step, setStep] = useState<Step>("category");
+  const [step, setStep] = useState<Step>(initialCategory ? "name" : "category");
   const [catIndex, setCatIndex] = useState(-1);
   const [dateOpen, setDateOpen] = useState(false);
   const [addingCat, setAddingCat] = useState(false);
