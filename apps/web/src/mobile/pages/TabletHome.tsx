@@ -1,3 +1,4 @@
+import { SalesInPeriod } from "@/pages/dashboard/SalesInPeriod";
 import { isAwaitingPayment, ruDate } from "@/lib/debtors/types";
 import { useState } from "react";
 import {
@@ -81,7 +82,7 @@ export function TabletHome({
 }: {
   m: DashboardMetrics;
   meName?: string | null;
-  revenue: { total: number; count: number; label: string };
+  revenue: { start:Date; end:Date; total: number; count: number; label: string };
   reminders: Reminder[];
   onRevenue: () => void;
   onOpenRental: (id: number) => void;
@@ -173,6 +174,7 @@ export function TabletHome({
           <div className="truncate text-[14px] text-white/75">
             {revenue.label} · {revenue.count} {plural(revenue.count, ["платёж", "платежа", "платежей"])}
           </div>
+          <SalesInPeriod compact start={revenue.start} end={revenue.end} method="all"/>
         </button>
 
         <StatTile
@@ -289,7 +291,7 @@ export function TabletHome({
       key: `m${r.id}`,
       kind: investor ? "investor" : "buyout",
       name: r.title,
-      reason: investor ? "Инвестор" : "Выкуп",
+      reason: investor ? "Инвестор" : "Аренда с выкупом",
       detail: r.subtitle,
       amount: r.amount,
       phones: [r.phone],

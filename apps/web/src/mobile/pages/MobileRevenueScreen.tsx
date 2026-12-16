@@ -1,3 +1,4 @@
+import { SalesInPeriod } from "@/pages/dashboard/SalesInPeriod";
 import { useMemo, useState } from "react";
 import { CalendarDays, ChevronDown, ChevronLeft, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -235,7 +236,8 @@ export function MobileRevenueScreen({
 
       {/* Прокручиваемое тело: аналитика + детализация платежей */}
       <div className={cn("flex-1 overflow-y-auto scrollbar-thin px-3 py-3 pb-20", TABLET_PAD_X)}>
-        <RevenueDashboard
+        {scope==="all" && !selectedTypes.size && <SalesInPeriod start={start} end={end} method={method}/>}
+          <RevenueDashboard
           a={a}
           periodLabel={periodLabel}
           scopeLabel={scopeLabel}

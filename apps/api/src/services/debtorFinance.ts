@@ -15,7 +15,7 @@
  * оплачено = платежи модуля (debtor_payments).
  */
 import { and, eq, inArray } from "drizzle-orm";
-import { db } from "../db/index.js";
+import { db as pool } from "../db/index.js";
 import {
   buyoutDeals,
   buyoutPayments,
@@ -95,6 +95,7 @@ export function penaltyFor(
 /** Деньги по набору дел одним проходом (3 запроса на любое число дел). */
 export async function loadCaseFinance(
   rows: CaseRow[],
+  db: Pick<typeof pool, "select"> = pool,
 ): Promise<Map<number, CaseFinance>> {
   const out = new Map<number, CaseFinance>();
   if (rows.length === 0) return out;
@@ -184,13 +185,14 @@ export async function loadCaseFinance(
       r.buyoutDealId == null &&
       r.type === "rental_overdue",
   );
-  const rentOut = await rentOutstanding([...new Set(rentCases.map((r) => r.relatedRentalId!))]);
+  const rentOut = await rentOutstanding([...new Set(rentCases.map((r) => r.relatedRentalId!))], db);
   const rentPaid = await rentPaidSince(
     rentCases.map((r) => ({
       id: r.id,
       relatedRentalId: r.relatedRentalId!,
       createdAt: r.createdAt ?? new Date(0),
     })),
+    db,
   );
 
   for (const r of rows) {

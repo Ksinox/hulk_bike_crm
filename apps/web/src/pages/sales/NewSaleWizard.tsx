@@ -235,7 +235,7 @@ export function NewSaleWizard({
     try {
       const parts = splitByMethod(deal?.price ?? 0, payMethod, payCash);
       await signDeal.mutateAsync({ id: dealId, payMethod, payCash: parts.cash });
-      toast.success("Продажа оформлена — техника переведена в «Продан»");
+      toast.success("Продажа оформлена. Сумма учтена в финансах.");
       onClose();
     } catch {
       toast.error("Не удалось завершить сделку");

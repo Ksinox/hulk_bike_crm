@@ -29,14 +29,14 @@ const keys = {
  * клиентские данные, чтобы суммы/история подтягивались по всей системе.
  */
 function invalidateLinked(qc: ReturnType<typeof useQueryClient>) {
-  qc.invalidateQueries({ queryKey: ["clients"] });
+  for (const key of ["finance","rentals","buyout","debt-sources","clients"]) qc.invalidateQueries({queryKey:[key]});
   qc.invalidateQueries({ queryKey: ["activity"] });
   // Партия 23.10: оплата по делу ущерба гасит акт в аренде — обновляем и её.
   qc.invalidateQueries({ queryKey: ["rental-debt"] });
-  qc.invalidateQueries({ queryKey: ["debtors"] });
   qc.invalidateQueries({ queryKey: ["debt-aggregate"] });
   qc.invalidateQueries({ queryKey: ["damage-reports"] });
   qc.invalidateQueries({ queryKey: ["payments"] });
+  return qc.invalidateQueries({queryKey:["debtors"]});
 }
 
 /**
@@ -111,6 +111,9 @@ export function usePaymentCheck() {
     mutationFn: (args: {
       id: number;
       answer: "yes" | "partial" | "no";
+      requestId?:string;
+      expectedSchedule?:string;
+      expectedRemaining?:number;
       amount?: number;
       method?: PaymentMethod;
       cashAmount?: number;
@@ -120,6 +123,9 @@ export function usePaymentCheck() {
         `/api/debtors/${args.id}/payment-check`,
         {
           answer: args.answer,
+          requestId:args.requestId,
+          expectedSchedule:args.expectedSchedule,
+          expectedRemaining:args.expectedRemaining,
           amount: args.amount,
           method: args.method,
           cashAmount: args.cashAmount,
@@ -194,6 +200,7 @@ export function useCreateDebtor() {
       clientStatus?: "active" | "closed";
       comment?: string | null;
       insuranceCompany?: string | null;
+      addCharge?:boolean;
       relatedRentalId?: number | null;
       damageReportId?: number | null;
     }) => api.post<Debtor>("/api/debtors", body),
@@ -267,6 +274,9 @@ export function useRecordPayment() {
     mutationFn: (args: {
       id: number;
       paymentN?: number;
+      requestId?:string;
+      expectedRemaining?:number;
+      expectedSchedule?:string;
       amount: number;
       method: PaymentMethod;
       /** 2.1: при «смешанно» — сколько наличными. */
@@ -277,6 +287,7 @@ export function useRecordPayment() {
     }) =>
       api.post<unknown>(`/api/debtors/${args.id}/payments`, {
         paymentN: args.paymentN,
+        requestId:args.requestId,expectedRemaining:args.expectedRemaining,expectedSchedule:args.expectedSchedule,
         amount: args.amount,
         method: args.method,
         cashAmount: args.cashAmount,
@@ -299,17 +310,17 @@ export function useLogCall() {
       id: number;
       outcome: CallOutcome;
       promisedDate?: string;
+      promisedAmount?:number;
+      followUpAt?:string;
       note?: string;
     }) =>
       api.post<unknown>(`/api/debtors/${args.id}/calls`, {
         outcome: args.outcome,
         promisedDate: args.promisedDate,
+        promisedAmount:args.promisedAmount,followUpAt:args.followUpAt,
         note: args.note,
       }),
-    onSuccess: (_d, vars) => {
-      qc.invalidateQueries({ queryKey: keys.detail(vars.id) });
-      invalidateLinked(qc);
-    },
+    onSuccess: () => invalidateLinked(qc),
   });
 }
 
@@ -318,7 +329,7 @@ export function useAddNote() {
   return useMutation({
     mutationFn: (args: { id: number; text: string }) =>
       api.post<unknown>(`/api/debtors/${args.id}/notes`, { text: args.text }),
-    onSuccess: (_d, vars) => qc.invalidateQueries({ queryKey: keys.detail(vars.id) }),
+    onSuccess: () => invalidateLinked(qc),
   });
 }
 
@@ -377,5 +388,14 @@ export function useCloseDebtor() {
       qc.invalidateQueries({ queryKey: keys.all });
       invalidateLinked(qc);
     },
+  });
+}
+export function useReceipt(){
+  const qc=useQueryClient();
+  return useMutation({
+    mutationFn:(body:{requestId:string;cash:number;transfer:number;parts:{id:number;amount:number;expectedRemaining:number;expectedSchedule?:string}[]})=>
+      api.post("/api/debtors/receipt",body),
+    onSuccess:()=>invalidateLinked(qc),
+    onError:()=>invalidateLinked(qc)
   });
 }

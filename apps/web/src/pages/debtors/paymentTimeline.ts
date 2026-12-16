@@ -1,0 +1,155 @@
+import type { DebtorPayment } from "@/lib/debtors/types";
+import { day, schedule, type Account, type RecordCase } from "./account";
+
+type Receipt = Account["receipts"][number];
+type Credit = {
+  receipt: Receipt;
+  d: RecordCase;
+  amount: number;
+  planId: number | null;
+  remainingAfter?: number;
+};
+type Slot = {
+  key: string;
+  date: string;
+  due: boolean;
+  paid: number;
+  left: number;
+  credits: Credit[];
+  open: Account["plan"];
+};
+export function paymentChart(a: Account, today = day()) {
+  // У нескольких оснований может быть общий срок. Факт на эту дату складываем
+  // из распределений, а не из полной суммы каждой квитанции.
+  const groups = new Map<string, Slot>();
+  function slot(date: string, due: boolean, key: string) {
+    if (!groups.has(key)) groups.set(key, { key, date, due, paid: 0, left: 0, open: [], credits: [] });
+    return groups.get(key)!;
+  }
+  for (const p of a.plan) {
+    const s = slot(p.date, !!p.date, p.date || "open");
+    s.open.push(p);
+    s.left += p.amount;
+  }
+  for (const receipt of a.receipts) {
+    for (const line of receipt.lines) {
+      const parts = line.scheduleAllocations?.length
+        ? line.scheduleAllocations
+        : [{ planId: null, dueDate: null, amount: line.paidAmount ?? 0 }];
+      for (const part of parts) {
+        if (!part.amount) continue;
+        // Из даты приёма нельзя заключить, когда обещали заплатить.
+        const s = part.dueDate
+          ? slot(part.dueDate, true, part.dueDate)
+          : slot(day(receipt.at), false, "paid" + receipt.id);
+        s.credits.push({ receipt, d: line.d, ...part });
+        s.paid += part.amount;
+      }
+    }
+  }
+  return [...groups.values()]
+    .sort((s, t) => (s.date || "9999").localeCompare(t.date || "9999") || Number(s.due) - Number(t.due))
+    .map((s) => {
+      const latest = s.credits.reduce((last, p) => (p.receipt.at > last ? p.receipt.at : last), "");
+      const lateDays = s.due
+        ? Math.max(0, (Date.parse(s.left ? today : day(latest)) - Date.parse(s.date)) / 86400000)
+        : 0;
+      const amended = s.credits.some(
+        (c) =>
+          c.planId &&
+          c.remainingAfter &&
+          !s.open.some((p) => p.planId === c.planId) &&
+          !s.credits.some((other) => other.planId === c.planId && other.remainingAfter === 0),
+      );
+      const status = s.left
+        ? !s.due
+          ? "undated"
+          : lateDays
+            ? "overdue"
+            : s.date === today
+              ? "today"
+              : s.paid
+                ? "partial"
+                : "future"
+        : !s.due || amended
+          ? "received"
+          : lateDays
+            ? "late"
+            : "paid";
+      return { ...s, latest, lateDays, status, total: s.left + s.paid, amended } as const;
+    });
+}
+export type ChartPoint = ReturnType<typeof paymentChart>[number];
+
+export function paymentPreview(a: Account, shares: Record<number, number>) {
+  // Ручное распределение по основаниям, затем те же правила, что на сервере:
+  // согласованные взносы по порядку, затем остаток вне графика.
+  return a.active
+    .flatMap((d) => {
+      let available = shares[d.id] ?? 0;
+      return schedule(d).flatMap((p) => {
+        if (available <= 0) return [];
+        const amount = Math.min(available, p.amount);
+        available -= amount;
+        return [{ ...p, amount, left: p.amount - amount }];
+      });
+    })
+    .sort((p, q) => (p.date || "9999").localeCompare(q.date || "9999"));
+}
+
+export function shortcuts(a: Account) {
+  const first = a.plan[0];
+  const next = first?.date
+    ? a.plan.filter((p) => p.date === first.date).reduce((sum, p) => sum + p.amount, 0)
+    : 0;
+  return [
+    { label: "Ближайший взнос", amount: next },
+    { label: "Просрочка", amount: a.overdue },
+    { label: "Весь долг", amount: a.total },
+  ].filter((p, i, list) => p.amount && list.findLastIndex((x) => x.amount === p.amount) === i);
+}
+
+export function parseRubles(text: string) {
+  const clean = text.replace(/\s/g, "").replace(/₽$/, "");
+  if (!/^\d{1,10}([.,]00?)?$/.test(clean)) return 0;
+  const amount = Number(clean.replace(",", "."));
+  return amount <= 1000000000 ? amount : 0;
+}
+
+export function remainingLate(
+  payments: DebtorPayment[],
+  remaining: number,
+  amount: number,
+  paymentN: number | undefined,
+  mode: "term" | "total",
+  dueDate?: string | null,
+  today = day(),
+) {
+  const unpaid = payments
+    .filter((p) => !p.paidAt)
+    .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate) || a.n - b.n);
+  const target = unpaid.find((p) => p.n === paymentN);
+  const order = unpaid.filter((p) => p !== target);
+  if (mode === "total") order.reverse();
+  if (target) order.unshift(target);
+  let overdue = 0;
+  let left = amount;
+  let outside = remaining;
+  for (const p of order) {
+    const paid = Math.min(p.scheduledAmount, left);
+    left -= paid;
+    outside -= p.scheduledAmount;
+    if (p.scheduledDate < today) overdue += p.scheduledAmount - paid;
+  }
+  if (dueDate && dueDate < today) overdue += Math.max(0, outside - left);
+  return Math.max(0, Math.min(remaining - amount, overdue));
+}
+
+// Сумма ближайшего действия. Обещание при звонке не заменяет срок графика.
+export function paymentFocus(a: Account, today = day()) {
+  const date = a.plan[0]?.date ?? "";
+  if (!a.total) return { kind: "closed", amount: 0, date: "" } as const;
+  if (a.overdue) return { kind: "overdue", amount: a.overdue, date } as const;
+  const amount = a.plan.filter((p) => p.date === date).reduce((s, p) => s + p.amount, 0);
+  return { kind: !date ? "undated" : date === today ? "today" : "future", amount, date } as const;
+}

@@ -21,8 +21,8 @@ import {
 } from "@/lib/api/sales";
 import { ManagerAvatar } from "./SalesUI";
 import { fmt, ruDate, STATUS_CLASS, STATUS_LABEL } from "./salesUtils";
-import { Sensitive } from "@/components/Sensitive";
-import { useCan } from "@/lib/permissions";
+import { Sensitive, useSaleAccess, useSaleMasked } from "./SalesAccess";
+
 import { SignedDealEditor } from "./SignedDealEditor";
 
 /**
@@ -51,7 +51,7 @@ export function SaleDealDrawer({
   const [editing, setEditing] = useState(false);
   const canEditSigned = isDirector && deal.status === "signed";
 
-  const profit = deal.price - (deal.purchasePrice ?? 0);
+  const profit = (deal.profit ?? (deal.price - (deal.purchasePrice ?? 0)));
   const margin = deal.price > 0 ? Math.round((profit / deal.price) * 100) : 0;
   const unfinished = deal.status === "draft" || deal.status === "contract";
 
@@ -82,6 +82,7 @@ export function SaleDealDrawer({
         <button
           type="button"
           onClick={onClose}
+          aria-label="Закрыть сделку"
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-2 hover:bg-surface-soft hover:text-ink"
         >
           <X size={18} />
@@ -107,11 +108,11 @@ export function SaleDealDrawer({
               sensitive
               label="Прибыль"
               value={
-                deal.purchasePrice != null
+                (deal.purchasePrice != null || deal.profit != null)
                   ? `${profit >= 0 ? "+" : ""}${fmt(profit)} ₽`
                   : "—"
               }
-              hint={deal.purchasePrice != null ? `маржа ${margin}%` : undefined}
+              hint={deal.purchasePrice != null || deal.profit != null ? `маржа ${margin}%` : undefined}
               tone={profit >= 0 ? "good" : "bad"}
             />
           </div>
@@ -293,7 +294,7 @@ export function SaleDealDrawer({
                 title: "Отменить сделку?",
                 message:
                   deal.status === "signed"
-                    ? "Продажа будет отменена, техника вернётся в статус «Продаётся», а сделка перестанет учитываться в показателях."
+                    ? "Приход от сделки будет исключён из финансов. Техника вернётся в статус «Продаётся»."
                     : "Сделка будет помечена отменённой. Технику это не затронет.",
                 confirmText: "Отменить сделку",
                 danger: true,
@@ -319,7 +320,8 @@ export function SaleDealDrawer({
               const ok = await confirmDialog({
                 title: `Удалить сделку #${String(deal.id).padStart(4, "0")}?`,
                 message:
-                  "Сделка и приложенные файлы будут удалены навсегда. В журнале останется запись с полными данными.",
+                  "Сделка и приложенные файлы будут удалены навсегда. " +
+                    (deal.status === "signed" ? "Сумма уйдёт из прихода. " : "") + "Запись останется в журнале.",
                 confirmText: "Удалить навсегда",
                 danger: true,
               });
@@ -394,8 +396,11 @@ function Money({
   /** 06.09 (п.11): закуп и прибыль — размыты без ключа директора. */
   sensitive?: boolean;
 }) {
-  const canProfit = useCan("data.profit");
-  const Wrap = sensitive ? Sensitive : Fragment;
+  const metric = label === "Закуп" || label === "Себестоимость" ? "showCost" : "showProfit";
+  const canProfit = useSaleAccess(metric);
+  const masked = useSaleMasked(metric);
+  const showDetails = !sensitive || !masked;
+  const Wrap = sensitive ? (props: {children: React.ReactNode}) => <Sensitive metric={metric}>{props.children}</Sensitive> : Fragment;
   if (sensitive && !canProfit) return null;
   return (
     <div
@@ -417,16 +422,16 @@ function Money({
           "mt-0.5 text-[15px] font-bold tabular-nums",
           accent
             ? "text-white"
-            : tone === "bad"
+            : showDetails && tone === "bad"
               ? "text-red-ink"
-              : tone === "good"
+              : showDetails && tone === "good"
                 ? "text-emerald-700"
                 : "text-ink",
         )}
       >
         <Wrap>{value}</Wrap>
       </div>
-      {hint && (
+      {showDetails && hint && (
         <div
           className={cn(
             "text-[10.5px]",

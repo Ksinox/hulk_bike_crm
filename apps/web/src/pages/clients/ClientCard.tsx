@@ -1,3 +1,4 @@
+import { DebtBrief } from "@/pages/clients/DebtBrief";
 import { useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -248,7 +249,7 @@ export function ClientCard({ client }: { client: Client }) {
                 {activeDebtor && (
                   <button
                     type="button"
-                    onClick={() => setTab("debtor")}
+                    onClick={() => navigate({route:"debtors",debtorId:activeDebtor.id})}
                     className={cn(
                       "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold transition-colors",
                       activeDebtor.problem
@@ -478,7 +479,8 @@ export function ClientCard({ client }: { client: Client }) {
           арендам клиента (включая завершённые). Это «висит на клиенте»
           поведение, которое заказчик просил: после завершения аренды с
           ущербом долг не теряется, а отображается на профиле клиента. */}
-      {(client.unpaidDamageDebt ?? 0) > 0 && (
+      <DebtBrief cases={debtorCases}/>
+        {!activeDebtor && (client.unpaidDamageDebt ?? 0) > 0 && (
         // 23.10: ущерб ведётся делом в «Должниках» — плашка ведёт в дело.
         <button
           type="button"

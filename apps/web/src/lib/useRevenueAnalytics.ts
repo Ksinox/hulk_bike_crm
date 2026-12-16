@@ -90,6 +90,7 @@ const isExtension = (p: ApiPayment): boolean =>
   p.type === "rent" && !!p.note && /продлен/i.test(p.note);
 
 function typeKeyOf(p: ApiPayment): RevenueTypeKey {
+  if(p.debtorReceiptId)return "debtor";
   if (p.type === "rent") return isExtension(p) ? "extend" : "rent";
   if (p.type === "fine") return "fine";
   if (p.type === "damage") return "damage";
@@ -166,6 +167,7 @@ export function useRevenueAnalytics(opts: {
     const tariffSumMap = new Map<string, number>();
     const windowRentalIds = new Set<number>();
     let count = 0;
+    const receipts=new Set<string|number>();
 
     // Мультифильтр (виды + способ) — применяем и к текущему окну, и к
     // предыдущему (для корректного Δ%), чтобы ВСЕ цифры/график/структура
@@ -187,14 +189,15 @@ export function useRevenueAnalytics(opts: {
       // текущее окно
       if (t < startMs || t >= endMs) continue;
       total += p.amount;
-      count += 1;
+      receipts.add(p.debtorReceiptId??p.id);
+      count=receipts.size;
       if (isCashPayment(p)) cashTotal += p.amount;
       const day = p.paidAt!.slice(0, 10);
       byDayMap.set(day, (byDayMap.get(day) ?? 0) + p.amount);
       const tk = typeKeyOf(p);
       byTypeMap.set(tk, (byTypeMap.get(tk) ?? 0) + p.amount);
       const r = rentalById.get(p.rentalId);
-      const cname = r ? clientById.get(r.clientId)?.name ?? "—" : "—";
+      const cname = clientById.get(r?.clientId??p.clientId??-1)?.name ?? "—";
       byClientMap.set(cname, (byClientMap.get(cname) ?? 0) + p.amount);
       if (r) {
         windowRentalIds.add(r.id);

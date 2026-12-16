@@ -12,7 +12,7 @@
  * платёж — строка уходит. Платежи, принятые в самих «Должниках», уже
  * записаны строкой дела и не дублируются (пометка «Должник» в примечании).
  */
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
 import {
   buyoutPayments,
@@ -24,10 +24,13 @@ import {
   rentals,
   users,
 } from "../db/schema.js";
+import { allocateReceipt, paymentBalances } from "./debtorAllocations.js";
 import { overdueDailyRate } from "./overdueCharge.js";
 
 const MSK = "Europe/Moscow";
 const toMsk = (d: Date) => new Date(d.toLocaleString("en-US", { timeZone: MSK }));
+
+const pool=db;
 
 /** Платежи аренды, которыми гасят долг за аренду. */
 export const RENT_DEBT_PAY_TYPES = ["rent", "fine", "parking", "swap_fee", "equipment_fee"] as const;
@@ -36,7 +39,7 @@ export const RENT_DEBT_PAY_TYPES = ["rent", "fine", "parking", "swap_fee", "equi
 const FROM_DEBTORS = /«Должник/;
 
 /** Текущий долг по аренде (без ущерба) — для дел «долг за аренду». */
-export async function rentOutstanding(rentalIds: number[]): Promise<Map<number, number>> {
+export async function rentOutstanding(rentalIds: number[], db: Pick<typeof pool, "select"> = pool): Promise<Map<number, number>> {
   const out = new Map<number, number>();
   if (rentalIds.length === 0) return out;
   const rows = await db
@@ -100,6 +103,7 @@ export async function rentOutstanding(rentalIds: number[]): Promise<Map<number, 
 /** Оплачено по аренде с момента заведения дела (любым путём). */
 export async function rentPaidSince(
   cases: { id: number; relatedRentalId: number; createdAt: Date }[],
+  db: Pick<typeof pool, "select"> = pool,
 ): Promise<Map<number, number>> {
   const out = new Map<number, number>();
   if (cases.length === 0) return out;
@@ -115,6 +119,7 @@ export async function rentPaidSince(
       and(
         inArray(payments.rentalId, cases.map((c) => c.relatedRentalId)),
         inArray(payments.type, [...RENT_DEBT_PAY_TYPES]),
+        sql`COALESCE(${payments.note}, '') NOT LIKE 'Пеня по п. 5.7%'`,
         eq(payments.paid, true),
       ),
     );
@@ -208,7 +213,7 @@ export async function reconcileCaseHistory(caseIds?: number[]): Promise<number> 
       const ps =
         c.damageReportId != null
           ? allDamage.filter((p) => p.damageReportId === c.damageReportId)
-          : allRent.filter((p) => p.rentalId === c.relatedRentalId);
+          : allRent.filter((p) => p.rentalId === c.relatedRentalId && !p.note?.startsWith('Пеня по п. 5.7'));
       src = ps
         .filter((p) => p.paid)
         .filter(
@@ -240,18 +245,19 @@ export async function reconcileCaseHistory(caseIds?: number[]): Promise<number> 
       const ref = r[linkKey as "sourcePaymentId"];
       if (ref != null && !liveIds.has(ref)) {
         await db.delete(debtorPayments).where(eq(debtorPayments.id, r.id));
+        r.scheduleAllocations = null;
         changed++;
       }
     }
     // Новые платежи — строки добавляем.
     const linked = new Set(mine.map((r) => r[linkKey as "sourcePaymentId"]).filter((x) => x != null));
-    for (const s of src) {
+    for (const s of src.sort((a,b) => +a.at - +b.at || a.id-b.id)) {
       if (linked.has(s.id)) continue;
       if (s.note && FROM_DEBTORS.test(s.note)) continue; // принято в самих «Должниках»
       // Старые строки без ссылки (зеркало/дозапись до 23.10) — привязываем.
       const legacy = mine.find(
         (r) =>
-          r[linkKey as "sourcePaymentId"] == null &&
+          !r.receiptId && r[linkKey as "sourcePaymentId"] == null &&
           r.paidAt &&
           r.paidAmount === s.amount &&
           ymd(r.paidAt) === ymd(s.at),
@@ -267,7 +273,10 @@ export async function reconcileCaseHistory(caseIds?: number[]): Promise<number> 
       }
       maxN += 1;
       const who = s.userId != null ? userNames.get(s.userId) : null;
-      await db.insert(debtorPayments).values({
+      // Платёж до согласования графика уже учтён в его начальном остатке.
+      const eligible = paymentBalances(mine).filter(p => !p.paidAt && p.createdAt <= s.at);
+      const [added] = await db.insert(debtorPayments).values({
+        scheduleAllocations: allocateReceipt(eligible, s.amount, s.at >= c.createdAt ? c.paymentDueDate : null),
         debtorId: c.id,
         n: maxN,
         scheduledDate: ymd(s.at),
@@ -278,7 +287,8 @@ export async function reconcileCaseHistory(caseIds?: number[]): Promise<number> 
         paidByUserId: s.userId,
         [linkKey]: s.id,
         note: `Принято ${s.what}${who ? ` · ${who}` : ""}`,
-      });
+      }).returning();
+      if (added) mine.push(added);
       changed++;
     }
   }

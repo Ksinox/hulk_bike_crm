@@ -34,6 +34,8 @@ export type PaymentMethod = "transfer" | "cash" | "mixed";
 export type CallOutcome = "answered" | "no_answer" | "promised" | "refused";
 
 export type Debtor = {
+  scheduleKey?: string;
+  assignedUserId?:number|null;
   id: number;
   caseNumber: string;
   clientId: number | null;
@@ -99,10 +101,14 @@ export function localYmd(d: Date = new Date()): string {
 }
 
 export function ruDate(ymd: string | null | undefined): string {
-  return ymd ? ymd.slice(0, 10).split("-").reverse().join(".") : "—";
+  if (!ymd) return "—";
+  if (ymd.includes("T") && Number.isFinite(Date.parse(ymd)))
+    return new Date(ymd).toLocaleDateString("ru-RU", {timeZone:"Europe/Moscow"});
+  return ymd.slice(0, 10).split("-").reverse().join(".");
 }
 
 export type DebtorPayment = {
+  scheduleAllocations?: { planId:number|null; dueDate:string|null; amount:number; remainingAfter?:number }[] | null;
   id: number;
   debtorId: number;
   n: number;
@@ -145,6 +151,7 @@ export type DebtorNote = {
 
 /** Сводка по делу-должнику для карточки клиента (зеркало API). */
 export type DebtorCaseSummary = {
+  comment?:string|null;relatedRentalId?:number|null;damageReportId?:number|null;
   id: number;
   caseNumber: string;
   type: DebtType;
@@ -272,7 +279,7 @@ export const TYPE_LABEL: Record<DebtType, string> = {
   damage: "Ущерб",
   theft: "Угон",
   rental_overdue: "Долг за аренду",
-  buyout_overdue: "Долг по выкупу",
+  buyout_overdue: "Долг по аренде с выкупом",
 };
 
 export const STAGE_LABEL: Record<Stage, string> = {

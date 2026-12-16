@@ -1,3 +1,4 @@
+import { useRefreshSalesAccess } from "./SalesAccess";
 import { useEffect, useMemo, useState } from "react";
 import { BottomTabs } from "@/mobile/BottomTabs";
 import { BarChart3, Handshake, Package, Users } from "lucide-react";
@@ -40,6 +41,7 @@ const TABS: { id: Tab; label: string; icon: typeof Users }[] = [
 ];
 
 export function Sales() {
+  useRefreshSalesAccess();
   const [tab, setTab] = useState<Tab>("overview");
   const [openScooterId, setOpenScooterId] = useState<number | null>(null);
   const [openDealId, setOpenDealId] = useState<number | null>(null);

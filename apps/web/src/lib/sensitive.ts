@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { acquireDirectorApproval, setNextApprovalContext } from "./directorGate";
+import { api } from "./api";
 
 /**
  * Заказчик 06.09 (п.11 + вечерний фидбэк): прибыль и закупочная стоимость
@@ -82,19 +82,12 @@ export function revealSensitive(): Promise<boolean> {
     return Promise.resolve(true);
   }
   if (pending) return pending;
-  setNextApprovalContext({
-    summary: "Показать прибыль и закупочную стоимость",
-    details: [
-      "Цифры откроются во всех окнах раздела «Продажи», в аналитике и в карточках техники.",
-      "Спрятать обратно — клик по цифре или кнопка «Скрыть прибыль»; ключ во второй раз не спросим.",
-    ],
-  });
-  pending = acquireDirectorApproval("sales_profit_reveal")
-    .then((v) => {
-      const ok = !!v;
-      if (ok) set({ revealed: true, unlocked: true });
-      return ok;
+  pending = api.post<{granted:boolean}>("/api/approvals/reveal-profit",{})
+    .then(({granted}) => {
+      if (granted) set({revealed:true,unlocked:true});
+      return granted;
     })
+    .catch(()=>false)
     .finally(() => {
       pending = null;
     });

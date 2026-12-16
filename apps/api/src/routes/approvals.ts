@@ -59,6 +59,7 @@ const rules = [
   ["Долги и штрафы", "fine_forgive", "Списать только штраф"],
   ["Долги и штрафы", "debtor_close", "Закрыть дело без полной оплаты"],
   ["Долги и штрафы", "debtor_remove", "Удалить дело должника"],
+  ["Продажи", "sales_profit_reveal", "Открыть скрытые показатели во вкладке"],
   ["Финансы", "finance_edit", "Изменить приход или расход"],
   ["Финансы", "finance_delete", "Удалить одну или несколько операций"],
   ["Аренда", "rental_delete", "Удалить аренду"],
@@ -328,6 +329,15 @@ export async function approvalsRoutes(app: FastifyInstance) {
   });
 
   /** Установлен ли ключ + сколько запросов ждут подтверждения. */
+  app.post("/reveal-profit", async (req,reply) => {
+    if (!req.perms?.["data.profit"]) return reply.code(403).send({error:"no_permission"});
+    if (!await requireDirectorApproval(app,req,reply,"sales_profit_reveal",()=>({
+      summary:"Открыть скрытые показатели в этой вкладке",
+      facts:[{label:"Доступ",value:"Прибыль и закуп в продажах, аналитике и карточках техники"}],
+    }))) return;
+    return {granted:true};
+  });
+
   app.get("/status", async (req) => {
     await getTotpSecret();
     const [cnt] = await db

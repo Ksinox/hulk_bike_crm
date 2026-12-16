@@ -1,3 +1,4 @@
+import { DebtBrief } from "@/pages/clients/DebtBrief";
 import { useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -244,7 +245,7 @@ export function MobileClientCard({
                 {activeDebtor && (
                   <button
                     type="button"
-                    onClick={() => setTab("debtor")}
+                    onClick={() => navigate({route:"debtors",debtorId:activeDebtor.id})}
                     className={cn(
                       "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold",
                       activeDebtor.problem
@@ -435,7 +436,8 @@ export function MobileClientCard({
             </span>
           </Banner>
         )}
-        {(client.unpaidDamageDebt ?? 0) > 0 && (
+        <DebtBrief cases={debtorCases}/>
+        {!activeDebtor && (client.unpaidDamageDebt ?? 0) > 0 && (
           // 23.10: ущерб ведётся делом в «Должниках» — тап открывает дело.
           <button
             type="button"

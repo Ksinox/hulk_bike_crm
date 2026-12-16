@@ -1,3 +1,4 @@
+import { SalesInPeriod } from "@/pages/dashboard/SalesInPeriod";
 import { useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import { partnerCutOf, usePartnerInfo } from "@/lib/partner";
@@ -95,6 +96,13 @@ export function RevenueCard({
     // не входят ни в сумму, ни в график, ни в список платежей.
     const partnerOnly = inWindow.filter(isPartnerPayment);
     const ownOnly = inWindow.filter((p) => !isPartnerPayment(p));
+    const ids=new Set<string|number>();
+    const transactions=ownOnly.filter(p=>{
+      const key=p.debtorReceiptId??p.id;
+      if(ids.has(key))return false;
+      ids.add(key);return true;
+    });
+    const first=new Set(transactions);
     const totalSum = ownOnly.reduce((s, p) => s + p.amount, 0);
     // Разбивка «наше / партнёрское / инвестору» за то же окно (п.12).
     let pGross = 0;
@@ -112,7 +120,7 @@ export function RevenueCard({
       return {
         total: totalSum,
         chart: [],
-        paymentsCount: ownOnly.length,
+        paymentsCount: transactions.length,
         partnerSplit: { gross: pGross, cut: pCut, ours: pGross - pCut, own },
       };
     }
@@ -123,7 +131,7 @@ export function RevenueCard({
       if (!d) continue;
       const cur = byDay.get(d) ?? { sum: 0, count: 0 };
       cur.sum += p.amount;
-      cur.count += 1;
+      if(first.has(p))cur.count += 1;
       byDay.set(d, cur);
     }
 
@@ -138,7 +146,7 @@ export function RevenueCard({
         const h = new Date(p.paidAt).getHours();
         const cur = byHour.get(h) ?? { sum: 0, count: 0 };
         cur.sum += p.amount;
-        cur.count += 1;
+        if(first.has(p))cur.count += 1;
         byHour.set(h, cur);
       }
       for (const [h, v] of byHour.entries()) {
@@ -197,7 +205,7 @@ export function RevenueCard({
     return {
       total: totalSum,
       chart: bars,
-      paymentsCount: ownOnly.length,
+      paymentsCount: transactions.length,
       partnerSplit: { gross: pGross, cut: pCut, ours: pGross - pCut, own },
     };
   }, [period, payments, win, customRange, shareByRental, excludedRentals]);
@@ -442,6 +450,7 @@ export function RevenueCard({
         </div>
       )}
 
+      {!compact && !selectedDay && <SalesInPeriod compact start={win.start} end={win.end} method={methodFilter}/>}
       {/* Правка 31.08: партнёрский электротранспорт в выручку НЕ входит —
           сумма выше только по нашей технике. Строку оставляем справкой, но
           подписываем явно, чтобы её не приняли за часть выручки. */}

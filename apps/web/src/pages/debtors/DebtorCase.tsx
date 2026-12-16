@@ -248,6 +248,12 @@ export function DebtorCase({
   const [removeOpen, setRemoveOpen] = useState(false);
   const [removeReason, setRemoveReason] = useState("");
 
+  const rentalId=q.data?.relatedRentalId;
+  const closedRental = useRentalDocumentQuery({
+    queryKey: ["rentals", "debt-docs", rentalId],
+    queryFn: () => rentalApi.get<{status: string}>("/api/rentals/" + rentalId),
+    enabled: !!rentalId && q.data?.type === "rental_overdue" && !isClosed(q.data.stage),
+  });
   if (q.isLoading) {
     return <div className="flex h-64 items-center justify-center text-muted">Загрузка…</div>;
   }
@@ -452,11 +458,6 @@ export function DebtorCase({
   ].sort((a, b) => b.at.localeCompare(a.at));
 
   const canPay = !closed && remaining > 0;
-  const closedRental = useRentalDocumentQuery({
-    queryKey: ["rentals", "debt-docs", d.relatedRentalId],
-    queryFn: () => rentalApi.get<{status: string}>("/api/rentals/" + d.relatedRentalId),
-    enabled: canPay && d.type === "rental_overdue" && !!d.relatedRentalId,
-  });
 
   // ── Блоки ──
   const hero = (
@@ -623,9 +624,9 @@ export function DebtorCase({
         <div className="flex items-center gap-2 text-[14px] font-semibold text-ink">
           <Wallet size={16} className="text-muted-2" />
           Платежи
-          {d.payments.length > 0 && (
+          {d.payments.some(p=>p.paidAt) && (
             <span className="text-[12.5px] font-normal text-muted">
-              · {d.payments.filter((p) => p.paidAt).length} из {d.payments.length}
+              · поступлений {d.payments.filter((p) => p.paidAt).length}
             </span>
           )}
         </div>
@@ -671,6 +672,12 @@ export function DebtorCase({
                       ? `${ruDate(p.paidAt!)} · ${methodLabel(p)}`
                       : `${ruDate(p.scheduledDate)} · ${overdue ? "просрочен" : "по графику"}`}
                   </div>
+                  {paid && p.scheduleAllocations?.map((part,i)=>part.dueDate&&(
+                    <div key={i} className="mt-1 text-[12px] text-ink-2">
+                      За {ruDate(part.dueDate)} · {formatRub(part.amount)}
+                      {!!part.remainingAfter && " · частично"}
+                    </div>
+                  ))}
                   {p.note && (
                     <div className="mt-0.5 truncate text-[11.5px] text-muted">{p.note}</div>
                   )}
@@ -941,7 +948,7 @@ export function DebtorCase({
     <div data-case-source="buyout" className="rounded-2xl border border-border bg-surface p-5 shadow-card-sm">
       <div className="mb-3 flex items-center justify-between gap-2">
         <div className="text-[14px] font-semibold text-ink">
-          Выкуп #{String(bd.id).padStart(4, "0")}
+          Аренда с выкупом #{String(bd.id).padStart(4, "0")}
           {bd.scooterName && <span className="font-normal text-muted"> · {bd.scooterName}</span>}
         </div>
         <button
@@ -985,7 +992,7 @@ export function DebtorCase({
       <div className="mt-3 rounded-[10px] bg-surface-soft px-3 py-2 text-[12px] leading-snug text-muted">
         {bd.status === "defaulted"
           ? "Сделка сорвана — к взысканию весь остаток."
-          : "К взысканию — просроченные платежи. Платёж здесь гасит ближайшие строки графика выкупа; клиент догнал график — дело закроется само."}
+          : "К взысканию — просроченные платежи. Платёж здесь гасит ближайшие строки графика аренды с выкупом; клиент догнал график — дело закроется само."}
       </div>
     </div>
   ) : canPay && d.type === "rental_overdue" && d.relatedRentalId && closedRental.data?.status === "completed" ? (

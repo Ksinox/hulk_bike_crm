@@ -23,7 +23,10 @@ export type SaleDealDocument = {
   uploadedAt: string;
 };
 
+export type SalesVisibility = {showCost:boolean; showProfit:boolean; showCommission:boolean};
 export type SaleDeal = {
+  profit?: number;
+  urgent?: boolean;
   id: number;
   status: SaleDealStatus;
   clientId: number | null;
@@ -153,6 +156,12 @@ export function useGenerateSaleContract() {
   });
 }
 
+function invalidateSaleReports(qc: ReturnType<typeof useQueryClient>) {
+  for (const key of ["sales", "finance", "analytics", "scooters", "activity"]) {
+    void qc.invalidateQueries({ queryKey: [key] });
+  }
+}
+
 /** Договор подписан → продажа состоялась, техника уходит в «Продан». */
 export function useSignSaleDeal() {
   const qc = useQueryClient();
@@ -172,9 +181,7 @@ export function useSignSaleDeal() {
         ...(payMethod === "mixed" ? { payCash: payCash ?? 0 } : {}),
       }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: salesKeys.all });
-      qc.invalidateQueries({ queryKey: ["scooters"] });
-      qc.invalidateQueries({ queryKey: ["activity"] });
+      invalidateSaleReports(qc);
     },
   });
 }
@@ -194,8 +201,7 @@ export function useEditSignedDeal() {
       managerCommissionPct?: number;
     }) => api.patch<SaleDeal>(`/api/sales/deals/${id}/signed`, body),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: salesKeys.all });
-      qc.invalidateQueries({ queryKey: ["analytics"] });
+      invalidateSaleReports(qc);
     },
   });
 }
@@ -206,8 +212,7 @@ export function useCancelSaleDeal() {
     mutationFn: ({ id, reason }: { id: number; reason?: string }) =>
       api.post<SaleDeal>(`/api/sales/deals/${id}/cancel`, { reason }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: salesKeys.all });
-      qc.invalidateQueries({ queryKey: ["scooters"] });
+      invalidateSaleReports(qc);
     },
   });
 }
@@ -217,7 +222,9 @@ export function useDeleteSaleDeal() {
   return useMutation({
     mutationFn: (id: number) =>
       api.delete<{ ok: true }>(`/api/sales/deals/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: salesKeys.all }),
+    onSuccess: () => {
+      invalidateSaleReports(qc);
+    },
   });
 }
 
@@ -333,7 +340,7 @@ export function emptyMetrics(): SaleMetrics {
 export function computeMetrics(deals: SaleDeal[]): SaleMetrics {
   const sold = deals.filter((d) => d.status === "signed");
   const revenue = sold.reduce((s, d) => s + d.price, 0);
-  const profit = sold.reduce((s, d) => s + (d.price - (d.purchasePrice ?? 0)), 0);
+  const profit = sold.reduce((s, d) => s + dealProfit(d), 0);
   return {
     units: sold.length,
     revenue,
@@ -345,5 +352,19 @@ export function computeMetrics(deals: SaleDeal[]): SaleMetrics {
 
 /** Прибыль одной сделки. */
 export function dealProfit(d: SaleDeal): number {
-  return d.price - (d.purchasePrice ?? 0);
+  return d.profit ?? (d.price - (d.purchasePrice ?? 0));
+}
+
+export function useSalesVisibility(enabled=true) {
+  return useQuery({queryKey:["sales","visibility"],enabled,staleTime:15000,refetchInterval:30000,
+    queryFn:()=>api.get<SalesVisibility>("/api/sales/visibility")});
+}
+export function useSalesStockMetrics(enabled:boolean) {
+  return useQuery({queryKey:["sales","stock-metrics"],enabled,
+    queryFn:()=>api.get<{items:{id:number;purchasePrice?:number;profit?:number}[]}>("/api/sales/stock-metrics")});
+}
+export function useChangeSalesVisibility() {
+  const qc=useQueryClient();
+  return useMutation({mutationFn:(v:SalesVisibility)=>api.put<SalesVisibility>("/api/sales/visibility",v),
+    onSuccess:()=>qc.invalidateQueries({queryKey:salesKeys.all})});
 }

@@ -1,11 +1,6 @@
-/**
- * Wizard создания должника. Минимальная версия для Фазы 3:
- *  Шаг 1 — внешний клиент (ФИО + телефон), потом будет search по CRM.
- *  Шаг 2 — тип долга (4 карточки).
- *  Шаг 3 — сумма, психо, комментарий.
- *
- * Дальнейшие развилки (досудебка/страховая) — добавим в Фазе 5.
- */
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import { money,num,pretty } from "./account";
 import { useMemo, useState } from "react";
 import {
   ArrowLeft,
@@ -77,6 +72,17 @@ export function DebtorNewWizard({
   const [comment, setComment] = useState("");
   const create = useCreateDebtor();
 
+  const [basis,setBasis]=useState("");
+  const [confirmed,confirmCharge]=useState(false);
+  const sources=useQuery({
+    queryKey:["debt-sources",selectedClient?.id],
+    enabled:!!selectedClient,
+    queryFn:()=>api.get<{items:{rentalId:number;reportId:number|null;remaining:number;debtorId?:number;start:string;note?:string}[]}>("/api/debtors/sources?clientId="+selectedClient!.id)
+  });
+  const linked=!!selectedClient&&(type==="damage"||type==="rental_overdue");
+  const options=(sources.data?.items??[]).filter(s=>type==="damage"?!!s.reportId:!s.reportId);
+  const picked=linked?options.find(s=>String(s.reportId??s.rentalId)===basis):null;
+  const charge=!!picked&&!picked.reportId&&!picked.remaining;
   const clientsQ = useApiClients();
   const searchResults = useMemo(() => {
     const q = clientSearch.trim().toLowerCase();
@@ -102,7 +108,7 @@ export function DebtorNewWizard({
   // откуда долг и о чём договорились.
   const commentOk = comment.trim().length >= 3;
   const canCreate =
-    Number(totalAmount) > 0 && type != null && canStep2 && commentOk;
+    Number(totalAmount) > 0 && type != null && canStep2 && commentOk && (!linked||!!picked||basis==="manual") && (!charge||confirmed) && !picked?.debtorId;
 
   const submit = async () => {
     if (!canCreate || !type) return;
@@ -113,7 +119,8 @@ export function DebtorNewWizard({
         externalName: selectedClient ? null : externalName.trim(),
         externalPhone: selectedClient ? null : externalPhone.trim(),
         type,
-        totalAmount: Math.floor(Number(totalAmount)),
+        relatedRentalId:picked?.rentalId, damageReportId:picked?.reportId,addCharge:charge,
+        totalAmount:picked?.remaining||Math.floor(Number(totalAmount)),
         psyRating,
         clientStatus,
         comment: comment.trim() || null,
@@ -138,7 +145,7 @@ export function DebtorNewWizard({
           <h2 className="m-0 font-display text-[26px] font-bold tracking-[-0.018em] text-ink">
             {step === 1 && "Кто должник?"}
             {step === 2 && "Какой тип долга?"}
-            {step === 3 && "Сумма и приоритет"}
+            {step === 3 && "Основание и сумма"}
           </h2>
           <div className="mt-4 flex gap-1.5">
             {[1, 2, 3].map((s) => (
@@ -156,7 +163,7 @@ export function DebtorNewWizard({
           </div>
         </header>
 
-        <div className="p-6">
+        <div className="min-w-0 p-4 sm:p-6">
           {step === 1 && (
             <div className="space-y-4">
               {selectedClient ? (
@@ -176,7 +183,7 @@ export function DebtorNewWizard({
                   <button
                     type="button"
                     onClick={() => {
-                      setSelectedClient(null);
+                      setSelectedClient(null);setBasis("");confirmCharge(false);setTotalAmount("");
                       setClientSearch("");
                     }}
                     className="rounded-full p-1.5 text-muted-2 hover:bg-white hover:text-ink"
@@ -297,7 +304,7 @@ export function DebtorNewWizard({
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() => setType(opt.id)}
+                  onClick={() => {setType(opt.id);setBasis("");confirmCharge(false);setTotalAmount("")}}
                   className={`flex items-start justify-between gap-3 rounded-[14px] border p-4 text-left transition-all ${
                     type === opt.id
                       ? "border-ink shadow-[0_0_0_4px_rgba(11,18,32,0.06)]"
@@ -328,6 +335,20 @@ export function DebtorNewWizard({
 
           {step === 3 && (
             <div className="space-y-5">
+              {linked&&<div className="space-y-2">
+                <label className="block font-semibold">Основание долга
+                <select aria-label="Основание долга" className="mt-2 block h-12 w-full min-w-0 rounded-xl border border-border bg-white px-3 text-sm" value={basis} onChange={e=>{
+                  const v=e.target.value;setBasis(v);confirmCharge(false);
+                  const s=options.find(r=>String(r.reportId??r.rentalId)===v);
+                  setTotalAmount(s?.remaining?String(s.remaining):"")
+                }}>
+                  <option value="">Выберите {type==="damage"?"акт":"аренду"}</option>
+                  {options.map(s=><option key={s.reportId??s.rentalId} value={s.reportId??s.rentalId}>{s.reportId?"Акт "+num(s.reportId)+" · ":""}Аренда {num(s.rentalId)} · {pretty(s.start)} · {s.debtorId?"уже в работе":s.remaining?money(s.remaining):"нет долга"}</option>)}
+                  <option value="manual">Отдельный долг без привязки</option>
+                </select></label>
+                {sources.isError&&<button className="text-blue-600" onClick={()=>sources.refetch()}>Повторить загрузку оснований</button>}
+                {picked?.debtorId?<button className="min-h-11 font-semibold text-blue-600" onClick={()=>onCreated(picked.debtorId!)}>Долг уже учтён · Открыть дело →</button>:charge?<label className="flex items-start gap-3 text-sm"><input type="checkbox" className="size-5 shrink-0" checked={confirmed} onChange={e=>confirmCharge(e.target.checked)}/>Начислить новый долг в аренде {num(picked!.rentalId)}. Сейчас задолженности по прокату нет.</label>:picked?<p>Остаток взят из {picked.reportId?"акта":"аренды"}. Повторного начисления не будет.</p>:basis==="manual"?<p className="text-sm text-muted">Долг будет только у клиента. Убедитесь, что он не входит в акт или аренду.</p>:null}
+              </div>}
               <div>
                 <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
                   Сумма долга
@@ -335,9 +356,9 @@ export function DebtorNewWizard({
                 <div className="flex items-baseline gap-2.5 rounded-[14px] border-2 border-ink bg-gradient-to-b from-white to-[#FAFBFD] px-5 py-3.5 shadow-[0_0_0_4px_rgba(11,18,32,0.06)]">
                   <input
                     inputMode="numeric"
-                    className="flex-1 border-none bg-transparent font-display text-[36px] font-bold leading-none tracking-[-0.022em] text-ink outline-none"
+                    className="min-w-0 flex-1 border-none bg-transparent font-display text-[36px] font-bold leading-none tracking-[-0.022em] text-ink outline-none"
                     placeholder="0"
-                    value={totalAmount}
+                    aria-label="Сумма долга" readOnly={!!picked?.remaining} value={totalAmount}
                     onChange={(e) => setTotalAmount(e.target.value.replace(/[^\d]/g, ""))}
                   />
                   <span className="font-display text-[28px] font-semibold leading-none text-muted-2">
@@ -347,7 +368,7 @@ export function DebtorNewWizard({
               </div>
               <div>
                 <label className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
-                  Психо-портрет клиента
+                  Как проходит общение
                 </label>
                 <div className="flex gap-1.5">
                   {[1, 2, 3, 4, 5].map((n) => (
@@ -366,7 +387,7 @@ export function DebtorNewWizard({
                   ))}
                 </div>
                 <div className="mt-1.5 text-[11.5px] text-muted">
-                  1 — сложный (мутный, кредиты, конфликты) · 5 — лояльный
+                  1 — трудно договориться · 5 — идёт навстречу
                 </div>
               </div>
               <div>
@@ -420,9 +441,7 @@ export function DebtorNewWizard({
               </div>
               {type && (
                 <div className="rounded-[10px] bg-surface-soft px-4 py-3 text-[12.5px] text-muted">
-                  Тип: <b className="text-ink">{TYPE_LABEL[type]}</b> ·
-                  стартовая стадия: <b className="text-ink">Заведено</b> →
-                  оператор переведёт дальше из карточки.
+                  <b className="text-ink">{selectedClient?.name||externalName}</b> · {TYPE_LABEL[type]} · {money(Number(totalAmount))}
                 </div>
               )}
             </div>

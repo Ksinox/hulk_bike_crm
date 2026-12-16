@@ -1620,6 +1620,7 @@ export function PaymentAcceptDialog({
       qc.invalidateQueries({ queryKey: ["damage-reports"] });
       // 23.10: платёж по аренде отражается и в деле «Должников».
       qc.invalidateQueries({ queryKey: ["debtors"] });
+      qc.invalidateQueries({ queryKey: ["finance"] });
 
       if (completing) {
         // Этап 2: завершение. Недосбор (частичная оплата долга) остаётся
@@ -1714,6 +1715,7 @@ export function PaymentAcceptDialog({
       qc.invalidateQueries({ queryKey: ["activity"] });
       qc.invalidateQueries({ queryKey: ["revenue"] });
       qc.invalidateQueries({ queryKey: ["debtors"] });
+      qc.invalidateQueries({ queryKey: ["finance"] });
       toastRentalDone(
         rental,
         "Депозит пополнен",

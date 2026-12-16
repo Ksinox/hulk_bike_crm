@@ -61,6 +61,10 @@ function Group({
 
   const limit = () => kind === "expense" && budget.trim() !== "" ? Number(budget) : null;
   const valid = () => {
+    if (kind === "income" && (editId ? editName : name).trim().replace(/\s+/g," ").toLowerCase() === "продажа техники") {
+      toast.error("Категория уже есть", "Продажи техники попадают в неё автоматически.");
+      return false;
+    }
     if (limit() == null || (/^\d+$/.test(budget) && Number(budget) <= 1e9)) return true;
     toast.error("Укажите бюджет в целых рублях");
     return false;
@@ -179,7 +183,7 @@ function Group({
                       </summary>
                       {list.length === 0 && <p className="pb-2 text-sm text-muted">За этот период операций нет</p>}
                       {list.map(e => <div key={e.id} className="flex items-start justify-between gap-2 border-t border-border py-2 text-sm">
-                        <div className="min-w-0 break-words">{e.name}<div className="text-xs text-muted">{e.at.split("-").reverse().join(".")}</div></div>
+                        <div className="min-w-0 break-words">{e.name}<div className="text-xs text-muted">{e.at.split("-").reverse().join(".")}{c.systemKey === "sale" && !e.sale && " · внесено вручную"}</div></div>
                         <b className="whitespace-nowrap tabular-nums">{fmtMoney(e.amount)}</b>
                       </div>)}
                     </details>
@@ -200,6 +204,9 @@ function Group({
                         {c.fixed ? "постоянная" : "переменная"}
                       </button>
                     )}
+                    {c.systemKey ? (
+                      <span className="text-[13px] text-muted">{c.systemKey==="sale"?"Из раздела «Продажи»":"Из раздела «Должники»"}</span>
+                    ) : <>
                     <Btn
                       className="h-10 px-3"
                       onClick={() => {
@@ -214,6 +221,7 @@ function Group({
                     <Btn tone="danger" className="h-10 px-3" onClick={() => void drop(c)}>
                       <Trash2 size={14} /><span className="sr-only">Удалить {c.name}</span>
                     </Btn>
+                    </>}
                     {c.monthlyBudget != null && kind === "expense" && <div className="w-full"><BudgetLine category={c} entries={list} /></div>}
                   </>
                 )}

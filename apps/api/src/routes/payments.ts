@@ -1,8 +1,8 @@
 import type { FastifyInstance } from "fastify";
-import { eq } from "drizzle-orm";
+import { eq, and, isNull, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.js";
-import { payments, rentals } from "../db/schema.js";
+import { payments, rentals, debtorPayments, debtors } from "../db/schema.js";
 import { requireDirectorApproval } from "./approvals.js";
 import { briefPayment } from "../services/approvalBrief.js";
 import { mirrorRentalPaymentToDebtor } from "../services/debtorMirror.js";
@@ -83,7 +83,22 @@ export async function paymentsRoutes(app: FastifyInstance) {
           .where(eq(payments.rentalId, rentalId))
           .orderBy(payments.id)
       : await db.select().from(payments).orderBy(payments.id);
-    return { items: rows };
+    if (req.query.rentalId) return { items:rows };
+    // Только самостоятельные дела. У аренды и акта уже есть реальные строки в payments.
+    const receiptCases = await db.select({receiptId:debtorPayments.receiptId,debtorId:debtorPayments.debtorId}).from(debtorPayments).where(isNotNull(debtorPayments.receiptId));
+    const links = new Map(receiptCases.map(r=>[r.receiptId,r.debtorId]));
+    const extra = await db.select({ id:debtorPayments.id, debtorId:debtors.id,clientId:debtors.clientId,debtorReceiptId:debtorPayments.receiptId, paidAt:debtorPayments.paidAt,
+      createdAt:debtorPayments.createdAt,amount:debtorPayments.paidAmount,method:debtorPayments.paidMethod,
+      cash:debtorPayments.cashAmount,receivedByUserId:debtorPayments.paidByUserId,note:debtors.caseNumber,
+    }).from(debtorPayments).innerJoin(debtors,eq(debtors.id,debtorPayments.debtorId)).where(and(
+      isNotNull(debtorPayments.receiptId),isNull(debtors.relatedRentalId),isNull(debtors.damageReportId)
+    ));
+    const standalone = extra.flatMap(p=>{
+      const cash=p.method==="cash"?p.amount!:p.cash??0;
+      return [cash,p.amount!-cash].map((amount,i)=>({...p,amount,id:-(p.id*2+i),type:"debtor",rentalId:null,
+        paid:true,method:i?"transfer":"cash",excludedFromRevenue:false})).filter(p=>p.amount>0);
+    });
+    return {items:[...rows.map(r=>r.debtorReceiptId?{...r,debtorId:links.get(r.debtorReceiptId)}:r),...standalone]};
   });
 
   // POST /api/payments
@@ -163,6 +178,7 @@ export async function paymentsRoutes(app: FastifyInstance) {
       .where(eq(payments.id, id));
     // 22.10 (обходы ключа): у УЖЕ принятого платежа можно было тихо поменять
     // сумму или снять «оплачен» — выручка менялась без ключа и без журнала.
+    if (before?.debtorReceiptId) return reply.code(409).send({error:"debtor_receipt",message:"Это часть общего платежа в «Должниках». Менять её отдельно нельзя."});
     const amountChanged =
       before?.paid && parsed.data.amount !== undefined && parsed.data.amount !== before.amount;
     const unpaid = before?.paid && parsed.data.paid === false;

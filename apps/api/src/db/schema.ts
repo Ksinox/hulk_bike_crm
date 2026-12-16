@@ -649,6 +649,7 @@ export const rentals = pgTable(
 export const payments = pgTable(
   "payments",
   {
+    debtorReceiptId: text("debtor_receipt_id"),
     id: bigserial("id", { mode: "number" }).primaryKey(),
     rentalId: bigint("rental_id", { mode: "number" })
       .notNull()
@@ -2065,6 +2066,7 @@ export const debtorCallOutcomeEnum = pgEnum("debtor_call_outcome", [
 export const debtors = pgTable(
   "debtors",
   {
+    assignedUserId: bigint("assigned_user_id", { mode: "number" }).references(() => users.id, { onDelete: "set null" }),
     id: bigserial("id", { mode: "number" }).primaryKey(),
     caseNumber: text("case_number").notNull().unique(),
     // person
@@ -2143,6 +2145,13 @@ export const debtors = pgTable(
 export const debtorPayments = pgTable(
   "debtor_payments",
   {
+    receiptId: text("receipt_id"),
+    scheduleAllocations: jsonb("schedule_allocations").$type<{
+      planId: number | null;
+      remainingAfter?: number;
+      dueDate: string | null;
+      amount: number;
+    }[]>(),
     id: bigserial("id", { mode: "number" }).primaryKey(),
     debtorId: bigint("debtor_id", { mode: "number" })
       .notNull()
@@ -2183,6 +2192,8 @@ export const debtorCalls = pgTable("debtor_calls", {
     .references(() => debtors.id, { onDelete: "cascade" }),
   outcome: debtorCallOutcomeEnum("outcome").notNull(),
   promisedDate: date("promised_date"),
+  promisedAmount: integer("promised_amount"),
+  followUpAt: timestamp("follow_up_at", { withTimezone: true }),
   note: text("note"),
   userId: bigint("user_id", { mode: "number" }).references(() => users.id, {
     onDelete: "set null",
@@ -2760,6 +2771,7 @@ export const serviceOrderItemsRelations = relations(serviceOrderItems, ({ one })
  * ──────────────────────────────────────────────────────────────────────── */
 
 export const financeCategories = pgTable("finance_categories", {
+  systemKey: text("system_key"),
   id: bigserial("id", { mode: "number" }).primaryKey(),
   /** income — приход, expense — расход. */
   kind: text("kind").notNull(),

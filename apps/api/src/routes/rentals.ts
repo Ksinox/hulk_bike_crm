@@ -2705,6 +2705,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           .where(eq(payments.id, paymentId));
         if (!pay || pay.rentalId !== id)
           return { ok: false as const, error: "payment_not_found" as const };
+        if (pay.debtorReceiptId) return {ok:false as const,error:"debtor_receipt" as const};
         if (mskDate(pay.createdAt) !== todayMsk)
           return { ok: false as const, error: "too_late" as const };
 

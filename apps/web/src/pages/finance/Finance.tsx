@@ -196,7 +196,7 @@ export function Finance({ embedded = false }: { embedded?: boolean } = {}) {
                     on ? "bg-ink text-white" : "text-muted hover:bg-surface-soft hover:text-ink",
                   )}
                 >
-                  <Icon size={15} />
+                  <Icon size={15} className="hidden shrink-0 sm:block" />
                   {t.label}
                 </button>
               );

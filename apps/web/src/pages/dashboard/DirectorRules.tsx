@@ -1,3 +1,4 @@
+import { SalesVisibilitySettings } from "../sales/SalesAccess";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
@@ -21,7 +22,7 @@ export function DirectorRules() {
       setConfirm(undefined);
     },
   });
-  return <details className="group border-b border-border" onToggle={e => {
+  return <><SalesVisibilitySettings/><details className="group border-b border-border" onToggle={e => {
     setOpen(e.currentTarget.open);
     setConfirm(undefined);
   }}>
@@ -52,5 +53,5 @@ export function DirectorRules() {
         {change.isError && change.variables?.id === rule.id && <p role="alert" className="pb-2 text-sm text-red-600">Не удалось сохранить. Повторите попытку.</p>}
       </div>)}
     </fieldset>)}
-  </details>;
+  </details></>;
 }

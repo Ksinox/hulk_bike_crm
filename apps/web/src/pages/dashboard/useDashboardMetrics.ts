@@ -701,6 +701,17 @@ export function useDashboardMetrics(): DashboardMetrics {
           clientPhotoKey: d.clientPhotoKey ?? null,
         };
       })
+      .reduce<DebtorNoRentalItem[]>((rows,d)=>{
+        const same=rows.find(r=>r.clientId===d.clientId);
+        if(!same)rows.push(d);
+        else {
+          same.amount+=d.amount;
+          same.caseNumber+=", "+d.caseNumber;
+          if (!d.paymentDueDate||!same.paymentDueDate)same.paymentDueDate=null;
+          else if (d.paymentDueDate<same.paymentDueDate)same.paymentDueDate=d.paymentDueDate;
+        }
+        return rows;
+      },[])
       .sort((a, b) => b.amount - a.amount);
 
     return {

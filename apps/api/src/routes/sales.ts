@@ -1,3 +1,6 @@
+import { hidden, salesAccess, visibilityKey, visibility } from "../services/salesVisibility.js";
+import { appSettings } from "../db/schema.js";
+import { isDirectorSession, requireDirectorApproval } from "./approvals.js";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { desc, eq, inArray, isNull, sql } from "drizzle-orm";
@@ -105,6 +108,31 @@ function dealLabel(d: {
 }
 
 export async function salesRoutes(app: FastifyInstance) {
+  app.get("/visibility", async req => {
+    if (req.user.role !== "admin" && !await isDirectorSession(req)) return hidden;
+    return salesAccess();
+  });
+  app.put("/visibility", async (req,reply) => {
+    if (!await isDirectorSession(req)) return reply.code(403).send({error:"only_director"});
+    const input=visibility.safeParse(req.body);
+    if (!input.success) return reply.code(400).send({error:"invalid_settings"});
+    const values={value:JSON.stringify(input.data),updatedAt:new Date(),updatedByUserId:req.user.userId};
+    await db.insert(appSettings).values({key:visibilityKey,...values})
+      .onConflictDoUpdate({target:appSettings.key,set:values});
+    const v=input.data;
+    const shown=[v.showCost && "закуп",v.showProfit && "прибыль и маржа",v.showCommission && "вознаграждение"].filter(Boolean);
+    await logActivity(req,{entity:"user", entityId:req.user.userId,action:"settings_changed",
+      summary:"Продажи · администратору открыто постоянно — "+(shown.join(", ")||"ничего")});
+    return v;
+  });
+  app.get("/stock-metrics", async req => {
+    const v=req.user.role === "admin" ? await salesAccess() : hidden;
+    if (!v.showCost && !v.showProfit) return {items:[]};
+    const rows=await db.select({id:scooters.id, purchasePrice:scooters.purchasePrice,salePrice:scooters.salePrice})
+      .from(scooters).where(eq(scooters.baseStatus,"for_sale"));
+    return {items:rows.map(d=>({id:d.id,purchasePrice:d.purchasePrice,
+      profit:d.purchasePrice!=null && d.salePrice!=null ? d.salePrice-d.purchasePrice : null}))};
+  });
   /* ==================== МЕНЕДЖЕРЫ ==================== */
 
   app.get("/managers", async () => {
@@ -249,6 +277,7 @@ export async function salesRoutes(app: FastifyInstance) {
     return {
       items: rows.map((r) => ({
         ...r.deal,
+        profit: r.deal.price - (r.deal.purchasePrice ?? 0),
         clientName: r.clientName,
         clientPhone: r.clientPhone,
         managerName: r.managerName,
@@ -308,6 +337,7 @@ export async function salesRoutes(app: FastifyInstance) {
       const busy = await activeRentalIds(parsed.data.scooterId);
       if (busy.length) return reply.code(409).send(activeRentalConflict(busy));
     }
+    if (before.status === "cancelled") return reply.code(409).send({error:"cancelled"});
     const values = await buildDealValues(parsed.data, before);
     const [row] = await db
       .update(saleDeals)
@@ -425,6 +455,13 @@ export async function salesRoutes(app: FastifyInstance) {
         parts.push(`менеджеру ${fmtMoney(before.managerCommission ?? 0)} → ${fmtMoney(commission)} ₽`);
       }
       if (parts.length === 0) return before;
+      if (price !== before.price && !await requireDirectorApproval(app, req, reply, "finance_edit", () => ({
+        summary: "Изменить приход от продажи №" + id,
+        facts: [
+          { label: "Было", value: fmtMoney(before.price) + " ₽" },
+          { label: "Станет", value: fmtMoney(price) + " ₽" },
+        ],
+      }))) return reply;
 
       const [row] = await db
         .update(saleDeals)
@@ -570,7 +607,7 @@ export async function salesRoutes(app: FastifyInstance) {
       entityId: id,
       action: "signed",
       summary:
-        `ПРОДАНО: ${dealLabel(row!)} · цена ${fmtMoney(row!.price)} ₽` +
+        `ПРОДАНО: ${dealLabel(row!)} · в приходе ${fmtMoney(row!.price)} ₽` +
         (row!.purchasePrice != null
           ? ` · закуп ${fmtMoney(row!.purchasePrice)} ₽ · прибыль ${fmtMoney(profit)} ₽`
           : "") +
@@ -598,6 +635,11 @@ export async function salesRoutes(app: FastifyInstance) {
         .from(saleDeals)
         .where(eq(saleDeals.id, id));
       if (!deal) return reply.code(404).send({ error: "not found" });
+      if (deal.status === "cancelled") return reply.code(409).send({ error: "already_cancelled" });
+      if (deal.status === "signed" && !await requireDirectorApproval(app, req, reply, "finance_delete", () => ({
+        summary: "Отменить продажу №" + id + " и убрать приход",
+        facts: [{ label: deal.scooterName || "Сумма", value: fmtMoney(deal.price) + " ₽" }],
+      }))) return reply;
       const reason = (req.body?.reason ?? "").slice(0, 500) || null;
       const [row] = await db
         .update(saleDeals)
@@ -615,7 +657,8 @@ export async function salesRoutes(app: FastifyInstance) {
         entity: "sale_deal",
         entityId: id,
         action: "cancelled",
-        summary: `Отменена ${dealLabel(row!)}${reason ? ` · причина: ${reason}` : ""}`,
+        summary: `Отменена ${dealLabel(row!)}${reason ? ` · причина: ${reason}` : ""}` +
+          (deal.status === "signed" ? ` · из прихода исключено ${fmtMoney(deal.price)} ₽` : ""),
       });
       return row;
     },
@@ -631,6 +674,10 @@ export async function salesRoutes(app: FastifyInstance) {
         .from(saleDeals)
         .where(eq(saleDeals.id, id));
       if (!deal) return reply.code(404).send({ error: "not found" });
+      if (deal.status === "signed" && !await requireDirectorApproval(app, req, reply, "finance_delete", () => ({
+        summary: "Удалить продажу №" + id + " вместе с документами и приходом",
+        facts: [{ label: deal.scooterName || "Сумма", value: fmtMoney(deal.price) + " ₽" }],
+      }))) return reply;
       const docs = await db
         .select()
         .from(saleDealDocuments)

@@ -13,7 +13,7 @@ import {
 } from "@/lib/api/sales";
 import { EmptyState, ManagerAvatar, SectionCard, StatRow, StatTile } from "./SalesUI";
 import { fmt, ruDateShort, STATUS_CLASS, STATUS_LABEL, totals } from "./salesUtils";
-import { Sensitive } from "@/components/Sensitive";
+import { Sensitive, useSaleAccess } from "./SalesAccess";
 import { useCan } from "@/lib/permissions";
 
 /**
@@ -35,7 +35,8 @@ const COLORS = [
 export function SalesManagers({ onOpenDeal }: { onOpenDeal: (id: number) => void }) {
   // 14.09: процент менеджера считается с прибыли — без права на прибыль его
   // не видно ни в списке, ни в карточке, ни в форме.
-  const canProfit = useCan("data.profit");
+  const canProfit = useSaleAccess();
+  const canCommission=useSaleAccess("showCommission");
   const { data, isLoading } = useSaleManagers();
   const { data: dealsData } = useSaleDeals();
   const { data: me } = useMe();
@@ -94,7 +95,7 @@ export function SalesManagers({ onOpenDeal }: { onOpenDeal: (id: number) => void
           <div className="min-w-0">
             <div className="text-[17px] font-bold text-ink">{open.name}</div>
             <div className="text-[12px] text-muted">
-              {[canProfit ? `процент ${open.commissionPct}% с прибыли` : null, open.phone]
+              {[canCommission ? `${open.commissionPct}% с прибыли` : null, open.phone]
                 .filter(Boolean)
                 .join(" · ")}
             </div>
@@ -118,12 +119,12 @@ export function SalesManagers({ onOpenDeal }: { onOpenDeal: (id: number) => void
           <StatTile label="Продано" value={fmt(t.units)} suffix="ед." hint="за всё время" />
           <StatTile label="Выручка" value={fmt(t.revenue)} suffix="₽" accent />
           <StatTile sensitive label="Прибыль" value={fmt(t.profit)} suffix="₽" hint={`маржа ${t.marginPct}%`} />
-          {canProfit && (
+          {canCommission && (
             <StatTile
               label="Вознаграждение"
               value={fmt(t.commission)}
               suffix="₽"
-              hint={`${open.commissionPct}% с прибыли`}
+              hint="за всё время"
             />
           )}
         </StatRow>
@@ -140,12 +141,12 @@ export function SalesManagers({ onOpenDeal }: { onOpenDeal: (id: number) => void
                   key={d.id}
                   type="button"
                   onClick={() => onOpenDeal(d.id)}
-                  className="flex items-center gap-3 border-b border-border/60 px-4 py-2.5 text-left transition-colors last:border-b-0 hover:bg-surface-soft/60"
+                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 border-b border-border/60 px-4 py-3 text-left transition-colors last:border-b-0 hover:bg-surface-soft/60 sm:flex sm:gap-3"
                 >
-                  <span className="w-[70px] shrink-0 text-[11.5px] text-muted-2">
+                  <span className="row-start-2 w-[70px] shrink-0 text-[11.5px] text-muted-2">
                     {ruDateShort(d.soldAt ?? d.createdAt)}
                   </span>
-                  <span className="min-w-0 flex-1">
+                  <span className="col-start-1 row-start-1 min-w-0 flex-1">
                     <span className="block truncate text-[13px] font-semibold text-ink">
                       {d.modelName || d.scooterName || "Техника"}
                     </span>
@@ -158,7 +159,7 @@ export function SalesManagers({ onOpenDeal }: { onOpenDeal: (id: number) => void
                     <span className="block text-[13px] font-bold tabular-nums text-ink">
                       {fmt(d.price)} ₽
                     </span>
-                    {d.managerCommission ? (
+                    {d.status==="signed" && d.managerCommission ? (
                       <span className="block text-[11px] tabular-nums text-emerald-700">
                         ему {fmt(d.managerCommission)} ₽
                       </span>
@@ -166,7 +167,7 @@ export function SalesManagers({ onOpenDeal }: { onOpenDeal: (id: number) => void
                   </span>
                   <span
                     className={cn(
-                      "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold",
+                      "col-start-2 row-start-2 max-w-36 justify-self-end text-right shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold sm:max-w-none",
                       STATUS_CLASS[d.status],
                     )}
                   >
@@ -226,7 +227,7 @@ export function SalesManagers({ onOpenDeal }: { onOpenDeal: (id: number) => void
                         {m.name}
                       </span>
                       <span className="block text-[12px] text-muted">
-                        {canProfit && `${m.commissionPct}% с прибыли · `}продано {t.units} ед.
+                        {canCommission && `${m.commissionPct}% с прибыли · `}продано {t.units} ед.
                       </span>
                     </span>
                     <span className="shrink-0 text-right">
@@ -248,11 +249,11 @@ export function SalesManagers({ onOpenDeal }: { onOpenDeal: (id: number) => void
               <thead>
                 <tr className="border-b border-border/60 text-[10.5px] font-bold uppercase tracking-wider text-muted-2">
                   <th className="px-4 py-2 text-left font-bold">Менеджер</th>
-                  {canProfit && <th className="px-2 py-2 text-right font-bold">Процент</th>}
+                  {canCommission && <th className="px-2 py-2 text-right font-bold">Процент</th>}
                   <th className="px-2 py-2 text-right font-bold">Продано</th>
                   <th className="px-2 py-2 text-right font-bold">Выручка</th>
                   {canProfit && <th className="px-2 py-2 text-right font-bold">Прибыль</th>}
-                  {canProfit && <th className="px-2 py-2 text-right font-bold">Вознаграждение</th>}
+                  {canCommission && <th className="px-2 py-2 text-right font-bold">Вознаграждение</th>}
                   <th className="px-4 py-2 text-right font-bold" />
                 </tr>
               </thead>
@@ -278,7 +279,7 @@ export function SalesManagers({ onOpenDeal }: { onOpenDeal: (id: number) => void
                           </span>
                         </span>
                       </td>
-                      {canProfit && (
+                      {canCommission && (
                         <td className="px-2 py-2.5 text-right font-bold tabular-nums text-ink">
                           {m.commissionPct}%
                         </td>
@@ -292,7 +293,7 @@ export function SalesManagers({ onOpenDeal }: { onOpenDeal: (id: number) => void
                           <Sensitive>{fmt(t.profit)} ₽</Sensitive>
                         </td>
                       )}
-                      {canProfit && (
+                      {canCommission && (
                         <td className="px-2 py-2.5 text-right tabular-nums text-muted">
                           {t.commission ? `${fmt(t.commission)} ₽` : "—"}
                         </td>

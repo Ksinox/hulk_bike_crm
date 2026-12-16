@@ -1,3 +1,4 @@
+import { SalesInPeriod } from "@/pages/dashboard/SalesInPeriod";
 import { isAwaitingPayment, ruDate } from "@/lib/debtors/types";
 import { useState } from "react";
 import {
@@ -109,7 +110,7 @@ export function MobileDashboard({
         <TabletHome
           m={m}
           meName={me?.name}
-          revenue={{ total: rev.total, count: rev.count, label: rev.period.label }}
+          revenue={{ start:rev.period.start,end:rev.period.end,total: rev.total, count: rev.count, label: rev.period.label }}
           reminders={reminders}
           onRevenue={() => setRevenueOpen(true)}
           onOpenRental={setOpenRentalId}
@@ -166,6 +167,7 @@ export function MobileDashboard({
           {rev.count} {plural(rev.count, ["платёж", "платежа", "платежей"])} ·
           нажмите для разбивки
         </div>
+        <SalesInPeriod compact start={rev.period.start} end={rev.period.end} method="all"/>
       </button>
 
       {/* Загрузка парка — круг-гейдж (живая жидкость, объединяет загрузку парка
