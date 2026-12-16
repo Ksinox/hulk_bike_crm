@@ -18,6 +18,7 @@ import {
   scooters,
 } from "../db/schema.js";
 import { LANDLORD } from "./landlord.js";
+import { moscowDay } from "../services/buyoutSettlement.js";
 import { buildSchedule } from "../services/buyoutMath.js";
 import { resolveVariable, VARIABLE_CATALOG } from "./variables.js";
 
@@ -198,7 +199,7 @@ function scheduleRows(b: BuyoutBundle): ScheduleLike[] {
   if (custom.length) {
     return custom.map((r, i) => ({ seq: i + 1, dueDate: r.dueDate, amount: r.amount, paid: !!r.paidAt }));
   }
-  const start = deal.startDate ?? addDays(new Date().toISOString().slice(0, 10), 1);
+  const start = deal.startDate ?? addDays(moscowDay(), 1);
   return buildSchedule(
     {
       scooterPrice: deal.scooterPrice,
@@ -233,7 +234,7 @@ export function buildBuyoutContext(b: BuyoutBundle): Record<string, string> {
   const { deal, scooter, model } = b;
   const rows = scheduleRows(b);
   const contractDate = deal.signedAt ?? deal.contractAt ?? deal.createdAt;
-  const contractIso = new Date(contractDate).toISOString().slice(0, 10);
+  const contractIso = moscowDay(new Date(contractDate));
   const startIso = deal.startDate ?? contractIso;
   const lastDue = rows.length ? rows[rows.length - 1]!.dueDate : addDays(startIso, deal.termMonths * 30);
   const termDays = daysBetween(startIso < contractIso ? startIso : contractIso, lastDue);
@@ -271,8 +272,8 @@ export function buildBuyoutContext(b: BuyoutBundle): Record<string, string> {
     "buyout.downPaymentWords": moneyWords(deal.downPayment),
     "buyout.financed": fmt(deal.financed),
     "buyout.financedWords": moneyWords(deal.financed),
-    "buyout.paymentAmount": fmt(deal.paymentAmount),
-    "buyout.paymentAmountWords": moneyWords(deal.paymentAmount),
+    "buyout.paymentAmount": fmt(rows[0]?.amount ?? deal.paymentAmount),
+    "buyout.paymentAmountWords": moneyWords(rows[0]?.amount ?? deal.paymentAmount),
     "buyout.periodWord": periodWord,
     "buyout.paymentsCount": String(rows.length || deal.paymentsCount),
     "buyout.subject": subjectParts.join(", "),
@@ -518,7 +519,12 @@ export async function renderBuyoutHtml(b: BuyoutBundle): Promise<string> {
     .from(documentTemplates)
     .where(eq(documentTemplates.templateKey, "contract_buyout"));
   const body = substituteBuyoutVariables(
-    override ? override.body : renderBuyoutSystemForEditor(),
+    override ? override.body : renderBuyoutSystemForEditor().replace(
+      /<div class="para"><b>4\.2\.<\/b>[^\n]+/, (original) =>
+        b.deal.customSchedule?.length || scheduleRows(b).some(r => r.amount !== b.deal.paymentAmount)
+          ? '<div class="para"><b>4.2.</b> Арендатор обязуется платить за аренду транспортного средства в сроки и в суммах по графику в п. 4.4. Всё уплаченное сверх указанных сумм засчитывается в счёт выкупной стоимости транспортного средства.</div>'
+          : original,
+    ),
     b,
   );
   return wrapAsPage(

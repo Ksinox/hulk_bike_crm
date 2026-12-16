@@ -1,3 +1,6 @@
+import { installmentPlan, planAmounts } from "./buyoutPlan.js";
+import { moscowDay } from "./buyoutSettlement.js";
+
 /**
  * Расчёты «аренды с выкупом» (01.09).
  *
@@ -53,11 +56,7 @@ export function computeTerms(input: {
   const total = Math.max(0, Math.round(input.scooterPrice)) + markup;
   const down = Math.min(Math.max(0, Math.round(input.downPayment)), total);
   const financed = total - down;
-  const count = paymentsCount(term, input.period);
-  // Базовый платёж округляем вверх до сотни — так суммы «человеческие»,
-  // а последний платёж добирает остаток (он всегда не больше базового).
-  const raw = count > 0 ? financed / count : 0;
-  const payment = count > 0 ? Math.ceil(raw / 100) * 100 : 0;
+  const amounts = planAmounts(financed, term, input.period);
   return {
     scooterPrice: Math.round(input.scooterPrice),
     termMonths: term,
@@ -66,48 +65,15 @@ export function computeTerms(input: {
     downPayment: down,
     financed,
     period: input.period,
-    paymentAmount: payment,
-    paymentsCount: count,
+    paymentAmount: amounts[0] ?? 0,
+    paymentsCount: amounts.length,
   };
 }
 
 export type ScheduleRow = { seq: number; dueDate: string; amount: number };
 
-/** «2026-09-01» + n периодов. */
-function addPeriod(iso: string, period: BuyoutPeriod, n: number): string {
-  const d = new Date(`${iso}T00:00:00`);
-  if (period === "week") d.setDate(d.getDate() + 7 * n);
-  else d.setMonth(d.getMonth() + n);
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${m}-${day}`;
-}
-
-/**
- * График платежей от даты первого платежа. Последняя строка добирает
- * остаток, поэтому сумма графика ровно равна финансируемой части.
- */
-export function buildSchedule(
-  terms: BuyoutTerms,
-  startDate: string,
-): ScheduleRow[] {
-  const rows: ScheduleRow[] = [];
-  let left = terms.financed;
-  for (let i = 0; i < terms.paymentsCount; i++) {
-    const last = i === terms.paymentsCount - 1;
-    const amount = last ? left : Math.min(terms.paymentAmount, left);
-    rows.push({
-      seq: i + 1,
-      dueDate: addPeriod(startDate, terms.period, i),
-      amount: Math.max(0, amount),
-    });
-    left -= amount;
-    if (left <= 0 && !last) {
-      // Взнос закрыл почти всё — лишние строки не создаём.
-      break;
-    }
-  }
-  return rows;
+export function buildSchedule(terms: BuyoutTerms, startDate: string): ScheduleRow[] {
+  return installmentPlan(terms.financed, terms.termMonths, terms.period, startDate);
 }
 
 /**
@@ -162,8 +128,7 @@ export function computeProgress(
   rows: { dueDate: string; amount: number; paidAmount: number }[],
   today = new Date(),
 ): BuyoutProgress {
-  const t = new Date(today);
-  t.setHours(0, 0, 0, 0);
+  const t = new Date(moscowDay(today));
   let due = 0;
   let paid = 0;
   let paidCount = 0;
@@ -182,7 +147,7 @@ export function computeProgress(
       continue;
     }
     leftCount++;
-    const d = new Date(`${r.dueDate}T00:00:00`);
+    const d = new Date(r.dueDate);
     if (d.getTime() < t.getTime()) {
       overdueCount++;
       overdueAmount += r.amount - r.paidAmount;
@@ -200,7 +165,7 @@ export function computeProgress(
     paid,
     left: Math.max(0, due - paid),
     percent:
-      total > 0 ? Math.min(100, Math.round((totalPaid / total) * 100)) : (due === paid ? 100 : 0),
+      total > 0 ? Math.min(due === paid ? 100 : 99, Math.round((totalPaid / total) * 100)) : (due === paid ? 100 : 0),
     paidCount,
     leftCount,
     overdueCount,
@@ -222,10 +187,7 @@ export function computeDiscipline(
   let lateDaysSum = 0;
   for (const r of rows) {
     if (r.paidAmount < r.amount || !r.paidAt) continue;
-    const due = new Date(`${r.dueDate}T23:59:59`);
-    const days = Math.round(
-      (r.paidAt.getTime() - due.getTime()) / 86_400_000,
-    );
+    const days = (Date.parse(moscowDay(r.paidAt)) - Date.parse(r.dueDate)) / 86_400_000;
     if (days <= 0) onTime++;
     else {
       late++;

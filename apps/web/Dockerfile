@@ -32,6 +32,7 @@ COPY apps/web/package.json ./apps/web/package.json
 RUN pnpm install --frozen-lockfile --filter web
 
 COPY apps/web ./apps/web
+COPY apps/api/src/services/buyoutPlan.ts ./apps/api/src/services/buyoutPlan.ts
 RUN pnpm --filter web build
 
 # ---------- runtime: nginx раздаёт статику ----------
