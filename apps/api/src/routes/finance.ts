@@ -173,7 +173,7 @@ async function actualPayroll(items: (typeof financePayroll.$inferSelect)[], a: B
 
 const automaticSale = {
   error: "sale_income",
-  message: "Продажи и погашения долгов учитываются автоматически. Откройте исходную операцию.",
+  message: "Продажи, выкуп и погашения долгов учитываются автоматически. Откройте исходную операцию.",
 };
 
 // Единый список для дат, расчётных периодов, детализации, графиков и сравнений.
@@ -524,7 +524,7 @@ export async function financeRoutes(app: FastifyInstance) {
       .safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "bad_request" });
     const auto = await db.select({ id: financeCategories.id }).from(financeCategories)
-      .where(inArray(financeCategories.systemKey, ["sale","debtor"]));
+      .where(inArray(financeCategories.systemKey, ["sale","debtor","buyout"]));
     if (parsed.data.items.some(r => auto.some(c=>c.id === r.categoryId))) return reply.code(409).send(automaticSale);
     if (!await validCategories(parsed.data.items)) return reply.code(400).send({ error: "category", message: "Выберите категорию операции" });
     const conflict = await saleConflict(parsed.data.items);
