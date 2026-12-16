@@ -127,7 +127,7 @@ export function EntryDialog({
     edit ?? { categoryId: initialCategory ?? null, name: "", amount: 0, at: todayISO(bounds.from, bounds.to) },
   );
   const [confirmed, setConfirmed] = useState("");
-  const matches = sales.filter(e => e.at === draft.at && draft.amount > 0 &&
+  const matches = kind !== 'income' ? [] : sales.filter(e => e.at === draft.at && draft.amount > 0 &&
     (e.amount === draft.amount || e.sale?.cash === draft.amount || e.sale?.transfer === draft.amount))
     .sort((a, b) => b.sale!.id - a.sale!.id);
   const matchKey = JSON.stringify([draft.at, draft.amount, draft.name, draft.categoryId, matches.map(e => e.id)]);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FinanceCategory, FinanceEntry } from "@/lib/api/finance";
-import { operations, budgetUse, total, breakdown } from "./financeReport";
+import { operations, budgetUse, total, breakdown, categoryRows, previousRange, bonusFor, duplicateCategory } from "./financeReport";
 
 const category:FinanceCategory = {
   id: 8, name:"Реклама", kind:"expense", fixed:false, systemKey:null, monthlyBudget:10000,
@@ -44,5 +44,32 @@ describe("Финансы — журнал и сводка",()=>{
     expect(budgetUse([], [category])[0]!.left).toBe(10000);
     expect(budgetUse(rows,[{...category,monthlyBudget:null}])).toHaveLength(0);
     expect(total(rows)).toBe(125000);
+  });
+});
+
+describe("Вложенные разделы",()=>{
+  it("сопоставляет полные расчётные месяцы даже после февраля",()=>{
+    expect(previousRange("2026-03-15","2026-04-14",1)).toEqual({from:"2026-02-15",to:"2026-03-14"});
+    expect(previousRange("2026-12-15","2027-01-14",1)).toEqual({from:"2026-11-15",to:"2026-12-14"});
+    expect(previousRange("2026-10-15","2027-01-14",3)).toEqual({from:"2026-07-15",to:"2026-10-14"});
+    expect(previousRange("2026-12-14","2026-12-16")).toEqual({from:"2026-12-11",to:"2026-12-13"});
+  });
+  it("в списке сходятся зарплаты, архивные категории и повторения",()=>{
+    const rows=operations([entry(1,"manual",80,"expense"),{...entry(2,"recurring",20,"expense"),categoryId:99},entry(3,"sale",500)], [category],{"2026-12-15":300});
+    const result=categoryRows("expense",[category],rows);
+    expect(result.map(r=>[r.name,r.amount])).toEqual([["Зарплаты",300],["Реклама",80],["Без категории",20]]);
+    expect(result.flatMap(r=>r.list)).toHaveLength(3);
+    expect(categoryRows("income",[category],rows)[0]!.amount).toBe(500);
+  });
+  it("не теряет месяцы без операций в общем бюджете",()=>{
+    const rows=operations([entry(1,"manual",13000,"expense")],[category],{});
+    expect(budgetUse(rows,[category],["2027-01-15","2026-12-15"])[0]!.periods.map(p=>p.left)).toEqual([10000,-3000]);
+  });
+  it("округляет до целого рубля и проверяет названия внутри направления",()=>{
+    expect(bonusFor(10050,5)).toBe(503);
+    expect(bonusFor(0,10)).toBe(0);
+    expect(duplicateCategory([category],"expense","  РеКЛАМА ")).toBe(true);
+    expect(duplicateCategory([category],"expense","Реклама",8)).toBe(false);
+    expect(duplicateCategory([category],"income","Реклама")).toBe(false);
   });
 });

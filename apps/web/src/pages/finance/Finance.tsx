@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
+import { previousRange } from "./financeReport";
 import { FinanceDesk } from "./FinanceDesk";
 import { Topbar } from "@/pages/dashboard/Topbar";
-import { useIsMobile } from "@/lib/useIsMobile";
+
 import {
   currentBillingPeriod,
   listRecentBillingPeriods,
@@ -58,8 +59,6 @@ export function Finance({ embedded = false }: { embedded?: boolean } = {}) {
   const [back, setBack] = useState(0);
   const [mode, setMode] = useState<RangeMode>("period");
   const [custom, setCustom] = useState<{ from: string; to: string } | null>(null);
-  /** На телефоне динамику показываем короче: 13 столбиков в 390px не читаются. */
-  const compact = useIsMobile();
 
   /** Видимый диапазон: свой или набранный из расчётных периодов. */
   const range = useMemo(() => {
@@ -78,7 +77,7 @@ export function Finance({ embedded = false }: { embedded?: boolean } = {}) {
     const lastDay = new Date(newest.end.getTime() - 86_400_000);
     const sub =
       span > 1
-        ? `${span} периода подряд`
+        ? `${span} ${span===3?"периода":"периодов"} подряд`
         : back === 0
           ? "текущий период"
           : back === 1
@@ -92,15 +91,7 @@ export function Finance({ embedded = false }: { embedded?: boolean } = {}) {
     };
   }, [mode, custom, back]);
 
-  /** Такой же по длине отрезок перед выбранным — с ним и сравниваем. */
-  const prev = useMemo(() => {
-    const from = new Date(range.from);
-    const to = new Date(range.to);
-    const days = Math.max(1, Math.round((to.getTime() - from.getTime()) / 86_400_000) + 1);
-    const prevTo = new Date(from.getTime() - 86_400_000);
-    const prevFrom = new Date(prevTo.getTime() - (days - 1) * 86_400_000);
-    return { from: isoOf(prevFrom), to: isoOf(prevTo) };
-  }, [range.from, range.to]);
+  const prev = previousRange(range.from,range.to,mode==="custom"?undefined:SPAN[mode]);
 
   const catsQuery = useFinanceCategories();
   const { data: categories = [] } = catsQuery;
@@ -108,7 +99,7 @@ export function Finance({ embedded = false }: { embedded?: boolean } = {}) {
   const { data: entriesData } = flowsQuery;
   const payrollQuery = useFinancePayrollRange(range.from, range.to);
   const { data: payroll = [] } = payrollQuery;
-  const { data: prevData } = useFinanceEntriesRange(prev.from, prev.to);
+  const { data: prevData, isError: prevError, isPending: prevLoading } = useFinanceEntriesRange(prev.from, prev.to);
   const entries: FinanceEntry[] = entriesData?.items ?? [];
   const prevEntries: FinanceEntry[] = prevData?.items ?? [];
 
@@ -118,7 +109,7 @@ export function Finance({ embedded = false }: { embedded?: boolean } = {}) {
     for (const r of payroll) m[r.periodKey] = (m[r.periodKey] ?? 0) + r.salary + r.salesBonus;
     return m;
   }, [payroll]);
-  const { data: previousPayroll = [] } = useFinancePayrollRange(prev.from, prev.to);
+  const { data: previousPayroll = [], isError: payError, isPending: payLoading } = useFinancePayrollRange(prev.from, prev.to);
   const prevPayroll = previousPayroll.reduce((s, r) => s + r.salary + r.salesBonus, 0);
   return (
     <main className="flex min-w-0 flex-1 flex-col gap-4">
@@ -147,9 +138,9 @@ export function Finance({ embedded = false }: { embedded?: boolean } = {}) {
         )}
       >
         {tab === "analysis" && (
-          <FinanceOverview
+          prevError || payError ? <p role="alert">Не удалось загрузить данные для сравнения</p> : prevLoading || payLoading ? <p role="status">Загружаем сравнение…</p> : <FinanceOverview
             entries={entries} prevEntries={prevEntries} categories={categories}
-            periods={(entriesData?.periods ?? []).slice(0, compact ? 6 : 13)}
+            periods={entriesData?.periods ?? []}
             payrollTotal={payrollTotal} prevPayroll={prevPayroll} payrollByPeriod={payrollByPeriod}
             onOpenTab={setTab}
           />
