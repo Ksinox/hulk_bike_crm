@@ -15,7 +15,7 @@ import {
   type FinanceEntry,
 } from "@/lib/api/finance";
 import { FinanceOverview } from "./FinanceOverview";
-import { PeriodBar, type RangeMode } from "./PeriodBar";
+import { SPAN, type PeriodChoice } from "./PeriodBar";
 
 
 export type FinanceTab = "overview" | "income" | "expense" | "recurring" | "payroll" | "categories" | "operations" | "budgets" | "analysis";
@@ -42,21 +42,10 @@ export function keyOfPeriod(p: BillingPeriod): string {
   return isoOf(p.start);
 }
 
-/** Сколько расчётных периодов охватывает быстрый вариант. */
-const SPAN: Record<RangeMode, number> = {
-  period: 1,
-  quarter: 3,
-  half: 6,
-  year: 12,
-  custom: 1,
-};
-
 export function Finance({ embedded = false }: { embedded?: boolean } = {}) {
   const [tab, setTab] = useState<FinanceTab>("overview");
-  const [back, setBack] = useState(0);
-  const [mode, setMode] = useState<RangeMode>("period");
-  const [custom, setCustom] = useState<{ from: string; to: string } | null>(null);
-
+  const [choice,choose]=useState<PeriodChoice>({mode:"period",back:0,custom:null});
+  const {mode,back,custom}=choice;
   /** Видимый диапазон: свой или набранный из расчётных периодов. */
   const range = useMemo(() => {
     if (mode === "custom" && custom) {
@@ -116,22 +105,7 @@ export function Finance({ embedded = false }: { embedded?: boolean } = {}) {
         payrollTotal={payrollTotal} payrollByPeriod={payrollByPeriod}
         loading={flowsQuery.isPending || payrollQuery.isPending || catsQuery.isPending}
         failed={flowsQuery.isError || payrollQuery.isError || catsQuery.isError}
-        period={(
-          <PeriodBar
-            label={range.label}
-            sublabel={range.sub}
-            mode={mode}
-            back={back}
-            custom={custom}
-            onBack={() => setBack((b) => b + 1)}
-            onForward={() => setBack((b) => Math.max(0, b - 1))}
-            onMode={(m) => {
-              setMode(m);
-              setBack(0);
-            }}
-            onCustom={setCustom}
-          />
-        )}
+        choice={choice} onPeriod={choose}
       >
         {tab === "analysis" && (
           prevError || payError ? <p role="alert">Не удалось загрузить данные для сравнения</p> : prevLoading || payLoading ? <p role="status">Загружаем сравнение…</p> : <FinanceOverview

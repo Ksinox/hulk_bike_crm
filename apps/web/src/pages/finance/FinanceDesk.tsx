@@ -1,3 +1,4 @@
+import { PeriodBar, type PeriodChoice } from "./PeriodBar";
 import { FinancePayroll } from "./FinancePayroll";
 import { FinanceCategories } from "./FinanceCategories";
 import { FinanceRecurringList } from "./FinanceRecurring";
@@ -34,11 +35,11 @@ type Props = {
   range:{from:string;to:string;label:string;sub:string};
   entries:FinanceEntry[]; categories:FinanceCategory[]; payroll:FinancePayrollRow[];
   payrollTotal:number; payrollByPeriod:Record<string,number>;
-  periods:string[]; period:ReactNode; children:ReactNode;
+  periods:string[]; choice:PeriodChoice; onPeriod:(v:PeriodChoice)=>void; children:ReactNode;
 };
 
 export function FinanceDesk({ range, tab, setTab, embedded, entries, categories, payroll, payrollTotal,
-  payrollByPeriod, loading, failed, periods, period, children }:Props) {
+  payrollByPeriod, loading, failed, periods, choice, onPeriod, children }:Props) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   useEffect(() => {
     if (embedded) setSlot(document.getElementById("finance-header"));
@@ -187,9 +188,7 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
       {tools.map(([id,label,Icon])=><button className="fd-option fw-option" key={id} onClick={()=>change(id)}><Icon size={20}/>{label}<ChevronRight size={16}/></button>)}
     </FinanceDialog>}
     {dialog==="period"&&<FinanceDialog title="Расчётный период" onClose={()=>show(null)}>
-      <p className="fd-range">{range.from.split("-").reverse().join(".")} – {range.to.split("-").reverse().join(".")}</p>
-      {period}
-      <button className="fd-primary" onClick={()=>show(null)}>Показать отчёт</button>
+      <PeriodBar value={choice} onApply={v=>{onPeriod(v); show(null)}}/>
     </FinanceDialog>}
     {dialog==="bill"&&<FinanceDialog title="Расчёт итога" onClose={()=>show(null)}>
       <div className="fd-split"><span>Приход</span><b className="fd-plus">{signed(income)}</b></div>

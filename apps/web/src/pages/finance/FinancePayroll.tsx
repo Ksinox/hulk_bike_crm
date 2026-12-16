@@ -15,7 +15,11 @@ import { FinanceDialog } from "./FinanceDialog";
 import { bonusFor } from "./financeReport";
 
 type Row=FinancePayrollRow;
-const label=(row:Row)=>periodFor(new Date(row.periodKey+"T12:00:00")).label;
+function label(row:Row){
+  const period=periodFor(new Date(row.periodKey+"T12:00:00"));
+  const end=new Date(+period.end-1);
+  return fullDate(row.periodKey)+" – "+end.toLocaleDateString("ru-RU");
+}
 const current=()=>keyOfPeriod(currentBillingPeriod());
 const salaryMax=100_000_000;
 
@@ -58,7 +62,7 @@ export function FinancePayroll({rows,expense}:{rows:Row[];expense:number}){
       {periods.map(at=>{
         const list=rows.filter(r=>r.periodKey===at);
         return <div key={at}>
-          <div className="fw-group">{label(list[0]!)} · {at.slice(0,4)}</div>
+          <div className="fw-group">{label(list[0]!)}</div>
           {list.map(r=><button key={r.id} className="fd-split fw-summary-row" onClick={()=>open(r)}>
             <span>{r.personName}<small>{fmtMoney(r.salary)} + {fmtMoney(r.salesBonus)}</small></span>
             <b>{fmtMoney(r.salary+r.salesBonus)}</b><ChevronRight size={16}/>
@@ -126,7 +130,7 @@ function PayEditor({row,person,close}:{row:Row;person?:FinancePerson;close:()=>v
       run:()=>state.save(async()=>{ await drop.mutateAsync(person.id); close(); toast.success("Сотрудник исключён из ФОТ") })
     }:undefined}>
     <div className="fw-calc" aria-live="polite">
-      <span>{label(row)} · {row.periodKey.slice(0,4)}</span>
+      <span>{label(row)}</span>
       <strong>{invalid?"Проверьте поля":fmtMoney(+salary+pay)}</strong>
       {!invalid&&<span>Оклад {fmtMoney(+salary)} + премия {fmtMoney(pay)}</span>}
     </div>
@@ -172,7 +176,7 @@ function CompareSales({rows,close}:{rows:Row[];close:()=>void}){
           {[...options].map(([id,name])=><option value={id} key={id}>{name||"Менеджер"} · №{id}</option>)}</select></label>}
       <label>Сотрудник и расчётный период<select className="fd-input" value={rowId} onChange={e=>setRowId(e.target.value)}>
         <option value="">Выберите начисление</option>
-        {rows.map(r=><option key={r.id} value={r.id}>{r.personName} · {label(r)} · {r.periodKey.slice(0,4)}</option>)}</select></label>
+        {rows.map(r=><option key={r.id} value={r.id}>{r.personName} · {label(r)}</option>)}</select></label>
       {!!matches.length && <div aria-live="polite">
         <div className="fd-split"><span>Премия по продажам</span><b>{fmtMoney(amount)}</b></div>
         {row&&<>
