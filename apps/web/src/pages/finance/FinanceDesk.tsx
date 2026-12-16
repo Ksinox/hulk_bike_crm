@@ -1,3 +1,5 @@
+import type { Wages } from "./financeReport";
+import type { PayrollPeriod } from "@/lib/api/finance";
 import { PeriodBar, type PeriodChoice } from "./PeriodBar";
 import { Amount, Editor, invalidAmount, useSaving } from "./FinanceForm";
 import { FinancePayroll } from "./FinancePayroll";
@@ -35,11 +37,11 @@ type Props = {
   embedded:boolean; loading:boolean; failed:boolean;
   range:{from:string;to:string;label:string;sub:string};
   entries:FinanceEntry[]; categories:FinanceCategory[]; payroll:FinancePayrollRow[];
-  payrollTotal:number; payrollByPeriod:Record<string,number>;
+  payrollTotal:number; payrollByPeriod:Wages; review?:PayrollPeriod[];
   periods:string[]; choice:PeriodChoice; onPeriod:(v:PeriodChoice)=>void; children:ReactNode;
 };
 
-export function FinanceDesk({ range, tab, setTab, embedded, entries, categories, payroll, payrollTotal,
+export function FinanceDesk({ range, tab, setTab, embedded, entries, categories, payroll, review, payrollTotal,
   payrollByPeriod, loading, failed, periods, choice, onPeriod, children }:Props) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   useEffect(() => {
@@ -60,6 +62,7 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
   const expenses = rows.filter(r=>r.kind==="expense");
   const income = total(incomes), expense=total(expenses);
   const sales = total(incomes.filter(r=>r.entry?.source==="sale"));
+  const approved = total(expenses.filter(r=>r.key.startsWith("bonus-")));
   const value = income-expense;
   const isJournal = tab==="operations" || tab==="income" || tab==="expense";
   const active = isJournal ? "operations" : tab;
@@ -184,7 +187,7 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
       </div> : <section className="fd-card"><h2>Месячный лимит ещё не задан</h2>
         <button className="fd-back" onClick={()=>change("categories")}>Выбрать категорию <ArrowRight size={17}/></button></section>}
       <button className="fd-back" onClick={()=>change("categories")}>Настроить категории и лимиты <ChevronRight size={16}/></button>
-    </> : <FinancePayroll rows={payroll} expense={expense}/>}
+    </> : <FinancePayroll rows={payroll} expense={expense} review={review}/>}
     {dialog==="tools"&&<FinanceDialog title="Финансы" onClose={()=>show(null)}>
       {tools.map(([id,label,Icon])=><button className="fd-option fw-option" key={id} onClick={()=>change(id)}><Icon size={20}/>{label}<ChevronRight size={16}/></button>)}
     </FinanceDialog>}
@@ -195,7 +198,8 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
       <div className="fd-split"><span>Приход</span><b className="fd-plus">{signed(income)}</b></div>
       <div className="fd-split"><span>Расходы без зарплат</span><b className="fd-minus">{signed(payrollTotal-expense)}</b></div>
       <div className="fd-split"><span>До вычета зарплат</span><b>{signed(value+payrollTotal)}</b></div>
-      <div className="fd-split"><span>Зарплаты</span><b className="fd-minus">{signed(-payrollTotal)}</b></div>
+      <div className="fd-split"><span>Зарплаты</span><b className="fd-minus">{signed(approved-payrollTotal)}</b></div>
+      {!!approved&&<div className="fd-split"><span>Премии с продаж</span><b className="fd-minus">{signed(-approved)}</b></div>}
       <div className="fd-split"><b>Итог периода</b><b>{signed(value)}</b></div>
       <button className="fd-primary" onClick={()=>change("analysis")}>Сравнить с прошлым периодом</button>
     </FinanceDialog>}

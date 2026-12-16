@@ -251,3 +251,43 @@ body:has(.fw-layer) {overflow:hidden}
 .fw-cat:has(.fw-muted) .fw-share {display:none}
 .fw-row:has(.fw-share)+.fw-row {border-color:transparent}
 .fw-row:has(.fw-muted)+.fw-row {border-color:var(--fd-line)}
+
+.fb-column {display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.fb-inbox h2 {margin-bottom:6px}
+.fb-inbox .fw-hint {margin-top:12px}
+.fb-task .fw-value small {color:var(--fd-blue);font-weight:650}
+.fb-task[data-approved=true] .fw-value small,.fb-status {color:var(--fd-up)}
+.fb-task[data-approved=true] .fw-initial {color:var(--fd-up);background:color-mix(in srgb,var(--fd-up) 9%,white)}
+.fb-inbox .fw-row:last-child {margin-bottom:-10px}
+.fb-owner {display:grid;gap:3px}
+.fb-owner b {font-weight:750;font-size:17px}
+.fb-owner small,.fb-deal small {font-size:13px;color:var(--fw-dim)}
+.fb-sheet,.fb-totals {display:grid;grid-template-columns:minmax(0,1fr)}
+.fb-sheet {gap:12px}
+.fb-sheet .fw-hint {margin-top:-10px}
+.fb-volume,.fb-deal>div,.fb-totals>div,.fb-status {display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.fb-volume {margin-top:4px;padding-bottom:12px;border-bottom:1px solid var(--fd-line);font-weight:650}
+.fb-volume b {font-size:17px}
+.fb-volume+.fb-lines {margin-top:-12px}
+.fb-deal {padding-block:14px}
+.fb-deal+.fb-deal {border-top:1px solid var(--fd-line)}
+.fb-deal b:last-child,.fb-deal strong,.fb-volume b,.fb-totals>div>:last-child {flex-shrink:0;white-space:nowrap}
+.fb-deal small {display:block;margin-top:1px}
+.fb-formula {margin-top:8px;font-size:13px;color:var(--fw-dim)}
+.fb-formula strong {color:var(--fd-up);font-size:15px}
+.fb-totals {gap:7px;padding:14px 16px;border-radius:14px;background:var(--fw-tint)}
+.fb-totals>div:last-child {padding-top:10px;margin-top:3px;border-top:1px solid color-mix(in srgb,var(--fd-blue) 15%,white);font-size:15px}
+.fb-totals strong:last-child {font:800 21px/1.2 Manrope,Inter,sans-serif;letter-spacing:-.03em}
+.fb-status {align-items:center;justify-content:flex-start;font-weight:650;gap:6px}
+.fb-sheet .fb-undo {font-size:13px;color:var(--fw-dim);justify-self:center}
+.fb-sheet .fw-submit {padding-top:6px;margin-top:-10px;bottom:0}
+.fb-prior summary {color:var(--fd-down)}
+.fb-prior[open] {background:var(--fw-bg);padding-inline:12px;border-radius:12px}
+@media(min-width:761px){.fd-dialog:has(.fb-sheet) {width:min(94vw,520px)}}
+@media(max-width:400px) {
+  .fb-totals {padding:12px}
+  .fb-totals strong:last-child {font-size:18px}
+  .fb-totals>div:last-child {font-size:14px}
+  .fb-deal b {font-size:14px}
+  .fb-totals>div {flex-wrap:wrap;gap:4px}
+}

@@ -14,6 +14,7 @@ import { plural } from "./EntryDialog";
 const source={sale:"Из продаж техники",debtor:"Из дел должников",buyout:"Из аренды с выкупом"};
 type Group=ReturnType<typeof categoryRows>[number];
 function description(g:Group){
+  if(g.id===-3) return "Подтверждено директором";
   if(g.id===-1) return "Из начислений";
   if(!g.cat) return "Ранее внесённые операции";
   if(g.cat.systemKey) return source[g.cat.systemKey];

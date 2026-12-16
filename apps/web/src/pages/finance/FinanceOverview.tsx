@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ArrowRight, ChevronRight } from "lucide-react";
 import type { FinanceCategory, FinanceEntry, FinanceKind, FinancePayrollRow } from "@/lib/api/finance";
 import { fmtMoney, type FinanceTab } from "./Finance";
-import { breakdown, operations, total, type Operation } from "./financeReport";
+import { payrollFor, type Wages, breakdown, operations, total, type Operation } from "./financeReport";
 import { signed, dateOf } from "./FinanceWidgets";
 import { fullDate } from "./FinanceForm";
 import { BudgetLine } from "./BudgetLine";
@@ -11,12 +11,11 @@ type Dates={from:string;to:string};
 const bounds=(v:Dates)=>dateOf(v.from,true)+" – "+dateOf(v.to,true);
 export function FinanceOverview({entries,prevEntries,categories,periods,payrollByPeriod,prevPayroll,range,prev,onOpenTab}:{
   entries:FinanceEntry[];prevEntries:FinanceEntry[];categories:FinanceCategory[];periods:string[];
-  payrollByPeriod:Record<string,number>;prevPayroll:FinancePayrollRow[];
+  payrollByPeriod:Wages;prevPayroll:FinancePayrollRow[];
   range:Dates;prev:Dates;onOpenTab:(tab:FinanceTab)=>void;
 }){
   const [picked,pick]=useState<string>();
-  const older:Record<string,number>={};
-  for(const p of prevPayroll) older[p.periodKey]=(older[p.periodKey]??0)+p.salary+p.salesBonus;
+  const older=payrollFor(prevPayroll);
   const now=operations(entries,categories,payrollByPeriod);
   const was=operations(prevEntries,categories,older);
   const sum=(list:Operation[],kind:FinanceKind)=>total(list.filter(r=>r.kind===kind));
@@ -27,7 +26,7 @@ export function FinanceOverview({entries,prevEntries,categories,periods,payrollB
   const high=Math.max(1,...parts.flatMap(p=>[sum(p.rows,"income"),sum(p.rows,"expense")]));
   const chosen=parts.find(p=>p.at===picked)??parts[parts.length-1]!;
   const budgets=categories.filter(c=>c.kind==="expense"&&c.monthlyBudget!=null);
-  const fixed=total(now.filter(r=>r.group==="Постоянные"||!r.entry));
+  const fixed=total(now.filter(r=>r.group==="Постоянные"||r.key.startsWith("salary-")));
   return <>
     <section className="fd-card fw-trends">
       <div>
@@ -60,7 +59,7 @@ export function FinanceOverview({entries,prevEntries,categories,periods,payrollB
         return <section className="fd-card" key={kind}>
           <div className="fd-heading"><h2>{inc?"Приход":"Расход"}</h2><button onClick={()=>onOpenTab(kind)}>Операции <ChevronRight/></button></div>
           <div className="fw-balance"><strong className={inc?"fd-plus":"fd-minus"}>{fmtMoney(amount)}</strong>
-            {!inc&&amount>0&&<small>Постоянные с ФОТ · {Math.round(fixed/amount*100)}%</small>}</div>
+            {!inc&&amount>0&&<small>Постоянные с окладами · {Math.round(fixed/amount*100)}%</small>}</div>
           <div className="fd-split"><small>{bounds(prev)}</small><b>{fmtMoney(sum(was,kind))}</b></div>
           {!all.length&&<p className="fd-empty">Нет операций за оба периода</p>}
           {all.map(r=>{

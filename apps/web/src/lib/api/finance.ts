@@ -66,7 +66,19 @@ export type FinancePerson = {
   sortOrder: number;
 };
 
+export type BonusLine = {
+  id:number; at:string; name:string; price:number; base:"profit"|"revenue"; basis:number; pct:number; amount:number;
+};
+export type Seller = {id:number; name:string; deals:BonusLine[]; rowId:number|null; archived:boolean};
+export type BonusReview = {
+  id:number; version:string; changed:boolean;
+  approved:{at:string; managerName:string; deals:BonusLine[]}|null;
+};
+export type PayrollPeriod = {key:string; sellers:Seller[]; missing:number[]; reviews:BonusReview[]};
+
 export type FinancePayrollRow = {
+  saleManagerId:number|null;
+  confirmed:boolean;
   id: number;
   periodKey: string;
   personId: number | null;
@@ -76,7 +88,7 @@ export type FinancePayrollRow = {
   salesBase: number;
   /** Процент, действовавший в этом периоде. */
   salesPct: number;
-  /** Премия: база × процент, но может быть вписана руками. */
+  /** В ФОТ попадает только начисленная сумма. */
   salesBonus: number;
   note: string | null;
 };
@@ -124,14 +136,13 @@ export function useFinanceEntriesRange(from: string | undefined, to: string | un
   });
 }
 
-export function useFinancePayrollRange(from: string | undefined, to: string | undefined) {
+export function useFinancePayrollRange(from: string | undefined, to: string | undefined, review=false) {
   return useQuery({
-    queryKey: [...KEY, "payroll-range", from, to],
+    queryKey: [...KEY, "payroll-range", from, to, review],
     ...refreshReport,
     enabled: !!from && !!to,
     queryFn: async () =>
-      (await api.get<{ items: FinancePayrollRow[] }>(`/api/finance/payroll?from=${from}&to=${to}`))
-        .items,
+      api.get<{ items: FinancePayrollRow[]; review?: PayrollPeriod[] }>(`/api/finance/payroll?from=${from}&to=${to}${review?"&review=1":""}`),
   });
 }
 
@@ -294,6 +305,18 @@ export function useDeleteFinancePerson() {
   return useFinanceMutation((id: number) => api.delete<{ ok: true }>(`/api/finance/people/${id}`));
 }
 
+export function useBonusDecision() {
+  const qc=useQueryClient();
+  return useMutation({
+    mutationFn:({id,...body}:{id:number;version:string} & (
+      {action:"link";managerId:number|null}|{action:"approve"|"revoke"}
+    ))=>api.post<{ok:true}>(`/api/finance/payroll/${id}/bonus`,body),
+    onSettled:async()=>{
+      await Promise.all([KEY,["activity"]].map(queryKey=>qc.invalidateQueries({queryKey})));
+    },
+  });
+}
+
 export function useUpdateFinancePayroll() {
   return useFinanceMutation(
     ({
@@ -303,9 +326,6 @@ export function useUpdateFinancePayroll() {
       id: number;
       salary?: number;
       rememberSalary?: boolean;
-      rememberPct?: boolean;
-      salesBase?: number;
-      salesPct?: number;
       salesBonus?: number;
       note?: string | null;
     }) =>

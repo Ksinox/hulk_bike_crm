@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { previousRange } from "./financeReport";
+import { payrollFor, previousRange } from "./financeReport";
 import { FinanceDesk } from "./FinanceDesk";
 import { Topbar } from "@/pages/dashboard/Topbar";
 
@@ -83,25 +83,21 @@ export function Finance({ embedded = false }: { embedded?: boolean } = {}) {
   const { data: categories = [] } = catsQuery;
   const flowsQuery = useFinanceEntriesRange(range.from, range.to);
   const { data: entriesData } = flowsQuery;
-  const payrollQuery = useFinancePayrollRange(range.from, range.to);
-  const { data: payroll = [] } = payrollQuery;
+  const payrollQuery = useFinancePayrollRange(range.from, range.to, true);
+  const payroll = payrollQuery.data?.items ?? [];
   const { data: prevData, isError: prevError, isPending: prevLoading } = useFinanceEntriesRange(prev.from, prev.to);
   const entries: FinanceEntry[] = entriesData?.items ?? [];
   const prevEntries: FinanceEntry[] = prevData?.items ?? [];
 
   const payrollTotal = payroll.reduce((s, r) => s + r.salary + r.salesBonus, 0);
-  const payrollByPeriod = useMemo(() => {
-    const m: Record<string, number> = {};
-    for (const r of payroll) m[r.periodKey] = (m[r.periodKey] ?? 0) + r.salary + r.salesBonus;
-    return m;
-  }, [payroll]);
-  const { data: previousPayroll = [], isError: payError, isPending: payLoading } = useFinancePayrollRange(prev.from, prev.to);
+  const payrollByPeriod = useMemo(() => payrollFor(payroll), [payroll]);
+  const { data: previousPayroll, isError: payError, isPending: payLoading } = useFinancePayrollRange(prev.from, prev.to);
   return (
     <main className="flex min-w-0 flex-1 flex-col gap-4">
       {!embedded && <Topbar />}
       <FinanceDesk
         periods={entriesData?.periods ?? []} range={range} tab={tab} setTab={setTab} embedded={embedded}
-        entries={entries} categories={categories} payroll={payroll}
+        entries={entries} categories={categories} payroll={payroll} review={payrollQuery.data?.review}
         payrollTotal={payrollTotal} payrollByPeriod={payrollByPeriod}
         loading={flowsQuery.isPending || payrollQuery.isPending || catsQuery.isPending}
         failed={flowsQuery.isError || payrollQuery.isError || catsQuery.isError}
@@ -111,7 +107,7 @@ export function Finance({ embedded = false }: { embedded?: boolean } = {}) {
           prevError || payError ? <p role="alert">Не удалось загрузить данные для сравнения</p> : prevLoading || payLoading ? <p role="status">Загружаем сравнение…</p> : <FinanceOverview
             prev={prev} range={range} entries={entries} prevEntries={prevEntries} categories={categories}
             periods={entriesData?.periods ?? []}
-            prevPayroll={previousPayroll} payrollByPeriod={payrollByPeriod}
+            prevPayroll={previousPayroll?.items??[]} payrollByPeriod={payrollByPeriod}
             onOpenTab={setTab}
           />
         )}
