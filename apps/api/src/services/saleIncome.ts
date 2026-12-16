@@ -1,7 +1,7 @@
 import { periodFor, toISODate, type BillingAnchorRow } from "./billingPeriod.js";
 
 export function reservedIncomeName(name: string) {
-  return ["продажа техники","погашение долгов"].includes(name.trim().replace(/\s+/g, " ").toLowerCase());
+  return ["продажа техники","погашение долгов","аренда с выкупом"].includes(name.trim().replace(/\s+/g, " ").toLowerCase());
 }
 
 type SaleReceipt = {

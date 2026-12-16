@@ -1,5 +1,6 @@
 import { reservedIncomeName, saleIncome } from "../services/saleIncome.js";
-import { requireDirectorApproval } from "./approvals.js";
+import { isDirectorSession, requireDirectorApproval } from "./approvals.js";
+import { lockBonuses, payrollResult, publicPayroll, registerBonus } from "./payrollBonus.js";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
@@ -139,25 +140,18 @@ async function materialize(periodKey: string, a: BillingAnchorRow[]): Promise<vo
       .onConflictDoNothing();
   }
 
-  const people = await db
-    .select()
-    .from(financePeople)
-    .where(and(eq(financePeople.active, true), isNull(financePeople.archivedAt)));
-  for (const p of people) {
-    if (periodKey < keyOf(businessDate(p.createdAt), a)) continue;
-    await db
-      .insert(financePayroll)
-      .values({
-        periodKey,
-        personId: p.id,
-        personName: p.name,
-        salary: p.salaryDefault,
-        salesPct: p.salesPct,
-        salesBase: 0,
-        salesBonus: 0,
-      })
-      .onConflictDoNothing();
-  }
+  // Не переносим сегодняшнюю привязку в старые ведомости. Чтение сотрудника
+  // и вставка атомарны относительно его исключения из ФОТ.
+  const { to } = boundsOf(periodKey,a);
+  const current = keyOf(businessDate(),a);
+  await db.execute(sql`
+    INSERT INTO finance_payroll (period_key,person_id,person_name,salary,sales_pct,sale_manager_id)
+    SELECT ${periodKey},id,name,salary_default,sales_pct,
+      CASE WHEN ${periodKey}::text = ${current}::text THEN sale_manager_id END
+    FROM finance_people WHERE active AND archived_at IS NULL
+      AND (created_at AT TIME ZONE 'Europe/Moscow')::date <= ${to}::date
+    FOR SHARE ON CONFLICT DO NOTHING
+  `);
 }
 
 /* ──────────────── схемы тела запросов ──────────────── */
@@ -173,7 +167,7 @@ async function actualPayroll(items: (typeof financePayroll.$inferSelect)[], a: B
 
 const automaticSale = {
   error: "sale_income",
-  message: "Продажи и погашения долгов учитываются автоматически. Откройте исходную операцию.",
+  message: "Продажи, выкуп и погашения долгов учитываются автоматически. Откройте исходную операцию.",
 };
 
 // Единый список для дат, расчётных периодов, детализации, графиков и сравнений.
@@ -343,9 +337,8 @@ const PersonBody = z
 
 const PayrollBody = z
   .object({
+    rememberSalary: z.boolean().optional(),
     salary: z.number().int().min(0).max(100_000_000).optional(),
-    salesBase: z.number().int().min(0).max(1_000_000_000).optional(),
-    salesPct: z.number().int().min(0).max(100).optional(),
     salesBonus: z.number().int().min(0).max(100_000_000).optional(),
     note: z.string().max(500).nullable().optional(),
   })
@@ -356,6 +349,10 @@ const kindWord = (k: string) => (k === "income" ? "приход" : "расход
 
 export async function financeRoutes(app: FastifyInstance) {
   app.addHook("preHandler", financeOnly);
+  registerBonus(app, async () => {
+    const a = await anchors();
+    return {current:keyOf(businessDate(),a),bounds:key=>boundsOf(key,a)};
+  });
 
   /* ── категории ── */
 
@@ -426,6 +423,10 @@ export async function financeRoutes(app: FastifyInstance) {
     const [before] = await db.select().from(financeCategories).where(eq(financeCategories.id, id));
     if (!before) return reply.code(404).send({ error: "not_found" });
     if (before.systemKey != null) return reply.code(409).send(automaticSale);
+    const [linked] = await db.select({name:financeRecurring.name}).from(financeRecurring)
+      .where(and(eq(financeRecurring.categoryId,id),isNull(financeRecurring.archivedAt))).limit(1);
+    if (linked) return reply.code(409).send({error:"category_in_use",
+      message:"Сначала смените категорию у постоянного платежа «"+linked.name+"»."});
     const usedRows = await db
       .select({ used: sql<number>`count(*)::int` })
       .from(financeEntries)
@@ -518,7 +519,7 @@ export async function financeRoutes(app: FastifyInstance) {
       .safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "bad_request" });
     const auto = await db.select({ id: financeCategories.id }).from(financeCategories)
-      .where(inArray(financeCategories.systemKey, ["sale","debtor"]));
+      .where(inArray(financeCategories.systemKey, ["sale","debtor","buyout"]));
     if (parsed.data.items.some(r => auto.some(c=>c.id === r.categoryId))) return reply.code(409).send(automaticSale);
     if (!await validCategories(parsed.data.items)) return reply.code(400).send({ error: "category", message: "Выберите категорию операции" });
     const conflict = await saleConflict(parsed.data.items);
@@ -737,7 +738,11 @@ export async function financeRoutes(app: FastifyInstance) {
     if (await automaticCategory(parsed.data.categoryId ?? before.categoryId)) return reply.code(409).send(automaticSale);
     if (!await requireDirectorApproval(app, req, reply, "finance_edit", () => ({
       summary: "Изменить постоянный расход · " + before.name,
-      facts: [{ label: before.name, value: money(before.amount) }, { label: "Новая сумма", value: money(parsed.data.amount ?? before.amount) }],
+      facts: [
+        {label:"Платёж",value:parsed.data.name ?? before.name},
+        {label:"За период",from:money(before.amount),to:money(parsed.data.amount ?? before.amount)},
+        {label:"Повтор",value:(parsed.data.active ?? before.active)?"Включён":"На паузе"},
+      ],
     }))) return;
     const [row] = await db
       .update(financeRecurring)
@@ -778,7 +783,7 @@ export async function financeRoutes(app: FastifyInstance) {
       entity: "finance",
       entityId: id,
       action: "updated",
-      summary: `Финансы: постоянная издержка «${before.name}» изменена (текущий период пересчитан)`,
+      summary: `Финансы: постоянный платёж «${row!.name}» · ${money(row!.amount)} · ${row!.active?"повтор включён":"на паузе"}`,
       diff: Object.keys(diff).length ? diff : undefined,
     });
     return { item: row };
@@ -859,22 +864,26 @@ export async function financeRoutes(app: FastifyInstance) {
     const id = Number(req.params.id);
     const [before] = await db.select().from(financePeople).where(eq(financePeople.id, id));
     if (!before) return reply.code(404).send({ error: "not_found" });
-    if (!await requireDirectorApproval(app, req, reply, "finance_delete", () => ({
-      summary: "Убрать сотрудника из ФОТ · " + before.name,
-      facts: [{ label: before.name, value: money(before.salaryDefault) }],
-    }))) return;
-    await db
-      .update(financePeople)
-      .set({ archivedAt: new Date(), active: false })
-      .where(eq(financePeople.id, id));
-    // Человека убрали — в текущем и будущих периодах его в ФОТ быть не должно,
-    // иначе расход продолжает считать зарплату уволенному. Прошлые периоды не
-    // трогаем: там деньги уже были выплачены.
     const a = await anchors();
     const cur = keyOf(businessDate(), a);
-    await db
-      .delete(financePayroll)
-      .where(and(eq(financePayroll.personId, id), gte(financePayroll.periodKey, cur)));
+    const [current] = await db.select().from(financePayroll)
+      .where(and(eq(financePayroll.personId,id),eq(financePayroll.periodKey,cur)));
+    if (current?.bonusApproval) return reply.code(409).send({error:"approved",message:"Сначала отмените подтверждение премии."});
+    if (!await requireDirectorApproval(app, req, reply, "finance_delete", () => ({
+      summary: "Убрать сотрудника из ФОТ · " + before.name,
+      facts: [{label:"Будет снято за текущий период",value:money(current ? current.salary+current.salesBonus : 0)},
+        {label:"Начисления в новых периодах",value:"Прекратятся"}],
+    }))) return;
+    const removed = await db.transaction(async tx => {
+      await lockBonuses(tx);
+      const where = and(eq(financePayroll.personId,id),gte(financePayroll.periodKey,cur));
+      const rows = await tx.select().from(financePayroll).where(where);
+      if (rows.some(r=>r.bonusApproval) || rows.find(r=>r.periodKey===cur)?.updatedAt.getTime() !== current?.updatedAt.getTime()) return false;
+      await tx.update(financePeople).set({archivedAt:new Date(),active:false}).where(eq(financePeople.id,id));
+      await tx.delete(financePayroll).where(where);
+      return true;
+    });
+    if (!removed) return reply.code(409).send({error:"changed",message:"Начисления изменились. Проверьте сумму заново."});
     await logActivity(req, {
       entity: "finance",
       entityId: id,
@@ -884,7 +893,7 @@ export async function financeRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.get<{ Querystring: { period?: string; from?: string; to?: string } }>(
+  app.get<{ Querystring: { period?: string; from?: string; to?: string; review?:string } }>(
     "/payroll",
     async (req) => {
       const a = await anchors();
@@ -905,7 +914,8 @@ export async function financeRoutes(app: FastifyInstance) {
               .where(inArray(financePayroll.periodKey, keys))
               .orderBy(asc(financePayroll.id))
           : [];
-        return { items: await actualPayroll(items.filter(r => r.periodKey >= req.query.from!), a), periodKey: keys[0] ?? keyOf(businessDate(), a) };
+        return payrollResult(req,await actualPayroll(items.filter(r => r.periodKey >= req.query.from!), a),
+          keys[0] ?? keyOf(businessDate(),a),key=>boundsOf(key,a),req.query.review);
       }
       const periodKey = req.query.period ?? keyOf(businessDate(), a);
       await materialize(periodKey, a);
@@ -914,7 +924,7 @@ export async function financeRoutes(app: FastifyInstance) {
         .from(financePayroll)
         .where(eq(financePayroll.periodKey, periodKey))
         .orderBy(asc(financePayroll.id));
-      return { items: await actualPayroll(items, a), periodKey };
+      return payrollResult(req,await actualPayroll(items,a),periodKey,key=>boundsOf(key,a),req.query.review);
     },
   );
 
@@ -924,22 +934,49 @@ export async function financeRoutes(app: FastifyInstance) {
     if (!parsed.success) return reply.code(400).send({ error: "bad_request" });
     const [before] = await db.select().from(financePayroll).where(eq(financePayroll.id, id));
     if (!before) return reply.code(404).send({ error: "not_found" });
+    const {rememberSalary,...patch} = parsed.data;
+    if (patch.salesBonus !== undefined && (before.saleManagerId || before.bonusApproval || !await isDirectorSession(req)))
+      return reply.code(403).send({error:"bonus_forbidden",message:"Премию с продаж подтверждает директор по сделкам."});
+    if (rememberSalary && patch.salary == null)
+      return reply.code(400).send({error:"bad_request"});
+    const defaults = rememberSalary ? "оклад " + money(patch.salary!) : "";
+    const after = (patch.salary ?? before.salary) + (patch.salesBonus ?? before.salesBonus);
     if (!await requireDirectorApproval(app, req, reply, "finance_edit", () => ({
-      summary: "Изменить ФОТ · " + before.personName,
-      facts: [{ label: before.personName, value: money(before.salary + before.salesBonus) }, { label: "Новая сумма", value: money((parsed.data.salary ?? before.salary) + (parsed.data.salesBonus ?? before.salesBonus)) }],
+      summary: "Изменить начисление · " + before.personName,
+      facts: [
+        {label:"Начало периода",value:before.periodKey.split("-").reverse().join(".")},
+        {label:"К начислению",from:money(before.salary+before.salesBonus),to:money(after)},
+        {label:"Оклад",value:money(patch.salary ?? before.salary)},
+        {label:"Премия",value:money(patch.salesBonus ?? before.salesBonus)},
+        ...(defaults ? [{label:"Для новых периодов",value:defaults}] : []),
+      ],
     }))) return;
-    const [row] = await db
-      .update(financePayroll)
-      .set({ ...parsed.data, updatedAt: new Date() })
-      .where(eq(financePayroll.id, id))
-      .returning();
+    // Условия на будущее и текущее начисление подтверждаются вместе.
+    const row = await db.transaction(async tx=>{
+      await lockBonuses(tx);
+      const [latest] = await tx.select().from(financePayroll).where(eq(financePayroll.id,id));
+      if (!latest || latest.updatedAt.getTime() !== before.updatedAt.getTime()) return null;
+      if (defaults) {
+        if (!before.personId) return null;
+        const [person] = await tx.update(financePeople).set({
+          salaryDefault:patch.salary,
+        }).where(and(eq(financePeople.id,before.personId),isNull(financePeople.archivedAt))).returning();
+        if (!person) return null;
+      }
+      const [saved] = await tx.update(financePayroll)
+        .set({ ...patch, updatedAt: new Date() })
+        .where(eq(financePayroll.id, id)).returning();
+      if (!saved) throw new Error("Начисление больше недоступно");
+      return saved;
+    });
+    if (!row) return reply.code(409).send({error:"payroll_changed",message:"Начисление изменилось. Обновите страницу."});
     const diff: DiffPayload = {};
     if (parsed.data.salary !== undefined && parsed.data.salary !== before.salary) {
       diff.salary = { label: "Оклад", from: money(before.salary), to: money(parsed.data.salary), kind: "text" };
     }
     if (parsed.data.salesBonus !== undefined && parsed.data.salesBonus !== before.salesBonus) {
       diff.salesBonus = {
-        label: "Процент с продаж",
+        label: "Премия",
         from: money(before.salesBonus),
         to: money(parsed.data.salesBonus),
         kind: "text",
@@ -949,9 +986,10 @@ export async function financeRoutes(app: FastifyInstance) {
       entity: "finance",
       entityId: id,
       action: "updated",
-      summary: `Финансы, ФОТ: ${before.personName} — ${before.periodKey}`,
+      summary: `Финансы, ФОТ: ${before.personName} — ${before.periodKey} · ${money(after)}` +
+        (defaults ? " · для новых периодов " + defaults : ""),
       diff: Object.keys(diff).length ? diff : undefined,
     });
-    return { item: row };
+    return { item: publicPayroll(row) };
   });
 }

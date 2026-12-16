@@ -401,7 +401,7 @@ export function NewSaleWizard({
           )}
 
           {step === 3 && (
-            <StepManager
+            <StepManager price={priceNum}
               managers={managers}
               managerId={managerId}
               setManagerId={setManagerId}
@@ -846,23 +846,27 @@ function StepPrice({
 }
 
 function StepManager({
+  price,
   managers,
   managerId,
   setManagerId,
   profit,
 }: {
-  managers: { id: number; name: string; avatarColor: string; commissionPct: number }[];
+  managers: import("@/lib/api/sales").SaleManager[];
+  price:number;
   managerId: number | null;
   setManagerId: (id: number | null) => void;
   profit: number | null;
 }) {
+  const {data:all}=useSaleDeals();
+  const month=(v:Date)=>v.toLocaleDateString("sv-SE",{timeZone:"Europe/Moscow"}).slice(0,7);
   const canProfit = useCan("data.profit");
   return (
     <div className="flex flex-col gap-3">
       <StepHint
         text={
           canProfit
-            ? "Кто провёл продажу. Его процент считается с прибыли сделки и фиксируется в момент подписания — последующая смена процента историю не изменит."
+            ? "Оценка вознаграждения за эту продажу с учётом текущей ступени. Итог зависит от продаж за месяц."
             : "Кто провёл продажу."
         }
       />
@@ -874,10 +878,11 @@ function StepManager({
       ) : (
         <div className="grid gap-2 sm:grid-cols-2">
           {managers.map((m) => {
-            const cut =
-              profit != null && m.commissionPct > 0
-                ? Math.max(0, Math.round((profit * m.commissionPct) / 100))
-                : null;
+            const count=1+(all?.items??[]).filter(d=>d.status==="signed"&&d.managerId===m.id&&d.soldAt&&month(new Date(d.soldAt))===month(new Date())).length;
+            const pct=m.motivation?.tiers.filter(t=>t.from<=count).at(-1)?.pct??m.commissionPct;
+            const revenue=m.motivation?.base==="revenue";
+            const basis=revenue?price:profit;
+            const cut=basis!=null&&pct>0?Math.max(0,Math.round(basis*pct/100)):null;
             return (
               <button
                 key={m.id}
@@ -897,7 +902,7 @@ function StepManager({
                   </span>
                   {canProfit && (
                     <span className="block text-[12px] text-muted">
-                      {m.commissionPct}% с прибыли
+                      {pct}% от {revenue?"выручки":"прибыли"}
                       {cut != null && (
                         <>
                           {" · ему "}

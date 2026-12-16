@@ -33,5 +33,6 @@ describe("Приход от продажи техники", () => {
   it("резервирует системную категорию, сохраняя возможность ручной продажи запчастей", () => {
     expect(reservedIncomeName("  ПРОДАЖА   техники ")).toBe(true);
     expect(reservedIncomeName("Продажа запчастей")).toBe(false);
+    expect(reservedIncomeName(" Аренда  с выкупом ")).toBe(true);
   });
 });

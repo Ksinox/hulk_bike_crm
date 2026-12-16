@@ -66,7 +66,19 @@ export type FinancePerson = {
   sortOrder: number;
 };
 
+export type BonusLine = {
+  id:number; at:string; name:string; price:number; base:"profit"|"revenue"; basis:number; pct:number; amount:number;
+};
+export type Seller = {id:number; name:string; deals:BonusLine[]; rowId:number|null; archived:boolean};
+export type BonusReview = {
+  id:number; version:string; changed:boolean;
+  approved:{at:string; managerName:string; deals:BonusLine[]}|null;
+};
+export type PayrollPeriod = {key:string; sellers:Seller[]; missing:number[]; reviews:BonusReview[]};
+
 export type FinancePayrollRow = {
+  saleManagerId:number|null;
+  confirmed:boolean;
   id: number;
   periodKey: string;
   personId: number | null;
@@ -76,16 +88,23 @@ export type FinancePayrollRow = {
   salesBase: number;
   /** Процент, действовавший в этом периоде. */
   salesPct: number;
-  /** Премия: база × процент, но может быть вписана руками. */
+  /** В ФОТ попадает только начисленная сумма. */
   salesBonus: number;
   note: string | null;
 };
 
 const KEY = ["finance"] as const;
+// Соседнее окно могло изменить начисления или лимиты, пока отчёт был открыт.
+const refreshReport = {
+  refetchOnMount: "always",
+  refetchOnWindowFocus: "always",
+  refetchInterval: 60_000,
+} as const;
 
 export function useFinanceCategories() {
   return useQuery({
     queryKey: [...KEY, "categories"],
+    ...refreshReport,
     queryFn: async () => (await api.get<{ items: FinanceCategory[] }>("/api/finance/categories")).items,
   });
 }
@@ -110,28 +129,27 @@ export function useFinanceEntries(periodKey: string | undefined, back = 13) {
 export function useFinanceEntriesRange(from: string | undefined, to: string | undefined) {
   return useQuery({
     queryKey: [...KEY, "entries-range", from, to],
-    refetchOnMount: "always",
-    refetchOnWindowFocus: "always",
-    refetchInterval: 60_000,
+    ...refreshReport,
     enabled: !!from && !!to,
     queryFn: async () =>
       await api.get<EntriesResponse>(`/api/finance/entries?from=${from}&to=${to}`),
   });
 }
 
-export function useFinancePayrollRange(from: string | undefined, to: string | undefined) {
+export function useFinancePayrollRange(from: string | undefined, to: string | undefined, review=false) {
   return useQuery({
-    queryKey: [...KEY, "payroll-range", from, to],
+    queryKey: [...KEY, "payroll-range", from, to, review],
+    ...refreshReport,
     enabled: !!from && !!to,
     queryFn: async () =>
-      (await api.get<{ items: FinancePayrollRow[] }>(`/api/finance/payroll?from=${from}&to=${to}`))
-        .items,
+      api.get<{ items: FinancePayrollRow[]; review?: PayrollPeriod[] }>(`/api/finance/payroll?from=${from}&to=${to}${review?"&review=1":""}`),
   });
 }
 
 export function useFinanceRecurring() {
   return useQuery({
     queryKey: [...KEY, "recurring"],
+    ...refreshReport,
     queryFn: async () => (await api.get<{ items: FinanceRecurring[] }>("/api/finance/recurring")).items,
   });
 }
@@ -139,6 +157,7 @@ export function useFinanceRecurring() {
 export function useFinancePeople() {
   return useQuery({
     queryKey: [...KEY, "people"],
+    ...refreshReport,
     queryFn: async () => (await api.get<{ items: FinancePerson[] }>("/api/finance/people")).items,
   });
 }
@@ -158,7 +177,7 @@ function useFinanceMutation<TArgs, TRes>(fn: (args: TArgs) => Promise<TRes>) {
   return useMutation({
     mutationFn: fn,
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: KEY });
+      return qc.invalidateQueries({ queryKey: KEY });
     },
   });
 }
@@ -286,6 +305,18 @@ export function useDeleteFinancePerson() {
   return useFinanceMutation((id: number) => api.delete<{ ok: true }>(`/api/finance/people/${id}`));
 }
 
+export function useBonusDecision() {
+  const qc=useQueryClient();
+  return useMutation({
+    mutationFn:({id,...body}:{id:number;version:string} & (
+      {action:"link";managerId:number|null}|{action:"approve"|"revoke"}
+    ))=>api.post<{ok:true}>(`/api/finance/payroll/${id}/bonus`,body),
+    onSettled:async()=>{
+      await Promise.all([KEY,["activity"]].map(queryKey=>qc.invalidateQueries({queryKey})));
+    },
+  });
+}
+
 export function useUpdateFinancePayroll() {
   return useFinanceMutation(
     ({
@@ -294,8 +325,7 @@ export function useUpdateFinancePayroll() {
     }: {
       id: number;
       salary?: number;
-      salesBase?: number;
-      salesPct?: number;
+      rememberSalary?: boolean;
       salesBonus?: number;
       note?: string | null;
     }) =>

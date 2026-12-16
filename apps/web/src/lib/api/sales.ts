@@ -23,6 +23,9 @@ export type SaleDealDocument = {
   uploadedAt: string;
 };
 
+export type Program = {
+  base:"profit"|"revenue"; mode:"month"|"progressive"; tiers:{from:number;pct:number}[];
+};
 export type SalesVisibility = {showCost:boolean; showProfit:boolean; showCommission:boolean};
 export type SaleDeal = {
   profit?: number;
@@ -64,6 +67,8 @@ export type SaleDeal = {
 };
 
 export type SaleManager = {
+  motivation?:Program|null;
+  personalProgram?:Program|null;
   id: number;
   name: string;
   phone: string | null;
@@ -240,7 +245,7 @@ export type SaleManagerInput = {
 export function useCreateSaleManager() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: SaleManagerInput) =>
+    mutationFn: (input: SaleManagerInput & {base?:"revenue"|"profit"}) =>
       api.post<SaleManager>("/api/sales/managers", input),
     onSuccess: () => qc.invalidateQueries({ queryKey: salesKeys.all }),
   });
@@ -367,4 +372,9 @@ export function useChangeSalesVisibility() {
   const qc=useQueryClient();
   return useMutation({mutationFn:(v:SalesVisibility)=>api.put<SalesVisibility>("/api/sales/visibility",v),
     onSuccess:()=>qc.invalidateQueries({queryKey:salesKeys.all})});
+}
+export function useProgram() {
+  const qc=useQueryClient();
+  return useMutation({mutationFn:({id,config}:{id:number;config:Program})=>api.put<SaleManager>(`/api/sales/managers/${id}/motivation`,config),
+    onSuccess:()=>invalidateSaleReports(qc)});
 }

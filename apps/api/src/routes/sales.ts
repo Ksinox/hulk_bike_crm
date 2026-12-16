@@ -1,13 +1,15 @@
+import { program, rewards, saleMonth } from "../services/saleMotivation.js";
 import { hidden, salesAccess, visibilityKey, visibility } from "../services/salesVisibility.js";
 import { appSettings } from "../db/schema.js";
 import { isDirectorSession, requireDirectorApproval } from "./approvals.js";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { activeRentalIds, activeRentalConflict } from "../services/rentalGuard.js";
 import {
   clients,
+  financePayroll,
   saleDealDocuments,
   saleDeals,
   saleManagers,
@@ -107,6 +109,50 @@ function dealLabel(d: {
   return parts.join(" · ");
 }
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Deal = typeof saleDeals.$inferSelect;
+
+// Единый порядок изменений продаж и ставок. Снимок сохраняет правила закрытого месяца.
+async function updateSales<T>(fn: (tx: Tx) => Promise<T>) {
+  return db.transaction(async tx => {
+    await tx.execute(sql`select pg_advisory_xact_lock(361542, 1)`);
+    return fn(tx);
+  });
+}
+async function recalc(tx: Tx, manager: number|null, date: Date|null) {
+  if (!manager || !date) return;
+  const month = saleMonth(date);
+  const rows = await tx.select().from(saleDeals).where(sql`
+    ${saleDeals.status}='signed' AND ${saleDeals.managerId}=${manager} AND
+    to_char(${saleDeals.soldAt} at time zone 'Europe/Moscow','YYYY-MM')=${month}`)
+    .orderBy(saleDeals.soldAt, saleDeals.id);
+  if (!rows.length) return;
+  const [m] = await tx.select().from(saleManagers).where(eq(saleManagers.id,manager));
+  const config = month === saleMonth(new Date()) ? m?.motivation : rows.find(d=>d.motivationSnapshot)?.motivationSnapshot;
+  if (!config) return;
+  const commissions = rewards(config, rows);
+  for (const [i, d] of rows.entries()) {
+    const next = commissions[i]!;
+    if (d.managerCommission === next.managerCommission && d.managerCommissionPct === next.managerCommissionPct &&
+        JSON.stringify(config) === JSON.stringify(d.motivationSnapshot)) continue;
+    await tx.update(saleDeals).set({...next,motivationSnapshot:config}).where(eq(saleDeals.id,d.id));
+  }
+}
+
+async function changeDeal(before: Deal, patch: Partial<Deal>) {
+  return updateSales(async tx => {
+    const [changed] = await tx.update(saleDeals).set(patch)
+      .where(sql`${saleDeals.id}=${before.id} AND ${saleDeals.status}=${before.status} AND
+        date_trunc('milliseconds', ${saleDeals.updatedAt})=${before.updatedAt.toISOString()}::timestamptz`).returning();
+    if (!changed) throw Object.assign(new Error("Сделка изменилась. Откройте её заново."),{statusCode:409});
+    if (before.status === "signed" && (changed.status !== "signed" || changed.managerId !== before.managerId))
+      await recalc(tx,before.managerId,before.soldAt);
+    if (changed.status === "signed") await recalc(tx,changed.managerId,changed.soldAt);
+    const [result] = await tx.select().from(saleDeals).where(eq(saleDeals.id, before.id));
+    return result!;
+  });
+}
+
 export async function salesRoutes(app: FastifyInstance) {
   app.get("/visibility", async req => {
     if (req.user.role !== "admin" && !await isDirectorSession(req)) return hidden;
@@ -133,30 +179,51 @@ export async function salesRoutes(app: FastifyInstance) {
     return {items:rows.map(d=>({id:d.id,purchasePrice:d.purchasePrice,
       profit:d.purchasePrice!=null && d.salePrice!=null ? d.salePrice-d.purchasePrice : null}))};
   });
+  app.put<{Params:{id:string}}>("/managers/:id/motivation", async (req,reply)=>{
+    if (!await isDirectorSession(req)) return reply.code(403).send({error:"only_director"});
+    const id=Number(req.params.id);
+    const input=program.safeParse(req.body);
+    if (!Number.isSafeInteger(id) || !input.success) return reply.code(400).send({error:"invalid_program"});
+    const config=input.data;
+    const result=await updateSales(async tx=>{
+      const [m]=await tx.update(saleManagers).set({motivation:config,commissionPct:config.tiers[0]!.pct})
+        .where(eq(saleManagers.id,id)).returning();
+      if (m) await recalc(tx,id,new Date());
+      return m;
+    });
+    if (!result) return reply.code(404).send({error:"not_found"});
+    await logActivity(req,{entity:"sale_manager", entityId:id,action:"updated",
+      summary:"Мотивация · "+result.name+" · процент от "+(config.base==="profit"?"прибыли":"выручки")+
+      (config.mode==="month"?" за весь месяц":" начиная с пороговой продажи")+" · "+config.tiers.map(t=>"с "+t.from+"-й — "+t.pct+"%").join(", ")});
+    return result;
+  });
   /* ==================== МЕНЕДЖЕРЫ ==================== */
 
-  app.get("/managers", async () => {
+  app.get("/managers", async req => {
     const rows = await db
       .select()
       .from(saleManagers)
       .where(isNull(saleManagers.archivedAt))
       .orderBy(saleManagers.name);
-    return { items: rows };
+    return { items: rows.map(m => ({...m, personalProgram: m.userId === req.user.userId ? m.motivation : null})) };
   });
 
   app.post("/managers", async (req, reply) => {
-    const parsed = ManagerBody.safeParse(req.body);
+    const parsed = ManagerBody.extend({base:z.enum(["revenue","profit"]).optional()}).safeParse(req.body);
     if (!parsed.success) {
       return reply
         .code(400)
         .send({ error: "bad body", details: parsed.error.issues });
     }
-    const [row] = await db.insert(saleManagers).values(parsed.data).returning();
+    const {base,...person}=parsed.data;
+    if (base && !await isDirectorSession(req)) return reply.code(403).send({error:"only_director"});
+    const motivation = base ? program.parse({base,tiers:[{from:1,pct:person.commissionPct??0}]}) : null;
+    const [row] = await db.insert(saleManagers).values({...person,motivation}).returning();
     await logActivity(req, {
       entity: "sale_manager",
       entityId: row!.id,
       action: "created",
-      summary: `Добавлен менеджер продаж «${row!.name}» · процент ${row!.commissionPct}%`,
+      summary: `Добавлен менеджер продаж «${row!.name}» · ${row!.commissionPct}% от ${base==="revenue"?"выручки":"маржи"}`,
       meta: { name: row!.name, commissionPct: row!.commissionPct },
     });
     return reply.code(201).send(row);
@@ -215,7 +282,9 @@ export async function salesRoutes(app: FastifyInstance) {
         .from(saleDeals)
         .where(eq(saleDeals.managerId, id));
       const cnt = cntRow?.cnt ?? 0;
-      if (cnt > 0) {
+      const [payroll] = await db.select({id:financePayroll.id}).from(financePayroll)
+        .where(eq(financePayroll.saleManagerId,id)).limit(1);
+      if (cnt > 0 || payroll) {
         // Есть сделки — не удаляем, а убираем из списка: история продаж
         // должна остаться читаемой.
         await db
@@ -339,11 +408,7 @@ export async function salesRoutes(app: FastifyInstance) {
     }
     if (before.status === "cancelled") return reply.code(409).send({error:"cancelled"});
     const values = await buildDealValues(parsed.data, before);
-    const [row] = await db
-      .update(saleDeals)
-      .set({ ...values, updatedAt: new Date() })
-      .where(eq(saleDeals.id, id))
-      .returning();
+    const row = await changeDeal(before, { ...values, updatedAt: new Date() });
     const changes: string[] = [];
     if (parsed.data.price != null && parsed.data.price !== before.price) {
       changes.push(
@@ -446,15 +511,7 @@ export async function salesRoutes(app: FastifyInstance) {
         diff.manager = { label: "Менеджер", from: prev?.name ?? "—", to: newManager?.name ?? "—", kind: "text" };
         parts.push(`менеджер ${prev?.name ?? "—"} → ${newManager?.name ?? "—"}`);
       }
-      if (pct !== (before.managerCommissionPct ?? 0)) {
-        diff.managerCommissionPct = { label: "Процент менеджера", from: before.managerCommissionPct ?? 0, to: pct, kind: "number", suffix: "%" };
-        parts.push(`процент ${before.managerCommissionPct ?? 0} → ${pct}%`);
-      }
-      if (commission !== (before.managerCommission ?? 0)) {
-        diff.managerCommission = { label: "Вознаграждение", from: before.managerCommission ?? 0, to: commission, kind: "money" };
-        parts.push(`менеджеру ${fmtMoney(before.managerCommission ?? 0)} → ${fmtMoney(commission)} ₽`);
-      }
-      if (parts.length === 0) return before;
+      if (parts.length === 0 && pct === (before.managerCommissionPct ?? 0)) return before;
       if (price !== before.price && !await requireDirectorApproval(app, req, reply, "finance_edit", () => ({
         summary: "Изменить приход от продажи №" + id,
         facts: [
@@ -463,20 +520,29 @@ export async function salesRoutes(app: FastifyInstance) {
         ],
       }))) return reply;
 
-      const [row] = await db
-        .update(saleDeals)
-        .set({
+      const row = await changeDeal(before, {
           price,
           purchasePrice: purchase,
+          ...(managerId !== before.managerId ? {motivationSnapshot:null} : {}),
           managerId,
           managerCommissionPct: managerId == null ? null : pct,
           managerCommission: commission,
           payCash,
           payTransfer,
           updatedAt: new Date(),
-        })
-        .where(eq(saleDeals.id, id))
-        .returning();
+        });
+      // Программа продавца может изменить и базу, и ставку при пересчёте сделки.
+      const rate = row.managerCommissionPct ?? 0;
+      const reward = row.managerCommission ?? 0;
+      if (rate !== (before.managerCommissionPct ?? 0)) {
+        diff.managerCommissionPct = {label:"Процент менеджера",from:before.managerCommissionPct??0,to:rate,kind:"number",suffix:"%"};
+        parts.push(`процент ${before.managerCommissionPct ?? 0} → ${rate}%`);
+      }
+      if (reward !== (before.managerCommission ?? 0)) {
+        diff.managerCommission = {label:"Вознаграждение",from:before.managerCommission??0,to:reward,kind:"money"};
+        parts.push(`менеджеру ${fmtMoney(before.managerCommission??0)} → ${fmtMoney(reward)} ₽`);
+      }
+      if (!parts.length) return row;
       await logActivity(req, {
         entity: "sale_deal",
         entityId: id,
@@ -499,18 +565,14 @@ export async function salesRoutes(app: FastifyInstance) {
         .from(saleDeals)
         .where(eq(saleDeals.id, id));
       if (!deal) return reply.code(404).send({ error: "not found" });
-      if (!deal.clientId || !deal.scooterId || !deal.price) {
+      if (!deal.clientId || !deal.scooterId || !deal.price || deal.status === "cancelled") {
         return reply.code(409).send({ error: "deal_incomplete" });
       }
-      const [row] = await db
-        .update(saleDeals)
-        .set({
+      const row = await changeDeal(deal, {
           status: deal.status === "draft" ? "contract" : deal.status,
           contractAt: deal.contractAt ?? new Date(),
           updatedAt: new Date(),
-        })
-        .where(eq(saleDeals.id, id))
-        .returning();
+        });
       await logActivity(req, {
         entity: "sale_deal",
         entityId: id,
@@ -548,10 +610,10 @@ export async function salesRoutes(app: FastifyInstance) {
     if (deal.status === "signed") {
       return reply.code(409).send({ error: "already_signed" });
     }
-    if (!deal.clientId || !deal.scooterId || !deal.price) {
+    if (!deal.clientId || !deal.scooterId || !deal.price || deal.status === "cancelled") {
       return reply.code(409).send({ error: "deal_incomplete" });
     }
-    {
+    if (deal.scooterId) {
       const busy = await activeRentalIds(deal.scooterId);
       if (busy.length) return reply.code(409).send(activeRentalConflict(busy));
     }
@@ -566,9 +628,7 @@ export async function salesRoutes(app: FastifyInstance) {
           ? 0
           : Math.min(deal.price, Math.max(0, signParsed.data.payCash ?? 0));
     const payTransfer = deal.price - payCash;
-    const [row] = await db
-      .update(saleDeals)
-      .set({
+    const row = await changeDeal(deal, {
         status: "signed",
         signedAt: now,
         soldAt: now,
@@ -578,9 +638,7 @@ export async function salesRoutes(app: FastifyInstance) {
         managerCommission:
           pct > 0 ? Math.max(0, Math.round((profit * pct) / 100)) : 0,
         updatedAt: now,
-      })
-      .where(eq(saleDeals.id, id))
-      .returning();
+      });
 
     // Техника уходит из продажи в «Продан».
     if (deal.scooterId) {
@@ -636,16 +694,12 @@ export async function salesRoutes(app: FastifyInstance) {
         .where(eq(saleDeals.id, id));
       if (!deal) return reply.code(404).send({ error: "not found" });
       if (deal.status === "cancelled") return reply.code(409).send({ error: "already_cancelled" });
+      const reason = (req.body?.reason ?? "").slice(0, 500) || null;
       if (deal.status === "signed" && !await requireDirectorApproval(app, req, reply, "finance_delete", () => ({
         summary: "Отменить продажу №" + id + " и убрать приход",
         facts: [{ label: deal.scooterName || "Сумма", value: fmtMoney(deal.price) + " ₽" }],
       }))) return reply;
-      const reason = (req.body?.reason ?? "").slice(0, 500) || null;
-      const [row] = await db
-        .update(saleDeals)
-        .set({ status: "cancelled", cancelReason: reason, updatedAt: new Date() })
-        .where(eq(saleDeals.id, id))
-        .returning();
+      const row = await changeDeal(deal, { status: "cancelled", cancelReason: reason, updatedAt: new Date() });
       // Техника возвращается в продажу, если была помечена проданной.
       if (deal.scooterId && deal.status === "signed") {
         await db
@@ -682,12 +736,19 @@ export async function salesRoutes(app: FastifyInstance) {
         .select()
         .from(saleDealDocuments)
         .where(eq(saleDealDocuments.dealId, id));
+      await updateSales(async tx => {
+        const [deleted] = await tx.delete(saleDeals).where(and(
+          eq(saleDeals.id, id), eq(saleDeals.status, deal.status),
+          sql`date_trunc('milliseconds', ${saleDeals.updatedAt})=${deal.updatedAt.toISOString()}::timestamptz`,
+        )).returning();
+        if (!deleted) throw Object.assign(new Error("Сделка изменилась. Откройте её заново."), { statusCode: 409 });
+        if (deleted.status === "signed") await recalc(tx, deleted.managerId, deleted.soldAt);
+      });
       for (const d of docs) {
         try {
           await removeObject(d.fileKey);
         } catch {}
       }
-      await db.delete(saleDeals).where(eq(saleDeals.id, id));
       await logActivity(req, {
         entity: "sale_deal",
         entityId: id,
