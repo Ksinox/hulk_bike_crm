@@ -4,12 +4,12 @@
 .bx :focus-visible,.bx-nav :focus-visible,.bx-wiz :focus-visible,.bx-eye:focus-visible{outline:3px solid #6798ff;outline-offset:-3px}
 .bx-nav{display:flex;align-items:stretch;gap:22px;border-bottom:1px solid #dfe6f2;max-width:100%;font-size:14px;font-weight:600;color:#576988;overflow-x:auto;scrollbar-width:none}
 .bx-nav button{flex:none;padding:0 3px;display:flex;justify-content:center;align-items:center;gap:7px;min-height:48px;position:relative}
-.bx-nav [aria-current],.bx-nav button:hover,.bx-heading button,.bx-chart-value button{color:hsl(var(--blue-600))}
+.bx-nav [aria-current],.bx-nav button:hover,.bx-heading>button,.bx-chart-value button{color:hsl(var(--blue-600))}
 .bx-nav [aria-current]:after{content:"";position:absolute;inset:auto 0 0;height:3px;background:currentColor;border-radius:4px 4px 0 0}
 .bx-nav b,.bx-nav small{min-width:19px;border-radius:20px;text-align:center;padding:1px 5px;background:#dfe7f8;font-size:11px}
 .bx-nav b{background:#bd3449;color:white}
 .bx-between,.bx-heading,.bx-last,.bx-marks>button,.bx-client-list button{display:flex;justify-content:space-between;align-items:center;gap:10px}
-.bx-primary,.bx-eye,.bx-heading button,.bx-chart-value button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;gap:6px;border-radius:14px;font-size:13px;font-weight:650}
+.bx-primary,.bx-eye,.bx-heading>button,.bx-chart-value button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;gap:6px;border-radius:14px;font-size:13px;font-weight:650}
 .bx-primary{background:hsl(var(--blue-600));color:white;padding:0 17px;font-size:14px}
 .bx-primary:hover{background:#194bd5}
 .bx-panel{border-radius:22px;background:hsl(var(--surface));box-shadow:0 2px 6px #19387205,0 0 0 1px #163c7109;min-width:0}
@@ -17,10 +17,21 @@
 .bx-grid{display:grid;grid-template-columns:minmax(0,1.22fr) minmax(0,1fr);grid-template-areas:"summary tasks" "chart tasks";align-items:start;gap:16px}
 .bx-summary{grid-area:summary;overflow:hidden}
 .bx-tasks{grid-area:tasks}
+.bx-portfolio summary{list-style:none;cursor:pointer}
+.bx-portfolio summary::-webkit-details-marker{display:none}
+.bx-portfolio[open] summary svg{transform:rotate(90deg)}
+.bx-portfolio>div{padding:0 20px 16px}
+.bx-portfolio>div>*:not(small){display:flex;align-items:center;justify-content:space-between;font-size:13px;width:100%;min-height:35px}
+.bx-portfolio>div>button{color:hsl(var(--blue-600));min-height:44px!important}
+.bx-portfolio small{display:block;color:#5a6c89;margin-top:8px}
+.bx-chart .bx-heading>div button{min-height:38px}
+.bx-chart .bx-heading>div>div:first-child button{padding-inline:10px;font-size:12px}
+.bx-chart .bx-heading>div>div:first-child button.bg-surface{color:hsl(var(--blue-600))}
+.bx-chart .bx-heading>div>div:first-child button:not(.bg-surface){color:#566585}
 .bx-chart{grid-area:chart;padding:0 21px 14px}
 .bx-total{display:flex;align-items:center;justify-content:space-between;width:100%;padding:25px 28px;color:white;text-align:left;gap:10px;background:radial-gradient(ellipse at 115% 135%,#387dff,transparent 58%),linear-gradient(116deg,#102958,#164acc);border-radius:22px;position:relative;overflow:hidden}
 .bx-summary .bx-total{border-radius:0}
-.bx-total:before{content:"";position:absolute;width:72%;height:220%;top:-90%;right:0;transform:translateX(38%);border:1px solid #ffffff20;border-radius:50%;box-shadow:0 0 0 18px #ffffff08,0 0 0 38px #ffffff08,0 0 0 60px #ffffff06;pointer-events:none}
+.bx-total:before{content:"";position:absolute;width:53%;height:194%;top:-79%;right:1%;border:1px solid #ffffff20;border-radius:50%;box-shadow:0 0 0 18px #ffffff08,0 0 0 38px #ffffff08,0 0 0 60px #ffffff06;pointer-events:none}
 .bx-total.red{background:linear-gradient(110deg,#551831,#982643 75%,#b8364e)}
 .bx-total>span:first-child{min-width:0;position:relative;font-size:15px;font-weight:550}
 .bx-total strong{display:block;font-weight:800;font-size:clamp(29px,4cqw,44px);line-height:1.25;letter-spacing:-.04em;margin:4px 0 9px;overflow-wrap:anywhere}
@@ -114,6 +125,7 @@
  .bx-row,.bx-client{margin:0 14px}
  .bx-row,.bx-person,.bx-client summary{gap:9px}
  .bx-avatar{width:34px;height:34px;font-size:12px}
+ .bx-chart .bx-heading>div>div:first-child button{padding-inline:7px;font-size:11.5px}
  .bx-name b,.bx-amount b{font-size:14px}
  .bx-name small,.bx-amount small{font-size:11.5px}
  .bx-person,.bx-client summary{padding:14px 0}
@@ -121,6 +133,8 @@
 }
 @container(max-width:365px){
  .bx-nav{font-size:10.5px}
+ .bx-chart .bx-heading>div>div:first-child button{padding-inline:6px}
+ .bx-chart .bx-heading>div{gap:4px}
  .bx-tasks .bx-avatar,.bx-row:has(a) .bx-avatar{display:none}
  .bx-tasks .bx-name b,.bx-row:has(a) .bx-name b{white-space:normal;overflow-wrap:anywhere}
  .bx-split button{padding:0 12px}

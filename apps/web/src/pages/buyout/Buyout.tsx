@@ -229,7 +229,7 @@ function DealRow({d,onOpen,task=false}:{d:BuyoutDeal;onOpen:(id:number)=>void;ta
   return <div className={"bx-row"+(late?" late":"")}>
     <button className="bx-person" onClick={()=>onOpen(d.id)}>
       <span className="bx-avatar">{initials(d.clientName||"—")}</span>
-      <span className="bx-name"><b>{shortName(d.clientName||"Клиент не выбран")}</b>
+      <span className="bx-name"><b title={d.clientName??undefined}>{shortName(d.clientName||"Клиент не выбран")}</b>
         <small>{refNo(d.id)}{d.scooterName?" · "+d.scooterName:""}{d.customTariff?" · Свой тариф":""}</small>
       </span>
       <span className="bx-amount"><b>{draft&&!d.scooterId?"—":cash(amount)}</b><small>{label}</small></span>
@@ -250,6 +250,9 @@ function Overview({deals,onOpen,show}:ListProps&{show:(status:string)=>void}){
   const paid=active.reduce((s,d)=>s+d.downPayment+d.progress.paid,0);
   const percent=left+paid?Math.floor(100*paid/(left+paid)):0;
   const closed=deals.filter(d=>d.status==="closed");
+  const failed=deals.filter(d=>d.status==="defaulted").length;
+  const markup=[...active,...closed].reduce((n,d)=>n+d.markup,0);
+  const discounts=closed.reduce((n,d)=>n+(d.earlySettlement?.reduction??0),0);
   const day=today();
   const dueTotal=active.reduce((s,d)=>s+d.schedule.reduce((sum,r)=>sum+(r.dueDate===day?r.amount-r.paidAmount:0),0),0);
   return <div className="bx-grid">
@@ -267,7 +270,17 @@ function Overview({deals,onOpen,show}:ListProps&{show:(status:string)=>void}){
     <section className="bx-panel bx-tasks">
       <div className="bx-heading"><h2>Ближайшие платежи</h2><button onClick={()=>show("Выплаты")}>Все <ArrowRight size={16}/></button></div>
       {active.length===0?<Empty>Активных договоров пока нет</Empty>:active.slice(0,6).map(d=><DealRow key={d.id} d={d} onOpen={onOpen} task/>)}
-      <button className="bx-last" onClick={()=>show("Закрыты")}><span>Закрытые договоры</span><b>{closed.length}</b><ChevronRight size={16}/></button>
+      <details className="bx-portfolio">
+        <summary className="bx-last"><span>Итоги по договорам</span><ChevronRight size={16}/></summary>
+        <div>
+          <button onClick={()=>show("Закрыты")}>Закрыты <b>{closed.length} ›</b></button>
+          <button onClick={()=>show("Сорваны")}>Сорваны <b>{failed} ›</b></button>
+          <div>Наценка за срок <b>{cash(markup)}</b></div>
+          <div>Скидки при закрытии <b>−{cash(discounts)}</b></div>
+          <div>Наценка после скидок <b>{cash(markup-discounts)}</b></div>
+          <small>По действующим и закрытым договорам. В произвольном тарифе наценка отдельно не задаётся.</small>
+        </div>
+      </details>
     </section>
     <Dynamics deals={deals} onOpen={onOpen}/>
   </div>
@@ -345,9 +358,10 @@ type Filters={q:string;status:string};
 function DealsList({deals,onOpen,filters,setFilters}:ListProps&{filters:Filters;setFilters:(f:Filters)=>void}){
   const {q,status}=filters;
   const list=deals.filter(d=>{
-    if(!search([d.clientName,d.clientPhone,d.scooterName,d.vin,refNo(d.id)].join(" "),q))return false;
+    if(!search([d.clientName,d.clientPhone,d.scooterName,d.modelName,d.engineNo,d.frameNumber,d.vin,refNo(d.id)].join(" "),q))return false;
     switch(status){
       case "Выплаты":return d.status==="active";
+      case "Просрочки":return d.status==="active"&&d.progress.overdueAmount>0;
       case "Сегодня":return d.status==="active"&&d.schedule.some(r=>r.dueDate===today()&&r.paidAmount<r.amount);
       case "Оформление":return ["draft","contract"].includes(d.status);
       case "Закрыты":return d.status==="closed";
@@ -358,7 +372,7 @@ function DealsList({deals,onOpen,filters,setFilters}:ListProps&{filters:Filters;
   });
   return <>
     <Query placeholder="Клиент, телефон, договор, техника" q={q} onChange={q=>setFilters({q,status})}/>
-    <div className="bx-status">{["Все","Выплаты","Сегодня","Оформление","Закрыты","Сорваны","Отменены"].map(s=>
+    <div className="bx-status">{["Все","Выплаты","Сегодня","Просрочки","Оформление","Закрыты","Сорваны","Отменены"].map(s=>
       <button key={s} onClick={()=>setFilters({q,status:s})} aria-pressed={status===s}>{s}</button>)}</div>
     <div className="bx-panel bx-deals">
       {list.length?list.map(d=><DealRow key={d.id} d={d} onOpen={onOpen}/>):<Empty>{status==="Сегодня"&&!q?"На сегодня платежей нет":"Договоров не найдено"}</Empty>}
@@ -393,7 +407,7 @@ function ClientsRating({deals,onOpen}:ListProps){
           <span className="bx-amount"><b className={c.overdue?"bx-danger":""}>{cash(c.overdue||c.paid)}</b><small>{c.overdue?"Просрочено":"Внесено"}</small></span>
           <ChevronRight size={16}/>
         </summary>
-        <div className="bx-client-list"><small>Внесено {cash(c.paid)} · договоров {c.list.length}</small>
+        <div className="bx-client-list"><small>Внесено {cash(c.paid)} · договоров {c.list.length}{c.late>0?" · средняя просрочка "+Math.round(c.days/c.late)+" дн.":""}</small>
           {c.list.map(d=><button key={d.id} onClick={()=>onOpen(d.id)}>{refNo(d.id)} · {d.scooterName} <span>{BUYOUT_STATUS_LABEL[d.status]}</span><ChevronRight size={16}/></button>)}</div>
       </details>)}
     </section>
