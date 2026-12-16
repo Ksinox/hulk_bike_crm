@@ -702,7 +702,7 @@ export async function salesRoutes(app: FastifyInstance) {
           ? (row!.urgent ? ` · закуп ${fmtMoney(row!.urgentCost!)} ₽ · вложения ${fmtMoney(row!.purchasePrice - row!.urgentCost!)} ₽ · себестоимость ${fmtMoney(row!.purchasePrice)} ₽` : ` · закуп ${fmtMoney(row!.purchasePrice)} ₽`) + ` · прибыль ${fmtMoney(profit)} ₽`
           : "") +
         (row!.managerCommission
-          ? ` · менеджеру ${fmtMoney(row!.managerCommission)} ₽`
+          ? ` · менеджеру ${fmtMoney(row!.managerCommission)} ₽` + (row!.urgent ? ` (${row!.managerCommissionPct}% от прибыли)` : "")
           : "") +
         ` · расчёт ${
           payMethod === "mixed"

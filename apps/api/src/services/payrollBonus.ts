@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
+import { commissionBasis } from "./saleMotivation.js";
 import type { financePayroll, saleDeals } from "../db/schema.js";
 
-type Sale = Pick<typeof saleDeals.$inferSelect, "id" | "managerId" | "price" | "purchasePrice" |
+type Sale = Pick<typeof saleDeals.$inferSelect, "id" | "managerId" | "urgent" | "price" | "purchasePrice" |
   "managerCommission" | "managerCommissionPct" | "motivationSnapshot" | "scooterName" | "modelName" | "soldAt" | "status">;
 type Payroll = Pick<typeof financePayroll.$inferSelect, "id" | "periodKey" | "saleManagerId" | "personName" |
   "salary" | "salesBonus" | "updatedAt" | "bonusApproval">;
@@ -23,8 +24,7 @@ export function bonusLines(sales: Sale[], from: string, to: string, managerId: n
     if (d.status !== "signed" || !d.soldAt || d.managerId !== managerId) return [];
     const at = d.soldAt.toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" });
     if (at < from || at > to) return [];
-    const base = d.motivationSnapshot?.base ?? "profit";
-    const basis = base === "revenue" ? d.price : Math.max(0, d.price - (d.purchasePrice ?? 0));
+    const { base, basis } = commissionBasis(d, d.motivationSnapshot?.base);
     return [{
       id: d.id, at, name: d.scooterName?.trim() || d.modelName?.trim() || "Скутер",
       price: d.price, base, basis, pct: d.managerCommissionPct ?? 0, amount: d.managerCommission ?? 0,
