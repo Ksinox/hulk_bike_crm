@@ -2845,6 +2845,7 @@ export const financeEntries = pgTable(
 
 /** Человек в ФОТ. Это не учётка CRM: у механика и подсобника логина нет. */
 export const financePeople = pgTable("finance_people", {
+  saleManagerId: bigint("sale_manager_id", { mode: "number" }),
   id: bigserial("id", { mode: "number" }).primaryKey(),
   name: text("name").notNull(),
   role: text("role"),
@@ -2863,6 +2864,8 @@ export const financePeople = pgTable("finance_people", {
 export const financePayroll = pgTable(
   "finance_payroll",
   {
+    saleManagerId: bigint("sale_manager_id", { mode: "number" }),
+    bonusApproval: jsonb("bonus_approval").$type<import("../services/payrollBonus.js").BonusApproval>(),
     id: bigserial("id", { mode: "number" }).primaryKey(),
     periodKey: text("period_key").notNull(),
     personId: bigint("person_id", { mode: "number" }),
@@ -2873,7 +2876,7 @@ export const financePayroll = pgTable(
     salesBase: integer("sales_base").notNull().default(0),
     /** Процент, действовавший в этом периоде. */
     salesPct: integer("sales_pct").notNull().default(0),
-    /** Сама премия: база × процент, но может быть вписана руками. */
+    /** Подтверждённая сумма. Исторические ручные начисления хранятся без снимка. */
     salesBonus: integer("sales_bonus").notNull().default(0),
     note: text("note"),
     createdAt: timestamp("created_at", { withTimezone: true })
