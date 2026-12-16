@@ -33,7 +33,7 @@ export function UrgentReceipt({deal}:{deal:SaleDeal}) {
       {deal.clientPhone && <div><dt>Телефон</dt><dd>{deal.clientPhone}</dd></div>}
       <dt>Менеджер</dt><dd>{deal.managerName??"Не выбран"}</dd>
       {sold && allowCommission && !maskedCommission && deal.managerCommission!=null && <div>
-        <dt>Расчёт премии · {deal.managerCommissionPct}%</dt><dd>{money(deal.managerCommission)}</dd>
+        <dt>Премия · {deal.managerCommissionPct}% от {deal.motivationSnapshot?.base==="revenue"?"выручки":"прибыли"}</dt><dd>{money(deal.managerCommission)}</dd>
       </div>}
     </dl>
   </section>;

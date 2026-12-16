@@ -533,6 +533,7 @@ function RecentRow({
   onOpen: () => void;
 }) {
   const canProfit = useSaleAccess();
+  const profit = deal.profit ?? (deal.price - (deal.purchasePrice ?? 0));
   return (
     <button
       type="button"
@@ -569,8 +570,8 @@ function RecentRow({
           {fmt(deal.price)} ₽
         </span>
         {canProfit && (
-          <span className="block text-[11px] tabular-nums text-emerald-700">
-            <Sensitive>+{fmt((deal.profit ?? (deal.price - (deal.purchasePrice ?? 0))))} ₽</Sensitive>
+          <span className="block text-[11px] tabular-nums">
+            <Sensitive><span className={profit<0?"text-red-ink":"text-emerald-700"}>{profit>0?"+":""}{fmt(profit)} ₽</span></Sensitive>
           </span>
         )}
       </span>

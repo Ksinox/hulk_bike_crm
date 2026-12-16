@@ -67,7 +67,7 @@ function Buyer({buyer, setBuyer}:{buyer:number|null;setBuyer:(id:number|null)=>v
   </div>;
 }
 
-function Copies({id,docs,busy,setBusy}:{id:number;docs:SaleDeal["documents"];busy:boolean;setBusy:(v:boolean)=>void}) {
+export function Copies({id,docs,busy,setBusy}:{id:number;docs:SaleDeal["documents"];busy:boolean;setBusy:(v:boolean)=>void}) {
   const upload = useUploadSaleDocument(), remove = useDeleteSaleDocument();
   const ref = useRef<HTMLInputElement>(null);
   const [error,setError] = useState("");
@@ -271,7 +271,7 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
           {paying && <small>Завершайте сделку после подписания договора и получения денег.</small>}
           <div className="ur-cta">
             {purchase && <button disabled={busy} className="ur-action" value="save" type="submit">{busy?"Сохраняем…":"Сохранить"}</button>}
-            <button type="submit" disabled={busy||(paying && splitError)} value={paying?"sign":sale?"contract":"sell"}
+            <button key={step} type="submit" disabled={busy||(paying && splitError)} value={paying?"sign":sale?"contract":"sell"}
               className={"ur-action "+(purchase?"ur-alt":paying?"ur-pay":"")}>
               {paying?<><Check size={19}/>{busy?"Сохраняем…":"Подтвердить оплату "+money(Number(price))}</>
                 :<>{purchase?"Продать":busy?"Готовим договор…":"Сформировать договор"}<ArrowRight size={17}/></>}

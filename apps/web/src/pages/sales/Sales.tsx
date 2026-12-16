@@ -117,6 +117,15 @@ export function Sales({onMobileSale}:{onMobileSale?:()=>void}={}) {
   );
 
   const drawer = openDeal ? "deal" : openScooter ? "scooter" : null;
+  useEffect(() => {
+    if (!openDeal?.urgent) return;
+    function closeCard(e: KeyboardEvent) {
+      if(e.key!=="Escape" || e.defaultPrevented || document.querySelector("dialog[open],[role=alertdialog],[aria-modal=true]")) return;
+      setOpenDealId(null);
+    }
+    window.addEventListener("keydown",closeCard);
+    return ()=>window.removeEventListener("keydown",closeCard);
+  },[openDeal?.urgent]);
   const isMobile = useIsMobile();
   usePageFab("Продажа",()=>onMobileSale?.(),!onMobileSale||tab==="urgent"||tab==="stock"||tab==="managers"||!!drawer||wizard.open);
 
@@ -157,7 +166,7 @@ export function Sales({onMobileSale}:{onMobileSale?:()=>void}={}) {
                 <button
                   key={t.id}
                   type="button"
-                  aria-pressed={tab===t.id} onClick={e => {setTab(t.id);setOpenDealId(null);setOpenScooterId(null);e.currentTarget.scrollIntoView({block:"nearest",inline:"nearest"})}}
+                  aria-label={t.label} aria-pressed={tab===t.id} onClick={e => {setTab(t.id);setOpenDealId(null);setOpenScooterId(null);e.currentTarget.scrollIntoView({block:"nearest",inline:"nearest"})}}
                   className={cn(
                     "inline-flex min-h-11 flex-auto items-center justify-center gap-1.5 rounded-full px-2 py-2 text-[13px] sm:px-4 font-semibold transition-colors",
                     t.id==="urgent"?"col-span-6":t.id==="stock"||t.id==="managers"?"col-span-6":"col-span-3",
@@ -214,7 +223,8 @@ export function Sales({onMobileSale}:{onMobileSale?:()=>void}={}) {
         {/* Дровер: карточка сделки или карточка техники — как в «Партнёрке»,
             список сужается, панель выезжает справа, всё внутри раздела. */}
         {drawer && (
-          <div className="drawer-slide-in sticky top-4 hidden h-[calc(100dvh-32px)] w-[480px] shrink-0 flex-col overflow-hidden rounded-2xl bg-surface shadow-card lg:flex xl:w-[560px] 2xl:w-[620px]">
+          <div className={cn("drawer-slide-in sticky top-4 hidden w-[480px] shrink-0 flex-col overflow-hidden rounded-2xl bg-surface shadow-card lg:flex xl:w-[560px] 2xl:w-[620px]",
+            openDeal?.urgent ? "h-[calc(100dvh-172px)] min-h-[420px]" : "h-[calc(100dvh-32px)]")}>
             {openDeal ? (
               <SaleDealDrawer
                 deal={openDeal}

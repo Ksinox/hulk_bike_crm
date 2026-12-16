@@ -23,6 +23,7 @@ import { ManagerAvatar } from "./SalesUI";
 import { fmt, ruDate, STATUS_CLASS, STATUS_LABEL } from "./salesUtils";
 import { Sensitive, useSaleAccess, useSaleMasked } from "./SalesAccess";
 
+import { Copies } from "./UrgentCard";
 import { UrgentReceipt } from "./UrgentReceipt";
 import { SignedDealEditor } from "./SignedDealEditor";
 
@@ -50,6 +51,7 @@ export function SaleDealDrawer({
   const del = useDeleteSaleDeal();
   /** Правки 7.0 (п.7): директор исправляет проданную сделку. */
   const [editing, setEditing] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const canEditSigned = isDirector && deal.status === "signed";
 
   const profit = (deal.profit ?? (deal.price - (deal.purchasePrice ?? 0)));
@@ -258,6 +260,8 @@ export function SaleDealDrawer({
                   </a>
                 ))}
               </div>
+            ) : deal.urgent && deal.status==="signed" ? (
+              <div className="ur px-3 pb-2"><Copies id={deal.id} docs={[]} busy={uploading} setBusy={setUploading}/></div>
             ) : (
               <div className="px-4 pb-3 text-[12px] text-orange-ink">
                 Копия подписанного договора не приложена.
