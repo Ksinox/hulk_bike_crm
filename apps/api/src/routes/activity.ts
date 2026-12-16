@@ -137,11 +137,12 @@ export async function activityRoutes(app: FastifyInstance) {
     const offset = data.offset ?? 0;
 
     const conds: SQL[] = [];
+    // Даты журнала — календарные сутки CRM по Москве, включая 00:00–02:59.
     if (data.from) {
-      conds.push(gte(activityLog.createdAt, new Date(`${data.from}T00:00:00.000Z`)));
+      conds.push(gte(activityLog.createdAt, new Date(`${data.from}T00:00:00.000+03:00`)));
     }
     if (data.to) {
-      const t = new Date(`${data.to}T00:00:00.000Z`);
+      const t = new Date(`${data.to}T00:00:00.000+03:00`);
       t.setUTCDate(t.getUTCDate() + 1); // включительно по конец дня
       conds.push(lt(activityLog.createdAt, t));
     }
