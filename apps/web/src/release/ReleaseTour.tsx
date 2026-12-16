@@ -647,6 +647,7 @@ function CardsScreen({
   const [oldFrame, setOldFrame] = useState<string>();
   const showBefore = !!before && oldFrame === item.id;
   const kit = item.id === "kit-220";
+  const frame = device === "phone" ? phoneFrames[item.id]?.[showBefore ? "before" : "after"] : undefined;
   const points = item.points
     .map((p) =>
       typeof p === "string"
@@ -686,7 +687,12 @@ function CardsScreen({
           aria-label="Что изменилось в CRM"
         >
           <div className="rt-media">
-            {kit ? <KitExample /> : <img key={item.id} src={showBefore ? before : after} alt={item.title} />}
+            {kit ? <KitExample /> : frame ? (
+              <svg key={showBefore ? before : after} role="img" aria-label={item.title} className="rt-focus" viewBox={`0 ${frame.y} ${frame.width} ${frame.height}`}>
+                <clipPath id="slide-fragment"><rect y={frame.y} width={frame.width} height={frame.height} /></clipPath>
+                <image href={showBefore ? before : after} width={frame.width} height={frame.full} clipPath="url(#slide-fragment)" />
+              </svg>
+            ) : <img key={showBefore ? before : after} src={showBefore ? before : after} alt={item.title} />}
             {before && <div className="rt-compare">
               <button type="button" aria-pressed={showBefore} onClick={() => setOldFrame(item.id)}>Было</button>
               <button type="button" aria-pressed={!showBefore} onClick={() => setOldFrame(undefined)}>Стало</button>
@@ -695,7 +701,7 @@ function CardsScreen({
               <Maximize2 size={15} /> Крупно
             </button>
           </div>
-          <div className="rt-body">
+          <div key={item.id} className="rt-body">
             <div className="rt-top">
               <div className="rt-top-row">
                 <span className="rt-brand">
@@ -760,6 +766,24 @@ function CardsScreen({
     </div>
   );
 }
+
+// На телефоне читаемый фрагмент между границами блоков. В увеличении — исходный снимок.
+type PhoneFrame = { y:number; height:number; width:number; full:number };
+const phoneFrames: Record<string, { before?: PhoneFrame; after: PhoneFrame }> = {
+  "debtors-220": {
+    before: { y:57, height:276, width:390, full:844 },
+    after: { y:113, height:284, width:390, full:844 },
+  },
+  "warehouse-220": { after: { y:155, height:262, width:390, full:844 } },
+  "finance-220": {
+    before: { y:228, height:228, width:390, full:844 },
+    after: { y:104, height:256, width:390, full:844 },
+  },
+  "profile-220": {
+    before: { y:0, height:229, width:460, full:455 },
+    after: { y:216, height:244, width:460, full:700 },
+  },
+};
 
 // Фрагмент договора в двух вариантах. На узком экране строки переносятся.
 function KitExample() {

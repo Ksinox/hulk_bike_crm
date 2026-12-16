@@ -1746,8 +1746,8 @@ const RELEASE_2_2_0: ReleaseTourConfig = {
       "headline": "После подписания сделки её сумма появится в финансах автоматически.",
       "why": "Повторно вносить приход вручную не нужно.",
       "points": [
-        "Из строки прихода можно открыть сделку",
-        "В обзоре видны бюджеты и превышение лимита"
+        "В «Операциях» выберите «Приход» и нажмите на продажу, чтобы открыть сделку",
+        "Итог периода зелёный при прибыли, бордовый при убытке и синий при нуле"
       ],
       "audience": "all",
       "devices": [
@@ -1755,8 +1755,8 @@ const RELEASE_2_2_0: ReleaseTourConfig = {
         "phone"
       ],
       "img": {
-        "desktop": "/release/2.2.0/now-finance1200.png",
-        "phone": "/release/2.2.0/now-finance390.png"
+        "desktop": "/release/2.2.0/overview1200.png",
+        "phone": "/release/2.2.0/overview390.png"
       },
       "before": {
         "desktop": "/release/2.2.0/was-finance1200.png",
