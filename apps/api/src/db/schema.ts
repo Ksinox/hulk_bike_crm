@@ -2493,6 +2493,7 @@ export const buyoutDeals = pgTable(
     /** Базовая стоимость техники на момент сделки. */
     scooterPrice: integer("scooter_price").notNull().default(0),
     termMonths: integer("term_months").notNull().default(1),
+    earlySettlement: jsonb("early_settlement").$type<import("../services/buyoutSettlement.js").Settlement>(),
     /** Наценка за срок — из справочника, но в сделке это снимок. */
     markup: integer("markup").notNull().default(0),
     total: integer("total").notNull().default(0),
@@ -2565,6 +2566,7 @@ export const buyoutPayments = pgTable(
     id: bigserial("id", { mode: "number" }).primaryKey(),
     dealId: bigint("deal_id", { mode: "number" }).notNull(),
     amount: integer("amount").notNull(),
+    directReceipt: boolean("direct_receipt").notNull().default(false),
     paidAt: timestamp("paid_at", { withTimezone: true }).notNull().defaultNow(),
     /** cash | transfer | mixed — как пришли деньги (правка 01.09). */
     method: text("method").notNull().default("cash"),

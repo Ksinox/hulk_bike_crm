@@ -37,6 +37,7 @@ export type RevenueTypeKey =
   | "equipment_fee"
   | "swap_fee"
   | "parking"
+  | "buyout"
   | "debtor";
 
 export type RevenueAnalytics = {
@@ -83,6 +84,7 @@ const TYPE_META: Record<RevenueTypeKey, { label: string; color: string }> = {
   equipment_fee: { label: "Экипировка", color: "#8B5CF6" },
   swap_fee: { label: "Замена скутера", color: "#06B6D4" },
   parking: { label: "Паркинг", color: "#64748B" },
+  buyout: {label: "Аренда с выкупом", color: "#2563EB"},
   debtor: { label: "Долги (Должники)", color: "#14B8A6" },
 };
 
@@ -90,6 +92,7 @@ const isExtension = (p: ApiPayment): boolean =>
   p.type === "rent" && !!p.note && /продлен/i.test(p.note);
 
 function typeKeyOf(p: ApiPayment): RevenueTypeKey {
+  if(p.buyoutDealId)return "buyout";
   if(p.debtorReceiptId)return "debtor";
   if (p.type === "rent") return isExtension(p) ? "extend" : "rent";
   if (p.type === "fine") return "fine";
@@ -189,7 +192,7 @@ export function useRevenueAnalytics(opts: {
       // текущее окно
       if (t < startMs || t >= endMs) continue;
       total += p.amount;
-      receipts.add(p.debtorReceiptId??p.id);
+      receipts.add(p.buyoutReceiptId??p.debtorReceiptId??p.id);
       count=receipts.size;
       if (isCashPayment(p)) cashTotal += p.amount;
       const day = p.paidAt!.slice(0, 10);

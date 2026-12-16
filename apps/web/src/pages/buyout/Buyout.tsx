@@ -236,9 +236,9 @@ export function Buyout() {
         </div>
 
         {drawer && (
-          <div className="drawer-slide-in sticky top-4 hidden h-[calc(100dvh-32px)] w-[480px] shrink-0 flex-col overflow-hidden rounded-2xl bg-surface shadow-card lg:flex xl:w-[560px] 2xl:w-[620px]">
+          <div className="drawer-slide-in sticky top-4 hidden h-[calc(100dvh-176px)] min-h-[380px] w-[480px] shrink-0 flex-col overflow-hidden rounded-2xl bg-surface shadow-card lg:flex xl:w-[560px] 2xl:w-[620px]">
             {openDeal ? (
-              <BuyoutDealCard
+              <BuyoutDealCard key={openDeal.id}
                 deal={openDeal}
                 onClose={() => setOpenDealId(null)}
                 onContinue={(id) => {
@@ -263,7 +263,7 @@ export function Buyout() {
         {drawer && (
           <div className="fixed inset-0 z-[55] flex h-[100dvh] min-h-0 flex-col overflow-hidden bg-surface animate-slide-in-right lg:hidden">
             {openDeal ? (
-              <BuyoutDealCard
+              <BuyoutDealCard key={openDeal.id}
                 deal={openDeal}
                 onClose={() => setOpenDealId(null)}
                 onContinue={(id) => {
@@ -468,7 +468,7 @@ function Overview({
     const overdue = problem.reduce((s, d) => s + d.progress.overdueAmount, 0);
     const markup = deals
       .filter((d) => d.status === "active" || d.status === "closed")
-      .reduce((s, d) => s + d.markup, 0);
+      .reduce((s, d) => s + d.markup - (d.earlySettlement?.reduction ?? 0), 0);
     return { portfolio, collected, overdue, markup };
   }, [deals, active, problem, inRange]);
 
@@ -1086,4 +1086,3 @@ function ClientsRating({
     </div>
   );
 }
-

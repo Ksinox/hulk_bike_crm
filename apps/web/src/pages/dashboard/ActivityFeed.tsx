@@ -22,6 +22,9 @@ import { useDashboardDrawer } from "./DashboardDrawer";
 import { useRentals, useArchivedRentals } from "@/pages/rentals/rentalsStore";
 import { useApiClients } from "@/lib/api/clients";
 import { useDebtorsList } from "@/lib/api/debtors";
+import { MobileJournal } from "./MobileJournal";
+import { useIsMobile } from "@/lib/useIsMobile";
+import { recentDays } from "./journalModel";
 import { DateRangePicker } from "@/components/ui/date-picker";
 
 const FEED_LIMIT = 5;
@@ -165,7 +168,9 @@ function FeedList({
 export function ActivityFeed({
   className,
   compact = false,
+  onJournal,
 }: {
+  onJournal?: () => void;
   className?: string;
   compact?: boolean;
 }) {
@@ -193,7 +198,7 @@ export function ActivityFeed({
           )}
           <button
             type="button"
-            onClick={() => setOpenFull(true)}
+            onClick={onJournal ?? (() => setOpenFull(true))}
             className="inline-flex items-center gap-1.5 rounded-[10px] bg-surface-soft px-3 py-1.5 text-xs font-semibold text-ink-2 transition-colors hover:bg-blue-50 hover:text-blue-700"
           >
             <Maximize2 size={12} /> Весь журнал
@@ -319,11 +324,6 @@ const JOURNAL_ROLES: { key: string; label: string }[] = [
   { key: "creator", label: "Создатель" },
 ];
 
-const toISODate = (d: Date) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-    d.getDate(),
-  ).padStart(2, "0")}`;
-
 /** Номера страниц с многоточиями для постраничной пагинации: 1 … 4 5 6 … 19.
  *  current/total — 1-based. */
 function pageList(current: number, total: number): (number | "…")[] {
@@ -348,6 +348,20 @@ export function FullJournalModal({
   compact?: boolean;
   onClose: () => void;
 }) {
+  const mobile = useIsMobile();
+  const resolveContext = useActivityContext();
+  if (mobile) {
+    return <MobileJournal onClose={onClose} resolveContext={resolveContext}
+      categories={JOURNAL_CATEGORIES} roles={JOURNAL_ROLES} />;
+  }
+  return <DesktopJournal compact={compact} onClose={onClose} resolveContext={resolveContext} />;
+}
+
+function DesktopJournal({ compact, onClose, resolveContext }: {
+  compact?: boolean;
+  onClose: () => void;
+  resolveContext: ReturnType<typeof useActivityContext>;
+}) {
   const [page, setPage] = useState(0);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -369,14 +383,10 @@ export function FullJournalModal({
   const total = data?.total ?? 0;
   const items = data?.items ?? [];
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const resolveContext = useActivityContext();
-
   const applyPreset = (days: number) => {
-    const now = new Date();
-    const start = new Date();
-    start.setDate(now.getDate() - days);
-    setFrom(toISODate(start));
-    setTo(toISODate(now));
+    const range = recentDays(days);
+    setFrom(range.from);
+    setTo(range.to);
     setPage(0);
   };
   const resetFilters = () => {
@@ -495,7 +505,7 @@ export function FullJournalModal({
             />
             <span className="mx-1 h-4 w-px bg-border" />
             {[
-              { label: "Сегодня", days: 0 },
+              { label: "Сегодня", days: 1 },
               { label: "7 дней", days: 7 },
               { label: "30 дней", days: 30 },
             ].map((p) => (

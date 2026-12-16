@@ -7,6 +7,8 @@ export type ApiPayment = {
   rentalId: number;
   debtorReceiptId?:string|null;
   debtorId?:number;
+  buyoutDealId?:number;
+  buyoutReceiptId?:string;
   clientId?:number|null;
   type:
     | "rent"
@@ -18,6 +20,7 @@ export type ApiPayment = {
     | "equipment_fee"
     | "parking"
     | "deposit_forfeit"
+    | "buyout"
     | "debtor";
   amount: number;
   method: PaymentMethod;

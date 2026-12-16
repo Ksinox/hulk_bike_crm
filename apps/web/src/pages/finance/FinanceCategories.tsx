@@ -205,7 +205,7 @@ function Group({
                       </button>
                     )}
                     {c.systemKey ? (
-                      <span className="text-[13px] text-muted">{c.systemKey==="sale"?"Из раздела «Продажи»":"Из раздела «Должники»"}</span>
+                      <span className="text-[13px] text-muted">{c.systemKey==="buyout"?"Из аренды с выкупом":c.systemKey==="sale"?"Из раздела «Продажи»":"Из раздела «Должники»"}</span>
                     ) : <>
                     <Btn
                       className="h-10 px-3"

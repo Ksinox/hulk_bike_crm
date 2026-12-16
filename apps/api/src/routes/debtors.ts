@@ -601,6 +601,7 @@ async function applyToBuyout(
 ): Promise<{ ok: boolean; error?: string }> {
   if (d.buyoutDealId == null) return { ok: true };
   const r = await recordBuyoutPayment(req, d.buyoutDealId, {
+    source: "debtors",
     amount,
     method,
     cashAmount: method === "mixed" ? cashAmount : undefined,

@@ -20,7 +20,6 @@ import { useApiScooters } from "@/lib/api/scooters";
 import { useApiScooterModels } from "@/lib/api/scooter-models";
 import type { ApiScooter } from "@/lib/api/types";
 import { ParkLoadGauge } from "@/pages/dashboard/ParkLoadGauge";
-import { FullJournalModal } from "@/pages/dashboard/ActivityFeed";
 import { useScooterNaming } from "@/lib/scooterNaming";
 import { NUMBER_ROWS, compareByRentalNumber, numberRow } from "@/lib/scooterOrder";
 import { ElectricMark, NoNumberMark, PetrolMark } from "@/components/PowerTypeBadge";
@@ -76,6 +75,7 @@ export function TabletHome({
   revenue,
   reminders,
   onRevenue,
+  onJournal,
   onOpenRental,
   onCall,
   onSelect,
@@ -85,6 +85,7 @@ export function TabletHome({
   revenue: { start:Date; end:Date; total: number; count: number; label: string };
   reminders: Reminder[];
   onRevenue: () => void;
+  onJournal: () => void;
   onOpenRental: (id: number) => void;
   onCall: (name: string, phones: (string | null | undefined)[]) => void;
   onSelect: (id: RouteId) => void;
@@ -92,7 +93,6 @@ export function TabletHome({
   const hasElectro = m.rentableElectro > 0 || m.activeElectroCount > 0;
   const naming = useScooterNaming();
   const [showAll, setShowAll] = useState(false);
-  const [journalOpen, setJournalOpen] = useState(false);
 
   // Очередь звонков: сначала деньги, которые уже горят, потом сегодняшнее,
   // потом то, к чему готовиться.
@@ -267,7 +267,7 @@ export function TabletHome({
           <ParkBoard m={m} onOpenFleet={() => onSelect("fleet")} />
           <button
             type="button"
-            onClick={() => setJournalOpen(true)}
+            onClick={onJournal}
             className="flex min-h-[72px] items-center gap-4 rounded-3xl bg-surface px-6 py-4 text-left shadow-card active:bg-surface-soft"
           >
             <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-surface-soft text-muted">
@@ -281,7 +281,6 @@ export function TabletHome({
           </button>
         </div>
       </div>
-      {journalOpen && <FullJournalModal compact onClose={() => setJournalOpen(false)} />}
     </div>
   );
 

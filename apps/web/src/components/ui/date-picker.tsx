@@ -498,12 +498,14 @@ export function DateRangePicker({
  * не был спрятан за полем.
  */
 export function InlineRangeCalendar({
+  ariaLabel = "Выбор периода аренды",
   from,
   to,
   onChange,
   minDate,
   className,
 }: {
+  ariaLabel?: string;
   from: string | null;
   to: string | null;
   onChange: (next: { from: string; to: string }) => void;
@@ -526,7 +528,7 @@ export function InlineRangeCalendar({
     >
       <I18nProvider locale="ru-RU">
         <RangeCalendar
-          aria-label="Выбор периода аренды"
+          aria-label={ariaLabel}
           value={value}
           minValue={isoToCalendarDate(minDate ?? null) ?? undefined}
           onChange={(r) => {

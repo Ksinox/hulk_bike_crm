@@ -22,7 +22,7 @@ import type { RouteId } from "@/app/route";
 import { useMe } from "@/lib/api/auth";
 import { useApiScooters } from "@/lib/api/scooters";
 import type { ApiScooter } from "@/lib/api/types";
-import { ActivityFeed } from "@/pages/dashboard/ActivityFeed";
+import { ActivityFeed, FullJournalModal } from "@/pages/dashboard/ActivityFeed";
 import { ParkLoadGauge } from "@/pages/dashboard/ParkLoadGauge";
 import { useBillingPeriodRevenue } from "@/lib/useRevenue";
 import { MobileRevenueScreen } from "./MobileRevenueScreen";
@@ -75,6 +75,7 @@ export function MobileDashboard({
   const [revenueOpen, setRevenueOpen] = useState(false);
   // #172: открытие карточки аренды из строк просрочки/возврата + звонок.
   const rentals = useRentals();
+  const [journalOpen, setJournalOpen] = useState(false);
   const [openRentalId, setOpenRentalId] = useState<number | null>(null);
   // Полноэкранный список ВСЕХ просрочек (с дашборда «Все →»): звонок + карточка.
   const [overdueListOpen, setOverdueListOpen] = useState(false);
@@ -90,7 +91,7 @@ export function MobileDashboard({
   usePageFab(
     "Сделка",
     () => setDealSheetOpen(true),
-    openRentalId != null || overdueListOpen || revenueOpen || newRentalOpen || dealSheetOpen,
+    journalOpen || openRentalId != null || overdueListOpen || revenueOpen || newRentalOpen || dealSheetOpen,
   );
 
   if (m.isLoading) {
@@ -113,6 +114,7 @@ export function MobileDashboard({
           revenue={{ start:rev.period.start,end:rev.period.end,total: rev.total, count: rev.count, label: rev.period.label }}
           reminders={reminders}
           onRevenue={() => setRevenueOpen(true)}
+          onJournal={() => setJournalOpen(true)}
           onOpenRental={setOpenRentalId}
           onCall={(name, phones) => callClient(name, phones)}
           onSelect={onSelect}
@@ -392,11 +394,14 @@ export function MobileDashboard({
       </Section>
 
       {/* Последние действия — лента журнала (как в десктоп-CRM). */}
-      <ActivityFeed compact />
+      <ActivityFeed compact onJournal={() => setJournalOpen(true)} />
 
       </div>
       </>
       )}
+
+      {/* Сохраняем ленту, фильтры и открытые детали при повороте телефона. */}
+      {journalOpen && <FullJournalModal compact onClose={() => setJournalOpen(false)} />}
 
       {revenueOpen && (
         <MobileRevenueScreen scope="all" onClose={() => setRevenueOpen(false)} />

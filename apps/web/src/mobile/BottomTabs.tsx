@@ -28,9 +28,9 @@ export function BottomTabsSlotProvider({
   return <SlotContext.Provider value={slot}>{children}</SlotContext.Provider>;
 }
 
-export function BottomTabs({ children }: { children: ReactNode }) {
+export function BottomTabs({ children, phone = false }: { children: ReactNode; phone?: boolean }) {
   const slot = useContext(SlotContext);
   const tabletLayout = useTabletLayout();
-  if (!tabletLayout || !slot) return <>{children}</>;
+  if ((!tabletLayout && !phone) || !slot) return <>{children}</>;
   return createPortal(children, slot);
 }

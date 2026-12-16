@@ -66,6 +66,8 @@ const rules = [
   ["Аренда", "payment_edit", "Изменить платёж за аренду"],
   ["Аренда", "rollback_late", "Отменить давнюю операцию"],
   ["Аренда с выкупом", "buyout_markups", "Изменить наценки"],
+  ["Аренда с выкупом", "buyout_settle", "Снизить наценку по сроку выкупа"],
+  ["Аренда с выкупом", "buyout_agreed", "Закрыть выкуп по договорённости"],
   ["Аренда с выкупом", "buyout_custom", "Назначить произвольный тариф"],
   ["Скутеры", "scooter_status_change", "Сменить статус"],
   ["Скутеры", "scooter_remove", "Снять с учёта"],
@@ -73,7 +75,7 @@ const rules = [
   ["Скутеры", "scooter_identity_change", "Изменить идентификационные данные"],
 ] as const;
 const boundAction = (action: string) => action.startsWith("parking_") ||
-  ["fine_forgive", "debt_forgive", "finance_edit", "finance_delete", "buyout_custom"].includes(action);
+  ["fine_forgive", "debt_forgive", "finance_edit", "finance_delete", "buyout_custom", "buyout_settle", "buyout_agreed"].includes(action);
 export const keyRequired = async (action: string) =>
   !rules.some(([, id]) => id === action) || await getSetting("approval:" + action) !== "off";
 
@@ -229,13 +231,17 @@ export async function requireDirectorApproval(
   reply: FastifyReply,
   action: string,
   describe?: () => Promise<ApprovalBrief | null> | ApprovalBrief | null,
+  onDecision?: (decision: { requestId?: number; directorId?: number; name: string }) => void,
 ): Promise<boolean> {
   const header = String(req.headers["x-director-approval"] ?? "");
   if (!await keyRequired(action)) return true;
   const parking = boundAction(action);
   if (header === "self") {
     // Директор сам, из своего аккаунта — одно нажатие «Подтвердить».
-    if (await isDirectorSession(req)) return true;
+    if (await isDirectorSession(req)) {
+      if (onDecision) onDecision({ directorId: req.user.userId, name: await userName(req.user.userId) });
+      return true;
+    }
   } else if (!parking && header.startsWith("pass:")) {
     try {
       const payload = app.jwt.verify<{ dk?: boolean; act?: string }>(
@@ -275,7 +281,11 @@ export async function requireDirectorApproval(
           ),
         )
         .returning();
-      if (row) return true;
+      if (row) {
+        onDecision?.({ requestId: row.id, directorId: row.resolvedByUserId ?? undefined,
+          name: row.resolvedByName ?? "Код директора" });
+        return true;
+      }
     }
   }
 

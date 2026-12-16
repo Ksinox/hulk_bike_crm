@@ -5,7 +5,7 @@ import { z } from "zod";
 import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
 import {
-  debtorPayments, debtors, payments,
+  debtorPayments, debtors, payments, buyoutDeals, buyoutPayments,
   billingPeriodAnchors,
   financeCategories,
   financeEntries,
@@ -242,7 +242,22 @@ async function entriesBetween(from: string, to: string, a: BillingAnchorRow[]) {
     name:"Погашение долга · "+r.name, periodKey:toISODate(periodFor(new Date(r.at+"T12:00:00"),a).start),
     recurringId:null,note:null,transfer:r.amount-r.cash,
   }));
-  return [...manual, ...income, ...sales.map(d => ({ ...saleIncome(d, category.id, a), createdAt: d.createdAt }))]
+  const direct = await db.select({id:buyoutPayments.id, buyoutDealId:buyoutPayments.dealId,
+    categoryId:financeCategories.id, name:buyoutDeals.scooterName,
+    at:sql<string>`to_char(${buyoutPayments.paidAt} at time zone 'Europe/Moscow','YYYY-MM-DD')`,
+    createdAt:buyoutPayments.paidAt, amount:buyoutPayments.amount, cash:buyoutPayments.cashAmount,
+    transfer:buyoutPayments.transferAmount,
+  }).from(buyoutPayments).innerJoin(buyoutDeals,eq(buyoutDeals.id,buyoutPayments.dealId))
+    .innerJoin(financeCategories,eq(financeCategories.systemKey,"buyout")).where(and(
+      eq(buyoutPayments.directReceipt,true),
+      sql`${buyoutPayments.paidAt} >= (${from}::date::timestamp at time zone 'Europe/Moscow')`,
+      sql`${buyoutPayments.paidAt} < ((${to}::date + 1)::timestamp at time zone 'Europe/Moscow')`,
+    ));
+  const buyouts = direct.map(r=>({...r, id:-20_000_000_000-r.id,kind:"income" as const,
+    source:"buyout" as const, name:"Выкуп №"+r.buyoutDealId+" · "+(r.name ?? "Платёж"),
+    periodKey:toISODate(periodFor(new Date(r.at+"T12:00:00"),a).start), recurringId:null,note:null,
+  }));
+  return [...manual, ...income, ...buyouts, ...sales.map(d => ({ ...saleIncome(d, category.id, a), createdAt: d.createdAt }))]
     .sort((x, y) => y.at.localeCompare(x.at) || Math.abs(y.id) - Math.abs(x.id));
 }
 

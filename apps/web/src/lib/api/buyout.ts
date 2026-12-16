@@ -44,7 +44,24 @@ export type BuyoutProgress = {
 /** Строка своего графика (06.09, п.15); paidAt — «уже оплачено» на дату. */
 export type CustomScheduleRow = { dueDate: string; amount: number; paidAt?: string | null };
 
+export type PayoffQuote = {
+  start: string | null; end: string; date: string; span: number; elapsed: number;
+  unused: number; markup: number; reduction: number; left: number; paid: number;
+  originalTotal: number; finalTotal: number; payable: number;
+  agreement?: { reason: string; approval?: { requestId?:number; directorId?:number; name:string } };
+};
+
+export function usePayoffQuote(id: number, date: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["buyout-payoff", id, date],
+    queryFn: () => api.get<PayoffQuote & { earliest: string; agreementKey:boolean }>(
+      `/api/buyout/deals/${id}/payoff?date=${encodeURIComponent(date)}`),
+    enabled: enabled && !!date, retry: false, gcTime: 0,
+  });
+}
+
 export type BuyoutDeal = {
+  earlySettlement?: (PayoffQuote & { changes: {id:number; original:number; amount:number}[] }) | null;
   id: number;
   status: BuyoutStatus;
   /** Свой график до подписания; null — автоматический. */
@@ -178,6 +195,8 @@ export function useSignBuyoutDeal() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: buyoutKeys.all });
       qc.invalidateQueries({ queryKey: ["scooters"] });
+      qc.invalidateQueries({ queryKey: ["finance"] });
+      qc.invalidateQueries({ queryKey: ["payments"] });
     },
   });
 }
@@ -198,6 +217,8 @@ export function useBuyoutPayment() {
       note?: string | null;
       /** Полное досрочное погашение — сервер сам возьмёт остаток. */
       payoff?: boolean;
+      reduction?: number;
+      agreement?: { reason:string };
       /** 06.09 (п.15): дата платежа задним числом, YYYY-MM-DD. */
       paidAt?: string;
     }) =>
@@ -208,7 +229,12 @@ export function useBuyoutPayment() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: buyoutKeys.all });
       qc.invalidateQueries({ queryKey: ["scooters"] });
+      qc.invalidateQueries({ queryKey: ["finance"] });
+      qc.invalidateQueries({ queryKey: ["payments"] });
       qc.invalidateQueries({ queryKey: ["activity"] });
+      for (const key of ["clients", "reminders"]) {
+        qc.invalidateQueries({ queryKey: [key] });
+      }
       // 23.10: платёж по выкупу может закрыть дело в «Должниках».
       qc.invalidateQueries({ queryKey: ["debtors"] });
     },
@@ -249,6 +275,8 @@ export function useCancelBuyoutDeal() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: buyoutKeys.all });
       qc.invalidateQueries({ queryKey: ["scooters"] });
+      qc.invalidateQueries({ queryKey: ["finance"] });
+      qc.invalidateQueries({ queryKey: ["payments"] });
     },
   });
 }
@@ -258,7 +286,9 @@ export function useDeleteBuyoutDeal() {
   return useMutation({
     mutationFn: (id: number) =>
       api.delete<{ ok: true }>(`/api/buyout/deals/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: buyoutKeys.all }),
+    onSuccess: () => {
+      for (const key of ["buyout","payments","finance","debtors","scooters"]) qc.invalidateQueries({ queryKey: [key] });
+    },
   });
 }
 

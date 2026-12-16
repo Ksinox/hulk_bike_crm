@@ -133,7 +133,7 @@ export function MobileApp({
     <FabProvider set={setFab}>
       <BottomTabsSlotProvider slot={tabsSlot}>
       <div className="relative flex h-[100dvh] flex-col overflow-hidden bg-bg">
-        <MobileTopBar title={routeTitle(route)} />
+        <MobileTopBar title={routeTitle(route)} finance={route === "finance"} />
 
         <main
           ref={mainRef}
@@ -289,18 +289,18 @@ function MobilePage({
 
 /* ───────────────────────── верхняя панель ───────────────────────── */
 
-function MobileTopBar({ title }: { title: string }) {
+function MobileTopBar({ title, finance }: { title: string; finance: boolean }) {
   // Пункт 7: сводка дня (Z-отчёт) — доступна в любой момент с телефона.
   const [dayReportOpen, setDayReportOpen] = useState(false);
   // 22.10: на планшете шапка крупнее — экран держат на расстоянии руки.
   const tablet = useTabletLayout();
   return (
     <header className={cn("shrink-0 border-b border-border bg-surface px-4 pt-[env(safe-area-inset-top)]", tablet && "px-6")}>
-      <div className={cn("mx-auto flex h-14 w-full items-center gap-3", tablet && "h-16 gap-4", TABLET_COLUMN)}>
+      <div className={cn("mx-auto flex h-14 w-full items-center gap-3", tablet && "h-16 gap-4", finance && "gap-1.5", TABLET_COLUMN)}>
       <BrandLogo className={cn("h-9 w-9 rounded-[10px]", tablet && "h-11 w-11 rounded-xl")} />
-      <h1 className={cn("min-w-0 truncate font-display text-[18px] font-bold tracking-tight text-ink", tablet && "text-[23px]")}>
+      {finance ? <div id="finance-header" className="flex min-w-0 flex-1" /> : <h1 className={cn("min-w-0 truncate font-display text-[18px] font-bold tracking-tight text-ink", tablet && "text-[23px]")}>
         {title}
-      </h1>
+      </h1>}
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
         <button
           type="button"

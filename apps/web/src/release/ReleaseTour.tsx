@@ -644,7 +644,10 @@ function CardsScreen({
   const [zoom, setZoom] = useState(false);
   const after = item.img[device] ?? item.img.desktop ?? item.img.phone ?? "";
   const before = item.before?.[device];
-  const pos = item.imgPos?.[device] ?? "center top";
+  const [oldFrame, setOldFrame] = useState<string>();
+  const showBefore = !!before && oldFrame === item.id;
+  const kit = item.id === "kit-220";
+  const frame = device === "phone" ? phoneFrames[item.id]?.[showBefore ? "before" : "after"] : undefined;
   const points = item.points
     .map((p) =>
       typeof p === "string"
@@ -684,16 +687,21 @@ function CardsScreen({
           aria-label="Что изменилось в CRM"
         >
           <div className="rt-media">
-            {before ? (
-              <BeforeAfter key={item.id} before={before} after={after} pos={pos} title={item.title} />
-            ) : (
-              <img key={item.id} src={after} alt={`${item.title}: как выглядит`} style={{ objectPosition: pos }} />
-            )}
+            {kit ? <KitExample /> : frame ? (
+              <svg key={showBefore ? before : after} role="img" aria-label={item.title} className="rt-focus" viewBox={`0 ${frame.y} ${frame.width} ${frame.height}`}>
+                <clipPath id="slide-fragment"><rect y={frame.y} width={frame.width} height={frame.height} /></clipPath>
+                <image href={showBefore ? before : after} width={frame.width} height={frame.full} clipPath="url(#slide-fragment)" />
+              </svg>
+            ) : <img key={showBefore ? before : after} src={showBefore ? before : after} alt={item.title} />}
+            {before && <div className="rt-compare">
+              <button type="button" aria-pressed={showBefore} onClick={() => setOldFrame(item.id)}>Было</button>
+              <button type="button" aria-pressed={!showBefore} onClick={() => setOldFrame(undefined)}>Стало</button>
+            </div>}
             <button type="button" className="rt-zoom-btn" onClick={() => setZoom(true)}>
               <Maximize2 size={15} /> Крупно
             </button>
           </div>
-          <div className="rt-body">
+          <div key={item.id} className="rt-body">
             <div className="rt-top">
               <div className="rt-top-row">
                 <span className="rt-brand">
@@ -748,8 +756,8 @@ function CardsScreen({
         {/* Вне листа: у листа при появлении есть transform. */}
         {zoom && (
           <ZoomView
-            before={zoomSrc.before}
-            after={zoomSrc.after}
+            kit={kit}
+            after={showBefore && zoomSrc.before ? zoomSrc.before : zoomSrc.after}
             title={item.title}
             onClose={() => setZoom(false)}
           />
@@ -759,94 +767,47 @@ function CardsScreen({
   );
 }
 
-/**
- * «Было / стало» с ползунком. Как в концепте: сразу после открытия линия сама
- * проходит влево и вправо — человек видит, что сравнение двигается. Плюс
- * ручка на линии и подпись «потяните», пока её не тронули.
- */
-function BeforeAfter({ before, after, pos, title }: { before: string; after: string; pos: string; title: string }) {
-  const [v, setV] = useState(50);
-  const [touched, setTouched] = useState(false);
-  const touchedRef = useRef(false);
+// На телефоне читаемый фрагмент между границами блоков. В увеличении — исходный снимок.
+type PhoneFrame = { y:number; height:number; width:number; full:number };
+const phoneFrames: Record<string, { before?: PhoneFrame; after: PhoneFrame }> = {
+  "debtors-220": {
+    before: { y:57, height:276, width:390, full:844 },
+    after: { y:113, height:284, width:390, full:844 },
+  },
+  "warehouse-220": { after: { y:155, height:262, width:390, full:844 } },
+  "finance-220": {
+    before: { y:228, height:228, width:390, full:844 },
+    after: { y:104, height:256, width:390, full:844 },
+  },
+  "profile-220": {
+    before: { y:0, height:229, width:460, full:455 },
+    after: { y:216, height:244, width:460, full:700 },
+  },
+};
 
-  useEffect(() => {
-    if (reduceMotion()) return;
-    const frames: Array<[number, number]> = [[0, 50], [650, 22], [1300, 76], [1850, 50]];
-    let raf = 0;
-    let t0 = 0;
-    const tick = (now: number) => {
-      if (touchedRef.current) return;
-      if (!t0) t0 = now;
-      const t = now - t0;
-      let val = 50;
-      for (let i = 1; i < frames.length; i++) {
-        const [ta, va] = frames[i - 1]!;
-        const [tb, vb] = frames[i]!;
-        if (t <= tb) {
-          const k = (t - ta) / (tb - ta);
-          val = va + (vb - va) * (0.5 - Math.cos(Math.PI * k) / 2);
-          break;
-        }
-        val = vb;
-      }
-      setV(val);
-      if (t < frames[frames.length - 1]![0]) raf = requestAnimationFrame(tick);
-    };
-    const start = window.setTimeout(() => {
-      raf = requestAnimationFrame(tick);
-    }, 500);
-    return () => {
-      window.clearTimeout(start);
-      cancelAnimationFrame(raf);
-    };
-  }, []);
-
-  const grab = () => {
-    touchedRef.current = true;
-    setTouched(true);
-  };
-
+// Фрагмент договора в двух вариантах. На узком экране строки переносятся.
+function KitExample() {
   return (
-    <div className="rt-ba" style={{ ["--pos" as string]: `${v}%` }}>
-      <img src={after} alt={`Стало: ${title}`} style={{ objectPosition: pos }} />
-      <img className="rt-ba-before" src={before} alt={`Было: ${title}`} style={{ objectPosition: pos }} />
-      <div className="rt-ba-line" />
-      <div className="rt-ba-knob" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M9 6l-6 6 6 6M15 6l6 6-6 6" />
-        </svg>
-      </div>
-      {!touched && <span className="rt-ba-hint">Потяните, чтобы сравнить</span>}
-      <span className="rt-ba-tag l">Было</span>
-      <span className="rt-ba-tag r">Стало</span>
-      <input
-        type="range"
-        min={0}
-        max={100}
-        step={0.5}
-        value={v}
-        onPointerDown={grab}
-        onChange={(e) => {
-          grab();
-          setV(Number(e.target.value));
-        }}
-        aria-label="Сравнить: было и стало"
-      />
+    <div className="rt-kit">
+      <article>
+        <h3>С экипировкой</h3>
+        <p>…Арендатор принял следующие запасные части, аксессуары, дополнительное оборудование: <mark>Шлем, Держатель телефона, Цепь, Багажник, Муфты</mark>.</p>
+      </article>
+      <article>
+        <h3>Без экипировки</h3>
+        <p>Дополнительное оборудование не выдавалось.</p>
+      </article>
     </div>
   );
 }
 
-/**
- * «Крупно»: «было / стало» во весь экран в полном разрешении — рамка по
- * пропорциям кадра, поэтому видно весь блок, а текст читается.
- */
 function ZoomView({
-  before,
+  kit,
   after,
   title,
   onClose,
 }: {
-  before?: string;
+  kit: boolean;
   after: string;
   title: string;
   onClose: () => void;
@@ -869,20 +830,16 @@ function ZoomView({
   }, [onClose]);
   return (
     <div className="rt-zoom" role="dialog" aria-modal="true" aria-label={`${title}: крупно`} onClick={onClose}>
-      <button type="button" className="rt-zoom-close" onClick={onClose}>
+      <button type="button" className="rt-zoom-close" autoFocus onClick={onClose}>
         <X size={16} /> Закрыть
       </button>
-      {ratio && (
+      {kit ? <KitExample /> : ratio && (
         <div
           className="rt-zoom-box"
           style={{ aspectRatio: String(ratio), ["--r" as string]: String(ratio) }}
           onClick={(e) => e.stopPropagation()}
         >
-          {before ? (
-            <BeforeAfter before={before} after={after} pos="center center" title={title} />
-          ) : (
-            <img src={after} alt={`${title}: крупно`} />
-          )}
+          <img src={after} alt={title} />
         </div>
       )}
     </div>

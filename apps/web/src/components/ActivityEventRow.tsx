@@ -22,6 +22,7 @@ import {
   ArrowRight,
   Bike,
   CheckCircle2,
+  ChevronDown,
   Clock,
   FileText,
   Flag,
@@ -70,7 +71,7 @@ export function actionCategory(action: string): ActivityCategory | null {
 
 type EventTone = "green" | "red" | "blue" | "orange" | "ink" | "amber" | "yellow";
 
-const EVENT_TONE_CLASS: Record<EventTone, string> = {
+export const EVENT_TONE_CLASS: Record<EventTone, string> = {
   green: "bg-green-soft text-green-ink",
   red: "bg-red-soft text-red-ink",
   blue: "bg-blue-50 text-blue-700",
@@ -80,12 +81,13 @@ const EVENT_TONE_CLASS: Record<EventTone, string> = {
   ink: "bg-surface-soft text-ink-2",
 };
 
-function eventVisual(
+export function eventVisual(
   action: string,
   entity?: string,
 ): { icon: LucideIcon; tone: EventTone } {
   // Акт ущерба (entity=damage_report, action=created) — иконка-предупреждение,
   // а не синяя «искра» создания.
+  if (entity === "buyout" && action === "closed") return { icon: Wallet, tone: "green" };
   if (entity === "damage_report") return { icon: AlertTriangle, tone: "amber" };
   if (action.includes("rolled_back")) return { icon: RotateCcw, tone: "amber" };
   // «Перевести в активную» — по сути откат завершения, тот же визуальный язык.
@@ -123,6 +125,8 @@ function eventVisual(
 
 export function entityLabel(entity: string): string {
   switch (entity) {
+    case "buyout":
+      return "выкуп";
     case "rental":
       return "аренда";
     case "scooter":
@@ -166,6 +170,7 @@ export type EquipmentChangeView = {
 };
 
 export type ActivitySummaryView = {
+  buyoutDiscount?: string;
   parkingFacts?: { label: string; value: string }[];
   title: string;
   change: ChangeView | null;
@@ -220,7 +225,7 @@ export function formatActivitySummary(
     m?.method === "mixed" && split
       ? `смешанно — наличные ${Number(split.cash ?? 0).toLocaleString("ru-RU")} ₽ + перевод ${Number(split.transfer ?? 0).toLocaleString("ru-RU")} ₽`
       : paymentMethodLabel(m?.method);
-  if (method && !view.extras.some((e) => e.startsWith("Оплата:"))) {
+  if (method && !(item.entity === "buyout" && view.parkingFacts) && !view.extras.some((e) => e.startsWith("Оплата:"))) {
     view.extras = [...view.extras, `Оплата: ${method}`];
   }
   const refundTo = m?.refundTo;
@@ -258,6 +263,35 @@ function buildActivitySummary(
   }
   const money = (v: unknown): string =>
     `${Number(v ?? 0).toLocaleString("ru-RU")} ₽`;
+  if (item.entity === "buyout" && action === "closed") {
+    const meta = readRecord(item.meta);
+    const settlement = readRecord(meta?.settlement);
+    const agreement = readRecord(settlement?.agreement);
+    if (settlement && agreement && meta) {
+      const approval = readRecord(agreement.approval);
+      const payment = meta.method === "mixed"
+        ? money(meta.cashPart) + " наличными · " + money(meta.transferPart) + " переводом"
+        : meta.method === "cash" ? "Наличными" : "Переводом";
+      const facts = [
+        {label:"Принято",value:money(meta.amount)},
+        {label:"Способ",value:payment},
+        {label:"Внесено ранее",value:money(settlement.paid)},
+        {label:"Скидка",value:money(settlement.reduction)},
+        {label:"Стоимость выкупа",value:money(settlement.originalTotal)+" → "+money(settlement.finalTotal)},
+        {label:"Остаток",value:money(meta.left)},
+        {label:"Дата закрытия",value:String(settlement.date).split("-").reverse().join(".")},
+        {label:"Причина",value:String(agreement.reason)},
+        {label:"Согласование",value:approval ? String(approval.name) : "Отключено в настройках"},
+      ];
+      return {
+        title: "Выкуп №"+String(item.entityId).padStart(4,"0")+" закрыт по договорённости",
+        change:null, headline:{text:"+"+money(meta.amount),tone:"green"},
+        extras:["Скидка "+money(settlement.reduction)+" · остаток "+money(meta.left),payment],
+        buyoutDiscount: money(settlement.reduction),
+        parkingFacts:facts,
+      };
+    }
+  }
   const fee = readRecord(diff?.fee);
   const feeLine = (): string | null => {
     if (!fee) return null;
@@ -1697,6 +1731,33 @@ export function ActivityEventRow({
           </div>
         </div>
       </div>
+    );
+  }
+
+  // В свёрнутом журнале выкуп не ведёт в карточку аренды. Детали доступны прямо в строке.
+  if (compact && item.entity === "buyout" && view.parkingFacts && view.headline) {
+    return (
+      <details className="group min-w-0 px-1.5 py-1">
+        <summary className="flex min-h-14 cursor-pointer list-none items-center gap-2.5 rounded-lg text-left focus-visible:outline-blue-600 [&::-webkit-details-marker]:hidden">
+          <span className={cn("flex h-7 w-7 shrink-0 items-center justify-center rounded-full", EVENT_TONE_CLASS[vis.tone])}>
+            <Icon size={14} />
+          </span>
+          <span className="min-w-0 flex-1 text-[12px] leading-snug">
+            <span className="flex flex-wrap items-baseline justify-between gap-x-2 font-bold">
+              <span className="text-ink">Выкуп №{String(item.entityId).padStart(4, "0")} закрыт</span>
+              <span className="whitespace-nowrap text-[13px] tabular-nums text-green-ink">{view.headline.text}</span>
+            </span>
+            <span className="block text-ink-2">По договорённости · скидка {view.buyoutDiscount}</span>
+            <span className="mt-0.5 block text-[11px] text-muted">
+              {formatDateTimeFull(item.createdAt)}{item.userName && " · " + item.userName}
+            </span>
+          </span>
+          <ChevronDown aria-hidden size={16} className="shrink-0 text-muted motion-safe:transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="mb-1 rounded-xl bg-surface-soft px-3 py-2">
+          <ParkingFacts facts={view.parkingFacts} journal />
+        </div>
+      </details>
     );
   }
 

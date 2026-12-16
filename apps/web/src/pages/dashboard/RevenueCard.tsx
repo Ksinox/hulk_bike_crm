@@ -98,7 +98,7 @@ export function RevenueCard({
     const ownOnly = inWindow.filter((p) => !isPartnerPayment(p));
     const ids=new Set<string|number>();
     const transactions=ownOnly.filter(p=>{
-      const key=p.debtorReceiptId??p.id;
+      const key=p.buyoutReceiptId??p.debtorReceiptId??p.id;
       if(ids.has(key))return false;
       ids.add(key);return true;
     });
