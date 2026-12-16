@@ -9,7 +9,7 @@
 
 import type { ApplicationFields, FileKind } from "./applicationApi";
 
-const STORAGE_KEY = "hulk-application-draft";
+const STORAGE_KEY = /[?&]p=sale(?:&|$)/.test(window.location.hash) ? "hulk-sale-draft" : "hulk-application-draft";
 
 export type DraftSnapshot = {
   applicationId: number | null;

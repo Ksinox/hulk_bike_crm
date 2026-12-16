@@ -206,6 +206,8 @@ export async function publicApplicationsRoutes(app: FastifyInstance) {
           .send({ error: "validation", issues: parsed.error.issues });
       }
 
+      if (parsed.data.purpose && parsed.data.purpose !== app.purpose)
+        return reply.code(400).send({ error: "purpose_change" });
       await db
         .update(clientApplications)
         .set({
@@ -236,6 +238,7 @@ export async function publicApplicationsRoutes(app: FastifyInstance) {
         return reply.code(409).send({ error: "already_submitted" });
       }
 
+      if (application.purpose === "sale") return reply.code(400).send({ error: "no_sale_uploads" });
       const parts = req.parts({
         limits: { fileSize: MAX_FILE_SIZE, files: 1 },
       });
@@ -464,11 +467,11 @@ export async function publicApplicationsRoutes(app: FastifyInstance) {
       // Соберём список ошибок валидации
       const issues: string[] = [];
       if (!application.name?.trim()) issues.push("name");
-      if (!application.phone?.trim()) issues.push("phone");
+      if (application.purpose !== "sale" && !application.phone?.trim()) issues.push("phone");
       if (!application.birthDate) issues.push("birthDate");
 
       const sameAddr = application.sameAddress ?? true;
-      if (!sameAddr && !application.liveAddress?.trim()) {
+      if (application.purpose !== "sale" && !sameAddr && !application.liveAddress?.trim()) {
         issues.push("liveAddress");
       }
 
@@ -480,8 +483,8 @@ export async function publicApplicationsRoutes(app: FastifyInstance) {
 
       if (application.isForeigner) {
         if (!application.passportRaw?.trim()) issues.push("passportRaw");
-        if (!haveKinds.has("passport_main")) issues.push("file:passport_main");
-        if (!haveKinds.has("selfie")) issues.push("file:selfie");
+        if (application.purpose !== "sale" && !haveKinds.has("passport_main")) issues.push("file:passport_main");
+        if (application.purpose !== "sale" && !haveKinds.has("selfie")) issues.push("file:selfie");
       } else {
         if (!application.passportSeries?.trim()) issues.push("passportSeries");
         if (!application.passportNumber?.trim()) issues.push("passportNumber");
@@ -489,9 +492,9 @@ export async function publicApplicationsRoutes(app: FastifyInstance) {
         if (!application.passportIssuer?.trim()) issues.push("passportIssuer");
         if (!application.passportRegistration?.trim())
           issues.push("passportRegistration");
-        if (!haveKinds.has("passport_main")) issues.push("file:passport_main");
-        if (!haveKinds.has("passport_reg")) issues.push("file:passport_reg");
-        if (!haveKinds.has("selfie")) issues.push("file:selfie");
+        if (application.purpose !== "sale" && !haveKinds.has("passport_main")) issues.push("file:passport_main");
+        if (application.purpose !== "sale" && !haveKinds.has("passport_reg")) issues.push("file:passport_reg");
+        if (application.purpose !== "sale" && !haveKinds.has("selfie")) issues.push("file:selfie");
       }
       /*
        * Фото ВУ — только для аренды (баг 01.09).
@@ -525,7 +528,7 @@ export async function publicApplicationsRoutes(app: FastifyInstance) {
         entity: "client",
         entityId: id,
         action: "application_submitted",
-        summary: `Новая заявка от «${application.name}» · ${application.phone}`,
+        summary: `Новая заявка от «${application.name}»${application.phone?" · "+application.phone:""}`,
       });
 
       return reply.code(200).send({ ok: true });

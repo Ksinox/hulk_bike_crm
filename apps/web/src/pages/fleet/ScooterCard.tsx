@@ -155,7 +155,7 @@ const STATUS_TITLE: Record<ScooterDisplayStatus, string> = {
   rented: "В аренде",
   repair: "На ремонте",
   for_sale: "Выставлен на продажу",
-  buyout: "Передан в выкуп",
+  buyout: "Передан в аренду с выкупом",
   sold: "Продан",
   disassembly: "В разборке",
   dtp: "ДТП — авария",

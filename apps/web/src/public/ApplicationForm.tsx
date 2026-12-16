@@ -134,17 +134,8 @@ function getSteps(isForeigner: boolean, purpose: ApplicationPurpose): StepId[] {
     "agreement",
     "confirm",
   ];
-  const SALE_SKIP: StepId[] = [
-    "wish_model",
-    "wish_equipment",
-    "wish_period",
-    "photo_license",
-    // «Инструктаж при передаче скутера» — правила проката, к покупке
-    // отношения не имеют.
-    "agreement",
-  ];
-  const byPurpose =
-    purpose === "sale" ? all.filter((x) => !SALE_SKIP.includes(x)) : all;
+  if (purpose === "sale") return ["contact", "passport", "confirm"];
+  const byPurpose = all;
   return isForeigner
     ? byPurpose.filter((x) => x !== "photo_passport_reg")
     : byPurpose;
@@ -229,7 +220,7 @@ const EMPTY: FormState = {
 function fieldsFromState(s: FormState): ApplicationFields {
   return {
     name: nullableTrim(s.name),
-    phone: nullableTrim(s.phone),
+    phone: IS_SALE ? null : nullableTrim(s.phone),
     extraPhone: nullableTrim(s.extraPhone),
     isForeigner: s.isForeigner,
     passportRaw: s.isForeigner ? nullableTrim(s.passportRaw) : null,
@@ -343,6 +334,7 @@ export function ApplicationForm() {
 
   const purpose = useMemo(readPurpose, []);
   const isSale = purpose === "sale";
+  const [paper, setPaper] = useState(false);
   const steps = useMemo(
     () => getSteps(form.isForeigner, purpose),
     [form.isForeigner, purpose],
@@ -365,7 +357,7 @@ export function ApplicationForm() {
       setUploaded(new Set(draft.uploadedKinds));
       // step может оказаться вне диапазона если isForeigner поменялся —
       // clamp по факту перед рендером.
-      setStep(Math.max(1, draft.step ?? 1));
+      setStep(Math.min(totalSteps, Math.max(1, draft.step ?? 1)));
     }
   }, []);
 
@@ -432,7 +424,7 @@ export function ApplicationForm() {
   // Валидация по шагам (для not-photo)
   const canNextContact =
     !validateName(form.name) &&
-    !validatePhone(form.phone) &&
+    (isSale || !validatePhone(form.phone)) &&
     !validateBirth(form.birth);
 
   const canNextPassport = form.isForeigner
@@ -457,12 +449,12 @@ export function ApplicationForm() {
     (isSale || agreedRules) &&
     canNextContact &&
     canNextPassport &&
-    canNextAddress &&
+    (isSale || (canNextAddress &&
     canNextSource &&
     uploaded.has("passport_main") &&
-    (isSale || uploaded.has("license")) &&
+    uploaded.has("license") &&
     uploaded.has("selfie") &&
-    (form.isForeigner || uploaded.has("passport_reg"));
+    (form.isForeigner || uploaded.has("passport_reg"))));
 
   const canStepForward = (): boolean => {
     switch (currentStepId) {
@@ -501,7 +493,7 @@ export function ApplicationForm() {
       case "contact": {
         const miss: string[] = [];
         if (validateName(form.name)) miss.push("ФИО (имя и фамилия)");
-        if (validatePhone(form.phone)) miss.push("телефон (11 цифр)");
+        if (!isSale && validatePhone(form.phone)) miss.push("телефон (11 цифр)");
         if (validateBirth(form.birth)) miss.push("дата рождения");
         return miss.length ? `Проверьте: ${miss.join(", ")}.` : null;
       }
@@ -664,6 +656,13 @@ export function ApplicationForm() {
     void goNext();
   };
 
+  if (isSale && paper) return (
+    <main className="mx-auto max-w-md space-y-4 px-5 py-10">
+      <h1 className="text-[22px] font-bold">Заполнение от руки</h1>
+      <p>Попросите менеджера распечатать договор с пустыми полями покупателя. Впишите данные при подписании. Отправлять анкету не нужно.</p>
+      <button type="button" className="min-h-12 w-full rounded-xl bg-slate-100 px-4 font-semibold" onClick={() => setPaper(false)}>Вернуться к анкете</button>
+    </main>
+  );
   return (
     <div className="min-h-screen bg-slate-50">
       <div className="mx-auto flex min-h-screen max-w-md flex-col px-4 py-6">
@@ -694,7 +693,16 @@ export function ApplicationForm() {
             }}
           >
           {currentStepId === "contact" && (
-            <Step1 form={form} setField={setField} />
+            <>
+              {isSale && <div className="mb-5 space-y-3">
+                <h1 className="text-[22px] font-bold text-slate-900">Данные для договора</h1>
+                <p className="text-sm text-slate-600">Заполните анкету без фотографий или впишите данные в бумажный договор.</p>
+                <button type="button" onClick={() => setPaper(true)} className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 font-semibold text-slate-800">
+                  Заполню от руки в договоре
+                </button>
+              </div>}
+              <Step1 form={form} setField={setField} />
+            </>
           )}
           {currentStepId === "passport" && (
             <Step2 form={form} setField={setField} />
@@ -1020,12 +1028,14 @@ function Step1({
 
   return (
     <div className="space-y-4">
+      {!IS_SALE && <>
       <h1 className="text-[22px] font-bold text-slate-900">Контактные данные</h1>
       <p className="text-[14px] text-slate-600">
         Эти данные нужны менеджеру, чтобы связаться с вами и оформить{" "}
         {IS_SALE ? "покупку" : "аренду"}.
       </p>
 
+      </>}
       <div>
         <FieldLabel required>ФИО полностью</FieldLabel>
         <input
@@ -1039,6 +1049,7 @@ function Step1({
         )}
       </div>
 
+      {!IS_SALE && <>
       <div>
         <FieldLabel required>Телефон</FieldLabel>
         <input
@@ -1067,6 +1078,7 @@ function Step1({
         </div>
       </div>
 
+      </>}
       <div>
         <FieldLabel required>Дата рождения</FieldLabel>
         <DatePicker
@@ -1128,7 +1140,7 @@ function Step2({
         <h1 className="text-[22px] font-bold text-slate-900">Документ</h1>
         <p className="text-[14px] text-slate-600">
           Опишите ваш документ, удостоверяющий личность: название, серия и
-          номер, страна, дата выдачи. Менеджер потом сверит данные с фото.
+          номер, страна, дата выдачи.{!IS_SALE && " Менеджер потом сверит данные с фото."}
         </p>
         <div>
           <FieldLabel required>Описание документа</FieldLabel>
@@ -1589,13 +1601,13 @@ function Confirm({
     <div className="space-y-4">
       <h1 className="text-[22px] font-bold text-slate-900">Подтверждение</h1>
       <p className="text-[14px] text-slate-600">
-        Проверьте данные перед отправкой. После отправки изменить не получится —
-        менеджер свяжется с вами для уточнений.
+        {IS_SALE ? "Сверьте данные с паспортом. Если заметили ошибку, вернитесь к предыдущему шагу до отправки заявки." :
+          "Проверьте данные перед отправкой. После отправки изменить не получится — менеджер свяжется с вами для уточнений."}
       </p>
 
       <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-4 text-[14px]">
         <Row label="ФИО" value={form.name} />
-        <Row label="Телефон" value={form.phone} />
+        {!IS_SALE && <Row label="Телефон" value={form.phone} />}
         {form.extraPhone && <Row label="Доп. телефон" value={form.extraPhone} />}
         <Row label="Дата рождения" value={form.birth} />
         <Row label="Гражданство" value={form.isForeigner ? "Иностранец" : "Россия"} />
@@ -1610,7 +1622,7 @@ function Confirm({
             <Row label="Регистрация" value={form.passRegistration} />
           </>
         )}
-        <Row
+        {!IS_SALE && <><Row
           label="Адрес проживания"
           value={form.sameAddress ? "Совпадает с регистрацией" : form.liveAddress}
         />
@@ -1623,12 +1635,12 @@ function Confirm({
                 ? form.sourceCustom
                 : (SOURCE_OPTIONS.find((o) => o.id === form.source)?.label ?? "")
           }
-        />
+        /></>}
       </div>
 
       {/* #85: миниатюры загруженных фото — клик открывает полный размер,
           чтобы клиент мог проверить качество перед отправкой. */}
-      {appId && token && uploaded.size > 0 && (
+      {!IS_SALE && appId && token && uploaded.size > 0 && (
         <div>
           <div className="mb-1.5 text-[13px] font-semibold text-slate-700">
             Загруженные фото — нажмите, чтобы проверить
@@ -1751,10 +1763,9 @@ function SuccessScreen() {
           Заявка отправлена!
         </h1>
         <p className="mt-3 text-[14px] text-slate-600">
-          Менеджер Халк Байк свяжется с вами по указанному телефону, чтобы
-          согласовать время приезда и оформить{" "}
-          {IS_SALE ? "покупку" : "аренду"}.
-        </p>
+          {IS_SALE ? "Сообщите менеджеру, что заполнили анкету для договора купли-продажи." :
+          "Менеджер Халк Байк свяжется с вами по указанному телефону, чтобы согласовать время приезда и оформить аренду."}
+      </p>
         {IS_SALE ? (
           <div className="mt-8 rounded-xl bg-white p-4 text-[13px] text-slate-700 shadow-sm">
             Эту страницу можно закрыть.

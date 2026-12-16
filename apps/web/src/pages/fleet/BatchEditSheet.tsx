@@ -58,7 +58,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 const TARGETS: { id: BatchTarget; title: string; lead: string; icon: typeof Key }[] = [
   { id: "rental_pool", title: "В аренду", lead: "Получат арендные номера — первые свободные", icon: Key },
   { id: "for_sale", title: "На продажу", lead: "Встанут на витрину «Продаж»", icon: Tag },
-  { id: "buyout", title: "В выкуп", lead: "Договор выкупа оформляется в «Выкупе»", icon: HandCoins },
+  { id: "buyout", title: "В аренду с выкупом", lead: "Договор аренды с выкупом оформляется в «Аренде с выкупом»", icon: HandCoins },
   { id: "ready", title: "Пока не решили", lead: "Вернутся в «Не распределены»", icon: HelpCircle },
 ];
 
@@ -248,9 +248,9 @@ export function BatchEditSheet({
     if (u.baseStatus === t) return { text: "уже здесь", same: true };
     const rent = rentBy.get(u.id);
     if (rent != null) return { text: `в аренде по договору #${String(rent).padStart(4, "0")}` };
-    if (buyoutBy.has(u.id)) return { text: "в выкупе по договору — меняется в «Выкупе»" };
+    if (buyoutBy.has(u.id)) return { text: "в выкупе по договору — меняется в «Аренде с выкупом»" };
     if (IN_CARD[u.baseStatus]) return { text: IN_CARD[u.baseStatus]! };
-    if (t === "buyout" && u.isPartner) return { text: "партнёрская — в выкуп нельзя" };
+    if (t === "buyout" && u.isPartner) return { text: "партнёрская — в аренду с выкупом нельзя" };
     return null;
   };
 

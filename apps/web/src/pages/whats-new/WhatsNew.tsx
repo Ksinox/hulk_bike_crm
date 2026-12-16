@@ -6,6 +6,7 @@ import {
   type ChangelogEntry,
 } from "@/data/changelog";
 import { releases } from "@/data/releases";
+import { CompletedStages } from "@/pages/progress/ProgressBoard";
 import { cn } from "@/lib/utils";
 import { ChangelogRow } from "./ChangelogRow";
 import { ReleaseCard } from "./ReleaseCard";
@@ -113,15 +114,12 @@ export function WhatsNewContent() {
           <Sparkles size={28} className="text-blue-600" />
           Что уже сделано
         </h1>
-        <div className="mt-1.5 text-[13px] text-muted-2">
-          Вышедшие обновления CRM простым языком. Сверху — крупные изменения «Было / Стало», ниже — полный
-          список правок.
-        </div>
       </header>
 
       <style>{`@keyframes wnFadeUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}`}</style>
 
-      {/* Релизы по версиям — крупные «Было → Стало» + полный список правок. */}
+      <CompletedStages />
+      <h2 className="mt-3 font-display text-[18px] font-bold text-ink">Выпуски CRM</h2>
       {releases.map((r, i) => (
         <ReleaseCard
           key={r.version}

@@ -1,3 +1,4 @@
+import { bucketKey } from "@/pages/sales/salesUtils";
 import { useEffect, useMemo, useState } from "react";
 import { BottomTabs } from "@/mobile/BottomTabs";
 import {
@@ -69,7 +70,7 @@ type Tab = "overview" | "deals" | "stock" | "overdue" | "clients";
 
 const TABS: { id: Tab; label: string; icon: typeof Users }[] = [
   { id: "overview", label: "Обзор", icon: BarChart3 },
-  { id: "deals", label: "Выкупы", icon: HandCoins },
+  { id: "deals", label: "Договоры", icon: HandCoins },
   /** Заказчик 06.09 (п.13): техника категории «Выкуп», которая ещё не у клиента. */
   { id: "stock", label: "Доступные", icon: Bike },
   { id: "overdue", label: "Просрочки", icon: AlertTriangle },
@@ -150,9 +151,9 @@ export function Buyout() {
           поверх него дублировала поиск и ломала строку (фидбэк 01.09). */}
       {!isMobile && <Topbar />}
       <header className="flex flex-wrap items-center gap-3">
-        <h1 className="font-display text-[34px] font-extrabold leading-none text-ink">
-          Выкуп
-        </h1>
+        {!isMobile && <h1 className="font-display text-[34px] font-extrabold leading-none text-ink">
+          Аренда с выкупом
+        </h1>}
         <span className="rounded-full bg-blue-50 px-3 py-1 text-[11.5px] font-bold text-blue-700">
           {active.length} активных
         </span>
@@ -191,7 +192,7 @@ export function Buyout() {
                   onClick={() => setTab(t.id)}
                   title={t.label}
                   className={cn(
-                    "inline-flex shrink-0 items-center gap-1.5 rounded-full py-2 text-[13px] font-semibold transition-all duration-300",
+                    "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full py-2 text-[13px] font-semibold transition-all duration-300",
                     tab === t.id ? "bg-ink px-4 text-white" : "px-3 text-muted hover:text-ink",
                   )}
                 >
@@ -358,17 +359,17 @@ function AvailableStock({
       </div>
 
       <SectionCard
-        title="Доступны для выкупа"
-        hint={`${list.length} ед. · категория «Выкуп» в Скутерах, сейчас не у клиента`}
+        title="Доступны для аренды с выкупом"
+        hint={`${list.length} ед. · категория «Аренда с выкупом» в Скутерах, сейчас не у клиента`}
       >
         {list.length === 0 ? (
           <EmptyState
             icon={<Bike size={22} />}
-            title={q ? "Ничего не нашли" : "Свободной техники для выкупа нет"}
+            title={q ? "Ничего не нашли" : "Свободной техники для аренды с выкупом нет"}
             text={
               q
                 ? "Ищем по модели, VIN, раме и номеру двигателя."
-                : "Чтобы техника появилась здесь, переведите её в категорию «Выкуп» в разделе Скутеры (карточка → статус). Техника, которая уже у клиента по договору, сюда не попадает."
+                : "Чтобы техника появилась здесь, переведите её в категорию «Аренда с выкупом» в разделе Скутеры (карточка → статус). Техника, которая уже у клиента по договору, сюда не попадает."
             }
           />
         ) : (
@@ -404,7 +405,7 @@ function AvailableStock({
                   onClick={() => onStart(s.id)}
                   className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-ink px-3.5 text-[12.5px] font-bold text-white transition-colors hover:bg-ink/90"
                 >
-                  <HandCoins size={14} /> Оформить выкуп
+                  <HandCoins size={14} /> Оформить аренду с выкупом
                 </button>
               </div>
             ))}
@@ -452,6 +453,25 @@ function Overview({
       }),
     [payments, range],
   );
+  const milestones = useMemo(() => {
+    const labels = new Map<string, string>();
+    for (const deal of deals) {
+      if (!deal.purchasePrice || !["active", "closed", "defaulted"].includes(deal.status)) continue;
+      let amount = 0;
+      for (const row of payments.filter(p => p.dealId === deal.id).sort((a,b) => a.paidAt.localeCompare(b.paidAt))) {
+        amount += row.amount;
+        if (amount < deal.purchasePrice) continue;
+        const at = new Date(row.paidAt);
+        if (at >= range.from && at <= range.to) {
+          const key = bucketKey(at, view.bucket);
+          const title = "№" + deal.id + " · " + at.toLocaleDateString("ru-RU") + " · " + fmt(deal.purchasePrice) + " ₽";
+          labels.set(key, [labels.get(key), title].filter(Boolean).join(", "));
+        }
+        break;
+      }
+    }
+    return labels;
+  }, [deals, payments, view.bucket, range]);
   const chart = useMemo(
     () =>
       seriesOfEvents(
@@ -476,7 +496,7 @@ function Overview({
     <div className="flex min-w-0 flex-col gap-3">
       <StatRow>
         <StatTile
-          label="Активных выкупов"
+          label="Активных договоров"
           value={String(active.length)}
           hint={`ещё ${fmtCompact(money.portfolio)} ₽`}
           icon={<HandCoins size={13} />}
@@ -566,11 +586,16 @@ function Overview({
         <div className="p-4 pt-2">
           <SalesChart
             points={chart}
+            milestones={milestones}
             forecast={null}
             bucket={view.bucket}
             onZoom={(dir) => setView((v) => zoomView(v, dir))}
             onPan={(steps) => setView((v) => panView(v, steps))}
           />
+          {milestones.size > 0 && <div className="mt-3 flex flex-wrap items-baseline gap-2 text-[13px]">
+            <b className="text-blue-700">Точка безубыточности</b>
+            <span>Платежи покрыли закуп · {Array.from(milestones.values()).join(", ")}</span>
+          </div>}
         </div>
       </SectionCard>
 
@@ -578,7 +603,7 @@ function Overview({
         <SectionCard title="Ближайшие платежи" hint="кого ждём в первую очередь">
           {active.length === 0 ? (
             <div className="px-4 py-7 text-center text-[13px] text-muted">
-              Активных выкупов нет.
+              Активных договоров нет.
             </div>
           ) : (
             <div className="flex flex-col">
@@ -732,7 +757,7 @@ function DealsList({
         </div>
       </div>
 
-      <SectionCard title="Выкупы" hint={`${list.length} сделок`}>
+      <SectionCard title="Договоры" hint={`${list.length} сделок`}>
         {list.length === 0 ? (
           <EmptyState
             icon={<HandCoins size={22} />}
@@ -871,7 +896,7 @@ function OverdueList({
           <EmptyState
             icon={<CheckCircle2 size={22} />}
             title="Просрочек нет"
-            text="Все активные выкупы идут по графику. Здесь появятся сделки, по которым платёж не пришёл в срок."
+            text="Все активные договоры идут по графику. Здесь появятся сделки, по которым платёж не пришёл в срок."
           />
         ) : (
           <div className="flex flex-col">
@@ -898,7 +923,7 @@ function OverdueList({
                     )}
                   </span>
                   <span className="block truncate text-[11.5px] text-muted-2">
-                    {d.modelName || d.scooterName || "техника"} · выкуп #
+                    {d.modelName || d.scooterName || "техника"} · аренда с выкупом #
                     {String(d.id).padStart(4, "0")} · закрыто {d.progress.percent}%
                   </span>
                 </span>

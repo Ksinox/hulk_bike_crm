@@ -37,7 +37,7 @@ type GarageTab = FleetMode | "batches" | "models" | "archive" | "journal";
 const MODES: { id: FleetMode; label: string; icon: typeof Key }[] = [
   { id: "rental", label: "Аренда", icon: Key },
   { id: "sale", label: "Продажа", icon: Tag },
-  { id: "buyout", label: "Выкуп", icon: HandCoins },
+  { id: "buyout", label: "Аренда с выкупом", icon: HandCoins },
   { id: "unassigned", label: "Не распределены", icon: HelpCircle },
 ];
 
