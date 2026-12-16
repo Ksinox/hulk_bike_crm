@@ -43,6 +43,14 @@ describe("Досрочный выкуп", () => {
     expect(payoffQuote(deal,r,"2026-11-23").reduction).toBe(10000);
     expect(payoffQuote(deal,r,"2026-11-30").reduction).toBe(0);
   });
+  it("учитывает подписание до первого и единственного взноса", () => {
+    const terms = {...deal, signedAt: new Date("2026-11-16T12:00:00Z"), startDate:"2026-12-16"};
+    const row = {...rows[0]!, amount:80000,paidAmount:0};
+    expect(payoffQuote(terms,[row],"2026-12-01")).toMatchObject({span:30,elapsed:15,reduction:10000});
+  });
+  it("при оформлении задним числом учитывает первый платёж до подписания", () => {
+    expect(payoffQuote({...deal,signedAt:new Date("2026-12-16T10:00:00Z")},rows,"2026-12-16").elapsed).toBe(30);
+  });
   it("берёт дату поступления по Москве",()=>{
     expect(moscowDay(new Date("2026-12-15T21:15:00Z"))).toBe("2026-12-16");
   });

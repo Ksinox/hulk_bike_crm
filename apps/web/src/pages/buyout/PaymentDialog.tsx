@@ -49,7 +49,7 @@ export function PaymentDialog({ deal, closeInitially, onClose }: {
     const prev = document.activeElement as HTMLElement | null;
     const saved = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    panel.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
+    panel.current?.focus();
     return () => { document.body.style.overflow = saved; prev?.focus(); };
   }, []);
 
@@ -83,15 +83,15 @@ export function PaymentDialog({ deal, closeInitially, onClose }: {
 
   return createPortal(
     <div className="fixed inset-0 z-[130] flex items-end justify-center bg-ink/45 sm:items-center sm:p-5 motion-safe:animate-backdrop-in">
-      <div role="dialog" aria-modal="true" aria-labelledby="buyout-title" ref={panel}
-        className="flex max-h-[96dvh] w-full max-w-[480px] flex-col overflow-hidden rounded-t-[24px] bg-surface shadow-card-lg sm:max-h-[92dvh] sm:rounded-[24px] motion-safe:animate-modal-in"
+      <div role="dialog" tabIndex={-1} aria-modal="true" aria-labelledby="buyout-title" ref={panel}
+        className="flex outline-none max-h-[96dvh] w-full max-w-[480px] flex-col overflow-hidden rounded-t-[24px] bg-surface shadow-card-lg sm:max-h-[92dvh] sm:rounded-[24px] motion-safe:animate-modal-in"
         onKeyDown={e => {
           if (e.defaultPrevented || pay.isPending || !panel.current?.contains(e.target as Node)) return;
           if (e.key === "Escape") { e.stopPropagation(); onClose(); }
           if (e.key === "Tab") {
             const nodes = [...panel.current.querySelectorAll<HTMLElement>("button:not(:disabled),input:not(:disabled),summary,[tabindex='0']")].filter(el=>el.offsetWidth);
             const first = nodes[0], last = nodes[nodes.length - 1];
-            if (e.shiftKey && e.target === first) { e.preventDefault(); last?.focus(); }
+            if (e.shiftKey && (e.target === first || e.target === panel.current)) { e.preventDefault(); last?.focus(); }
             if (!e.shiftKey && e.target === last) { e.preventDefault(); first?.focus(); }
           }
         }}>
@@ -107,7 +107,7 @@ export function PaymentDialog({ deal, closeInitially, onClose }: {
           <fieldset disabled={pay.isPending} className="min-w-0 space-y-4">
             <div className="flex rounded-2xl bg-surface-soft p-1" role="group" aria-label="Вид платежа">
               {[false, true].map(v=><button type="button" key={String(v)} aria-pressed={closing === v}
-                onClick={()=>switchMode(v)} className={cn("min-h-11 flex-1 rounded-xl text-sm font-bold transition-colors",
+                onClick={()=>switchMode(v)} className={cn("min-h-11 flex-1 rounded-xl text-sm font-bold transition-colors focus-visible:outline-blue-600",
                   closing === v ? "bg-surface text-ink shadow-card-sm" : "text-muted hover:text-ink")}>
                 {v ? "Закрыть выкуп" : "Внести платёж"}
               </button>)}
@@ -126,15 +126,15 @@ export function PaymentDialog({ deal, closeInitially, onClose }: {
                 <div className="flex items-center justify-between text-[13px] text-muted"><span>Внесено {money(q.paid)}</span><span>из {money(q.originalTotal)}</span></div>
                 {([false,true] as const).map(v=>v && !q.reduction ? null :
                   <button type="button" key={String(v)} aria-pressed={v===reduce} onClick={()=>{setReduce(v);setError("")}}
-                    className={cn("flex min-h-[68px] w-full items-center gap-2.5 rounded-2xl border px-3 py-3 text-left transition-colors",
+                    className={cn("flex min-h-[68px] w-full items-center gap-2 rounded-2xl border px-3 py-3 text-left transition-colors",
                       v === reduce ? "border-blue-500 bg-blue-50/60" : "border-border hover:bg-surface-soft")}>
                     <span className={cn("grid size-5 shrink-0 place-items-center rounded-full border",v===reduce ? "border-blue-600 bg-blue-600 text-white" : "border-border bg-surface")}>
                       {v===reduce && <Check size={14} strokeWidth={3}/>}</span>
-                    <span className="min-w-0 flex-1 text-[14px] font-bold leading-tight text-ink">
+                    <span className="min-w-0 flex-1 text-[13px] min-[380px]:text-[14px] font-bold leading-tight text-ink">
                       {v ? "С перерасчётом" : "По договору"}
                       <span className="mt-1 block text-xs font-medium text-muted">{v ? q.elapsed+" из "+q.span+" дн." : "Без снижения"}</span>
                     </span>
-                    <span className="text-right font-display text-[17px] font-extrabold leading-tight tabular-nums text-ink">
+                    <span className="text-right font-display text-base min-[380px]:text-[17px] font-extrabold leading-tight tabular-nums text-ink">
                       {money(v ? q.payable : q.left)}
                       {v && <span className="mt-1 block text-xs font-bold text-emerald-700">−{money(q.reduction)}</span>}
                     </span>

@@ -1,4 +1,4 @@
-import { moscowDay, payoffQuote, settlementChanges, type Settlement } from "../services/buyoutSettlement.js";
+import { moscowDay, payoffStart, payoffQuote, settlementChanges, type Settlement } from "../services/buyoutSettlement.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
@@ -537,7 +537,7 @@ export async function buyoutRoutes(app: FastifyInstance) {
       const rows = await db.select().from(buyoutSchedule).where(eq(buyoutSchedule.dealId, id));
       const [last] = await db.select({at: buyoutPayments.paidAt}).from(buyoutPayments)
         .where(eq(buyoutPayments.dealId, id)).orderBy(desc(buyoutPayments.paidAt)).limit(1);
-      const earliest = [deal.startDate ?? "", last ? moscowDay(last.at) : ""].sort()[1]!;
+      const earliest = [payoffStart(deal) ?? "", last ? moscowDay(last.at) : ""].sort()[1]!;
       return { ...payoffQuote(deal, rows, date), earliest };
     },
   );
@@ -580,6 +580,9 @@ export async function buyoutRoutes(app: FastifyInstance) {
             { label: "Итоговая стоимость", value: fmtMoney(quote.finalTotal) + " ₽" },
             { label: "Внесено ранее", value: fmtMoney(quote.paid) + " ₽" },
             { label: "Принять", value: fmtMoney(quote.payable) + " ₽" },
+            ...(quote.payable ? [{label: "Способ",value: data.method === "mixed"
+              ? fmtMoney(data.cashAmount!) + " ₽ наличными и " + fmtMoney(data.transferAmount!) + " ₽ переводом"
+              : data.method === "transfer" ? "Переводом" : "Наличными"}] : []),
           ],
         }))
       ));
@@ -944,7 +947,7 @@ export async function recordBuyoutPayment(
   if (data.payoff || amount === progress.left) {
     const [last] = await tx.select({at: buyoutPayments.paidAt}).from(buyoutPayments)
       .where(eq(buyoutPayments.dealId, id)).orderBy(desc(buyoutPayments.paidAt)).limit(1);
-    if ((last && date < moscowDay(last.at)) || (deal.startDate && date < deal.startDate)) {
+    if ((last && date < moscowDay(last.at)) || (date < (payoffStart(deal) ?? ""))) {
       return invalid("Закрытие не может быть раньше начала сделки или последнего платежа");
     }
   }

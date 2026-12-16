@@ -237,7 +237,7 @@ export function Buyout() {
         </div>
 
         {drawer && (
-          <div className="drawer-slide-in sticky top-4 hidden h-[calc(100dvh-32px)] w-[480px] shrink-0 flex-col overflow-hidden rounded-2xl bg-surface shadow-card lg:flex xl:w-[560px] 2xl:w-[620px]">
+          <div className="drawer-slide-in sticky top-4 hidden h-[calc(100dvh-176px)] min-h-[380px] w-[480px] shrink-0 flex-col overflow-hidden rounded-2xl bg-surface shadow-card lg:flex xl:w-[560px] 2xl:w-[620px]">
             {openDeal ? (
               <BuyoutDealCard
                 deal={openDeal}

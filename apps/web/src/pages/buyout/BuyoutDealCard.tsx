@@ -272,8 +272,10 @@ export function BuyoutDealCard({
                             : "Платёж"}
                     </span>
                     <span className="block text-[11px] text-muted-2">
-                      {ruDate(pay.paidAt)}
-                      {pay.note ? ` · ${pay.note}` : ""}
+                      {ruDate(pay.paidAt)} · {pay.method === "mixed"
+                        ? fmt(pay.cashAmount) + " ₽ наличными и " + fmt(pay.transferAmount) + " ₽ переводом"
+                        : pay.method === "cash" ? "Наличными" : "Переводом"}
+                      {pay.note && pay.kind !== "down_payment" ? ` · ${pay.note}` : ""}
                     </span>
                   </span>
                   <span className="shrink-0 text-[13px] font-bold tabular-nums text-emerald-700">
@@ -328,7 +330,7 @@ export function BuyoutDealCard({
         </div>
       </div>
 
-      <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border px-4 py-3">
+      <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border px-3 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
         {unfinished && (
           <button
             type="button"
@@ -342,14 +344,14 @@ export function BuyoutDealCard({
           <button
             type="button"
             onClick={() => setPayOpen("regular")}
-            className="inline-flex h-10 items-center gap-1.5 rounded-full bg-emerald-600 px-5 text-[13px] font-bold text-white transition-transform active:scale-[0.98]"
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-emerald-600 px-3 max-sm:flex-1 max-sm:whitespace-nowrap text-[13px] font-bold text-white transition-transform active:scale-[0.98]"
           >
             <Wallet size={15} /> Принять платёж
           </button>
         )}
         {active && p.left > 0 && (
           <button type="button" onClick={() => setPayOpen("close")}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-blue-50 px-4 text-[13px] font-bold text-blue-700 hover:bg-blue-100">
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-blue-50 px-3 max-sm:flex-1 max-sm:whitespace-nowrap text-[13px] font-bold text-blue-700 hover:bg-blue-100">
             <Zap size={15} /> Закрыть выкуп
           </button>
         )}
@@ -372,7 +374,7 @@ export function BuyoutDealCard({
             Передать в «Должники»
           </button>
         ) : null}
-        <div className="flex-1" />
+        <div className="flex-1 max-sm:hidden" />
         {deal.status !== "cancelled" && deal.status !== "closed" && (
           <button
             type="button"
@@ -399,7 +401,7 @@ export function BuyoutDealCard({
             }}
             className="inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-[12.5px] font-semibold text-muted hover:text-red-ink"
           >
-            <Ban size={14} /> {active ? "Сорван" : "Отменить"}
+            <Ban size={14} /> {active ? "Прервать сделку" : "Отменить"}
           </button>
         )}
         {isDirector && (

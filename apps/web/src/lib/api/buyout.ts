@@ -52,7 +52,7 @@ export type PayoffQuote = {
 
 export function usePayoffQuote(id: number, date: string, enabled: boolean) {
   return useQuery({
-    queryKey: [...buyoutKeys.all, "payoff", id, date],
+    queryKey: ["buyout-payoff", id, date],
     queryFn: () => api.get<PayoffQuote & { earliest: string }>(
       `/api/buyout/deals/${id}/payoff?date=${encodeURIComponent(date)}`),
     enabled: enabled && !!date, retry: false, gcTime: 0,

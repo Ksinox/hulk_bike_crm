@@ -5,6 +5,7 @@ const day = (s: string) => Date.parse(s + "T00:00:00Z") / 86_400_000;
 
 type Terms = {
   startDate: string | null;
+  signedAt?: Date | null;
   markup: number;
   total: number;
   downPayment: number;
@@ -12,10 +13,16 @@ type Terms = {
 };
 type Row = { id: number; amount: number; paidAmount: number; dueDate: string };
 
+/** В договоре срок идёт с подписания или с более ранней даты при оформлении задним числом. */
+export function payoffStart(deal: Pick<Terms, "signedAt" | "startDate">) {
+  const signed = deal.signedAt ? moscowDay(deal.signedAt) : null;
+  return signed && (!deal.startDate || signed < deal.startDate) ? signed : deal.startDate;
+}
+
 /** Суммы в рублях. Дата последнего взноса учитывает и недельный, и свой график. */
 export function payoffQuote(deal: Terms, rows: Row[], date: string) {
   const end = rows.reduce((last, r) => r.dueDate > last ? r.dueDate : last, "");
-  const start = deal.startDate;
+  const start = payoffStart(deal);
   const span = start && end ? day(end) - day(start) : 0;
   const left = rows.reduce((s, r) => s + Math.max(0, r.amount - r.paidAmount), 0);
   const elapsed = span > 0 && start ? Math.max(0, Math.min(day(date) - day(start), span)) : 0;
