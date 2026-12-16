@@ -22,6 +22,7 @@ import {
   ArrowRight,
   Bike,
   CheckCircle2,
+  ChevronDown,
   Clock,
   FileText,
   Flag,
@@ -169,6 +170,7 @@ export type EquipmentChangeView = {
 };
 
 export type ActivitySummaryView = {
+  buyoutDiscount?: string;
   parkingFacts?: { label: string; value: string }[];
   title: string;
   change: ChangeView | null;
@@ -285,6 +287,7 @@ function buildActivitySummary(
         title: "Выкуп №"+String(item.entityId).padStart(4,"0")+" закрыт по договорённости",
         change:null, headline:{text:"+"+money(meta.amount),tone:"green"},
         extras:["Скидка "+money(settlement.reduction)+" · остаток "+money(meta.left),payment],
+        buyoutDiscount: money(settlement.reduction),
         parkingFacts:facts,
       };
     }
@@ -1728,6 +1731,33 @@ export function ActivityEventRow({
           </div>
         </div>
       </div>
+    );
+  }
+
+  // В свёрнутом журнале выкуп не ведёт в карточку аренды. Детали доступны прямо в строке.
+  if (compact && item.entity === "buyout" && view.parkingFacts && view.headline) {
+    return (
+      <details className="group min-w-0 px-1.5 py-1">
+        <summary className="flex min-h-14 cursor-pointer list-none items-center gap-2.5 rounded-lg text-left focus-visible:outline-blue-600 [&::-webkit-details-marker]:hidden">
+          <span className={cn("flex h-7 w-7 shrink-0 items-center justify-center rounded-full", EVENT_TONE_CLASS[vis.tone])}>
+            <Icon size={14} />
+          </span>
+          <span className="min-w-0 flex-1 text-[12px] leading-snug">
+            <span className="flex flex-wrap items-baseline justify-between gap-x-2 font-bold">
+              <span className="text-ink">Выкуп №{String(item.entityId).padStart(4, "0")} закрыт</span>
+              <span className="whitespace-nowrap text-[13px] tabular-nums text-green-ink">{view.headline.text}</span>
+            </span>
+            <span className="block text-ink-2">По договорённости · скидка {view.buyoutDiscount}</span>
+            <span className="mt-0.5 block text-[11px] text-muted">
+              {formatDateTimeFull(item.createdAt)}{item.userName && " · " + item.userName}
+            </span>
+          </span>
+          <ChevronDown aria-hidden size={16} className="shrink-0 text-muted motion-safe:transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="mb-1 rounded-xl bg-surface-soft px-3 py-2">
+          <ParkingFacts facts={view.parkingFacts} journal />
+        </div>
+      </details>
     );
   }
 
