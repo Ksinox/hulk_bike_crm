@@ -33,6 +33,7 @@ export const ACTION_META: Record<
   debt_forgive: { title: "Списание долга", generic: "Изменятся долг и срок аренды." },
   finance_edit: { title: "Изменить операцию", generic: "Изменится запись в финансах." },
   finance_delete: { title: "Удалить операции", generic: "Операции перестанут учитываться в финансах." },
+  buyout_agreed: { title: "Выкуп по договорённости", generic: "Принять согласованную сумму и закрыть выкуп без остатка." },
   buyout_settle: { title: "Досрочный выкуп", generic: "Снизить наценку и закрыть сделку." },
   buyout_custom: { title: "Произвольный тариф", generic: "Индивидуальный срок и цена аренды с выкупом." },
   parking_edit: { title: "Изменить платёж за паркинг", generic: "Изменятся данные оплаты паркинга." },
@@ -126,4 +127,4 @@ export async function acquireDirectorApproval(
 }
 
 export const detailedApproval = (action: string) => action.startsWith("parking_") ||
-  ["fine_forgive", "debt_forgive", "finance_edit", "finance_delete", "buyout_custom", "buyout_settle"].includes(action);
+  ["fine_forgive", "debt_forgive", "finance_edit", "finance_delete", "buyout_custom", "buyout_settle", "buyout_agreed"].includes(action);

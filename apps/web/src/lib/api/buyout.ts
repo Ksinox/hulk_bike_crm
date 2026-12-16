@@ -48,12 +48,13 @@ export type PayoffQuote = {
   start: string | null; end: string; date: string; span: number; elapsed: number;
   unused: number; markup: number; reduction: number; left: number; paid: number;
   originalTotal: number; finalTotal: number; payable: number;
+  agreement?: { reason: string; approval?: { requestId?:number; directorId?:number; name:string } };
 };
 
 export function usePayoffQuote(id: number, date: string, enabled: boolean) {
   return useQuery({
     queryKey: ["buyout-payoff", id, date],
-    queryFn: () => api.get<PayoffQuote & { earliest: string }>(
+    queryFn: () => api.get<PayoffQuote & { earliest: string; agreementKey:boolean }>(
       `/api/buyout/deals/${id}/payoff?date=${encodeURIComponent(date)}`),
     enabled: enabled && !!date, retry: false, gcTime: 0,
   });
@@ -220,6 +221,7 @@ export function useBuyoutPayment() {
       /** Полное досрочное погашение — сервер сам возьмёт остаток. */
       payoff?: boolean;
       reduction?: number;
+      agreement?: { reason:string };
       /** 06.09 (п.15): дата платежа задним числом, YYYY-MM-DD. */
       paidAt?: string;
     }) =>

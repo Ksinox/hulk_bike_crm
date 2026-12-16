@@ -270,7 +270,7 @@ export function BuyoutDealCard({
                 !payments.length && <p className="bo-empty">Платежей пока нет</p>}
               {payments.map(pay=><div className="bo-in" key={pay.id}>
                 <span><ArrowDownLeft size={18}/></span>
-                <div><b>{pay.kind==="down_payment"?"Первый взнос":pay.kind==="early_full"?"Закрытие выкупа":pay.kind==="early_partial"?"Досрочный платёж":"Платёж"}</b>
+                <div><b>{pay.kind==="down_payment"?"Первый взнос":pay.kind==="early_full"?(settlement?.agreement?"По договорённости":"Закрытие выкупа"):pay.kind==="early_partial"?"Досрочный платёж":"Платёж"}</b>
                   <small>{shortDate(pay.paidAt)} · {pay.method==="mixed"?"Смешанная оплата":pay.method==="cash"?"Наличными":"Переводом"}</small>
                 </div>
                 <strong>+{cash(pay.amount)}</strong>
@@ -292,7 +292,8 @@ export function BuyoutDealCard({
                 <Field name={"Наценка за "+deal.termMonths+" мес."} value={cash(deal.markup)}/>
                 <Field name="По договору" value={cash(deal.total)}/>
                 {settlement && <>
-                  <Field name={"Перерасчёт за "+settlement.elapsed+" дн."} value={"−"+cash(settlement.reduction)}/>
+                  <Field name={settlement.agreement ? "Скидка по договорённости" : "Перерасчёт за "+settlement.elapsed+" дн."} value={"−"+cash(settlement.reduction)}/>
+                  {settlement.agreement && <Field name="Согласование" value={settlement.agreement.approval?.name ?? "Отключено в настройках"}/>}
                   <Field name="Итого выплачено" value={cash(settlement.finalTotal)}/>
                 </>}
                 <Field name="Первый взнос" value={cash(deal.downPayment)}/>
