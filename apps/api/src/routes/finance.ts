@@ -181,7 +181,7 @@ async function entriesBetween(from: string, to: string, a: BillingAnchorRow[]) {
       isNull(financeEntries.deletedAt), gte(financeEntries.at, from), lte(financeEntries.at, to),
     )),
     db.select({
-      id: saleDeals.id, price: saleDeals.price, urgent: sql<boolean>`false`,
+      id: saleDeals.id, price: saleDeals.price, urgent: saleDeals.urgent,
       scooterName: saleDeals.scooterName, modelName: saleDeals.modelName,
       payCash: saleDeals.payCash, payTransfer: saleDeals.payTransfer,
       at: sql<string>`to_char(${saleDeals.soldAt} at time zone 'Europe/Moscow', 'YYYY-MM-DD')`,

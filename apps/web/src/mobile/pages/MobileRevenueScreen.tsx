@@ -102,7 +102,7 @@ export function MobileRevenueScreen({
       : period === "week"
         ? "Эта неделя"
         : billingPeriodLabel();
-  const scopeLabel = scope === "rentals" ? "аренды" : "все операции";
+  const scopeLabel = scope === "rentals" ? "аренды" : "без продаж техники";
   const heading = scope === "rentals" ? "Выручка — аренды" : "Выручка";
 
   return (

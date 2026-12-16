@@ -2384,7 +2384,11 @@ export const saleDeals = pgTable(
   {
     id: bigserial("id", { mode: "number" }).primaryKey(),
     status: saleDealStatusEnum("status").notNull().default("draft"),
+    urgent: boolean("urgent").notNull().default(false),
+    urgentCost: integer("urgent_cost"),
+    investments: jsonb("investments").$type<{ name: string; amount: number }[]>().notNull().default([]),
     motivationSnapshot: jsonb("motivation_snapshot").$type<import("../services/saleMotivation.js").Motivation>(),
+    manualBuyer: boolean("manual_buyer").notNull().default(false),
     clientId: bigint("client_id", { mode: "number" }),
     scooterId: bigint("scooter_id", { mode: "number" }),
     managerId: bigint("manager_id", { mode: "number" }),

@@ -1,3 +1,6 @@
+import { usePageFab } from "@/mobile/fab";
+import { Zap } from "lucide-react";
+import { UrgentSales, UrgentSummary } from "./UrgentSales";
 import { useRefreshSalesAccess } from "./SalesAccess";
 import { useEffect, useMemo, useState } from "react";
 import { BottomTabs } from "@/mobile/BottomTabs";
@@ -31,17 +34,19 @@ import { SensitiveToggle } from "@/components/Sensitive";
  * дровером справа, наружу в «Скутеры» не выкидывает.
  */
 
-type Tab = "overview" | "deals" | "stock" | "managers";
+type Tab = "urgent" | "overview" | "deals" | "stock" | "managers";
 
 const TABS: { id: Tab; label: string; icon: typeof Users }[] = [
   { id: "overview", label: "Обзор", icon: BarChart3 },
   { id: "deals", label: "Сделки", icon: Handshake },
+  { id: "urgent", label: "Срочный выкуп", icon: Zap },
   { id: "stock", label: "В продаже", icon: Package },
   { id: "managers", label: "Менеджеры", icon: Users },
 ];
 
-export function Sales() {
+export function Sales({onMobileSale}:{onMobileSale?:()=>void}={}) {
   useRefreshSalesAccess();
+  const [urgentId,setUrgentId]=useState<number|null>(null);
   const [tab, setTab] = useState<Tab>("overview");
   const [openScooterId, setOpenScooterId] = useState<number | null>(null);
   const [openDealId, setOpenDealId] = useState<number | null>(null);
@@ -112,7 +117,17 @@ export function Sales() {
   );
 
   const drawer = openDeal ? "deal" : openScooter ? "scooter" : null;
+  useEffect(() => {
+    if (!openDeal?.urgent) return;
+    function closeCard(e: KeyboardEvent) {
+      if(e.key!=="Escape" || e.defaultPrevented || document.querySelector("dialog[open],[role=alertdialog],[aria-modal=true]")) return;
+      setOpenDealId(null);
+    }
+    window.addEventListener("keydown",closeCard);
+    return ()=>window.removeEventListener("keydown",closeCard);
+  },[openDeal?.urgent]);
   const isMobile = useIsMobile();
+  usePageFab("Продажа",()=>onMobileSale?.(),!onMobileSale||tab==="urgent"||tab==="stock"||tab==="managers"||!!drawer||wizard.open);
 
   return (
     <main className="flex min-w-0 flex-1 flex-col gap-4">
@@ -120,14 +135,14 @@ export function Sales() {
           поверх него дублировала поиск и ломала строку (фидбэк 01.09). */}
       {!isMobile && <Topbar />}
       <header className="flex flex-wrap items-center gap-3">
-        <h1 className="font-display text-[34px] font-extrabold leading-none text-ink">
+        {!isMobile && <h1 className="font-display text-[34px] font-extrabold leading-none text-ink">
           Продажи
-        </h1>
-        <span className="rounded-full bg-emerald-100 px-3 py-1 text-[11.5px] font-bold text-emerald-700">
+        </h1>}
+        {tab!=="urgent" && <span className="rounded-full bg-emerald-100 px-3 py-1 text-[11.5px] font-bold text-emerald-700">
           {stockCount} в продаже
-        </span>
+        </span>}
         <SensitiveToggle />
-        {inWork > 0 && (
+        {tab!=="urgent" && inWork > 0 && (
           <button
             type="button"
             onClick={() => setTab("deals")}
@@ -146,25 +161,28 @@ export function Sales() {
       <div className="flex min-w-0 items-start gap-4">
         <div className="flex min-w-0 flex-1 flex-col gap-4">
           <BottomTabs>
-            <div className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-full bg-surface p-1 shadow-card-sm">
+            <div className="ur-navigation grid w-full max-w-full grid-cols-12 gap-1 rounded-2xl bg-surface p-1 sm:flex sm:w-fit sm:flex-wrap sm:rounded-full shadow-card-sm">
               {TABS.map((t) => (
                 <button
                   key={t.id}
                   type="button"
-                  onClick={() => setTab(t.id)}
+                  aria-label={t.label} aria-pressed={tab===t.id} onClick={e => {setTab(t.id);setOpenDealId(null);setOpenScooterId(null);e.currentTarget.scrollIntoView({block:"nearest",inline:"nearest"})}}
                   className={cn(
-                    "inline-flex shrink-0 items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-semibold transition-colors",
-                    tab === t.id ? "bg-ink text-white" : "text-muted hover:text-ink",
+                    "inline-flex min-h-11 flex-auto items-center justify-center gap-1.5 rounded-full px-2 py-2 text-[13px] sm:px-4 font-semibold transition-colors",
+                    t.id==="urgent"?"col-span-6":t.id==="stock"||t.id==="managers"?"col-span-6":"col-span-3",
+                  tab === t.id ? "bg-ink text-white" : "text-muted hover:text-ink",
                   )}
                 >
-                  <t.icon size={14} />
+                  <t.icon className="hidden sm:block" size={14} />
                   {t.label}
                 </button>
               ))}
             </div>
           </BottomTabs>
 
-          {tab === "overview" && (
+          {tab==="urgent" && <UrgentSales deals={dealsData?.items??[]} start={urgentId} onReset={()=>setUrgentId(null)}
+              onView={id=>{setOpenScooterId(null);setOpenDealId(id)}}/>}
+            {tab === "overview" && (
             <SalesOverview
               onOpenStock={() => setTab("stock")}
               onOpenDeal={(id) => {
@@ -173,7 +191,8 @@ export function Sales() {
               }}
             />
           )}
-          {tab === "deals" && (
+          {tab==="overview" && <UrgentSummary deals={dealsData?.items??[]} onOpen={()=>setTab("urgent")}/>}
+            {tab === "deals" && (
             <SalesDeals
               onOpenDeal={(id) => {
                 setOpenScooterId(null);
@@ -204,14 +223,15 @@ export function Sales() {
         {/* Дровер: карточка сделки или карточка техники — как в «Партнёрке»,
             список сужается, панель выезжает справа, всё внутри раздела. */}
         {drawer && (
-          <div className="drawer-slide-in sticky top-4 hidden h-[calc(100dvh-32px)] w-[480px] shrink-0 flex-col overflow-hidden rounded-2xl bg-surface shadow-card lg:flex xl:w-[560px] 2xl:w-[620px]">
+          <div className={cn("drawer-slide-in sticky top-4 hidden w-[480px] shrink-0 flex-col overflow-hidden rounded-2xl bg-surface shadow-card lg:flex xl:w-[560px] 2xl:w-[620px]",
+            openDeal?.urgent ? "h-[calc(100dvh-172px)] min-h-[420px]" : "h-[calc(100dvh-32px)]")}>
             {openDeal ? (
               <SaleDealDrawer
                 deal={openDeal}
                 onClose={() => setOpenDealId(null)}
                 onContinue={(id) => {
                   setOpenDealId(null);
-                  setWizard({ open: true, dealId: id });
+                  if(openDeal?.urgent){setTab("urgent");setUrgentId(id)}else setWizard({ open: true, dealId: id });
                 }}
                 onOpenScooter={(id) => {
                   setOpenDealId(null);
@@ -236,7 +256,7 @@ export function Sales() {
                 onClose={() => setOpenDealId(null)}
                 onContinue={(id) => {
                   setOpenDealId(null);
-                  setWizard({ open: true, dealId: id });
+                  if(openDeal?.urgent){setTab("urgent");setUrgentId(id)}else setWizard({ open: true, dealId: id });
                 }}
                 onOpenScooter={(id) => {
                   setOpenDealId(null);

@@ -23,6 +23,8 @@ import { ManagerAvatar } from "./SalesUI";
 import { fmt, ruDate, STATUS_CLASS, STATUS_LABEL } from "./salesUtils";
 import { Sensitive, useSaleAccess, useSaleMasked } from "./SalesAccess";
 
+import { Copies } from "./UrgentCard";
+import { UrgentReceipt } from "./UrgentReceipt";
 import { SignedDealEditor } from "./SignedDealEditor";
 
 /**
@@ -49,6 +51,7 @@ export function SaleDealDrawer({
   const del = useDeleteSaleDeal();
   /** Правки 7.0 (п.7): директор исправляет проданную сделку. */
   const [editing, setEditing] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const canEditSigned = isDirector && deal.status === "signed";
 
   const profit = (deal.profit ?? (deal.price - (deal.purchasePrice ?? 0)));
@@ -61,7 +64,7 @@ export function SaleDealDrawer({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="font-display text-[19px] font-extrabold text-ink">
-              Сделка #{String(deal.id).padStart(4, "0")}
+              {deal.urgent ? "Срочный выкуп №" : "Сделка #"}{String(deal.id).padStart(4, "0")}
             </h2>
             <span
               className={cn(
@@ -83,7 +86,7 @@ export function SaleDealDrawer({
           type="button"
           onClick={onClose}
           aria-label="Закрыть сделку"
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-2 hover:bg-surface-soft hover:text-ink"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-2 hover:bg-surface-soft hover:text-ink"
         >
           <X size={18} />
         </button>
@@ -94,6 +97,7 @@ export function SaleDealDrawer({
           {editing && canEditSigned && (
             <SignedDealEditor key={deal.updatedAt} deal={deal} onDone={() => setEditing(false)} />
           )}
+          {deal.urgent ? (!editing && <UrgentReceipt deal={deal}/>) : <>
           {/* Деньги */}
           {/* 14.09: без права на прибыль «Закуп» и «Прибыль» уходят, «Продажа»
               остаётся одна и занимает всю ширину. */}
@@ -191,6 +195,7 @@ export function SaleDealDrawer({
             </div>
           </Section>
 
+          </>}
           {deal.comment && (
             <Section title="Комментарий">
               <div className="px-4 py-3 text-[13px] leading-relaxed text-ink-2">
@@ -206,19 +211,19 @@ export function SaleDealDrawer({
           )}
 
           {/* Документы */}
-          <Section title="Документы">
+          {(!deal.urgent || !!deal.contractAt) && <Section title="Документы">
             <div className="flex flex-wrap gap-2 px-4 py-3">
               <button
                 type="button"
                 onClick={() => window.open(saleContractUrl(deal.id, "html"), "_blank")}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-ink px-4 text-[12.5px] font-bold text-white"
+                className="inline-flex h-11 items-center gap-1.5 rounded-full bg-ink px-4 text-[12.5px] font-bold text-white"
               >
                 <Printer size={14} /> Договор
               </button>
               <button
                 type="button"
                 onClick={() => window.open(saleContractUrl(deal.id, "docx"), "_blank")}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-surface-soft px-4 text-[12.5px] font-semibold text-ink"
+                className="inline-flex h-11 items-center gap-1.5 rounded-full bg-surface-soft px-4 text-[12.5px] font-semibold text-ink"
               >
                 <FileText size={14} /> Word
               </button>
@@ -255,12 +260,14 @@ export function SaleDealDrawer({
                   </a>
                 ))}
               </div>
+            ) : deal.urgent && deal.status==="signed" ? (
+              <div className="ur px-3 pb-2"><Copies id={deal.id} docs={[]} busy={uploading} setBusy={setUploading}/></div>
             ) : (
               <div className="px-4 pb-3 text-[12px] text-orange-ink">
                 Копия подписанного договора не приложена.
               </div>
             )}
-          </Section>
+          </Section>}
         </div>
       </div>
 
@@ -294,7 +301,7 @@ export function SaleDealDrawer({
                 title: "Отменить сделку?",
                 message:
                   deal.status === "signed"
-                    ? "Приход от сделки будет исключён из финансов. Техника вернётся в статус «Продаётся»."
+                    ? deal.urgent ? "Приход от сделки будет исключён из финансов. Карточка останется в отменённых срочных выкупах." : "Приход от сделки будет исключён из финансов. Техника вернётся в статус «Продаётся»."
                     : "Сделка будет помечена отменённой. Технику это не затронет.",
                 confirmText: "Отменить сделку",
                 danger: true,

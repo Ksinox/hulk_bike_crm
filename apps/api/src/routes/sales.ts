@@ -59,10 +59,18 @@ const ManagerBody = z
 
 const DealBody = z
   .object({
+    urgent: z.boolean().optional(),
+    urgentCost: z.number().int().min(0).max(100_000_000).optional(),
+    investments: z.array(z.object({
+      name: z.string().trim().min(1).max(100),
+      amount: z.number().int().positive().max(10_000_000)
+    }).strict()).max(50).optional(),
+    modelName: z.string().trim().min(1).max(120).optional(),
+    manualBuyer: z.boolean().optional(),
     clientId: z.number().int().positive().optional().nullable(),
     scooterId: z.number().int().positive().optional().nullable(),
     managerId: z.number().int().positive().optional().nullable(),
-    price: z.number().int().min(0).optional(),
+    price: z.number().int().min(0).max(100_000_000).optional(),
     comment: z.string().max(1000).optional().nullable(),
   })
   .strict();
@@ -102,8 +110,9 @@ function dealLabel(d: {
   id: number;
   scooterName: string | null;
   vin: string | null;
+  urgent?: boolean;
 }) {
-  const parts = [`сделка #${d.id}`];
+  const parts = [d.urgent ? `сделка #${d.id} · Срочный выкуп` : `сделка #${d.id}`];
   if (d.scooterName) parts.push(d.scooterName);
   if (d.vin) parts.push(`VIN ${d.vin}`);
   return parts.join(" · ");
@@ -347,7 +356,7 @@ export async function salesRoutes(app: FastifyInstance) {
       items: rows.map((r) => ({
         ...r.deal,
         profit: r.deal.price - (r.deal.purchasePrice ?? 0),
-        clientName: r.clientName,
+        clientName: r.deal.manualBuyer ? "Заполнение от руки" : r.clientName,
         clientPhone: r.clientPhone,
         managerName: r.managerName,
         managerColor: r.managerColor,
@@ -371,6 +380,7 @@ export async function salesRoutes(app: FastifyInstance) {
       if (busy.length) return reply.code(409).send(activeRentalConflict(busy));
     }
     const values = await buildDealValues(parsed.data, null);
+    if (!values) return reply.code(400).send({error:"invalid_vehicle",message:"Проверьте модель, закуп и менеджера."});
     const [row] = await db
       .insert(saleDeals)
       .values({ ...values, createdByUserId: req.user?.userId ?? null })
@@ -379,7 +389,7 @@ export async function salesRoutes(app: FastifyInstance) {
       entity: "sale_deal",
       entityId: row!.id,
       action: "created",
-      summary: `Создана ${dealLabel(row!)}`,
+      summary: `Создана ${dealLabel(row!)}` + (row!.urgent ? ` · закуп ${fmtMoney(row!.urgentCost!)} ₽ · вложения ${fmtMoney(row!.purchasePrice! - row!.urgentCost!)} ₽` : ""),
       meta: { price: row!.price },
     });
     return reply.code(201).send(row);
@@ -387,7 +397,7 @@ export async function salesRoutes(app: FastifyInstance) {
 
   app.patch<{ Params: { id: string } }>("/deals/:id", async (req, reply) => {
     const id = Number(req.params.id);
-    const parsed = DealBody.safeParse(req.body);
+    const parsed = DealBody.extend({ expectedUpdatedAt: z.string().datetime().optional() }).safeParse(req.body);
     if (!Number.isFinite(id) || !parsed.success) {
       return reply.code(400).send({ error: "bad request" });
     }
@@ -396,6 +406,9 @@ export async function salesRoutes(app: FastifyInstance) {
       .from(saleDeals)
       .where(eq(saleDeals.id, id));
     if (!before) return reply.code(404).send({ error: "not found" });
+    if (parsed.data.expectedUpdatedAt && parsed.data.expectedUpdatedAt !== before.updatedAt.toISOString()) {
+      return reply.code(409).send({error:"stale_deal"});
+    }
     if (before.status === "signed") {
       return reply.code(409).send({ error: "deal_signed" });
     }
@@ -408,8 +421,13 @@ export async function salesRoutes(app: FastifyInstance) {
     }
     if (before.status === "cancelled") return reply.code(409).send({error:"cancelled"});
     const values = await buildDealValues(parsed.data, before);
+    if (!values) return reply.code(400).send({error:"invalid_vehicle",message:"Проверьте модель, закуп и менеджера."});
     const row = await changeDeal(before, { ...values, updatedAt: new Date() });
     const changes: string[] = [];
+    if (before.urgent && JSON.stringify(before.investments)!==JSON.stringify(row!.investments))
+      changes.push("вложения " + fmtMoney(before.purchasePrice! - before.urgentCost!) + " ₽ → " + fmtMoney(row!.purchasePrice! - row!.urgentCost!) + " ₽" +
+        (row!.investments.length ? " (" + row!.investments.map(v=>v.name+" "+fmtMoney(v.amount)+" ₽").join(", ") + ")" : ""));
+    if (before.urgent && before.urgentCost!==row!.urgentCost) changes.push(`закуп ${fmtMoney(before.urgentCost!)} ₽ → ${fmtMoney(row!.urgentCost!)} ₽`);
     if (parsed.data.price != null && parsed.data.price !== before.price) {
       changes.push(
         `цена ${fmtMoney(before.price)} ₽ → ${fmtMoney(parsed.data.price)} ₽`,
@@ -467,6 +485,8 @@ export async function salesRoutes(app: FastifyInstance) {
       const price = b.price ?? before.price;
       const purchase = b.purchasePrice !== undefined ? b.purchasePrice : before.purchasePrice;
       const managerId = b.managerId !== undefined ? b.managerId : before.managerId;
+      if (before.urgent && (purchase !== before.purchasePrice || !managerId))
+        return reply.code(400).send({error:"invalid_cost",message:"Себестоимость складывается из закупа и вложений."});
       let newManager: typeof saleManagers.$inferSelect | null = null;
       if (managerId != null && managerId !== before.managerId) {
         const [m] = await db.select().from(saleManagers).where(eq(saleManagers.id, managerId));
@@ -565,9 +585,12 @@ export async function salesRoutes(app: FastifyInstance) {
         .from(saleDeals)
         .where(eq(saleDeals.id, id));
       if (!deal) return reply.code(404).send({ error: "not found" });
-      if (!deal.clientId || !deal.scooterId || !deal.price || deal.status === "cancelled") {
+      if ((!deal.clientId && !deal.manualBuyer) || (deal.urgent ? !deal.managerId : !deal.scooterId) || !deal.price || deal.status === "cancelled") {
         return reply.code(409).send({ error: "deal_incomplete" });
       }
+      const version = (req.body as { expectedUpdatedAt?: string } | null)?.expectedUpdatedAt;
+      if (version && version !== deal.updatedAt.toISOString()) return reply.code(409).send({error:"stale_deal"});
+      if (deal.urgent && deal.status === "contract") return deal;
       const row = await changeDeal(deal, {
           status: deal.status === "draft" ? "contract" : deal.status,
           contractAt: deal.contractAt ?? new Date(),
@@ -595,6 +618,7 @@ export async function salesRoutes(app: FastifyInstance) {
       .object({
         payMethod: z.enum(["cash", "transfer", "mixed"]).optional(),
         payCash: z.number().int().min(0).optional(),
+        expectedUpdatedAt: z.string().datetime().optional(),
       })
       .strict();
     const signParsed = SignBody.safeParse(req.body ?? {});
@@ -610,8 +634,16 @@ export async function salesRoutes(app: FastifyInstance) {
     if (deal.status === "signed") {
       return reply.code(409).send({ error: "already_signed" });
     }
-    if (!deal.clientId || !deal.scooterId || !deal.price || deal.status === "cancelled") {
+    if ((!deal.clientId && !deal.manualBuyer) || (deal.urgent ? !deal.managerId : !deal.scooterId) || !deal.price || deal.status === "cancelled") {
       return reply.code(409).send({ error: "deal_incomplete" });
+    }
+    if (deal.urgent) {
+      if (deal.status !== "contract") return reply.code(409).send({error:"contract_required"});
+      const {expectedUpdatedAt, payCash, payMethod} = signParsed.data;
+      if (expectedUpdatedAt && expectedUpdatedAt !== deal.updatedAt.toISOString()) return reply.code(409).send({error:"stale_deal"});
+      if (payMethod === "mixed" && (!payCash || payCash >= deal.price)) return reply.code(400).send({error:"invalid_split"});
+      const [manager] = await db.select().from(saleManagers).where(eq(saleManagers.id, deal.managerId!));
+      if (!manager?.active || manager.archivedAt) return reply.code(409).send({error:"inactive_manager"});
     }
     if (deal.scooterId) {
       const busy = await activeRentalIds(deal.scooterId);
@@ -667,10 +699,10 @@ export async function salesRoutes(app: FastifyInstance) {
       summary:
         `ПРОДАНО: ${dealLabel(row!)} · в приходе ${fmtMoney(row!.price)} ₽` +
         (row!.purchasePrice != null
-          ? ` · закуп ${fmtMoney(row!.purchasePrice)} ₽ · прибыль ${fmtMoney(profit)} ₽`
+          ? (row!.urgent ? ` · закуп ${fmtMoney(row!.urgentCost!)} ₽ · вложения ${fmtMoney(row!.purchasePrice - row!.urgentCost!)} ₽ · себестоимость ${fmtMoney(row!.purchasePrice)} ₽` : ` · закуп ${fmtMoney(row!.purchasePrice)} ₽`) + ` · прибыль ${fmtMoney(profit)} ₽`
           : "") +
         (row!.managerCommission
-          ? ` · менеджеру ${fmtMoney(row!.managerCommission)} ₽`
+          ? ` · менеджеру ${fmtMoney(row!.managerCommission)} ₽` + (row!.urgent ? ` (${row!.managerCommissionPct}% от прибыли)` : "")
           : "") +
         ` · расчёт ${
           payMethod === "mixed"
@@ -941,6 +973,10 @@ async function buildDealValues(
 ) {
   const values: Record<string, unknown> = {};
   if (input.clientId !== undefined) values.clientId = input.clientId;
+  if (input.manualBuyer && !(before?.urgent || input.urgent)) return null;
+  if (input.manualBuyer != null) values.manualBuyer = input.manualBuyer;
+  if (input.manualBuyer) values.clientId = null;
+  if (input.clientId) values.manualBuyer = false;
   if (input.comment !== undefined) values.comment = input.comment;
   if (input.price !== undefined) values.price = input.price;
 
@@ -996,5 +1032,24 @@ async function buildDealValues(
       values.managerCommission = null;
     }
   }
+  if (before && input.urgent !== undefined && before.urgent !== input.urgent) return null;
+  if (before?.urgent || input.urgent) {
+    const modelName=input.modelName ?? before?.modelName;
+    const urgentCost=input.urgentCost ?? before?.urgentCost;
+    const investments=input.investments ?? before?.investments ?? [];
+    const managerId=input.managerId===undefined ? before?.managerId : input.managerId;
+    if (input.scooterId !== undefined || !modelName || urgentCost == null) return null;
+    if (managerId) {
+      const [m]=await db.select().from(saleManagers).where(eq(saleManagers.id,managerId));
+      if (!m?.active || m.archivedAt) return null;
+    }
+    const clientId=input.clientId===undefined ? before?.clientId : input.clientId;
+    Object.assign(values,{urgent:true,modelName,scooterName:modelName,urgentCost,investments,
+      manualBuyer:!clientId || !!input.manualBuyer, purchasePrice:urgentCost+investments.reduce((s,v)=>s+v.amount,0),
+      // Изменение затрат на восстановление не меняет договор с покупателем.
+      ...(before?.status === "contract" && before.modelName === modelName &&
+          before.price === (input.price ?? before.price) && before.clientId === (values.clientId === undefined ? before.clientId : values.clientId) &&
+          before.managerId === managerId ? {} : {status:"draft",contractAt:null})});
+  } else if (input.urgentCost != null || input.investments || input.modelName) return null;
   return values;
 }

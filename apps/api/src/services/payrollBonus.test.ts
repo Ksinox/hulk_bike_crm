@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { bonusLines, bonusReview, conflictIn, sumBonus } from "./payrollBonus.js";
 
 const sale: Parameters<typeof bonusLines>[0][number] = {
-  status:"signed", soldAt:new Date("2026-12-14T21:00:00Z"), id:16, managerId:4,
+  urgent:false, status:"signed", soldAt:new Date("2026-12-14T21:00:00Z"), id:16, managerId:4,
   price:60000, purchasePrice:45000, managerCommission:3000, managerCommissionPct:20,
   scooterName:"Honda Dio", modelName:null, motivationSnapshot:null,
 };
@@ -24,6 +24,15 @@ describe("Премии по продажам",()=>{
       motivationSnapshot:{base:"revenue",mode:"month",tiers:[{from:1,pct:5}]}}],from,to,4);
     expect(result.map(d=>d.basis)).toEqual([15000,62000]);
     expect(sumBonus(result)).toBe(6100);
+  });
+  it("показывает прибыль срочного выкупа и требует перепроверки прежнего начисления",()=>{
+    const regular = {...sale, price:68000, purchasePrice:50000, managerCommissionPct:5, managerCommission:3400,
+      motivationSnapshot:{base:"revenue" as const,mode:"month" as const,tiers:[{from:1,pct:5}]}};
+    const prior = bonusLines([regular],from,to,4);
+    const current = bonusLines([{...regular, urgent:true, managerCommission:900}],from,to,4);
+    expect(prior[0]).toMatchObject({base:"revenue",basis:68000,amount:3400});
+    expect(current[0]).toMatchObject({base:"profit",basis:18000,amount:900,pct:5});
+    expect(bonusReview({...row,bonusApproval:{...approved,deals:prior}},current).changed).toBe(true);
   });
   it("проверяет изменения даже без изменения суммы и при полной отмене",()=>{
     const review=bonusReview(row,lines);

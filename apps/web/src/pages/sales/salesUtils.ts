@@ -7,6 +7,16 @@ import { dealProfit } from "@/lib/api/sales";
  * мгновенное, без похода на сервер.
  */
 
+const monthKey = new Intl.DateTimeFormat("sv-SE", {timeZone:"Europe/Moscow",year:"numeric",month:"2-digit"});
+
+export function nextCommissionPct(manager: SaleManager, deals: SaleDeal[], now = new Date()) {
+  if (!manager.motivation) return manager.commissionPct;
+  const month = monthKey.format(now);
+  const position = 1 + deals.filter(d=>d.status==="signed" && d.managerId===manager.id && d.soldAt &&
+    monthKey.format(new Date(d.soldAt))===month).length;
+  return manager.motivation.tiers.filter(t=>t.from<=position).at(-1)?.pct ?? manager.commissionPct;
+}
+
 export type PeriodPreset = "today" | "week" | "month" | "year" | "custom";
 export type Bucket = "hour" | "day" | "week" | "month" | "year";
 

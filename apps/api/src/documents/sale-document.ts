@@ -27,7 +27,7 @@ export type SaleBundle = {
 export async function loadSaleBundle(id: number): Promise<SaleBundle | null> {
   const [deal] = await db.select().from(saleDeals).where(eq(saleDeals.id, id));
   if (!deal) return null;
-  const [client] = deal.clientId
+  const [client] = !deal.manualBuyer && deal.clientId
     ? await db.select().from(clients).where(eq(clients.id, deal.clientId))
     : [];
   const [scooter] = deal.scooterId
@@ -151,8 +151,9 @@ const CSS = `
 </style>`;
 
 /** Паспортные данные покупателя одной строкой. */
-function buyerPassport(c: SaleBundle["client"]): string {
-  if (!c) return "____________________________";
+function buyerPassport(c: SaleBundle["client"], urgent: boolean): string {
+  const blank = !urgent ? "____________________________" : "паспорт __________ № ______________, выдан ________________________________________________ дата ______________, код ____________, адрес регистрации ________________________________________________________";
+  if (!c) return blank;
   if (c.isForeigner && c.passportRaw) return escape(c.passportRaw);
   const parts: string[] = [];
   if (c.passportSeries || c.passportNumber) {
@@ -162,7 +163,7 @@ function buyerPassport(c: SaleBundle["client"]): string {
   if (c.passportIssuer) parts.push(escape(c.passportIssuer));
   if (c.passportDivisionCode) parts.push(`код подразделения ${escape(c.passportDivisionCode)}`);
   if (c.passportRegistration) parts.push(`зарегистрирован(а): ${escape(c.passportRegistration)}`);
-  return parts.length ? parts.join(", ") : "____________________________";
+  return parts.length ? parts.join(", ") : blank;
 }
 
 function techName(b: SaleBundle): string {
@@ -173,6 +174,7 @@ export function renderSaleHtmlSystem(b: SaleBundle): string {
   const { deal, client, scooter } = b;
   const price = deal.price ?? 0;
   const num = String(deal.id).padStart(4, "0");
+  const emptySpec = deal.urgent ? "____________________" : "—";
   const dateStr = fmtDateRu(deal.signedAt ?? deal.contractAt ?? deal.createdAt);
 
   return `<!doctype html><html lang="ru"><head><meta charset="utf-8">
@@ -188,7 +190,7 @@ export function renderSaleHtmlSystem(b: SaleBundle): string {
     код подразделения ${escape(LANDLORD.passportDivisionCode)},
     зарегистрирован по адресу: ${escape(LANDLORD.registrationAddress)},
     именуемый в дальнейшем «<b>Продавец</b>», с одной стороны, и
-    гр. <b>${escape(client?.name) || "____________________________"}</b>, ${buyerPassport(client)},
+    гр. <b>${escape(client?.name) || "____________________________"}</b>, ${buyerPassport(client, deal.urgent)},
     именуемый в дальнейшем «<b>Покупатель</b>», с другой стороны,
     заключили настоящий договор о нижеследующем.
   </div>
@@ -197,11 +199,11 @@ export function renderSaleHtmlSystem(b: SaleBundle): string {
   <div class="para"><b>1.1.</b> Продавец продал, а Покупатель купил и оплатил транспортное средство со следующими характеристиками:</div>
   <table class="spec">
     <tr><td class="k">Наименование, марка, модель</td><td>${techName(b)}</td></tr>
-    <tr><td class="k">Год выпуска</td><td>${escape(scooter?.year ? String(scooter.year) : "—")}</td></tr>
-    <tr><td class="k">Идентификационный номер (VIN) / № рамы</td><td>${escape(deal.vin || deal.frameNumber || "—")}</td></tr>
-    <tr><td class="k">Номер двигателя</td><td>${escape(deal.engineNo || "—")}</td></tr>
-    <tr><td class="k">Цвет</td><td>${escape(scooter?.color || "—")}</td></tr>
-    <tr><td class="k">Показания одометра на момент продажи</td><td>${fmtMoney(deal.mileage ?? scooter?.mileage ?? 0)} км</td></tr>
+    <tr><td class="k">Год выпуска</td><td>${escape(scooter?.year ? String(scooter.year) : emptySpec)}</td></tr>
+    <tr><td class="k">Идентификационный номер (VIN) / № рамы</td><td>${escape(deal.vin || deal.frameNumber || emptySpec)}</td></tr>
+    <tr><td class="k">Номер двигателя</td><td>${escape(deal.engineNo || emptySpec)}</td></tr>
+    <tr><td class="k">Цвет</td><td>${escape(scooter?.color || emptySpec)}</td></tr>
+    <tr><td class="k">Показания одометра на момент продажи</td><td>${deal.urgent ? "________" : fmtMoney(deal.mileage ?? scooter?.mileage ?? 0)} км</td></tr>
   </table>
   <div class="para"><b>1.2.</b> Продавец гарантирует, что указанное транспортное средство принадлежит ему на праве собственности, не заложено, не арестовано, не является предметом исков третьих лиц.</div>
 
@@ -215,7 +217,7 @@ export function renderSaleHtmlSystem(b: SaleBundle): string {
   <div class="para"><b>3.3.</b> Право собственности на транспортное средство переходит к Покупателю с момента подписания настоящего договора.</div>
 
   <h2>4. Гарантийные обязательства</h2>
-  <div class="para"><b>4.1.</b> Продавец предоставляет гарантию на двигатель транспортного средства сроком <b>30 (тридцать) календарных дней</b> с момента передачи <b>или до пробега 1 000 (одна тысяча) километров</b> с момента передачи (показания одометра ${fmtMoney((deal.mileage ?? scooter?.mileage ?? 0) + 1000)} км) — в зависимости от того, какое из событий наступит раньше.</div>
+  <div class="para"><b>4.1.</b> Продавец предоставляет гарантию на двигатель транспортного средства сроком <b>30 (тридцать) календарных дней</b> с момента передачи <b>или до пробега 1 000 (одна тысяча) километров</b> с момента передачи (показания одометра ${deal.urgent ? "________" : fmtMoney((deal.mileage ?? scooter?.mileage ?? 0) + 1000)} км) — в зависимости от того, какое из событий наступит раньше.</div>
   <div class="para"><b>4.2.</b> Гарантия распространяется исключительно на двигатель. Гарантия не распространяется на расходные материалы, электрооборудование, ходовую часть, элементы кузова и пластика, а также на неисправности, возникшие вследствие нарушения правил эксплуатации, ДТП, перегрева, использования некачественного топлива и масла, вмешательства третьих лиц или самостоятельного ремонта.</div>
   <div class="para"><b>4.3.</b> Гарантийные обязательства действуют при условии, что денежные средства в сумме, указанной в п. 2.1 настоящего договора, фактически переданы Покупателем Продавцу в полном объёме, что подтверждается подписью Покупателя в настоящем договоре.</div>
 

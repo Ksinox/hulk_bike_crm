@@ -28,12 +28,13 @@ export function ManagerMotivation({manager,sales,director}:{manager:SaleManager;
       <p>До ставки <b>{next.pct}%</b> осталось продать <b>{next.from-count} шт.</b></p></>}
     <div className="flex flex-wrap gap-x-5 gap-y-2">{config.tiers.map(t=><span key={t.from} className={t===active?"font-bold text-blue":"text-muted"}>С {t.from}-й · {t.pct}%</span>)}</div>
     <p className="text-[13px] text-muted">{config.tiers.length===1?"Единая ставка для всех продаж":config.mode==="month"?"Повышенная ставка применяется ко всем продажам месяца.":"Новая ставка действует с продажи, на которой достигнут порог."}</p>
+    <p className="text-[13px] text-muted">При срочном выкупе процент всегда считаем с прибыли после вычета закупки и вложений.</p>
     {saved && <p role="status" className="text-emerald-700">Ставки сохранены. Вознаграждение за месяц пересчитано.</p>}
     {director && draft && <form className="space-y-4 border-t border-border pt-4" onSubmit={async e=>{
       e.preventDefault(); if(!ok||update.isPending)return;
       update.mutate({config:draft,id:manager.id},{onSuccess:()=>{setDraft(null);setSaved(true)}});
     }}>
-      {(["base","mode"] as const).map(key=><fieldset key={key}><legend className="mb-1 font-bold">{key==="base"?"База расчёта":"Как применять повышение"}</legend>
+      {(["base","mode"] as const).map(key=><fieldset key={key}><legend className="mb-1 font-bold">{key==="base"?"База для обычных продаж":"Как применять повышение"}</legend>
         <div className="grid grid-cols-2 gap-1 rounded-xl bg-surface-soft p-1">
           {(key==="base"?["profit","revenue"]:["month","progressive"]).map((opt,i)=><button type="button" key={opt} aria-pressed={draft[key]===opt}
             onClick={()=>setDraft({...draft,[key]:opt})} className={choice+(draft[key]===opt?"bg-ink text-white":"text-muted")}>

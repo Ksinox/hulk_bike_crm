@@ -26,7 +26,7 @@ async function salesBetween(conn: Tx | typeof db, from: string, to: string) {
   const d = saleDeals;
   return conn.select({
     id:d.id, managerId:d.managerId, soldAt:d.soldAt, status:d.status, price:d.price,
-    purchasePrice:d.purchasePrice, scooterName:d.scooterName, modelName:d.modelName,
+    urgent:d.urgent, purchasePrice:d.purchasePrice, scooterName:d.scooterName, modelName:d.modelName,
     motivationSnapshot:d.motivationSnapshot, managerCommissionPct:d.managerCommissionPct,
     managerCommission:d.managerCommission,
   }).from(d).where(sql`${d.status}='signed' AND ${d.soldAt} >= ${from+"T00:00:00+03:00"}::timestamptz

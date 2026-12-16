@@ -106,11 +106,11 @@ export function SignedDealEditor({ deal, onDone }: { deal: SaleDeal; onDone: () 
           />
         </Field>
         {canProfit && (
-          <Field label="Закуп, ₽">
+          <Field label={deal.urgent?"Себестоимость, ₽":"Закуп, ₽"}>
             <Sensitive block>
               <input
                 inputMode="numeric"
-                value={purchase}
+                readOnly={deal.urgent} value={purchase}
                 onChange={(e) => setPurchase(e.target.value.replace(/\D/g, "").slice(0, 9))}
                 placeholder="—"
                 aria-label="Закуп"
@@ -144,7 +144,7 @@ export function SignedDealEditor({ deal, onDone }: { deal: SaleDeal; onDone: () 
             type="button"
             role="radio"
             aria-checked={managerId == null}
-            onClick={() => pickManager(null)}
+            disabled={deal.urgent} hidden={deal.urgent} onClick={() => pickManager(null)}
             className={cn(
               "inline-flex h-11 items-center rounded-full px-3.5 text-[13.5px] font-semibold transition-colors",
               managerId == null ? "bg-ink text-white" : "bg-surface text-muted shadow-card-sm hover:bg-border",

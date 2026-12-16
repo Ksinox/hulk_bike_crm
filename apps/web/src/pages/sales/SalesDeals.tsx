@@ -213,7 +213,7 @@ export function SalesDeals({
                   {/* 14.09: без права на прибыль колонок «Закуп» и «Прибыль» нет —
                       таблица просто уже, остальные колонки расходятся. */}
                   {canCost && (
-                    <th className="hidden px-2 py-2 text-right font-bold 2xl:table-cell">Закуп</th>
+                    <th className="hidden px-2 py-2 text-right font-bold 2xl:table-cell">Себестоимость</th>
                   )}
                   <th className="px-2 py-2 text-right font-bold">Продажа</th>
                   {canProfit && <th className="px-2 py-2 text-right font-bold">Прибыль</th>}
@@ -252,7 +252,7 @@ function DealCard({ deal, onOpen }: { deal: SaleDeal; onOpen: () => void }) {
           {deal.modelName || deal.scooterName || "Техника"}
         </span>
         <span className="shrink-0 text-[14px] font-bold tabular-nums text-ink">
-          {fmt(deal.price)} ₽
+          {deal.urgent && !deal.price ? "—" : fmt(deal.price)+" ₽"}
         </span>
       </div>
       <div className="flex items-center gap-2 text-[12px] text-muted">
@@ -260,7 +260,7 @@ function DealCard({ deal, onOpen }: { deal: SaleDeal; onOpen: () => void }) {
           {deal.clientName ?? "клиент не указан"}
           {deal.vin && ` · VIN ${deal.vin}`}
         </span>
-        {canProfit && (deal.purchasePrice != null || deal.profit != null) && (
+        {canProfit && (!deal.urgent || deal.status==="signed") && (deal.purchasePrice != null || deal.profit != null) && (
           <Sensitive
             className={cn(
               "shrink-0 tabular-nums",
@@ -347,7 +347,7 @@ function DealRow({ deal, onOpen }: { deal: SaleDeal; onOpen: () => void }) {
         </td>
       )}
       <td className="whitespace-nowrap px-2 py-2.5 text-right font-bold tabular-nums text-ink">
-        {fmt(deal.price)} ₽
+        {deal.urgent && !deal.price ? "—" : fmt(deal.price)+" ₽"}
       </td>
       {canProfit && (
         <td
@@ -357,7 +357,7 @@ function DealRow({ deal, onOpen }: { deal: SaleDeal; onOpen: () => void }) {
           )}
         >
           <Sensitive>
-            {(deal.purchasePrice != null || deal.profit != null) ? `${profit >= 0 ? "+" : ""}${fmt(profit)} ₽` : "—"}
+            {(!deal.urgent || deal.status==="signed") && (deal.purchasePrice != null || deal.profit != null) ? `${profit >= 0 ? "+" : ""}${fmt(profit)} ₽` : "—"}
           </Sensitive>
         </td>
       )}

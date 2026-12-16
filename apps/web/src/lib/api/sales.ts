@@ -27,9 +27,13 @@ export type Program = {
   base:"profit"|"revenue"; mode:"month"|"progressive"; tiers:{from:number;pct:number}[];
 };
 export type SalesVisibility = {showCost:boolean; showProfit:boolean; showCommission:boolean};
+export type Investment = {name:string; amount:number};
 export type SaleDeal = {
   profit?: number;
   urgent?: boolean;
+  urgentCost?: number | null;
+  investments?: Investment[];
+  manualBuyer?: boolean;
   id: number;
   status: SaleDealStatus;
   clientId: number | null;
@@ -126,6 +130,11 @@ export function useSalePlans() {
 }
 
 export type SaleDealInput = {
+  modelName?:string;
+  urgent?:boolean;
+  urgentCost?:number;
+  investments?:Investment[];
+  manualBuyer?: boolean;
   clientId?: number | null;
   scooterId?: number | null;
   managerId?: number | null;
@@ -133,21 +142,25 @@ export type SaleDealInput = {
   comment?: string | null;
 };
 
+function invalidateDraft(qc: ReturnType<typeof useQueryClient>) {
+  return Promise.all([salesKeys.deals, ["activity"]].map(queryKey => qc.invalidateQueries({queryKey})));
+}
+
 export function useCreateSaleDeal() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: SaleDealInput) =>
       api.post<SaleDeal>("/api/sales/deals", input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: salesKeys.all }),
+    onSuccess: () => invalidateDraft(qc),
   });
 }
 
 export function usePatchSaleDeal() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...input }: SaleDealInput & { id: number }) =>
+    mutationFn: ({ id, ...input }: SaleDealInput & { id: number; expectedUpdatedAt?: string }) =>
       api.patch<SaleDeal>(`/api/sales/deals/${id}`, input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: salesKeys.all }),
+    onSuccess: () => invalidateDraft(qc),
   });
 }
 
@@ -155,16 +168,19 @@ export function usePatchSaleDeal() {
 export function useGenerateSaleContract() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) =>
-      api.post<SaleDeal>(`/api/sales/deals/${id}/contract`, {}),
-    onSuccess: () => qc.invalidateQueries({ queryKey: salesKeys.all }),
+    mutationFn: (input: number | {id: number; expectedUpdatedAt: string}) => {
+      const id = typeof input === "number" ? input : input.id;
+      const body = typeof input === "number" ? {} : {expectedUpdatedAt: input.expectedUpdatedAt};
+      return api.post<SaleDeal>(`/api/sales/deals/${id}/contract`, body);
+    },
+    onSuccess: () => invalidateDraft(qc),
   });
 }
 
 function invalidateSaleReports(qc: ReturnType<typeof useQueryClient>) {
-  for (const key of ["sales", "finance", "analytics", "scooters", "activity"]) {
-    void qc.invalidateQueries({ queryKey: [key] });
-  }
+  return Promise.all(["sales", "finance", "analytics", "scooters", "activity"].map(key =>
+    qc.invalidateQueries({ queryKey: [key] })
+  ));
 }
 
 /** Договор подписан → продажа состоялась, техника уходит в «Продан». */
@@ -175,19 +191,20 @@ export function useSignSaleDeal() {
       id,
       payMethod,
       payCash,
+      expectedUpdatedAt,
     }: {
       id: number;
+      expectedUpdatedAt?: string;
       /** Чем рассчитались за технику (01.09). */
       payMethod?: "cash" | "transfer" | "mixed";
       payCash?: number;
     }) =>
       api.post<SaleDeal>(`/api/sales/deals/${id}/sign`, {
+        ...(expectedUpdatedAt ? {expectedUpdatedAt} : {}),
         ...(payMethod ? { payMethod } : {}),
         ...(payMethod === "mixed" ? { payCash: payCash ?? 0 } : {}),
       }),
-    onSuccess: () => {
-      invalidateSaleReports(qc);
-    },
+    onSuccess: () => invalidateSaleReports(qc),
   });
 }
 
