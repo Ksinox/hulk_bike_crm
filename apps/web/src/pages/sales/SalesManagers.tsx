@@ -21,8 +21,7 @@ import { useCan } from "@/lib/permissions";
  * «Менеджеры» (31.08): кто продаёт, под каким процентом и с какой историей.
  *
  * Менеджер — не учётка CRM: продавать может человек без доступа в систему.
- * Процент считается с ПРИБЫЛИ сделки и фиксируется в момент продажи, чтобы
- * смена процента не переписала уже выплаченные вознаграждения.
+ * Расчёт вознаграждения задаётся в программе конкретного менеджера.
  */
 
 const COLORS = [
@@ -65,6 +64,7 @@ export function SalesManagers({ onOpenDeal }: { onOpenDeal: (id: number) => void
 
   const form = formOpen && (
     <ManagerForm
+      director={isDirector}
       initial={editing}
       onClose={() => {
         setFormOpen(false);
@@ -96,7 +96,7 @@ export function SalesManagers({ onOpenDeal }: { onOpenDeal: (id: number) => void
           <div className="min-w-0">
             <div className="text-[17px] font-bold text-ink">{open.name}</div>
             <div className="text-[12px] text-muted">
-              {[canCommission ? (open.motivation?"По программе мотивации":`${open.commissionPct}% с прибыли`) : null, open.phone]
+              {[canCommission ? (open.motivation?"По программе мотивации":`${open.commissionPct}% от маржи`) : null, open.phone]
                 .filter(Boolean)
                 .join(" · ")}
             </div>
@@ -189,7 +189,7 @@ export function SalesManagers({ onOpenDeal }: { onOpenDeal: (id: number) => void
     <div className="flex min-w-0 flex-col gap-3">
       <SectionCard
         title="Менеджеры продаж"
-        hint="процент считается с прибыли сделки"
+        hint="Условия премии — в карточке продавца"
         action={
           <button
             type="button"
@@ -229,7 +229,7 @@ export function SalesManagers({ onOpenDeal }: { onOpenDeal: (id: number) => void
                         {m.name}
                       </span>
                       <span className="block text-[12px] text-muted">
-                        {canCommission && (m.motivation?"По программе · ":`${m.commissionPct}% с прибыли · `)}продано {t.units} ед.
+                        {canCommission && (m.motivation?"По программе · ":`${m.commissionPct}% от маржи · `)}продано {t.units} ед.
                       </span>
                     </span>
                     <span className="shrink-0 text-right">
@@ -361,15 +361,19 @@ export function SalesManagers({ onOpenDeal }: { onOpenDeal: (id: number) => void
 }
 
 function ManagerForm({
+  director,
   initial,
   onClose,
 }: {
+  director: boolean;
   initial: SaleManager | null;
   onClose: () => void;
 }) {
   const canProfit = useCan("data.profit");
   const create = useCreateSaleManager();
   const patch = usePatchSaleManager();
+  const [base,setBase]=useState<"profit"|"revenue">("revenue");
+  const setup=canProfit&&director&&!initial;
   const [name, setName] = useState(initial?.name ?? "");
   const [phone, setPhone] = useState(initial?.phone ?? "");
   const [pct, setPct] = useState(String(initial?.commissionPct ?? 0));
@@ -391,7 +395,7 @@ function ManagerForm({
     };
     try {
       if (initial) await patch.mutateAsync({ id: initial.id, ...body });
-      else await create.mutateAsync(body);
+      else await create.mutateAsync(setup?{...body,base}:body);
       toast.success(initial ? "Менеджер изменён" : "Менеджер добавлен");
       onClose();
     } catch {
@@ -401,19 +405,19 @@ function ManagerForm({
 
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/40 p-4 animate-backdrop-in">
-      <div className="w-full max-w-[440px] rounded-2xl bg-surface p-5 shadow-card-lg animate-modal-in">
+      <div className="max-h-[90dvh] w-full max-w-[440px] overflow-y-auto rounded-2xl bg-surface p-5 shadow-card-lg animate-modal-in">
         <div className="flex items-start justify-between gap-3">
           <div>
             <div className="text-[16px] font-bold text-ink">
               {initial ? "Менеджер" : "Новый менеджер"}
             </div>
-            {canProfit && (
+            {canProfit && initial?.motivation && (
               <div className="mt-0.5 text-[12px] text-muted">
-                Процент считается с прибыли сделки и фиксируется в момент продажи.
+                Ставки меняются в разделе «Мотивация».
               </div>
             )}
           </div>
-          <button type="button" onClick={onClose} className="text-muted-2 hover:text-ink">
+          <button type="button" onClick={onClose} aria-label="Закрыть" className="grid size-11 place-items-center text-muted hover:text-ink">
             <X size={18} />
           </button>
         </div>
@@ -425,7 +429,7 @@ function ManagerForm({
               <button
                 key={c.id}
                 type="button"
-                onClick={() => setColor(c.id)}
+                aria-label={"Цвет "+c.id} aria-pressed={color===c.id} onClick={() => setColor(c.id)}
                 className={cn(
                   "h-7 w-7 rounded-full transition-transform",
                   c.cls,
@@ -463,7 +467,7 @@ function ManagerForm({
           {canProfit && !initial?.motivation && (
           <label className="flex flex-col gap-1">
             <span className="text-[11px] font-bold uppercase tracking-wider text-muted-2">
-              Процент с прибыли
+              {setup?"Ставка":"Процент от маржи"}
             </span>
             <span className="relative">
               <input
@@ -480,6 +484,15 @@ function ManagerForm({
           )}
         </div>
 
+        {setup&&<fieldset className="mt-4"><legend className="mb-2 text-sm font-semibold">От чего считать премию</legend>
+          <div className="grid grid-cols-2 gap-1 rounded-xl bg-surface-soft p-1">
+            {(["revenue","profit"] as const).map(v=><button type="button" key={v} onClick={()=>setBase(v)}
+              aria-pressed={base===v} className={cn("min-h-11 rounded-lg text-sm font-semibold",base===v?"bg-white text-blue shadow-sm":"text-muted")}>
+                {v==="revenue"?"От выручки":"От маржи"}
+            </button>)}
+          </div>
+          <p className="mt-2 text-[13px] text-muted">{base==="revenue"?"Вся сумма продажи":"Цена продажи за вычетом закупки"} × {Math.min(100,Number(pct)||0)}%</p>
+        </fieldset>}
         <label className="mt-3 flex flex-col gap-1">
           <span className="text-[11px] font-bold uppercase tracking-wider text-muted-2">
             Заметка
@@ -504,7 +517,7 @@ function ManagerForm({
             type="button"
             onClick={save}
             disabled={create.isPending || patch.isPending}
-            className="rounded-full bg-emerald-600 px-5 py-2 text-[13px] font-bold text-white transition-transform active:scale-[0.98] disabled:opacity-60"
+            className="min-h-11 rounded-xl bg-blue px-5 py-2 text-sm font-bold text-white disabled:opacity-60"
           >
             Сохранить
           </button>

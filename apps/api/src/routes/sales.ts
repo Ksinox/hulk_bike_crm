@@ -9,6 +9,7 @@ import { db } from "../db/index.js";
 import { activeRentalIds, activeRentalConflict } from "../services/rentalGuard.js";
 import {
   clients,
+  financePayroll,
   saleDealDocuments,
   saleDeals,
   saleManagers,
@@ -216,18 +217,21 @@ export async function salesRoutes(app: FastifyInstance) {
   });
 
   app.post("/managers", async (req, reply) => {
-    const parsed = ManagerBody.safeParse(req.body);
+    const parsed = ManagerBody.extend({base:z.enum(["revenue","profit"]).optional()}).safeParse(req.body);
     if (!parsed.success) {
       return reply
         .code(400)
         .send({ error: "bad body", details: parsed.error.issues });
     }
-    const [row] = await db.insert(saleManagers).values(parsed.data).returning();
+    const {base,...person}=parsed.data;
+    if (base && !await isDirectorSession(req)) return reply.code(403).send({error:"only_director"});
+    const motivation = base ? program.parse({base,tiers:[{from:1,pct:person.commissionPct??0}]}) : null;
+    const [row] = await db.insert(saleManagers).values({...person,motivation}).returning();
     await logActivity(req, {
       entity: "sale_manager",
       entityId: row!.id,
       action: "created",
-      summary: `Добавлен менеджер продаж «${row!.name}» · процент ${row!.commissionPct}%`,
+      summary: `Добавлен менеджер продаж «${row!.name}» · ${row!.commissionPct}% от ${base==="revenue"?"выручки":"маржи"}`,
       meta: { name: row!.name, commissionPct: row!.commissionPct },
     });
     return reply.code(201).send(row);
@@ -286,7 +290,9 @@ export async function salesRoutes(app: FastifyInstance) {
         .from(saleDeals)
         .where(eq(saleDeals.managerId, id));
       const cnt = cntRow?.cnt ?? 0;
-      if (cnt > 0) {
+      const [payroll] = await db.select({id:financePayroll.id}).from(financePayroll)
+        .where(eq(financePayroll.saleManagerId,id)).limit(1);
+      if (cnt > 0 || payroll) {
         // Есть сделки — не удаляем, а убираем из списка: история продаж
         // должна остаться читаемой.
         await db
@@ -520,15 +526,7 @@ export async function salesRoutes(app: FastifyInstance) {
         diff.manager = { label: "Менеджер", from: prev?.name ?? "—", to: newManager?.name ?? "—", kind: "text" };
         parts.push(`менеджер ${prev?.name ?? "—"} → ${newManager?.name ?? "—"}`);
       }
-      if (pct !== (before.managerCommissionPct ?? 0)) {
-        diff.managerCommissionPct = { label: "Процент менеджера", from: before.managerCommissionPct ?? 0, to: pct, kind: "number", suffix: "%" };
-        parts.push(`процент ${before.managerCommissionPct ?? 0} → ${pct}%`);
-      }
-      if (commission !== (before.managerCommission ?? 0)) {
-        diff.managerCommission = { label: "Вознаграждение", from: before.managerCommission ?? 0, to: commission, kind: "money" };
-        parts.push(`менеджеру ${fmtMoney(before.managerCommission ?? 0)} → ${fmtMoney(commission)} ₽`);
-      }
-      if (parts.length === 0) return before;
+      if (parts.length === 0 && pct === (before.managerCommissionPct ?? 0)) return before;
       if (price !== before.price && !await requireDirectorApproval(app, req, reply, "finance_edit", () => ({
         summary: "Изменить приход от продажи №" + id,
         facts: [
@@ -548,6 +546,18 @@ export async function salesRoutes(app: FastifyInstance) {
           payTransfer,
           updatedAt: new Date(),
         });
+      // Программа продавца может изменить и базу, и ставку при пересчёте сделки.
+      const rate = row.managerCommissionPct ?? 0;
+      const reward = row.managerCommission ?? 0;
+      if (rate !== (before.managerCommissionPct ?? 0)) {
+        diff.managerCommissionPct = {label:"Процент менеджера",from:before.managerCommissionPct??0,to:rate,kind:"number",suffix:"%"};
+        parts.push(`процент ${before.managerCommissionPct ?? 0} → ${rate}%`);
+      }
+      if (reward !== (before.managerCommission ?? 0)) {
+        diff.managerCommission = {label:"Вознаграждение",from:before.managerCommission??0,to:reward,kind:"money"};
+        parts.push(`менеджеру ${fmtMoney(before.managerCommission??0)} → ${fmtMoney(reward)} ₽`);
+      }
+      if (!parts.length) return row;
       await logActivity(req, {
         entity: "sale_deal",
         entityId: id,

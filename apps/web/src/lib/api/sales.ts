@@ -254,7 +254,7 @@ export type SaleManagerInput = {
 export function useCreateSaleManager() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: SaleManagerInput) =>
+    mutationFn: (input: SaleManagerInput & {base?:"revenue"|"profit"}) =>
       api.post<SaleManager>("/api/sales/managers", input),
     onSuccess: () => qc.invalidateQueries({ queryKey: salesKeys.all }),
   });
@@ -385,5 +385,5 @@ export function useChangeSalesVisibility() {
 export function useProgram() {
   const qc=useQueryClient();
   return useMutation({mutationFn:({id,config}:{id:number;config:Program})=>api.put<SaleManager>(`/api/sales/managers/${id}/motivation`,config),
-    onSuccess:()=>qc.invalidateQueries({queryKey:salesKeys.all})});
+    onSuccess:()=>invalidateSaleReports(qc)});
 }

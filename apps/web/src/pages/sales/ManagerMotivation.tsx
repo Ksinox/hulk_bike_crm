@@ -23,7 +23,7 @@ export function ManagerMotivation({manager,sales,director}:{manager:SaleManager;
       <h2 className="font-display text-lg font-bold">Мотивация · {now.toLocaleString("ru-RU",{month:"long",timeZone:"Europe/Moscow"})}</h2>
       {director && !draft && <button className="min-h-11 font-bold text-blue" onClick={()=>{setSaved(false);setDraft(config)}}>Настроить ставки</button>}
     </div>
-    <div className="flex flex-wrap items-baseline justify-between gap-2"><strong className="text-xl">{active.pct}% от {config.base==="profit"?"прибыли":"выручки"}</strong><span>Продано за месяц · {count} шт.</span></div>
+    <div className="flex flex-wrap items-baseline justify-between gap-2"><strong className="text-xl">{active.pct}% от {config.base==="profit"?"маржи":"выручки"}</strong><span>Продано за месяц · {count} шт.</span></div>
     {next && <><div role="progressbar" aria-label="Продажи до повышения" aria-valuenow={count} aria-valuemax={next.from} className="h-2.5 overflow-hidden rounded-full bg-surface-soft"><div className="h-full rounded-full bg-blue" style={{width:100*count/next.from+"%"}}/></div>
       <p>До ставки <b>{next.pct}%</b> осталось продать <b>{next.from-count} шт.</b></p></>}
     <div className="flex flex-wrap gap-x-5 gap-y-2">{config.tiers.map(t=><span key={t.from} className={t===active?"font-bold text-blue":"text-muted"}>С {t.from}-й · {t.pct}%</span>)}</div>
@@ -37,7 +37,7 @@ export function ManagerMotivation({manager,sales,director}:{manager:SaleManager;
         <div className="grid grid-cols-2 gap-1 rounded-xl bg-surface-soft p-1">
           {(key==="base"?["profit","revenue"]:["month","progressive"]).map((opt,i)=><button type="button" key={opt} aria-pressed={draft[key]===opt}
             onClick={()=>setDraft({...draft,[key]:opt})} className={choice+(draft[key]===opt?"bg-ink text-white":"text-muted")}>
-            {(key==="base"?["Прибыль","Выручка"]:["За весь месяц","С этой продажи"])[i]}</button>)}
+            {(key==="base"?["Маржа","Выручка"]:["За весь месяц","С этой продажи"])[i]}</button>)}
         </div></fieldset>)}
       <div className="space-y-2">{draft.tiers.map((t,i)=><div className="grid grid-cols-[1fr_1fr_44px] items-end gap-2" key={i}>
         <label>С продажи №<input className={input} required readOnly={!i} min={1} max={10000} type="number" inputMode="numeric" value={t.from||""} onChange={e=>set(i,{from:Number(e.target.value)})}/></label>
