@@ -61,20 +61,22 @@ export function useActivityPage(
 ) {
   return useQuery({
     queryKey: activityKeys.page(limit, offset, filters),
-    queryFn: () => {
-      const qs = new URLSearchParams({
-        limit: String(limit),
-        offset: String(offset),
-      });
-      if (filters?.from) qs.set("from", filters.from);
-      if (filters?.to) qs.set("to", filters.to);
-      if (filters?.category) qs.set("category", filters.category);
-      if (filters?.role) qs.set("role", filters.role);
-      return api.get<{ items: ApiActivityItem[]; total: number }>(
-        `/api/activity?${qs.toString()}`,
-      );
-    },
+    queryFn: () => fetchActivityPage(limit, offset, filters),
   });
+}
+
+export function fetchActivityPage(limit: number, offset: number, filters?: ActivityFilters) {
+  const qs = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+  });
+  if (filters?.from) qs.set("from", filters.from);
+  if (filters?.to) qs.set("to", filters.to);
+  if (filters?.category) qs.set("category", filters.category);
+  if (filters?.role) qs.set("role", filters.role);
+  return api.get<{ items: ApiActivityItem[]; total: number }>(
+    `/api/activity?${qs.toString()}`,
+  );
 }
 
 /**

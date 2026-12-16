@@ -71,7 +71,7 @@ export function actionCategory(action: string): ActivityCategory | null {
 
 type EventTone = "green" | "red" | "blue" | "orange" | "ink" | "amber" | "yellow";
 
-const EVENT_TONE_CLASS: Record<EventTone, string> = {
+export const EVENT_TONE_CLASS: Record<EventTone, string> = {
   green: "bg-green-soft text-green-ink",
   red: "bg-red-soft text-red-ink",
   blue: "bg-blue-50 text-blue-700",
@@ -81,7 +81,7 @@ const EVENT_TONE_CLASS: Record<EventTone, string> = {
   ink: "bg-surface-soft text-ink-2",
 };
 
-function eventVisual(
+export function eventVisual(
   action: string,
   entity?: string,
 ): { icon: LucideIcon; tone: EventTone } {
