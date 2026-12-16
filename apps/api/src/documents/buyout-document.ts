@@ -258,8 +258,8 @@ export function buildBuyoutContext(b: BuyoutBundle): Record<string, string> {
 
   const raw: Record<string, string> = {
     "buyout.number": String(deal.id).padStart(4, "0"),
-    "buyout.date": fmtDateRu(contractDate),
-    "buyout.dateLong": fmtDateLong(contractDate),
+    "buyout.date": fmtDateRu(contractIso),
+    "buyout.dateLong": fmtDateLong(contractIso),
     "buyout.termDays": String(termDays),
     "buyout.endDate": fmtDateRu(lastDue),
     "buyout.validityDays": String(validityDays),

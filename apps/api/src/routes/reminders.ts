@@ -8,6 +8,7 @@ import {
   investors,
   scooters,
 } from "../db/schema.js";
+import {moscowDay} from "../services/buyoutSettlement.js";
 import { scooterLabel } from "./scooters.js";
 
 /**
@@ -67,6 +68,8 @@ export async function remindersRoutes(app: FastifyInstance) {
 
     const items: Reminder[] = [];
 
+    const buyoutToday = moscowDay(now);
+    const buyoutTomorrow = moscowDay(new Date(now.getTime() + 86_400_000));
     /* --- Выкуп: платежи завтра, сегодня и просроченные --- */
     const rows = await db
       .select({
@@ -84,7 +87,7 @@ export async function remindersRoutes(app: FastifyInstance) {
         and(
           eq(buyoutDeals.status, "active"),
           isNull(buyoutSchedule.paidAt),
-          lte(buyoutSchedule.dueDate, tomorrow),
+          lte(buyoutSchedule.dueDate, buyoutTomorrow),
           sql`${buyoutSchedule.paidAmount} < ${buyoutSchedule.amount}`,
         ),
       )
@@ -118,25 +121,25 @@ export async function remindersRoutes(app: FastifyInstance) {
       if (left <= 0) continue;
       const client = r.clientId ? clientById.get(r.clientId) : null;
       const scooter = r.scooterId ? scooterById.get(r.scooterId) : null;
-      const overdue = r.dueDate < today;
+      const overdue = r.dueDate < buyoutToday;
       const days = Math.max(
         0,
         Math.round(
-          (new Date(today + "T00:00:00").getTime() -
-            new Date(r.dueDate + "T00:00:00").getTime()) /
+          (new Date(buyoutToday + "T00:00:00Z").getTime() -
+            new Date(r.dueDate + "T00:00:00Z").getTime()) /
             86_400_000,
         ),
       );
       items.push({
         id: `buyout-${r.dealId}-${r.seq}`,
         kind: overdue ? "buyout_overdue" : "buyout_due",
-        urgency: overdue ? "overdue" : r.dueDate === today ? "today" : "soon",
+        urgency: overdue ? "overdue" : r.dueDate === buyoutToday ? "today" : "soon",
         title: client?.name ?? `Сделка №${r.dealId}`,
         subtitle: overdue
           ? `Платёж просрочен на ${days} ${days === 1 ? "день" : days < 5 ? "дня" : "дней"} · ${
               scooter ? scooterLabel(scooter.name, scooter.rentalSlot) : "выкуп"
             }`
-          : r.dueDate === today
+          : r.dueDate === buyoutToday
             ? `Платёж сегодня · ${scooter ? scooterLabel(scooter.name, scooter.rentalSlot) : "выкуп"}`
             : `Платёж завтра — позвонить и напомнить · ${scooter ? scooterLabel(scooter.name, scooter.rentalSlot) : "выкуп"}`,
         amount: left,
