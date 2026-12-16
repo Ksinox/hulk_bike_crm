@@ -174,6 +174,7 @@ export function renderSaleHtmlSystem(b: SaleBundle): string {
   const { deal, client, scooter } = b;
   const price = deal.price ?? 0;
   const num = String(deal.id).padStart(4, "0");
+  const emptySpec = deal.urgent ? "____________________" : "—";
   const dateStr = fmtDateRu(deal.signedAt ?? deal.contractAt ?? deal.createdAt);
 
   return `<!doctype html><html lang="ru"><head><meta charset="utf-8">
@@ -198,10 +199,10 @@ export function renderSaleHtmlSystem(b: SaleBundle): string {
   <div class="para"><b>1.1.</b> Продавец продал, а Покупатель купил и оплатил транспортное средство со следующими характеристиками:</div>
   <table class="spec">
     <tr><td class="k">Наименование, марка, модель</td><td>${techName(b)}</td></tr>
-    <tr><td class="k">Год выпуска</td><td>${escape(scooter?.year ? String(scooter.year) : "—")}</td></tr>
-    <tr><td class="k">Идентификационный номер (VIN) / № рамы</td><td>${escape(deal.vin || deal.frameNumber || "—")}</td></tr>
-    <tr><td class="k">Номер двигателя</td><td>${escape(deal.engineNo || "—")}</td></tr>
-    <tr><td class="k">Цвет</td><td>${escape(scooter?.color || "—")}</td></tr>
+    <tr><td class="k">Год выпуска</td><td>${escape(scooter?.year ? String(scooter.year) : emptySpec)}</td></tr>
+    <tr><td class="k">Идентификационный номер (VIN) / № рамы</td><td>${escape(deal.vin || deal.frameNumber || emptySpec)}</td></tr>
+    <tr><td class="k">Номер двигателя</td><td>${escape(deal.engineNo || emptySpec)}</td></tr>
+    <tr><td class="k">Цвет</td><td>${escape(scooter?.color || emptySpec)}</td></tr>
     <tr><td class="k">Показания одометра на момент продажи</td><td>${deal.urgent ? "________" : fmtMoney(deal.mileage ?? scooter?.mileage ?? 0)} км</td></tr>
   </table>
   <div class="para"><b>1.2.</b> Продавец гарантирует, что указанное транспортное средство принадлежит ему на праве собственности, не заложено, не арестовано, не является предметом исков третьих лиц.</div>
