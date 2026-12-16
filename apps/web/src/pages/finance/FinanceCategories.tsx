@@ -18,7 +18,7 @@ function description(g:Group){
   if(!g.cat) return "Ранее внесённые операции";
   if(g.cat.systemKey) return source[g.cat.systemKey];
   if(g.cat.kind==="income") return g.list.length ? g.list.length+" "+plural(g.list.length,"операция","операции","операций") : "Нет операций";
-  return [g.cat.fixed?"Постоянные":"Переменные",g.cat.monthlyBudget!=null?"лимит "+fmtMoney(g.cat.monthlyBudget):""].filter(Boolean).join(" · ");
+  return [g.cat.fixed?"Постоянные":"Переменные",g.cat.monthlyBudget!=null?"лимит\u00a0"+fmtMoney(g.cat.monthlyBudget).replaceAll(" ","\u00a0"):""].filter(Boolean).join(" · ");
 }
 
 export function FinanceCategories({categories,rows,onOpen,onAdd,onBudget,initial,periods}:{

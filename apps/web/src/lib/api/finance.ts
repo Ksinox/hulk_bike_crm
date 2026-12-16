@@ -82,10 +82,17 @@ export type FinancePayrollRow = {
 };
 
 const KEY = ["finance"] as const;
+// Соседнее окно могло изменить начисления или лимиты, пока отчёт был открыт.
+const refreshReport = {
+  refetchOnMount: "always",
+  refetchOnWindowFocus: "always",
+  refetchInterval: 60_000,
+} as const;
 
 export function useFinanceCategories() {
   return useQuery({
     queryKey: [...KEY, "categories"],
+    ...refreshReport,
     queryFn: async () => (await api.get<{ items: FinanceCategory[] }>("/api/finance/categories")).items,
   });
 }
@@ -110,9 +117,7 @@ export function useFinanceEntries(periodKey: string | undefined, back = 13) {
 export function useFinanceEntriesRange(from: string | undefined, to: string | undefined) {
   return useQuery({
     queryKey: [...KEY, "entries-range", from, to],
-    refetchOnMount: "always",
-    refetchOnWindowFocus: "always",
-    refetchInterval: 60_000,
+    ...refreshReport,
     enabled: !!from && !!to,
     queryFn: async () =>
       await api.get<EntriesResponse>(`/api/finance/entries?from=${from}&to=${to}`),
@@ -122,6 +127,7 @@ export function useFinanceEntriesRange(from: string | undefined, to: string | un
 export function useFinancePayrollRange(from: string | undefined, to: string | undefined) {
   return useQuery({
     queryKey: [...KEY, "payroll-range", from, to],
+    ...refreshReport,
     enabled: !!from && !!to,
     queryFn: async () =>
       (await api.get<{ items: FinancePayrollRow[] }>(`/api/finance/payroll?from=${from}&to=${to}`))
@@ -132,6 +138,7 @@ export function useFinancePayrollRange(from: string | undefined, to: string | un
 export function useFinanceRecurring() {
   return useQuery({
     queryKey: [...KEY, "recurring"],
+    ...refreshReport,
     queryFn: async () => (await api.get<{ items: FinanceRecurring[] }>("/api/finance/recurring")).items,
   });
 }
@@ -139,6 +146,7 @@ export function useFinanceRecurring() {
 export function useFinancePeople() {
   return useQuery({
     queryKey: [...KEY, "people"],
+    ...refreshReport,
     queryFn: async () => (await api.get<{ items: FinancePerson[] }>("/api/finance/people")).items,
   });
 }

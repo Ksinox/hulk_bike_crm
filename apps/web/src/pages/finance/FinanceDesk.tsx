@@ -1,4 +1,5 @@
 import { PeriodBar, type PeriodChoice } from "./PeriodBar";
+import { Amount, Editor, invalidAmount, useSaving } from "./FinanceForm";
 import { FinancePayroll } from "./FinancePayroll";
 import { FinanceCategories } from "./FinanceCategories";
 import { FinanceRecurringList } from "./FinanceRecurring";
@@ -198,26 +199,29 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
       <div className="fd-split"><b>Итог периода</b><b>{signed(value)}</b></div>
       <button className="fd-primary" onClick={()=>change("analysis")}>Сравнить с прошлым периодом</button>
     </FinanceDialog>}
-    {dialog==="limit"&&budget&&<Limit id={budget.id} name={budget.name} limit={budget.limit} onClose={()=>show(null)}/>}
+    {dialog==="limit"&&budget&&<Limit budget={budget} onClose={()=>show(null)}/>}
     {editor&&<FinanceFlows {...editor} categories={categories} bounds={range} entries={entries} onClose={()=>edit(undefined)}/>}
     {sale!=null&&<IncomeDeal id={sale} onClose={()=>setSale(undefined)}/>}
   </div>;
 }
 
-function Limit({id,name,limit,onClose}:{id:number;name:string;limit:number;onClose:()=>void}){
+function Limit({budget,onClose}:{budget:ReturnType<typeof budgetUse>[number];onClose:()=>void}){
+  const {id,name,limit,periods}=budget;
   const [amount, setAmount] = useState(String(limit));
   const update = useUpdateFinanceCategory();
-  return <FinanceDialog title={name} onClose={onClose}>
-    <form onSubmit={async e=>{
-      e.preventDefault();
-      if (update.isPending || !/^\d+$/.test(amount) || +amount>1e9) return;
-      try { await update.mutateAsync({id,monthlyBudget:+amount}); onClose(); }
-      catch { toast.error("Не удалось сохранить лимит"); }
-    }}>
-      <label>Лимит на расчётный месяц, ₽
-        <input required className="fd-input" type="number" inputMode="numeric" min="0" max={1e9} step="1" value={amount} onChange={e=>setAmount(e.target.value)}/>
-      </label>
-      <button className="fd-primary" disabled={update.isPending}>Сохранить</button>
-    </form>
-  </FinanceDialog>;
+  const state=useSaving();
+  const save=(value:number|null)=>state.save(async()=>{
+    await update.mutateAsync({id,monthlyBudget:value});
+    onClose();
+    toast.success(value==null?"Лимит снят":"Лимит сохранён",name);
+  });
+  return <Editor title={name} state={state} onClose={onClose} onSave={()=>save(+amount)}
+    disabled={invalidAmount(amount)||!amount||+amount===limit} submit="Сохранить лимит"
+    remove={{label:"Снять лимит",detail:"Категория «"+name+"» останется в расходах. Контроль бюджета отключится.",run:()=>save(null)}}>
+    <Amount label="Лимит на расчётный месяц" value={amount} onChange={setAmount} required/>
+    {!invalidAmount(amount)&&!!amount&&periods.map(p=><div key={p.at}>
+      {periods.length>1&&<b>С {p.at.split("-").reverse().join(".")}</b>}
+      <BudgetMeter spent={p.spent} limit={+amount}/>
+    </div>)}
+  </Editor>;
 }

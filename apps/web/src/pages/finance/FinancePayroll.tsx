@@ -136,7 +136,7 @@ function PayEditor({row,person,close}:{row:Row;person?:FinancePerson;close:()=>v
     </div>
     <Amount label="Оклад" value={salary} onChange={setSalary} max={salaryMax} required/>
     <div className="fd-segments fw-choice" aria-label="Расчёт премии">
-      <button type="button" aria-pressed={!manual} onClick={()=>setManual(false)}>Процент с продаж</button>
+      <button type="button" aria-pressed={!manual} onClick={()=>setManual(false)}>С продаж, %</button>
       <button type="button" aria-pressed={manual} onClick={()=>{if(!manual&&!invalid)setBonus(String(auto));setManual(true)}}>Вручную</button>
     </div>
     {manual?<Amount label="Премия" value={bonus} onChange={setBonus} max={salaryMax} required/>:
@@ -176,12 +176,12 @@ function CompareSales({rows,close}:{rows:Row[];close:()=>void}){
           {[...options].map(([id,name])=><option value={id} key={id}>{name||"Менеджер"} · №{id}</option>)}</select></label>}
       <label>Сотрудник и расчётный период<select className="fd-input" value={rowId} onChange={e=>setRowId(e.target.value)}>
         <option value="">Выберите начисление</option>
-        {rows.map(r=><option key={r.id} value={r.id}>{r.personName} · {label(r)}</option>)}</select></label>
+        {rows.map(r=><option key={r.id} value={r.id}>{r.personName} · с {fullDate(r.periodKey)}</option>)}</select></label>
       {!!matches.length && <div aria-live="polite">
         <div className="fd-split"><span>Премия по продажам</span><b>{fmtMoney(amount)}</b></div>
         {row&&<>
           <div className="fd-split"><span>В зарплате</span><b>{fmtMoney(row.salesBonus)}</b></div>
-          <div className="fw-result">{!delta?<><CheckCircle2 size={18}/>Суммы совпадают</>:<><span>В зарплате {delta>0?"меньше":"больше"} на</span><b>{fmtMoney(Math.abs(delta))}</b></>}</div>
+          <div className="fw-result">{!delta?<><CheckCircle2 size={18}/>Суммы совпадают</>:<><span>{delta>0?"Не хватает":"Начислено лишних"}</span><b>{fmtMoney(Math.abs(delta))}</b></>}</div>
         </>}
         <details className="fw-deals"><summary>Продажи за месяц · {matches.length}</summary>
           {matches.map(m=><div key={m.id} className="fd-split"><span>№{m.id} · {dateOf(new Date(m.soldAt!).toLocaleDateString("sv-SE",{timeZone:"Europe/Moscow"}),true)}</span><b>{fmtMoney(m.managerCommission??0)}</b></div>)}
