@@ -38,7 +38,7 @@ import { SalesChart } from "@/pages/sales/SalesChart";
 import {
   fmt,
   initials,
-  isAtNow,
+
   panView,
   rangeFromView,
   seriesOfEvents,
@@ -173,32 +173,7 @@ export function Buyout() {
         </div>
 
         {drawer && (
-          <div className="drawer-slide-in sticky top-4 hidden h-[calc(100dvh-144px)] min-h-[380px] w-[480px] shrink-0 flex-col overflow-hidden rounded-2xl bg-surface shadow-card lg:flex xl:w-[560px] 2xl:w-[620px]">
-            {openDeal ? (
-              <BuyoutDealCard key={openDeal.id}
-                deal={openDeal}
-                onClose={() => setOpenDealId(null)}
-                onContinue={(id) => {
-                  setOpenDealId(null);
-                  setWizard({ open: true, dealId: id });
-                }}
-                onOpenScooter={(id) => {
-                  setOpenDealId(null);
-                  setOpenScooterId(id);
-                }}
-              />
-            ) : openScooter ? (
-              <ScooterCard
-                drawerChrome
-                scooter={openScooter.scooter}
-                status={openScooter.status}
-                onBack={() => setOpenScooterId(null)}
-              />
-            ) : null}
-          </div>
-        )}
-        {drawer && (
-          <div className="fixed inset-0 z-[55] flex h-[100dvh] min-h-0 flex-col overflow-hidden bg-surface animate-slide-in-right lg:hidden">
+          <div className="fixed inset-0 z-[55] flex h-[100dvh] min-h-0 flex-col overflow-hidden bg-surface animate-slide-in-right lg:sticky lg:inset-auto lg:top-4 lg:z-auto lg:h-[calc(100dvh-144px)] lg:min-h-[380px] lg:w-[480px] lg:shrink-0 lg:rounded-2xl lg:shadow-card xl:w-[560px] 2xl:w-[620px]">
             {openDeal ? (
               <BuyoutDealCard key={openDeal.id}
                 deal={openDeal}
@@ -275,8 +250,8 @@ function Overview({deals,onOpen,show}:ListProps&{show:(status:string)=>void}){
   const paid=active.reduce((s,d)=>s+d.downPayment+d.progress.paid,0);
   const percent=left+paid?Math.floor(100*paid/(left+paid)):0;
   const closed=deals.filter(d=>d.status==="closed");
-  const due=active.filter(d=>!d.progress.overdueAmount&&d.progress.nextDue?.date===today());
-  const dueTotal=due.reduce((s,d)=>s+(d.progress.nextDue?.amount??0),0);
+  const day=today();
+  const dueTotal=active.reduce((s,d)=>s+d.schedule.reduce((sum,r)=>sum+(r.dueDate===day?r.amount-r.paidAmount:0),0),0);
   return <div className="bx-grid">
     <section className="bx-panel bx-summary">
       <button className="bx-total" onClick={()=>show("Выплаты")}>
@@ -303,12 +278,13 @@ function Dynamics({deals,onOpen}:ListProps){
   const [preset,setPreset]=useState<PeriodPreset>("month");
   const [custom,setCustom]=useState({from:"",to:""});
   const [view,setView]=useState<ChartView>(()=>viewForPreset("month",new Date(localClock())));
+  const [moved,setMoved]=useState(false);
   const paymentsQ=useAllBuyoutPayments();
   const range=useMemo(()=>{
-    if(preset==="custom" && custom.from && custom.to)return {from:new Date(custom.from+"T00:00:00"),to:new Date(custom.to+"T23:59:59"),label:date(custom.from)+" — "+date(custom.to)};
+    if(!moved && preset==="custom" && custom.from && custom.to)return {from:new Date(custom.from+"T00:00:00"),to:new Date(custom.to+"T23:59:59"),label:date(custom.from)+" — "+date(custom.to)};
     const now=new Date(localClock());
-    return rangeFromView({...view,end:isAtNow(view)?now:view.end},now);
-  },[custom,view,preset,paymentsQ.dataUpdatedAt]);
+    return rangeFromView(moved?view:viewForPreset(preset,now),now);
+  },[custom,view,preset,moved,paymentsQ.dataUpdatedAt]);
   const {events,hits,markers}=useMemo(()=>{
     const all=paymentsQ.data?.items??[];
     const inWindow=(at:Date)=>at>=range.from&&at<=range.to;
@@ -336,11 +312,11 @@ function Dynamics({deals,onOpen}:ListProps){
     return {events,hits,markers};
   },[range,access.visible,paymentsQ.data,deals,view.bucket]);
   const points=useMemo(()=>seriesOfEvents(events,range,view.bucket),[events,range,view.bucket]);
-  const showNow=()=>{setPreset("month");setView(viewForPreset("month",new Date(localClock())))};
+  const showNow=()=>{setMoved(false);setPreset("month");setView(viewForPreset("month",new Date(localClock())))};
   return <section className="bx-panel bx-chart">
     <div className="bx-heading"><h2>Поступления</h2>
       <PeriodPicker preset={preset} custom={custom} onChange={(pr,c)=>{
-        setPreset(pr);setCustom(c);
+        setMoved(false);setPreset(pr);setCustom(c);
         if(pr==="custom"&&c.from&&c.to){
           const from=new Date(c.from+"T00:00:00"),end=new Date(c.to+"T23:59:59");
           const bucket=bucketForRange(from,end);
@@ -350,10 +326,10 @@ function Dynamics({deals,onOpen}:ListProps){
     </div>
     {paymentsQ.isError?<button onClick={()=>void paymentsQ.refetch()}>Платежи не загрузились. Повторить</button>:paymentsQ.isPending?<Empty>Загружаем платежи…</Empty>:<>
       <div className="bx-chart-value"><b>{cash(events.reduce((s,p)=>s+p.amount,0))}</b><small>{range.label}</small>
-        {(preset==="custom"||!isAtNow(view))&&<button onClick={showNow}>К сегодня</button>}</div>
+        {(preset==="custom"||moved)&&<button onClick={showNow}>К сегодня</button>}</div>
       <SalesChart points={points} milestones={markers} forecast={null} height={138} bucket={view.bucket}
-        onZoom={dir=>{setPreset("month");setView(v=>zoomView(v,dir))}}
-        onPan={steps=>{setPreset("month");setView(v=>panView(v,steps))}}/>
+        onZoom={dir=>{setMoved(true);setView(v=>zoomView(v,dir))}}
+        onPan={steps=>{setMoved(true);setView(v=>panView(v,steps))}}/>
       {access.allowed&&<div className="bx-marks">
         <header><Flag size={16}/>Точка безубыточности{access.control}</header>
         {access.visible&&(hits.length?hits.map(h=><button key={h.id} onClick={()=>onOpen(h.id)}>
@@ -372,7 +348,7 @@ function DealsList({deals,onOpen,filters,setFilters}:ListProps&{filters:Filters;
     if(!search([d.clientName,d.clientPhone,d.scooterName,d.vin,refNo(d.id)].join(" "),q))return false;
     switch(status){
       case "Выплаты":return d.status==="active";
-      case "Сегодня":return d.status==="active"&&d.progress.nextDue?.date===today();
+      case "Сегодня":return d.status==="active"&&d.schedule.some(r=>r.dueDate===today()&&r.paidAmount<r.amount);
       case "Оформление":return ["draft","contract"].includes(d.status);
       case "Закрыты":return d.status==="closed";
       case "Сорваны":return d.status==="defaulted";

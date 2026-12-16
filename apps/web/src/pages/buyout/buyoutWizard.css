@@ -1,4 +1,5 @@
-.bx-wiz .bw-window{border-radius:24px;max-height:94dvh;color:var(--color-ink)}
+/* Оформление аренды с выкупом */
+.bx-wiz .bw-window{border-radius:24px;max-height:94dvh;color:hsl(var(--ink))}
 .bx-wiz .bw-wide{max-width:950px}
 .bw-window header{padding:18px 22px 10px}
 .bw-window header button{min-height:34px}
@@ -12,13 +13,13 @@
 .bw-terms>aside{position:sticky;top:0;align-self:start;gap:12px}
 .bw-toggle{padding:4px;display:flex;gap:3px;background:#eef2f9;border-radius:16px}
 .bw-toggle button{flex:1;display:flex;align-items:center;justify-content:center;gap:5px;font-weight:650;font-size:14px;color:#516481;min-height:44px;border-radius:12px;transition:background .16s}
-.bw-toggle button[aria-pressed=true]{color:var(--color-blue-600);background:white;box-shadow:0 2px 6px #14357b14}
+.bw-toggle button[aria-pressed=true]{color:hsl(var(--blue-600));background:white;box-shadow:0 2px 6px #14357b14}
 .bw-pair{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .bw-input{display:flex;flex-direction:column;gap:6px;min-width:0;font-size:13px;font-weight:600}
 .bw-input>span,.bw-input select,.bw-input>div>input{display:flex;align-items:center;gap:8px;border:1px solid #d5deed;border-radius:14px;height:50px;padding:0 14px;color:#526682;font-weight:600;width:100%}
 .bw-input>div>input{padding-right:36px}
-.bw-input>span:focus-within{border-color:var(--color-blue-600);box-shadow:0 0 0 3px #1455ff14}
-.bw-input span input,.bw-input>div>input,.bw-input select{color:var(--color-ink);font-weight:650;font-size:17px}
+.bw-input>span:focus-within{border-color:hsl(var(--blue-600));box-shadow:0 0 0 3px #1455ff14}
+.bw-input span input,.bw-input>div>input,.bw-input select{color:hsl(var(--ink));font-weight:650;font-size:17px}
 .bw-input span input{min-width:0;width:100%;height:100%;outline:none!important}
 .bw-terms section>small{font-size:12px;color:#536581;margin-top:-13px}
 .bw-summary{border-radius:20px;background:#f0f5ff;overflow:hidden;font-variant-numeric:tabular-nums}
@@ -31,16 +32,16 @@
 .bw-summary dl div:last-child{border-top:1px solid #d7e2f5;padding-top:10px;font-weight:650}
 .bw-key,.bw-tail{font-size:13px;color:#516481;display:flex;align-items:center;gap:7px;padding:0 4px}
 .bw-error{font-size:12px;color:#ac163c;font-weight:600}
-.bw-schedule{border-top:1px solid var(--color-border)}
-.bw-schedule summary,.bw-manual button,.bw-prior label{min-height:44px;display:flex;align-items:center;gap:8px;font-weight:600;color:var(--color-blue-600);cursor:pointer}
+.bw-schedule{border-top:1px solid hsl(var(--border))}
+.bw-schedule summary,.bw-manual button,.bw-prior label{min-height:44px;display:flex;align-items:center;gap:8px;font-weight:600;color:hsl(var(--blue-600));cursor:pointer}
 .bw-schedule summary svg{margin-left:auto}
 .bw-schedule[open] summary svg{transform:rotate(90deg)}
-.bw-schedule>div{border-top:1px solid var(--color-border);padding:9px 0}
-.bw-manual>div{border-top:1px solid var(--color-border);padding:9px 0}
+.bw-schedule>div{border-top:1px solid hsl(var(--border));padding:9px 0}
+.bw-manual>div{border-top:1px solid hsl(var(--border));padding:9px 0}
 .bw-edit,.bw-prior{display:flex;align-items:center;gap:8px}
 .bw-edit>div{width:47%}
 .bw-edit .bw-input,.bw-prior label{flex:1}
-.bw-prior label{font-size:13px;color:var(--color-ink);flex:none}
+.bw-prior label{font-size:13px;color:hsl(var(--ink));flex:none}
 .bw-prior input[type=checkbox]{width:19px;height:19px}
 .bw-prior{justify-content:space-between;margin-top:6px}
 .bw-edit button{min-width:40px;justify-content:center;color:#ac163c}
@@ -75,3 +76,9 @@
  .bw-window footer>div{display:none}
  .bw-body input{font-size:16px}
 }
+.bw-date-right>div.absolute{left:auto;right:0}
+.bw-window .bw-input .bw-date-right input,.bw-manual .bw-edit>div input,#buyout-date{font-size:16px;height:46px;border-radius:13px;border:1px solid #d5deed}
+.bw-date-right>div.relative>button,.bw-edit>div>div.relative>button{width:36px;height:40px;right:2px;justify-content:center;display:flex;align-items:center}
+.bw-window .bw-input .bw-date-right input{height:50px}
+.bw-manual .bw-edit>div input{padding-left:8px;font-size:14px}
+@media(max-width:365px){.bw-manual .bw-edit>div input,.bw-window .bw-input .bw-date-right input,#buyout-date{font-size:13px;padding-left:6px;padding-right:25px}.bw-date-right>div.relative>button,.bw-edit>div>div.relative>button{width:23px;min-width:23px}}

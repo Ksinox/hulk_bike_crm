@@ -195,8 +195,8 @@ export function useSignBuyoutDeal() {
   return useMutation({
     mutationFn: (id: number) =>
       api.post<BuyoutDeal>(`/api/buyout/deals/${id}/sign`, {}),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: buyoutKeys.all });
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: buyoutKeys.all });
       qc.invalidateQueries({ queryKey: ["scooters"] });
       qc.invalidateQueries({ queryKey: ["finance"] });
       qc.invalidateQueries({ queryKey: ["payments"] });

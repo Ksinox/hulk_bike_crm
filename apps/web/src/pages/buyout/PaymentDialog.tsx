@@ -31,6 +31,7 @@ export function PaymentDialog({ deal, closeInitially, onClose }: {
   const [cashPart, setCashPart] = useState(0);
   const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" });
   const [date, setDate] = useState(today);
+  const [dateValid,setDateValid]=useState(true);
   const [error, setError] = useState("");
   const quote = usePayoffQuote(deal.id, date, closing);
   const q = quote.data;
@@ -45,7 +46,7 @@ export function PaymentDialog({ deal, closeInitially, onClose }: {
   const needsKey = agreed && q?.agreementKey !== false;
   const { cash, transfer } = splitByMethod(sum, method, cashPart);
   const invalidSplit = sum > 0 && method === "mixed" && (cash <= 0 || transfer <= 0);
-  const invalid = !date || date > today || !p.left || sum > p.left || (!sum && !discount) ||
+  const invalid = !dateValid || !date || date > today || !p.left || sum > p.left || (!sum && !discount) ||
     invalidSplit || (agreed && (!!amountError || !reason.trim())) || (closing && (!q || quote.isFetching || changed || tooEarly || (reduce && !discount)));
 
   const suggestions = new Map<number, string>();
@@ -129,9 +130,10 @@ export function PaymentDialog({ deal, closeInitially, onClose }: {
             </div>
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="buyout-date" className="text-sm font-semibold text-ink">{closing ? "Дата закрытия" : "Дата платежа"}</label>
-              <div className="w-40 max-w-[53%]"><DatePicker id="buyout-date" value={date || null}
+              <div className="w-40 max-w-[53%]"><DatePicker className="bw-date-right" typeOnly onInputValidityChange={setDateValid} id="buyout-date" value={date || null}
                 maxDate={today} clearable={false} onChange={v=>{setDate(v ?? "");setVariant("contract");setError("");}} /></div>
             </div>
+            {(!dateValid || !date || date>today) && <p role="alert" className="text-sm text-red-ink">Укажите полную дату не позднее сегодняшней</p>}
             {closing ? <>
               {quote.isError || changed ? <div role="alert" className="text-sm text-red-ink">Обновите данные сделки.
                 <button className="ml-1 min-h-11 font-bold text-blue" onClick={()=>{void quote.refetch();void detail.refetch()}}>Повторить</button></div>

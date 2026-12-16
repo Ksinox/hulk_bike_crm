@@ -123,6 +123,11 @@ export function NewBuyoutWizard({
   const [period, setPeriod] = useState<"month" | "week">(deal?.period ?? "month");
   const [down, setDown] = useState(String(deal?.downPayment ?? ""));
   const [price, setPrice] = useState(String(deal?.scooterPrice ?? ""));
+  const [invalidDates,setInvalidDates]=useState<string[]>([]);
+  function calendarField(name:string) {
+    return { typeOnly:true,clearable:false,onInputValidityChange:(ok:boolean)=>
+      setInvalidDates(old=>ok?old.filter(field=>field!==name):old.includes(name)?old:[...old,name]) };
+  }
   const [startDate, setStartDate] = useState(deal?.startDate ?? tomorrow());
   /** 06.09 (п.15): свой график — даты/суммы вручную, «уже оплачено». */
   const [customOn, setCustomOn] = useState(!!deal?.customSchedule?.length);
@@ -220,7 +225,8 @@ export function NewBuyoutWizard({
   const rows=customOn?customRows:calc.plan;
   const first=rows[0]?.dueDate??"";
   const last=rows.at(-1)?.dueDate??"";
-  const err = !calc.base || calc.total>1000000000 ? "Укажите стоимость до 1 млрд ₽"
+  const dateError=invalidDates.some(name=>customOn?name!=="first":name==="first");
+  const err = dateError?"Проверьте даты платежей":!calc.base || calc.total>1000000000 ? "Укажите стоимость до 1 млрд ₽"
     : !customTariff && !markupsData ? "Загружаем тарифы…"
     : termMonths<1 || termMonths>(customTariff?24:6) ? "Срок от 1 до "+(customTariff?24:6)+" месяцев"
     : calc.financed<=0 ? "Взнос должен быть меньше стоимости договора"
@@ -329,7 +335,7 @@ export function NewBuyoutWizard({
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key !== "Enter" || e.shiftKey) return;
     const el = e.target as HTMLElement;
-    if (el.tagName !== "INPUT" || step===5 || (step===3&&customOn)) return;
+    if (el.tagName !== "INPUT" || el.closest(".bw-date-right") || step===5 || (step===3&&customOn)) return;
     e.preventDefault();
     if (step < STEPS.length - 1) {
       if (canNext && !busy) void next();
@@ -339,7 +345,15 @@ export function NewBuyoutWizard({
   return (
     <div
       role="dialog" aria-modal="true" aria-label="Оформление договора"
-      onKeyDown={e=>{if(e.key==="Escape"&&!busy&&!contractOpen&&!addClient&&!e.defaultPrevented)onClose()}}
+      onKeyDown={e=>{
+        if(e.defaultPrevented || busy || contractOpen || addClient || !e.currentTarget.contains(e.target as Node))return;
+        if(e.key==="Escape"){e.stopPropagation();onClose()}
+        if(e.key==="Tab"){
+          const nodes=[...e.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled):not([tabindex='-1']),input:not(:disabled),select,summary")].filter(el=>!!el.offsetWidth);
+          if(e.shiftKey&&e.target===nodes[0]){e.preventDefault();nodes.at(-1)?.focus()}
+          if(!e.shiftKey&&e.target===nodes.at(-1)){e.preventDefault();nodes[0]?.focus()}
+        }
+      }}
       className={cn(
         "bx-wiz fixed inset-0 z-[80] flex items-end justify-center bg-black/40 p-0 animate-backdrop-in sm:items-center sm:p-4",
         tabletLayout && TABLET_DIALOG_OVERLAY,
@@ -573,7 +587,7 @@ export function NewBuyoutWizard({
                         type="button"
                         onClick={() => {
                           if(scooterId===s.id)return;
-                          if(scooterId){setCustomTariff(false);setCustomRows([]);setCustomOn(false);setTermMonths(3);setDown("");setStartDate(tomorrow())}
+                          if(scooterId){setInvalidDates([]);setCustomTariff(false);setCustomRows([]);setCustomOn(false);setTermMonths(3);setDown("");setStartDate(tomorrow())}
                           setAirtag(false);setScooterId(s.id);
                           setPrice(String(base || ""));
                         }}
@@ -632,7 +646,7 @@ export function NewBuyoutWizard({
                 <label className="bw-input">Первый взнос<span><input aria-label="Первый взнос" inputMode="numeric" placeholder="0" value={down}
                   onChange={e=>setDown(e.target.value.replace(/\D/g,"").slice(0,10))}/>₽</span></label>
                 <div className="bw-input"><label htmlFor="buyout-first">Первый платёж</label>
-                  <DatePicker id="buyout-first" disabled={customOn} value={(customOn?first:startDate)||null} onChange={v=>setStartDate(v??"")}/></div>
+                  <DatePicker {...calendarField("first")} className="bw-date-right" id="buyout-first" disabled={customOn} value={(customOn?first:startDate)||null} onChange={v=>setStartDate(v??"")}/></div>
               </div>
               <div className="bw-toggle">
                 {(["month","week","custom"] as const).map((value,i)=><button key={value} aria-pressed={customOn?i===2:value===period}
@@ -644,18 +658,22 @@ export function NewBuyoutWizard({
               {customOn?<div className="bw-manual">
                 {customRows.map((r,i)=><div key={i}>
                   <div className="bw-edit">
-                    <DatePicker id={"due-"+i} value={r.dueDate||null} onChange={v=>updateRow(i,{dueDate:v??""})}/>
+                    <DatePicker {...calendarField("due-"+i)} id={"due-"+i} value={r.dueDate||null} onChange={v=>updateRow(i,{dueDate:v??""})}/>
                     <label className="bw-input"><span><input aria-label={"Платёж "+(i+1)} inputMode="numeric" value={r.amount||""} placeholder="0"
                       onChange={e=>updateRow(i,{amount:Number(e.target.value.replace(/\D/g,"").slice(0,10))})}/>₽</span></label>
-                    <button aria-label={"Удалить платёж "+(i+1)} onClick={()=>setCustomRows(all=>all.filter((_,idx)=>idx!==i))}><Trash2 size={17}/></button>
+                    <button aria-label={"Удалить платёж "+(i+1)} onClick={()=>{
+                      setInvalidDates(values=>values.flatMap(k=>{
+                        const [kind,n]=k.split("-");return !n || +n<i?[k]:+n===i?[]:[kind+"-"+(+n-1)]
+                      }));setCustomRows(all=>all.filter((_,idx)=>idx!==i))
+                    }}><Trash2 size={17}/></button>
                   </div>
                   <div className="bw-prior">
-                    <label><input type="checkbox" checked={!!r.paidAt} onChange={e=>updateRow(i,{paidAt:e.target.checked?(r.dueDate&&r.dueDate<localDay()?r.dueDate:localDay()):null})}/>Уже внесён</label>
-                    {r.paidAt&&<DatePicker value={r.paidAt} maxDate={localDay()} onChange={paidAt=>updateRow(i,{paidAt})}/>}
+                    <label><input type="checkbox" checked={!!r.paidAt} onChange={e=>{setInvalidDates(values=>values.filter(k=>k!=="paid-"+i));updateRow(i,{paidAt:e.target.checked?(r.dueDate&&r.dueDate<localDay()?r.dueDate:localDay()):null})}}/>Уже внесён</label>
+                    {r.paidAt&&<DatePicker {...calendarField("paid-"+i)} className="bw-date-right" value={r.paidAt} maxDate={localDay()} onChange={paidAt=>updateRow(i,{paidAt})}/>}
                   </div>
                 </div>)}
                 <div className="bx-between"><button disabled={customRows.length>=120} onClick={()=>setCustomRows(all=>[...all,{dueDate:all.length?periodDate(all.at(-1)?.dueDate||startDate,period,1):startDate,amount:Math.max(calc.financed-customSum,0)}])}><Plus size={16}/>Платёж</button>
-                <button onClick={()=>setCustomRows(splitEvenly())}>Разбить поровну</button></div>
+                <button onClick={()=>{setInvalidDates(keys=>keys.filter(v=>v==="first"));setCustomRows(splitEvenly())}}>Разбить поровну</button></div>
               </div>:<details className="bw-schedule"><summary>График платежей <b>{rows.length}</b><ChevronRight size={17}/></summary>
                 {rows.map((r,i)=><div className="bx-between" key={i}><span>{ruDate(r.dueDate)}</span><b>{fmt(r.amount)} ₽</b></div>)}
               </details>}
