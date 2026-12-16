@@ -1,3 +1,5 @@
+import { SubjectButton, ChosenSubject } from "./JournalSubjectPicker";
+import type { JournalSubject } from "./journalSearch";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -39,7 +41,15 @@ function journalLine(item: ApiActivityItem) {
   const id = item.entityId ? numberOf(item.entityId) : "";
   const visual = eventVisual(item.action, item.entity);
   const line = { title: view.title, subtitle: "", icon: visual.icon, tone: visual.tone, amount: view.headline };
-  if (item.entity === "approval") {
+  if (item.action === "document_downloaded" && item.entity === "rental") {
+    const name = item.summary.match(/«([^»]+)»/)?.[1];
+    if (name) {
+      line.title = name === "Акт приёма-передачи и замены скутера" ? "Акт замены скутера" :
+        name === "Договор + Акт приёма-передачи" ? "Договор и акт выдачи" :
+        name === "Акт приёма-передачи (выдача)" ? "Акт выдачи" : name;
+      line.subtitle = item.summary.includes("(Word)") ? "Скачан файл Word" : "Файл скачан";
+    }
+  } else if (item.entity === "approval") {
     const ok = item.action === "approval_approved";
     const no = item.action === "approval_rejected";
     const subject = item.summary.replace(/^[^:]+:\s*/, "");
@@ -75,12 +85,18 @@ function journalLine(item: ApiActivityItem) {
   return line;
 }
 
-function ActionRow({ entry, parts, open }: {
+function ActionRow({ entry, parts, open, subjectFilter }: {
+  subjectFilter?: JournalSubject;
   entry: JournalEntry; parts?: ActivityContextParts; open: () => void;
 }) {
   const item = entry.item;
   const { title, subtitle, icon: Icon, tone, amount } = journalLine(item);
-  const subject = subtitle || parts?.client?.name || parts?.rental?.label;
+  const rental = parts?.rental;
+  const scopedLabel = rental && (subjectFilter?.kind === "client" || rental.id !== subjectFilter?.id)
+    ? "Аренда " + numberOf(rental.id) : "";
+  const subject = item.action === "document_downloaded" && subjectFilter && scopedLabel
+    ? scopedLabel + " · файл скачан"
+    : subtitle || (subjectFilter ? scopedLabel : parts?.client?.name || rental?.label);
   return (
     <button type="button" className="flex w-full items-center gap-3 text-left transition-colors active:bg-surface-soft" onClick={open}>
       <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-full", EVENT_TONE_CLASS[tone])}>
@@ -237,6 +253,7 @@ function Sheet({ title, children, dismiss }: { title: string; children: ReactNod
 }
 
 export function MobileJournal({ onClose, categories, roles, resolveContext }: Props) {
+  const [subject,setSubject] = useState<JournalSubject>();
   const [filters,setFilters] = useState<ActivityFilters>({});
   const [panel,setPanel] = useState<Panel | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -279,6 +296,7 @@ export function MobileJournal({ onClose, categories, roles, resolveContext }: Pr
   const apply = (next: ActivityFilters) => {
     scroll.current?.scrollTo(0,0);
     setFilters(next);
+    if (!next.subject) setSubject(undefined);
     if (panel) dismiss();
   };
   const dates = filters.from && filters.to && (displayDate(filters.from,true) +
@@ -303,10 +321,16 @@ export function MobileJournal({ onClose, categories, roles, resolveContext }: Pr
               <button ref={back} type="button" aria-label="Закрыть журнал" onClick={onClose} className={cn(iconClass,"-ml-3")}><ChevronLeft size={25}/></button>
               <h1 ref={heading} tabIndex={-1} className="outline-none font-display text-[22px] font-extrabold tracking-tight">Журнал</h1>
               <span className="text-sm font-semibold tabular-nums text-muted" aria-live="polite">{count?.toLocaleString("ru-RU")}</span>
+              <div className="ml-auto flex items-center gap-2 max-[359px]:gap-0">
+                <SubjectButton onSelect={value=>{
+                  apply({subject:value.kind,subjectId:value.id});
+                  setSubject(value);
+                }} />
               <button type="button" onClick={()=>open("filters")} aria-label="Фильтры"
                 className="ml-auto flex h-11 items-center gap-2 text-sm font-bold text-blue-700">
-                <SlidersHorizontal size={18}/>{n ? "Фильтры · "+n : "Фильтры"}
+                <SlidersHorizontal size={18}/><span className="max-[359px]:hidden">Фильтры</span>{n ? <span className="grid size-5 place-items-center rounded-full bg-blue-50 text-xs">{n}</span> : null}
               </button>
+              </div>
             </div>
             <div className="flex gap-2">
               <div role="group" aria-label="Период" className="flex flex-1 rounded-2xl bg-surface-soft p-1">
@@ -321,6 +345,7 @@ export function MobileJournal({ onClose, categories, roles, resolveContext }: Pr
               <button className={cn("grid w-12 place-items-center rounded-2xl",custom ? selectedClass : "bg-surface-soft text-ink-2")}
                 aria-label="Выбрать даты" aria-pressed={custom} type="button" onClick={()=>open("dates")}><CalendarDays size={20}/></button>
             </div>
+            {subject && <ChosenSubject value={subject} clear={()=>apply({...filters,subject:undefined,subjectId:undefined})} />}
             {(n>0 || custom) && <div className="mt-1 flex flex-wrap items-center gap-x-3">
               {[active[0]?.label,active[1]?.label,custom && dates].map((label,i)=>label &&
                 <button type="button" key={i} aria-label={"Убрать фильтр "+label} onClick={()=>apply({ ...filters,
@@ -339,7 +364,7 @@ export function MobileJournal({ onClose, categories, roles, resolveContext }: Pr
                     displayDate(date)}
                 </h2>
                 <div className="overflow-hidden rounded-[22px] bg-surface px-3.5 [&>button:last-child>span]:border-0">
-                  {entries.map(entry=><ActionRow key={entry.item.id} entry={entry} parts={resolveContext(entry.item)} open={()=>open(entry)} />)}
+                  {entries.map(entry=><ActionRow key={entry.item.id} entry={entry} subjectFilter={subject} parts={resolveContext(entry.item)} open={()=>open(entry)} />)}
                 </div>
               </section>
             ))}
@@ -347,7 +372,8 @@ export function MobileJournal({ onClose, categories, roles, resolveContext }: Pr
               list.isError ? <button className="my-4 min-h-12 w-full font-bold text-blue-700" type="button"
                 onClick={()=>void (list.isFetchNextPageError ? list.fetchNextPage() : list.refetch())}>Не удалось загрузить. Повторить</button> :
               !sections.length ? <div className="py-16 text-center">
-                <p className="text-lg font-bold">За этот период записей нет</p>
+                <p className="text-lg font-bold">{subject && !filters.from && !n ? "Связанных записей нет" : "Нет записей по выбранным условиям"}</p>
+                {subject && (filters.from || n>0) && <button className="block h-12 w-full font-bold text-blue-700" type="button" onClick={()=>apply({subject:subject.kind,subjectId:subject.id})}>Вся история</button>}
                 <button type="button" className="mt-3 h-12 px-4 font-bold text-blue-700" onClick={()=>apply({})}>Показать все действия</button>
               </div> : list.hasNextPage && <button type="button" className="mt-3 min-h-12 w-full rounded-2xl bg-surface font-bold text-blue-700"
                 disabled={list.isFetchingNextPage} onClick={()=>void list.fetchNextPage()}>{list.isFetchingNextPage?"Загрузка…":"Показать ещё"}</button>}

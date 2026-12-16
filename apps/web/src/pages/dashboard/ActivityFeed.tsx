@@ -1,3 +1,5 @@
+import { SubjectButton, ChosenSubject } from "./JournalSubjectPicker";
+import type { JournalSubject } from "./journalSearch";
 import { Fragment, useMemo, useState } from "react";
 import {
   Activity,
@@ -362,13 +364,14 @@ function DesktopJournal({ compact, onClose, resolveContext }: {
   onClose: () => void;
   resolveContext: ReturnType<typeof useActivityContext>;
 }) {
+  const [subject,setSubject] = useState<JournalSubject>();
   const [page, setPage] = useState(0);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [category, setCategory] = useState("");
   const [role, setRole] = useState("");
   const [fullscreen, setFullscreen] = useState(false);
-  const hasFilter = !!(from || to || category || role);
+  const hasFilter = !!(from || to || category || role || subject);
 
   const { data, isLoading, isFetching } = useActivityPage(
     PAGE_SIZE,
@@ -378,6 +381,7 @@ function DesktopJournal({ compact, onClose, resolveContext }: {
       to: to || undefined,
       category: category || undefined,
       role: role || undefined,
+      subject: subject?.kind, subjectId: subject?.id,
     },
   );
   const total = data?.total ?? 0;
@@ -390,6 +394,7 @@ function DesktopJournal({ compact, onClose, resolveContext }: {
     setPage(0);
   };
   const resetFilters = () => {
+    setSubject(undefined);
     setFrom("");
     setTo("");
     setCategory("");
@@ -426,6 +431,7 @@ function DesktopJournal({ compact, onClose, resolveContext }: {
             </div>
           </div>
           <div className="flex items-center gap-1">
+            <SubjectButton onSelect={value=>{resetFilters();setSubject(value)}} />
             <button
               type="button"
               onClick={() => setFullscreen((v) => !v)}
@@ -444,6 +450,7 @@ function DesktopJournal({ compact, onClose, resolveContext }: {
           </div>
         </div>
 
+        {subject && <div className="px-5 pt-1"><ChosenSubject value={subject} clear={()=>{setSubject(undefined);setPage(0)}} /></div>}
         {/* #журнал: фильтры — по типу действия (чипы) и по датам (период + пресеты).
             Фильтрация серверная (до пагинации), смена фильтра сбрасывает на 1-ю стр. */}
         <div className="flex flex-col gap-2.5 border-b border-border px-5 py-3">
