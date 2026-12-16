@@ -158,7 +158,7 @@ function useFinanceMutation<TArgs, TRes>(fn: (args: TArgs) => Promise<TRes>) {
   return useMutation({
     mutationFn: fn,
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: KEY });
+      return qc.invalidateQueries({ queryKey: KEY });
     },
   });
 }
@@ -294,6 +294,8 @@ export function useUpdateFinancePayroll() {
     }: {
       id: number;
       salary?: number;
+      rememberSalary?: boolean;
+      rememberPct?: boolean;
       salesBase?: number;
       salesPct?: number;
       salesBonus?: number;

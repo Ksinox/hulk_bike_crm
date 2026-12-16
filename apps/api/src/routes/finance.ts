@@ -343,6 +343,8 @@ const PersonBody = z
 
 const PayrollBody = z
   .object({
+    rememberSalary: z.boolean().optional(),
+    rememberPct: z.boolean().optional(),
     salary: z.number().int().min(0).max(100_000_000).optional(),
     salesBase: z.number().int().min(0).max(1_000_000_000).optional(),
     salesPct: z.number().int().min(0).max(100).optional(),
@@ -426,6 +428,10 @@ export async function financeRoutes(app: FastifyInstance) {
     const [before] = await db.select().from(financeCategories).where(eq(financeCategories.id, id));
     if (!before) return reply.code(404).send({ error: "not_found" });
     if (before.systemKey != null) return reply.code(409).send(automaticSale);
+    const [linked] = await db.select({name:financeRecurring.name}).from(financeRecurring)
+      .where(and(eq(financeRecurring.categoryId,id),isNull(financeRecurring.archivedAt))).limit(1);
+    if (linked) return reply.code(409).send({error:"category_in_use",
+      message:"Сначала смените категорию у постоянного платежа «"+linked.name+"»."});
     const usedRows = await db
       .select({ used: sql<number>`count(*)::int` })
       .from(financeEntries)
@@ -737,7 +743,11 @@ export async function financeRoutes(app: FastifyInstance) {
     if (await automaticCategory(parsed.data.categoryId ?? before.categoryId)) return reply.code(409).send(automaticSale);
     if (!await requireDirectorApproval(app, req, reply, "finance_edit", () => ({
       summary: "Изменить постоянный расход · " + before.name,
-      facts: [{ label: before.name, value: money(before.amount) }, { label: "Новая сумма", value: money(parsed.data.amount ?? before.amount) }],
+      facts: [
+        {label:"Платёж",value:parsed.data.name ?? before.name},
+        {label:"За период",from:money(before.amount),to:money(parsed.data.amount ?? before.amount)},
+        {label:"Повтор",value:(parsed.data.active ?? before.active)?"Включён":"На паузе"},
+      ],
     }))) return;
     const [row] = await db
       .update(financeRecurring)
@@ -778,7 +788,7 @@ export async function financeRoutes(app: FastifyInstance) {
       entity: "finance",
       entityId: id,
       action: "updated",
-      summary: `Финансы: постоянная издержка «${before.name}» изменена (текущий период пересчитан)`,
+      summary: `Финансы: постоянный платёж «${row!.name}» · ${money(row!.amount)} · ${row!.active?"повтор включён":"на паузе"}`,
       diff: Object.keys(diff).length ? diff : undefined,
     });
     return { item: row };
@@ -859,9 +869,14 @@ export async function financeRoutes(app: FastifyInstance) {
     const id = Number(req.params.id);
     const [before] = await db.select().from(financePeople).where(eq(financePeople.id, id));
     if (!before) return reply.code(404).send({ error: "not_found" });
+    const a = await anchors();
+    const cur = keyOf(businessDate(), a);
+    const [current] = await db.select().from(financePayroll)
+      .where(and(eq(financePayroll.personId,id),eq(financePayroll.periodKey,cur)));
     if (!await requireDirectorApproval(app, req, reply, "finance_delete", () => ({
       summary: "Убрать сотрудника из ФОТ · " + before.name,
-      facts: [{ label: before.name, value: money(before.salaryDefault) }],
+      facts: [{label:"Будет снято за текущий период",value:money(current ? current.salary+current.salesBonus : 0)},
+        {label:"Начисления в новых периодах",value:"Прекратятся"}],
     }))) return;
     await db
       .update(financePeople)
@@ -870,8 +885,6 @@ export async function financeRoutes(app: FastifyInstance) {
     // Человека убрали — в текущем и будущих периодах его в ФОТ быть не должно,
     // иначе расход продолжает считать зарплату уволенному. Прошлые периоды не
     // трогаем: там деньги уже были выплачены.
-    const a = await anchors();
-    const cur = keyOf(businessDate(), a);
     await db
       .delete(financePayroll)
       .where(and(eq(financePayroll.personId, id), gte(financePayroll.periodKey, cur)));
@@ -924,22 +937,56 @@ export async function financeRoutes(app: FastifyInstance) {
     if (!parsed.success) return reply.code(400).send({ error: "bad_request" });
     const [before] = await db.select().from(financePayroll).where(eq(financePayroll.id, id));
     if (!before) return reply.code(404).send({ error: "not_found" });
+    const {rememberSalary,rememberPct,...patch} = parsed.data;
+    if ((rememberSalary && patch.salary == null) || (rememberPct && patch.salesPct == null))
+      return reply.code(400).send({error:"bad_request"});
+    const defaults = [
+      ...(rememberSalary ? ["оклад " + money(patch.salary!)] : []),
+      ...(rememberPct ? ["ставка " + patch.salesPct + "%"] : []),
+    ].join(", ");
+    const after = (patch.salary ?? before.salary) + (patch.salesBonus ?? before.salesBonus);
     if (!await requireDirectorApproval(app, req, reply, "finance_edit", () => ({
-      summary: "Изменить ФОТ · " + before.personName,
-      facts: [{ label: before.personName, value: money(before.salary + before.salesBonus) }, { label: "Новая сумма", value: money((parsed.data.salary ?? before.salary) + (parsed.data.salesBonus ?? before.salesBonus)) }],
+      summary: "Изменить начисление · " + before.personName,
+      facts: [
+        {label:"Начало периода",value:before.periodKey.split("-").reverse().join(".")},
+        {label:"К начислению",from:money(before.salary+before.salesBonus),to:money(after)},
+        {label:"Оклад",value:money(patch.salary ?? before.salary)},
+        {label:"Продажи",value:money(patch.salesBase ?? before.salesBase)},
+        {label:"Ставка",value:(patch.salesPct ?? before.salesPct)+"%"},
+        {label:"Премия",value:money(patch.salesBonus ?? before.salesBonus)},
+        ...(defaults ? [{label:"Для новых периодов",value:defaults}] : []),
+      ],
     }))) return;
-    const [row] = await db
-      .update(financePayroll)
-      .set({ ...parsed.data, updatedAt: new Date() })
-      .where(eq(financePayroll.id, id))
-      .returning();
+    // Условия на будущее и текущее начисление подтверждаются вместе.
+    const row = await db.transaction(async tx=>{
+      if (defaults) {
+        if (!before.personId) return null;
+        const [person] = await tx.update(financePeople).set({
+          ...(rememberSalary ? { salaryDefault:patch.salary } : {}),
+          ...(rememberPct ? { salesPct:patch.salesPct } : {}),
+        }).where(and(eq(financePeople.id,before.personId),isNull(financePeople.archivedAt))).returning();
+        if (!person) return null;
+      }
+      const [saved] = await tx.update(financePayroll)
+        .set({ ...patch, updatedAt: new Date() })
+        .where(eq(financePayroll.id, id)).returning();
+      if (!saved) throw new Error("Начисление больше недоступно");
+      return saved;
+    });
+    if (!row) return reply.code(409).send({error:"person_archived",message:"Сотрудник уже исключён. Обновите страницу."});
     const diff: DiffPayload = {};
+    if (patch.salesPct !== undefined && patch.salesPct !== before.salesPct) {
+      diff.rate = {label:"Ставка",from:before.salesPct+"%",to:patch.salesPct+"%",kind:"text"};
+    }
+    if (patch.salesBase !== undefined && patch.salesBase !== before.salesBase) {
+      diff.base = {label:"Продажи",from:money(before.salesBase),to:money(patch.salesBase),kind:"text"};
+    }
     if (parsed.data.salary !== undefined && parsed.data.salary !== before.salary) {
       diff.salary = { label: "Оклад", from: money(before.salary), to: money(parsed.data.salary), kind: "text" };
     }
     if (parsed.data.salesBonus !== undefined && parsed.data.salesBonus !== before.salesBonus) {
       diff.salesBonus = {
-        label: "Процент с продаж",
+        label: "Премия",
         from: money(before.salesBonus),
         to: money(parsed.data.salesBonus),
         kind: "text",
@@ -949,7 +996,8 @@ export async function financeRoutes(app: FastifyInstance) {
       entity: "finance",
       entityId: id,
       action: "updated",
-      summary: `Финансы, ФОТ: ${before.personName} — ${before.periodKey}`,
+      summary: `Финансы, ФОТ: ${before.personName} — ${before.periodKey} · ${money(after)}` +
+        (defaults ? " · для новых периодов " + defaults : ""),
       diff: Object.keys(diff).length ? diff : undefined,
     });
     return { item: row };
