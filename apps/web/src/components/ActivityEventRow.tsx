@@ -86,6 +86,7 @@ function eventVisual(
 ): { icon: LucideIcon; tone: EventTone } {
   // Акт ущерба (entity=damage_report, action=created) — иконка-предупреждение,
   // а не синяя «искра» создания.
+  if (entity === "buyout" && action === "closed") return { icon: Wallet, tone: "green" };
   if (entity === "damage_report") return { icon: AlertTriangle, tone: "amber" };
   if (action.includes("rolled_back")) return { icon: RotateCcw, tone: "amber" };
   // «Перевести в активную» — по сути откат завершения, тот же визуальный язык.
@@ -123,6 +124,8 @@ function eventVisual(
 
 export function entityLabel(entity: string): string {
   switch (entity) {
+    case "buyout":
+      return "выкуп";
     case "rental":
       return "аренда";
     case "scooter":
@@ -220,7 +223,7 @@ export function formatActivitySummary(
     m?.method === "mixed" && split
       ? `смешанно — наличные ${Number(split.cash ?? 0).toLocaleString("ru-RU")} ₽ + перевод ${Number(split.transfer ?? 0).toLocaleString("ru-RU")} ₽`
       : paymentMethodLabel(m?.method);
-  if (method && !view.extras.some((e) => e.startsWith("Оплата:"))) {
+  if (method && !(item.entity === "buyout" && view.parkingFacts) && !view.extras.some((e) => e.startsWith("Оплата:"))) {
     view.extras = [...view.extras, `Оплата: ${method}`];
   }
   const refundTo = m?.refundTo;
@@ -258,6 +261,34 @@ function buildActivitySummary(
   }
   const money = (v: unknown): string =>
     `${Number(v ?? 0).toLocaleString("ru-RU")} ₽`;
+  if (item.entity === "buyout" && action === "closed") {
+    const meta = readRecord(item.meta);
+    const settlement = readRecord(meta?.settlement);
+    const agreement = readRecord(settlement?.agreement);
+    if (settlement && agreement && meta) {
+      const approval = readRecord(agreement.approval);
+      const payment = meta.method === "mixed"
+        ? money(meta.cashPart) + " наличными · " + money(meta.transferPart) + " переводом"
+        : meta.method === "cash" ? "Наличными" : "Переводом";
+      const facts = [
+        {label:"Принято",value:money(meta.amount)},
+        {label:"Способ",value:payment},
+        {label:"Внесено ранее",value:money(settlement.paid)},
+        {label:"Скидка",value:money(settlement.reduction)},
+        {label:"Стоимость выкупа",value:money(settlement.originalTotal)+" → "+money(settlement.finalTotal)},
+        {label:"Остаток",value:money(meta.left)},
+        {label:"Дата закрытия",value:String(settlement.date).split("-").reverse().join(".")},
+        {label:"Причина",value:String(agreement.reason)},
+        {label:"Согласование",value:approval ? String(approval.name) : "Отключено в настройках"},
+      ];
+      return {
+        title: "Выкуп №"+String(item.entityId).padStart(4,"0")+" закрыт по договорённости",
+        change:null, headline:{text:"+"+money(meta.amount),tone:"green"},
+        extras:["Скидка "+money(settlement.reduction)+" · остаток "+money(meta.left),payment],
+        parkingFacts:facts,
+      };
+    }
+  }
   const fee = readRecord(diff?.fee);
   const feeLine = (): string | null => {
     if (!fee) return null;

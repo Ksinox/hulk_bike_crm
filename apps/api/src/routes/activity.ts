@@ -34,7 +34,8 @@ function categoryCondition(cat: string): SQL | undefined {
     case "created":
       return and(eq(E, "rental"), eq(A, "created"));
     case "payment":
-      return or(ilike(A, "%payment%"), ilike(A, "%paid%"), eq(A, "debt_payment"));
+      return or(ilike(A, "%payment%"), ilike(A, "%paid%"), eq(A, "debt_payment"),
+        and(eq(E, "buyout"), eq(A, "closed"), sql`(${activityLog.meta}->>'amount') ~ '^[1-9][0-9]*$'`));
     case "parking":
       return or(ilike(A, "parking%"), sql`${activityLog.meta}->>'kind' LIKE 'parking%'`,
         sql`${activityLog.meta}->>'type' = 'parking'`);
@@ -53,7 +54,7 @@ function categoryCondition(cat: string): SQL | undefined {
         and(ilike(A, "%forgiv%"), sql`${A} <> 'parking_forgiven'`),
       );
     case "complete":
-      return or(ilike(A, "%complet%"), ilike(A, "%status%"));
+      return or(ilike(A, "%complet%"), ilike(A, "%status%"), and(eq(E, "buyout"), eq(A, "closed")));
     case "rollback":
       return or(ilike(A, "%rolled_back%"), eq(A, "revert_completion"));
     case "scooter":

@@ -1085,7 +1085,8 @@ export async function recordBuyoutPayment(
             : "наличными · ") +
         `закрыто ${p2.paidCount} из ${after.length} · остаток ${fmtMoney(p2.left)} ₽` +
         (kind === "early_partial" ? " · досрочно" : ""),
-    meta: { amount, kind, method, cashPart, transferPart, left: p2.left, settlement },
+    meta: { amount, kind, method, cashPart, transferPart, left: p2.left, settlement,
+      ...(settlement?.agreement?.approval && { directorApproved: true }) },
   }, tx);
   return { status: 200, body: { ok: true, closed, progress: p2 } };
 }
