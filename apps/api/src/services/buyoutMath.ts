@@ -158,7 +158,7 @@ export type BuyoutProgress = {
 };
 
 export function computeProgress(
-  deal: { downPayment: number; total: number },
+  deal: { downPayment: number; total: number; earlySettlement?: { finalTotal: number } | null },
   rows: { dueDate: string; amount: number; paidAmount: number }[],
   today = new Date(),
 ): BuyoutProgress {
@@ -194,12 +194,13 @@ export function computeProgress(
   }
 
   const totalPaid = paid + deal.downPayment;
+  const total = deal.earlySettlement?.finalTotal ?? deal.total;
   return {
     due,
     paid,
     left: Math.max(0, due - paid),
     percent:
-      deal.total > 0 ? Math.min(100, Math.round((totalPaid / deal.total) * 100)) : 0,
+      total > 0 ? Math.min(100, Math.round((totalPaid / total) * 100)) : (due === paid ? 100 : 0),
     paidCount,
     leftCount,
     overdueCount,

@@ -66,6 +66,7 @@ const rules = [
   ["Аренда", "payment_edit", "Изменить платёж за аренду"],
   ["Аренда", "rollback_late", "Отменить давнюю операцию"],
   ["Аренда с выкупом", "buyout_markups", "Изменить наценки"],
+  ["Аренда с выкупом", "buyout_settle", "Снизить стоимость при досрочном выкупе"],
   ["Аренда с выкупом", "buyout_custom", "Назначить произвольный тариф"],
   ["Скутеры", "scooter_status_change", "Сменить статус"],
   ["Скутеры", "scooter_remove", "Снять с учёта"],
@@ -73,7 +74,7 @@ const rules = [
   ["Скутеры", "scooter_identity_change", "Изменить идентификационные данные"],
 ] as const;
 const boundAction = (action: string) => action.startsWith("parking_") ||
-  ["fine_forgive", "debt_forgive", "finance_edit", "finance_delete", "buyout_custom"].includes(action);
+  ["fine_forgive", "debt_forgive", "finance_edit", "finance_delete", "buyout_custom", "buyout_settle"].includes(action);
 export const keyRequired = async (action: string) =>
   !rules.some(([, id]) => id === action) || await getSetting("approval:" + action) !== "off";
 

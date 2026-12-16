@@ -1,3 +1,4 @@
+import { moscowDay, payoffQuote, settlementChanges, type Settlement } from "../services/buyoutSettlement.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
@@ -522,11 +523,29 @@ export async function buyoutRoutes(app: FastifyInstance) {
 
   /* ==================== ПЛАТЕЖИ ==================== */
 
+  app.get<{ Params: { id: string }; Querystring: { date?: string } }>(
+    "/deals/:id/payoff", async (req, reply) => {
+      const id = Number(req.params.id);
+      const date = req.query.date ?? moscowDay();
+      if (!Number.isSafeInteger(id) || !validPaymentDate(date)) {
+        return reply.code(400).send({ error: "bad_date" });
+      }
+      const [deal] = await db.select().from(buyoutDeals).where(eq(buyoutDeals.id, id));
+      if (!deal || deal.status !== "active") return reply.code(409).send({ error: "deal_not_active" });
+      const rows = await db.select().from(buyoutSchedule).where(eq(buyoutSchedule.dealId, id));
+      const [last] = await db.select({at: buyoutPayments.paidAt}).from(buyoutPayments)
+        .where(eq(buyoutPayments.dealId, id)).orderBy(desc(buyoutPayments.paidAt)).limit(1);
+      const earliest = [deal.startDate ?? "", last ? moscowDay(last.at) : ""].sort()[1]!;
+      return { ...payoffQuote(deal, rows, date), earliest };
+    },
+  );
+
   app.post<{ Params: { id: string } }>(
     "/deals/:id/payments",
     async (req, reply) => {
       const Body = z.object({
-        amount: z.number().int().min(1),
+        amount: z.number().int().min(0).max(1_000_000_000),
+        reduction: z.number().int().positive().optional(),
         /** Наличные, перевод или смешанно (правка 01.09). */
         method: z.enum(["cash", "transfer", "mixed"]).optional(),
         /** Доли смешанной оплаты — нужны для сведения с кассой. */
@@ -543,7 +562,26 @@ export async function buyoutRoutes(app: FastifyInstance) {
       if (!parsed.success || !Number.isFinite(id)) {
         return reply.code(400).send({ error: "bad request" });
       }
-      const r = await recordBuyoutPayment(req, id, parsed.data);
+      const data = parsed.data;
+      if (data.reduction && (!data.payoff || !data.paidAt || !validPaymentDate(data.paidAt))) {
+        return reply.code(400).send({ error: "invalid_payoff" });
+      }
+      const r = await db.transaction(tx => recordBuyoutPayment(req, id, data, tx, async (deal, quote) =>
+        requireDirectorApproval(app, req, reply, "buyout_settle", () => ({
+          summary: "Досрочный выкуп №" + id + " · " + (deal.scooterName ?? "техника"),
+          facts: [
+            { label: "Клиент", value: "№" + deal.clientId },
+            { label: "Дата закрытия", value: quote.date.split("-").reverse().join(".") },
+            { label: "Срок", value: quote.elapsed + " из " + quote.span + " дн." },
+            { label: "Цена по договору", value: fmtMoney(quote.originalTotal) + " ₽" },
+            { label: "Снижение наценки", value: fmtMoney(quote.reduction) + " ₽" },
+            { label: "Итоговая стоимость", value: fmtMoney(quote.finalTotal) + " ₽" },
+            { label: "Внесено ранее", value: fmtMoney(quote.paid) + " ₽" },
+            { label: "Принять", value: fmtMoney(quote.payable) + " ₽" },
+          ],
+        }))
+      ));
+      if (reply.sent) return reply;
       if (r.status !== 200) return reply.code(r.status).send(r.body);
       return r.body;
     },
@@ -836,7 +874,14 @@ async function buildValues(
   return values;
 }
 
+function validPaymentDate(day: string) {
+  const d = new Date(day + "T00:00:00Z");
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(d.getTime())
+    && d.toISOString().slice(0, 10) === day && day <= moscowDay();
+}
+
 export type BuyoutPayInput = {
+  reduction?: number;
   amount: number;
   method?: "cash" | "transfer" | "mixed";
   cashAmount?: number;
@@ -855,42 +900,72 @@ export async function recordBuyoutPayment(
   req: FastifyRequest,
   id: number,
   data: BuyoutPayInput,
-  tx?: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  approve?: (deal: typeof buyoutDeals.$inferSelect, quote: Settlement) => Promise<boolean>,
 ): Promise<{ status: number; body: unknown }> {
-  const [deal] = await (tx ?? db)
+  const [deal] = await tx
     .select()
     .from(buyoutDeals)
-    .where(eq(buyoutDeals.id, id));
+    .where(eq(buyoutDeals.id, id)).for("update");
   if (!deal) return { status: 404, body: { error: "not found" } };
   if (deal.status !== "active") {
     return { status: 409, body: { error: "deal_not_active" } };
   }
 
-  const rows = await (tx ?? db)
+  const rows = await tx
     .select()
     .from(buyoutSchedule)
     .where(eq(buyoutSchedule.dealId, id))
     .orderBy(asc(buyoutSchedule.seq));
   const progress = computeProgress(deal, rows);
-  const amount = data.payoff ? progress.left : data.amount;
-  if (amount <= 0) return { status: 409, body: { error: "nothing_to_pay" } };
-
-  const { updates } = applyPayment(
-    rows.map((r) => ({ id: r.id, amount: r.amount, paidAmount: r.paidAmount })),
-    amount,
-  );
+  const invalid = (message: string) => ({ status: 409, body: { error: "invalid_payment", message } });
+  const calendarDay = data.paidAt?.length === 10;
+  if (calendarDay && !validPaymentDate(data.paidAt!)) return invalid("Проверьте дату платежа");
   const now = data.paidAt
-    ? new Date(
-        data.paidAt.length === 10
-          ? `${data.paidAt}T12:00:00`
-          : data.paidAt,
-      )
+    ? calendarDay && data.paidAt === moscowDay() ? new Date()
+      : new Date(calendarDay ? data.paidAt + "T12:00:00+03:00" : data.paidAt)
     : new Date();
-  if (Number.isNaN(now.getTime())) {
-    return { status: 400, body: { error: "bad paidAt" } };
+  if (!Number.isFinite(now.getTime()) || moscowDay(now) > moscowDay()) return invalid("Проверьте дату платежа");
+
+  const date = moscowDay(now);
+  const amount = data.amount;
+  const reduction = data.reduction ?? 0;
+  if (!progress.left || amount < 0 || (!amount && !reduction) || amount > progress.left ||
+      (data.payoff && amount + reduction !== progress.left)) {
+    return invalid("Остаток изменился. Откройте платёж заново");
   }
+  if (data.method === "mixed" && (data.cashAmount == null || data.transferAmount == null ||
+      data.cashAmount + data.transferAmount !== amount || data.cashAmount <= 0 || data.transferAmount <= 0)) {
+    return invalid("Проверьте разбивку наличных и перевода");
+  }
+  if (data.payoff || amount === progress.left) {
+    const [last] = await tx.select({at: buyoutPayments.paidAt}).from(buyoutPayments)
+      .where(eq(buyoutPayments.dealId, id)).orderBy(desc(buyoutPayments.paidAt)).limit(1);
+    if ((last && date < moscowDay(last.at)) || (deal.startDate && date < deal.startDate)) {
+      return invalid("Закрытие не может быть раньше начала сделки или последнего платежа");
+    }
+  }
+
+  let settlement: Settlement | null = null;
+  if (reduction) {
+    const quote = payoffQuote(deal, rows, date);
+    if (!data.payoff || !approve || reduction !== quote.reduction || amount !== quote.payable ||
+      quote.left + progress.paid + deal.downPayment !== deal.total) {
+      return invalid("Условия изменились. Проверьте сумму перерасчёта");
+    }
+    settlement = { ...quote, changes: settlementChanges(rows, reduction) };
+    if (!await approve(deal, settlement)) return {status: 428, body: {error: "director_key_required"}};
+    for (const change of settlement.changes) {
+      const row = rows.find(r => r.id === change.id)!;
+      row.amount = change.amount;
+      await tx.update(buyoutSchedule).set({ amount: row.amount })
+        .where(eq(buyoutSchedule.id, row.id));
+    }
+  }
+  const { updates, rest } = applyPayment(rows, amount);
+  if (rest !== 0) throw new Error("Сумма превышает остаток по графику");
   for (const u of updates) {
-    await (tx ?? db)
+    await tx
       .update(buyoutSchedule)
       .set({ paidAmount: u.paidAmount, paidAt: u.closed ? now : null })
       .where(eq(buyoutSchedule.id, u.id));
@@ -911,7 +986,7 @@ export async function recordBuyoutPayment(
         ? 0
         : Math.min(amount, Math.max(0, data.cashAmount ?? 0));
   const transferPart = amount - cashPart;
-  await (tx ?? db).insert(buyoutPayments).values({
+  if (amount > 0) await tx.insert(buyoutPayments).values({
     dealId: id,
     amount,
     method,
@@ -923,27 +998,28 @@ export async function recordBuyoutPayment(
     note: data.note ?? null,
   });
 
-  const after = await (tx ?? db)
+  const after = await tx
     .select()
     .from(buyoutSchedule)
     .where(eq(buyoutSchedule.dealId, id))
     .orderBy(asc(buyoutSchedule.seq));
-  const p2 = computeProgress(deal, after);
+  const p2 = computeProgress({ ...deal, earlySettlement: settlement }, after);
+  if (data.payoff && p2.left !== 0) throw new Error("Остаток не закрыт");
   let closed = false;
   if (p2.left <= 0) {
     closed = true;
-    await (tx ?? db)
+    await tx
       .update(buyoutDeals)
-      .set({ status: "closed", closedAt: now, updatedAt: now })
+      .set({ status: "closed", earlySettlement: settlement, closedAt: now, updatedAt: new Date() })
       .where(eq(buyoutDeals.id, id));
     // Техника окончательно уходит клиенту.
     if (deal.scooterId) {
-      const [sc] = await (tx ?? db)
+      const [sc] = await tx
         .select()
         .from(scooters)
         .where(eq(scooters.id, deal.scooterId));
       if (sc) {
-        await (tx ?? db)
+        await tx
           .update(scooters)
           .set({ baseStatus: "sold" })
           .where(eq(scooters.id, deal.scooterId));
@@ -962,7 +1038,9 @@ export async function recordBuyoutPayment(
     entity: "buyout",
     entityId: id,
     action: closed ? "closed" : "payment",
-    summary: closed
+    summary: settlement
+      ? `Досрочный выкуп №${id} · ${settlement.date} · ${settlement.elapsed} из ${settlement.span} дн. · по договору ${fmtMoney(deal.total)} ₽ · снижение на ${fmtMoney(reduction)} ₽ · итог ${fmtMoney(settlement.finalTotal)} ₽ · ранее внесено ${fmtMoney(settlement.paid)} ₽ · принято ${fmtMoney(amount)} ₽ (наличными ${fmtMoney(cashPart)} ₽, переводом ${fmtMoney(transferPart)} ₽) · остаток 0 ₽`
+      : closed
       ? `ВЫКУП ЗАКРЫТ: ${dealLabel(deal)} · последний платёж ${fmtMoney(amount)} ₽ · выплачено полностью ${fmtMoney(deal.total)} ₽`
       : `Платёж по аренде с выкупом ${fmtMoney(amount)} ₽ · ${dealLabel(deal)} · ` +
         (method === "mixed"
@@ -972,7 +1050,7 @@ export async function recordBuyoutPayment(
             : "наличными · ") +
         `закрыто ${p2.paidCount} из ${after.length} · остаток ${fmtMoney(p2.left)} ₽` +
         (kind === "early_partial" ? " · досрочно" : ""),
-    meta: { amount, kind, method, cashPart, transferPart, left: p2.left },
+    meta: { amount, kind, method, cashPart, transferPart, left: p2.left, settlement },
   }, tx);
   return { status: 200, body: { ok: true, closed, progress: p2 } };
 }

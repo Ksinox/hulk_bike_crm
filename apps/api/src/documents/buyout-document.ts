@@ -186,8 +186,8 @@ function scheduleRows(b: BuyoutBundle): ScheduleLike[] {
     return schedule.map((r) => ({
       seq: r.seq,
       dueDate: r.dueDate,
-      amount: r.amount,
-      paid: r.paidAmount >= r.amount,
+      amount: deal.earlySettlement?.changes.find(c => c.id === r.id)?.original ?? r.amount,
+      paid: r.paidAmount >= r.amount && !deal.earlySettlement?.changes.some(c => c.id === r.id),
     }));
   }
   const custom = (
