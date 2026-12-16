@@ -1,283 +1,83 @@
-import { PieChart, Pie, Cell } from "recharts";
-import { BudgetLine } from "./BudgetLine";
-import { useMemo } from "react";
-import { cn } from "@/lib/utils";
-import type { FinanceCategory, FinanceEntry } from "@/lib/api/finance";
+import { useState } from "react";
+import { ArrowRight, ChevronRight } from "lucide-react";
+import type { FinanceCategory, FinanceEntry, FinanceKind, FinancePayrollRow } from "@/lib/api/finance";
 import { fmtMoney, type FinanceTab } from "./Finance";
-import { EmptyHint, SectionCard } from "./ui";
+import { breakdown, operations, total, type Operation } from "./financeReport";
+import { signed, dateOf } from "./FinanceWidgets";
+import { fullDate } from "./FinanceForm";
+import { BudgetLine } from "./BudgetLine";
 
-/**
- * Обзор: ради чего блок и затевался.
- *
- * Три ответа на одном экране:
- *   • откуда пришли деньги и какое направление тянет выручку;
- *   • куда они ушли и какая категория съедает больше всех;
- *   • как это выглядит в динамике — столбики по периодам.
- *
- * Доли и стрелки считаются к прошлому периоду: «стало хуже/лучше» важнее
- * абсолютной цифры, когда ищешь слабое место.
- */
-
-const short = (key: string): string => {
-  const [y, m, d] = key.split("-").map(Number);
-  return new Date(y!, (m ?? 1) - 1, d ?? 1)
-    .toLocaleDateString("ru-RU", { month: "short" })
-    .replace(".", "");
-};
-
-export function FinanceOverview({
-  entries,
-  prevEntries,
-  categories,
-  periods,
-  payrollTotal,
-  prevPayroll,
-  payrollByPeriod = {},
-  onOpenTab,
-}: {
-  /** Движения выбранного отрезка. */
-  entries: FinanceEntry[];
-  /** Такой же по длине отрезок перед ним — для стрелок «стало больше/меньше». */
-  prevEntries: FinanceEntry[];
-  categories: FinanceCategory[];
-  periods: string[];
-  payrollTotal: number;
-  prevPayroll: number;
-  /** ФОТ по периодам — чтобы столбик расхода совпадал с плиткой. */
-  payrollByPeriod?: Record<string, number>;
-  onOpenTab: (t: FinanceTab) => void;
-}) {
-  const byCat = (kind: "income" | "expense", list: FinanceEntry[]) => {
-    const rows = new Map<string, { name: string; sum: number; fixed: boolean }>();
-    for (const e of list) {
-      if (e.kind !== kind) continue;
-      const cat = categories.find((c) => c.id === e.categoryId);
-      const name = cat?.name ?? "Без категории";
-      const cur = rows.get(name) ?? { name, sum: 0, fixed: cat?.fixed ?? false };
-      cur.sum += e.amount;
-      rows.set(name, cur);
-    }
-    return [...rows.values()].sort((a, b) => b.sum - a.sum);
-  };
-
-  const income = byCat("income", entries);
-  const incomePrev = byCat("income", prevEntries);
-  const expense = byCat("expense", entries);
-  const expensePrev = byCat("expense", prevEntries);
-  if (prevPayroll > 0) expensePrev.unshift({ name: "ФОТ", sum: prevPayroll, fixed: true });
-  if (payrollTotal > 0) expense.unshift({ name: "ФОТ", sum: payrollTotal, fixed: true });
-
-  const incomeSum = income.reduce((s, r) => s + r.sum, 0);
-  const expenseSum = expense.reduce((s, r) => s + r.sum, 0);
-  const fixedSum = expense.filter((r) => r.fixed).reduce((s, r) => s + r.sum, 0);
-
-  /** Динамика: последние периоды слева направо. */
-  const chart = useMemo(() => {
-    const keys = [...periods].reverse();
-    return keys.map((k) => {
-      const inc = entries
-        .filter((e) => e.kind === "income" && e.periodKey === k)
-        .reduce((s, e) => s + e.amount, 0);
-      const exp = entries
-        .filter((e) => e.kind === "expense" && e.periodKey === k)
-        .reduce((s, e) => s + e.amount, 0);
-      return { key: k, inc, exp: exp + (payrollByPeriod[k] ?? 0) };
-    });
-  }, [entries, periods, payrollByPeriod]);
-  const chartMax = Math.max(1, ...chart.map((c) => Math.max(c.inc, c.exp)));
-  // Один период — сравнивать не с чем, столбики только занимают место.
-  const hasHistory = chart.filter((c) => c.inc > 0 || c.exp > 0).length >= 2;
-
-  if (incomeSum === 0 && expenseSum === 0) {
-    return (
-      <SectionCard title="Обзор периода">
-        <EmptyHint text="За этот период движений ещё нет. Внесите приход на вкладке «Приход», издержки — на вкладке «Расход», а то, что повторяется каждый месяц, отметьте на вкладке «Постоянные»." />
-      </SectionCard>
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-3">
-      {hasHistory && (
-        <SectionCard title="Динамика" hint="Приход и расход по периодам — видно, куда идёт бизнес">
-          <div className="flex items-end gap-1.5 overflow-x-auto pb-1 sm:gap-3">
-            {chart.map((c) => (
-              <div key={c.key} className="flex min-w-[42px] flex-1 flex-col items-center gap-1.5">
-                <div className="flex h-[120px] w-full items-end justify-center gap-1">
-                  <div
-                    className="w-1/2 rounded-t-md bg-emerald-500/85"
-                    style={{ height: `${Math.max(2, (c.inc / chartMax) * 100)}%` }}
-                    title={`Приход ${fmtMoney(c.inc)}`}
-                  />
-                  <div
-                    className="w-1/2 rounded-t-md bg-red-400/85"
-                    style={{ height: `${Math.max(2, (c.exp / chartMax) * 100)}%` }}
-                    title={`Расход ${fmtMoney(c.exp)}`}
-                  />
-                </div>
-                <div
-                  className={cn(
-                    "text-[11px] font-semibold",
-                    c.key === periods[0] ? "text-ink" : "text-muted-2",
-                  )}
-                >
-                  {short(c.key)}
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="mt-2 flex items-center gap-4 text-[11.5px] text-muted">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500/85" /> приход
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-sm bg-red-400/85" /> расход
-            </span>
-          </div>
-        </SectionCard>
-      )}
-
-      {categories.some(c => c.kind === "expense" && c.monthlyBudget != null) &&
-        <SectionCard title="Бюджет по категориям" hint="Лимит на каждый расчётный месяц. Учитываются расходы за выбранные даты.">
-          <div className="grid gap-x-6 gap-y-4 xl:grid-cols-2">
-            {categories.filter(c => c.kind === "expense" && c.monthlyBudget != null).map(c =>
-              <BudgetLine key={c.id} category={c} entries={entries} showName />)}
-          </div>
-        </SectionCard>}
-      <div className="grid gap-3 lg:grid-cols-2">
-        <Breakdown
-          title="Откуда пришло"
-          hint="Направления по доле в приходе"
-          rows={income}
-          prev={incomePrev}
-          total={incomeSum}
-          tone="income"
-          onOpen={() => onOpenTab("income")}
-        />
-        <Breakdown
-          title="Куда ушло"
-          hint={
-            fixedSum > 0
-              ? `Постоянных издержек ${fmtMoney(fixedSum)} — ${Math.round((fixedSum / Math.max(1, expenseSum)) * 100)}% расхода`
-              : "Категории по доле в расходе"
-          }
-          rows={expense}
-          prev={expensePrev}
-          total={expenseSum}
-          tone="expense"
-          onOpen={() => onOpenTab("expense")}
-        />
+type Dates={from:string;to:string};
+const bounds=(v:Dates)=>dateOf(v.from,true)+" – "+dateOf(v.to,true);
+export function FinanceOverview({entries,prevEntries,categories,periods,payrollByPeriod,prevPayroll,range,prev,onOpenTab}:{
+  entries:FinanceEntry[];prevEntries:FinanceEntry[];categories:FinanceCategory[];periods:string[];
+  payrollByPeriod:Record<string,number>;prevPayroll:FinancePayrollRow[];
+  range:Dates;prev:Dates;onOpenTab:(tab:FinanceTab)=>void;
+}){
+  const [picked,pick]=useState<string>();
+  const older:Record<string,number>={};
+  for(const p of prevPayroll) older[p.periodKey]=(older[p.periodKey]??0)+p.salary+p.salesBonus;
+  const now=operations(entries,categories,payrollByPeriod);
+  const was=operations(prevEntries,categories,older);
+  const sum=(list:Operation[],kind:FinanceKind)=>total(list.filter(r=>r.kind===kind));
+  const result=(list:Operation[])=>sum(list,"income")-sum(list,"expense");
+  const parts=periods.length>1 ? periods.slice().reverse().map(at=>({
+    at,label:dateOf(at,true),rows:now.filter(r=>(r.entry?.periodKey??r.at)===at)
+  })):[{at:prev.from,label:bounds(prev),rows:was},{at:range.from,label:bounds(range),rows:now}];
+  const high=Math.max(1,...parts.flatMap(p=>[sum(p.rows,"income"),sum(p.rows,"expense")]));
+  const chosen=parts.find(p=>p.at===picked)??parts[parts.length-1]!;
+  const budgets=categories.filter(c=>c.kind==="expense"&&c.monthlyBudget!=null);
+  const fixed=total(now.filter(r=>r.group==="Постоянные"||!r.entry));
+  return <>
+    <section className="fd-card fw-trends">
+      <div>
+        <h2>Итог периода</h2>
+        <div className="fw-balance"><strong className={result(now)<0?"fd-minus":result(now)>0?"fd-plus":""}>{signed(result(now))}</strong></div>
+        <div className="fd-split"><small>{bounds(prev)}</small><b>{signed(result(was))}</b></div>
+        <div className="fd-split"><small>Изменение</small><b className={result(now)<result(was)?"fd-minus":"fd-plus"}>{signed(result(now)-result(was))}</b></div>
+        <button className="fw-link" onClick={()=>onOpenTab("operations")}>Все операции <ArrowRight size={16}/></button>
       </div>
-    </div>
-  );
-}
-
-const palette = ["blue-600", "green", "orange", "purple", "red", "ink-2", "purple-ink"].map(token => "hsl(var(--" + token + "))");
-function Breakdown({
-  title,
-  hint,
-  rows,
-  prev,
-  total,
-  tone,
-  onOpen,
-}: {
-  title: string;
-  hint: string;
-  rows: { name: string; sum: number; fixed: boolean }[];
-  prev: { name: string; sum: number }[];
-  total: number;
-  tone: "income" | "expense";
-  onOpen: () => void;
-}) {
-  return (
-    <SectionCard
-      title={title}
-      hint={hint}
-      right={
-        <button
-          type="button"
-          onClick={onOpen}
-          className="text-[12.5px] font-semibold text-blue-700 hover:text-ink"
-        >
-          Открыть список →
-        </button>
-      }
-    >
-      {rows.length === 0 ? (
-        <EmptyHint text="Движений нет." />
-      ) : (
-        <div className="flex flex-col gap-2">
-          {total > 0 && <div className="relative mx-auto flex h-44 w-44 items-center justify-center" aria-hidden="true">
-            <PieChart width={176} height={176}>
-              <Pie data={rows} dataKey="sum" nameKey="name" innerRadius={62} outerRadius={85}
-                startAngle={90} endAngle={-270} isAnimationActive={false} strokeWidth={2}>
-                {rows.map((r, i) => <Cell key={r.name} fill={palette[i % palette.length]} />)}
-              </Pie>
-            </PieChart>
-            <span className="pointer-events-none absolute text-[13px] font-bold tabular-nums">{fmtMoney(total)}</span>
-          </div>}
-          {rows.map((r, index) => {
-            const share = total > 0 ? Math.round((r.sum / total) * 100) : 0;
-            const was = prev.find((p) => p.name === r.name)?.sum ?? 0;
-            const delta = was > 0 ? Math.round(((r.sum - was) / was) * 100) : null;
-            const grew = r.sum >= was;
-            return (
-              <div key={r.name} className="min-w-0">
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: palette[index % palette.length] }} />
-                    <span className="break-words text-[13.5px] font-semibold text-ink">{r.name}</span>
-                    {r.fixed && (
-                      <span className="shrink-0 rounded-full bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
-                        пост.
-                      </span>
-                    )}
-                  </span>
-                  <span className="shrink-0 font-display text-[14px] font-bold tabular-nums text-ink">
-                    {fmtMoney(r.sum)}
-                  </span>
-                </div>
-                <div className="mt-1 flex items-center gap-2">
-                  <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-surface-soft">
-                    <span
-                      className={cn(
-                        "block h-full rounded-full",
-                        tone === "income" ? "bg-emerald-500" : "bg-red-400",
-                      )}
-                      style={{ width: share + "%", backgroundColor: palette[index % palette.length] }}
-                    />
-                  </div>
-                  <span className="w-9 shrink-0 text-right text-[11.5px] font-semibold text-muted-2">
-                    {share}%
-                  </span>
-                  <span
-                    className={cn(
-                      "w-14 shrink-0 text-right text-[11.5px] font-semibold",
-                      delta == null
-                        ? "text-muted-2"
-                        : (tone === "income" ? grew : !grew)
-                          ? "text-emerald-700"
-                          : "text-red-600",
-                    )}
-                    title="Изменение к прошлому периоду"
-                  >
-                    {delta == null ? "—" : `${grew ? "+" : ""}${delta}%`}
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-          <div className="mt-1 flex items-center justify-between border-t border-border pt-2">
-            <span className="text-[12px] font-semibold uppercase tracking-[0.08em] text-muted-2">
-              Итого
-            </span>
-            <span className="font-display text-[16px] font-extrabold tabular-nums text-ink">
-              {fmtMoney(total)}
-            </span>
-          </div>
+      <div>
+        <div className="fw-chart-detail" aria-live="polite"><b>{parts.length>2?"С "+fullDate(chosen.at):chosen.label}</b>
+          <span className="fd-plus">Приход <b>{fmtMoney(sum(chosen.rows,"income"))}</b></span>
+          <span className="fd-minus">Расход <b>{fmtMoney(sum(chosen.rows,"expense"))}</b></span>
         </div>
-      )}
-    </SectionCard>
-  );
+        <div className="fw-bars">{parts.map(p=>
+          <button key={p.at} aria-pressed={p===chosen} onClick={()=>pick(p.at)}
+            aria-label={p.label+", приход "+fmtMoney(sum(p.rows,"income"))+", расход "+fmtMoney(sum(p.rows,"expense"))}>
+            <span>{(["income","expense"] as const).map(kind=><i key={kind} className={kind==="income"?"fd-plus":"fd-minus"}
+              style={{height:sum(p.rows,kind)/high*100+"%"}}/>)}</span>{p.label}
+          </button>)}</div>
+      </div>
+    </section>
+    <div className="fw-analysis">
+      {(["income","expense"] as const).map(kind=>{
+        const inc=kind==="income";
+        const data=breakdown(now.filter(r=>r.kind===kind),"category");
+        const old=breakdown(was.filter(r=>r.kind===kind),"category");
+        const all=[...data,...old.filter(a=>!data.some(d=>d.name===a.name)).map(a=>({...a,amount:0}))];
+        const amount=sum(now,kind);
+        return <section className="fd-card" key={kind}>
+          <div className="fd-heading"><h2>{inc?"Приход":"Расход"}</h2><button onClick={()=>onOpenTab(kind)}>Операции <ChevronRight/></button></div>
+          <div className="fw-balance"><strong className={inc?"fd-plus":"fd-minus"}>{fmtMoney(amount)}</strong>
+            {!inc&&amount>0&&<small>Постоянные с ФОТ · {Math.round(fixed/amount*100)}%</small>}</div>
+          <div className="fd-split"><small>{bounds(prev)}</small><b>{fmtMoney(sum(was,kind))}</b></div>
+          {!all.length&&<p className="fd-empty">Нет операций за оба периода</p>}
+          {all.map(r=>{
+            const before=old.find(o=>o.name===r.name)?.amount??0;
+            const share=r.amount/Math.max(1,amount)*100;
+            return <div key={r.name} className="fw-breakdown">
+              <div className="fd-split"><b>{r.name}</b><b>{fmtMoney(r.amount)}</b></div>
+              <span className={"fd-gauge "+(inc?"fd-plus":"fd-minus")}><i style={{width:share+"%"}}/></span>
+              <div className="fd-split"><small>Доля {Math.round(share)}%</small><small>Было {fmtMoney(before)}{before?" · "+(r.amount>before?"+":"")+Math.round((r.amount-before)*100/before)+"%":""}</small></div>
+            </div>
+          })}
+        </section>
+      })}
+    </div>
+    {!!budgets.length&&<section className="fd-card">
+      <div className="fd-heading"><h2>Лимиты расходов</h2><button onClick={()=>onOpenTab("budgets")}>Бюджеты <ChevronRight/></button></div>
+      <div className="fw-analysis">{budgets.map(c=><BudgetLine key={c.id} category={c} entries={entries} showName/>)}</div>
+    </section>}
+  </>;
 }

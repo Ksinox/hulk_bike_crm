@@ -1,338 +1,155 @@
+import { useState } from "react";
+import { Calculator, CheckCircle2, ChevronRight, Plus, Scale } from "lucide-react";
 import { useSaleDeals, type SaleDeal } from "@/lib/api/sales";
 import { useSaleAccess } from "../sales/SalesAccess";
-import { useEffect, useState } from "react";
-import { Check, Plus, Trash2, UserRound, X } from "lucide-react";
-import { toast, confirmDialog } from "@/lib/toast";
+import { currentBillingPeriod, periodFor } from "@/lib/billingPeriod";
+import { toast } from "@/lib/toast";
 import {
-  useCreateFinancePerson,
-  useDeleteFinancePerson,
-  useFinancePeople,
-  useUpdateFinancePayroll,
-  useUpdateFinancePerson,
-  type FinancePayrollRow,
+  useFinancePeople, useCreateFinancePerson, useDeleteFinancePerson, useUpdateFinancePayroll,
+  type FinancePayrollRow, type FinancePerson,
 } from "@/lib/api/finance";
-import { fmtMoney } from "./Finance";
-import {
-  Btn,
-  EmptyHint,
-  Field,
-  MoneyCell,
-  MoneyInput,
-  PercentInput,
-  SectionCard,
-  TextInput,
-} from "./ui";
+import { fmtMoney, keyOfPeriod } from "./Finance";
+import { Bill, dateOf } from "./FinanceWidgets";
+import { Amount, Editor, fullDate, initials, invalidAmount, Jump, useSaving } from "./FinanceForm";
+import { FinanceDialog } from "./FinanceDialog";
+import { bonusFor } from "./financeReport";
 
-/**
- * ФОТ за период: оклад + процент с продаж.
- *
- * Правка заказчика 20.09: «процент с продаж» должен быть процентом, а не
- * просто суммой — иначе непонятно, откуда взялась премия и сколько человеку
- * вообще положено. Поэтому в строке понятные поля:
- *
- *   оклад · процент человека · продажи за период → премия считается сама.
- *
- * Премию можно вписать и руками (бывает, что договорились иначе) — тогда она
- * остаётся как вписали, пока не поменяешь базу или процент. Процент живёт в
- * карточке человека и подставляется в новые периоды, а в периоде хранится
- * тот, что действовал: поменяли ставку — прошлые месяцы не переписываются.
- *
- * Список людей свой, не учётки CRM: у механика и подсобника логина нет, а в
- * фонд оплаты труда они попадают.
- */
+type Row=FinancePayrollRow;
+const label=(row:Row)=>periodFor(new Date(row.periodKey+"T12:00:00")).label;
+const current=()=>keyOfPeriod(currentBillingPeriod());
+const salaryMax=100_000_000;
 
-export function FinancePayroll({
-  rows,
-  rangeLabel,
-  openSignal,
-  hideAdd,
-}: {
-  rows: FinancePayrollRow[];
-  rangeLabel: string;
-  /** Планшет: нажатие кнопки в нижней панели добавляет человека. */
-  openSignal?: number;
-  hideAdd?: boolean;
-}) {
-  const canCompare = useSaleAccess("showCommission");
-  const { data: people = [] } = useFinancePeople();
-  const updateRow = useUpdateFinancePayroll();
-  const createPerson = useCreateFinancePerson();
-  const updatePerson = useUpdateFinancePerson();
-  const deletePerson = useDeleteFinancePerson();
-  const [adding, setAdding] = useState<{
-    name: string;
-    role: string;
-    salary: number;
-    pct: number;
-  } | null>(null);
-  useEffect(() => {
-    if (openSignal) setAdding({ name: "", role: "", salary: 0, pct: 0 });
-  }, [openSignal]);
-
-  const salaries = rows.reduce((s, r) => s + r.salary, 0);
-  const bonuses = rows.reduce((s, r) => s + r.salesBonus, 0);
-  const total = salaries + bonuses;
-
-  const addPerson = async () => {
-    if (!adding) return;
-    const name = adding.name.trim();
-    if (!name) {
-      toast.error("Нужно имя", "Например «Кирилл»");
-      return;
-    }
-    if (people.some(p => p.name.trim().toLowerCase() === name.toLowerCase())) {
-      toast.error("Сотрудник уже в ФОТ", "Для тёзки добавьте фамилию.");
-      return;
-    }
-    await createPerson.mutateAsync({
-      name,
-      role: adding.role.trim() || null,
-      salaryDefault: adding.salary,
-      salesPct: adding.pct,
-    });
-    toast.success(
-      "Человек добавлен",
-      `${name}${adding.salary ? ` · оклад ${fmtMoney(adding.salary)}` : ""}${adding.pct ? ` · ${adding.pct}% с продаж` : ""}`,
-    );
-    setAdding(null);
-  };
-
-  const removePerson = async (personId: number | null, name: string) => {
-    if (!personId) return;
-    const ok = await confirmDialog({
-      title: `Убрать ${name} из ФОТ?`,
-      message: "Прошлые периоды останутся как были — в новых человек появляться не будет.",
-      confirmText: "Убрать",
-    });
-    if (!ok) return;
-    await deletePerson.mutateAsync(personId);
-    toast.success("Убрали из ФОТ", name);
-  };
-
-  /** Премия пересчитывается, когда меняют базу или процент. */
-  const recalc = (row: FinancePayrollRow, patch: { salesBase?: number; salesPct?: number }) => {
-    const base = patch.salesBase ?? row.salesBase;
-    const pct = patch.salesPct ?? row.salesPct;
-    return { ...patch, salesBonus: Math.round((base * pct) / 100) };
-  };
-
-  return (
-    <SectionCard
-      title="ФОТ за период"
-      hint={`${rangeLabel} · оклад плюс процент с продаж. Сумма попадает в расход периода отдельной строкой.`}
-      right={
-        !adding &&
-        !hideAdd && (
-          <Btn tone="primary" onClick={() => setAdding({ name: "", role: "", salary: 0, pct: 0 })}>
-            <Plus size={16} /> Человек
-          </Btn>
-        )
-      }
-    >
-      {canCompare && rows.length>0 && <CompareSales rows={rows}/>}
-      {adding && (
-        <div className="mb-3 rounded-2xl border border-ink/15 bg-surface-soft p-3">
-          <div className="mb-2 flex items-center justify-between">
-            <div className="text-[12px] font-semibold uppercase tracking-[0.08em] text-muted-2">
-              Новый человек в ФОТ
-            </div>
-            <button
-              type="button"
-              onClick={() => setAdding(null)}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-2 hover:bg-white hover:text-ink"
-              title="Закрыть"
-            >
-              <X size={16} />
-            </button>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_170px_150px_120px_auto]">
-            <Field label="Имя">
-              <TextInput
-                autoFocus
-                value={adding.name}
-                placeholder="Кирилл"
-                onChange={(e) => setAdding({ ...adding, name: e.target.value })}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") void addPerson();
-                }}
-              />
-            </Field>
-            <Field label="Кто это">
-              <TextInput
-                value={adding.role}
-                placeholder="механик"
-                onChange={(e) => setAdding({ ...adding, role: e.target.value })}
-              />
-            </Field>
-            <Field label="Оклад">
-              <MoneyInput
-                value={adding.salary}
-                onChange={(v) => setAdding({ ...adding, salary: v })}
-                onEnter={() => void addPerson()}
-              />
-            </Field>
-            <Field label="% с продаж">
-              <PercentInput value={adding.pct} onCommit={(v) => setAdding({ ...adding, pct: v })} />
-            </Field>
-            <div className="flex items-end">
-              <Btn tone="primary" onClick={() => void addPerson()} className="w-full sm:w-auto">
-                <Check size={16} /> Добавить
-              </Btn>
-            </div>
-          </div>
-          <p className="mt-2 text-[12px] text-muted">
-            Оклад и процент подставятся в каждый новый период — останется внести продажи за период.
-          </p>
-        </div>
-      )}
-
-      {rows.length === 0 && !adding ? (
-        <EmptyHint text="В ФОТ пока никого нет. Добавьте людей с окладом и процентом — дальше в каждом периоде останется внести только продажи." />
-      ) : (
-        <div className="flex flex-col gap-2">
-          {rows.map((r) => {
-            const person = people.find((p) => p.id === r.personId);
-            const auto = Math.round((r.salesBase * r.salesPct) / 100);
-            const manual = r.salesBonus !== auto;
-            return (
-              <div key={r.id} className="rounded-xl border border-border bg-white px-3 py-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-soft text-muted-2">
-                      <UserRound size={16} />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="truncate text-[14px] font-semibold text-ink">
-                        {r.personName}
-                      </div>
-                      {person?.role && (
-                        <div className="truncate text-[11.5px] text-muted">{person.role}</div>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className="text-right">
-                      <div className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted-2">
-                        К выплате
-                      </div>
-                      <div className="font-display text-[17px] font-extrabold tabular-nums text-ink">
-                        {fmtMoney(r.salary + r.salesBonus)}
-                      </div>
-                    </div>
-                    <Btn
-                      tone="danger"
-                      className="h-10 px-3"
-                      title="Убрать из ФОТ"
-                      onClick={() => void removePerson(r.personId, r.personName)}
-                    >
-                      <Trash2 size={14} />
-                    </Btn>
-                  </div>
-                </div>
-
-                {/* Четыре поля в одном ряду: из чего сложилась выплата. */}
-                <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  <Field label="Оклад">
-                    <MoneyCell
-                      value={r.salary}
-                      onCommit={(v) => void updateRow.mutateAsync({ id: r.id, salary: v })}
-                    />
-                  </Field>
-                  <Field label="Процент с продаж">
-                    <PercentInput
-                      value={r.salesPct}
-                      onCommit={(v) => {
-                        void updateRow.mutateAsync({ id: r.id, ...recalc(r, { salesPct: v }) });
-                        if (person && person.salesPct !== v) {
-                          void updatePerson.mutateAsync({ id: person.id, salesPct: v });
-                        }
-                      }}
-                    />
-                  </Field>
-                  <Field label="Продажи за период">
-                    <MoneyCell
-                      value={r.salesBase}
-                      onCommit={(v) =>
-                        void updateRow.mutateAsync({ id: r.id, ...recalc(r, { salesBase: v }) })
-                      }
-                    />
-                  </Field>
-                  <Field label="Премия">
-                    <MoneyCell
-                      value={r.salesBonus}
-                      onCommit={(v) => void updateRow.mutateAsync({ id: r.id, salesBonus: v })}
-                    />
-                  </Field>
-                </div>
-
-                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-muted">
-                  <span>
-                    {r.salesPct > 0 && r.salesBase > 0
-                      ? `${r.salesPct}% от ${fmtMoney(r.salesBase)} = ${fmtMoney(auto)}`
-                      : "внесите процент и продажи — премия посчитается сама"}
-                  </span>
-                  {manual && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800">
-                      премия вписана вручную
-                    </span>
-                  )}
-                  {person && person.salaryDefault !== r.salary && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void updatePerson.mutateAsync({ id: person.id, salaryDefault: r.salary });
-                        toast.success(
-                          "Оклад запомнили",
-                          `${r.personName}: в новые периоды будет подставляться ${fmtMoney(r.salary)}`,
-                        );
-                      }}
-                      className="font-semibold text-blue-700 hover:text-ink"
-                    >
-                      запомнить оклад {fmtMoney(r.salary)} на будущее
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-
-          <div className="grid grid-cols-3 gap-2 rounded-xl bg-surface-soft px-3 py-3">
-            <Total label="Оклады" value={salaries} />
-            <Total label="Премия с продаж" value={bonuses} />
-            <Total label="ФОТ итого" value={total} strong />
-          </div>
-        </div>
-      )}
-    </SectionCard>
-  );
+export function FinancePayroll({rows,expense}:{rows:Row[];expense:number}){
+  const access=useSaleAccess("showCommission");
+  const people=useFinancePeople();
+  const [dialog,open]=useState<Row|"new"|"compare"|"summary">();
+  const close=()=>open(undefined);
+  const periods=[...new Set(rows.map(r=>r.periodKey))].sort().reverse();
+  const salary=rows.reduce((s,p)=>s+p.salary,0);
+  const bonuses=rows.reduce((s,p)=>s+p.salesBonus,0);
+  const total=salary+bonuses;
+  const person=(r:Row)=>people.data?.find(p=>p.id===r.personId);
+  return <div className="fd-detail fw-pay">
+    <section className="fd-card fd-wages">
+      <Bill salary caption="Начислено за период" value={total} line={(expense?Math.round(total/expense*100):0)+"% всех расходов"} onClick={()=>open("summary")}/>
+      <div className="fd-split"><span>Оклады</span><b>{fmtMoney(salary)}</b></div>
+      <div className="fd-split"><span>Премии</span><b>{fmtMoney(bonuses)}</b></div>
+      {access && !!rows.length && <Jump onClick={()=>open("compare")}><Scale size={19}/>Сверить премии с продажами</Jump>}
+    </section>
+    <section className="fd-card">
+      <div className="fd-heading"><h2>Сотрудники</h2><button onClick={()=>open("new")}><Plus/> Добавить</button></div>
+      {people.isError && <p role="alert">Не удалось загрузить должности. <button className="fw-link" onClick={()=>people.refetch()}>Повторить</button></p>}
+      {!periods.length&&<p className="fd-empty">За эти даты нет начислений. Зарплата учитывается в первый день расчётного периода.</p>}
+      {periods.map(at=><div key={at}>
+        {periods.length>1&&<div className="fw-group">С {fullDate(at)}</div>}
+        {rows.filter(r=>r.periodKey===at).map(r=><button type="button" className="fw-row" key={r.id} onClick={()=>open(r)}>
+          <span className="fw-initial" aria-hidden>{initials(r.personName)}</span>
+          <span><b>{r.personName}</b><small>{person(r)?.role || (r.salesPct?r.salesPct+"% с продаж":"Оклад")}</small></span>
+          <span className="fw-value">{fmtMoney(r.salary+r.salesBonus)}
+            {!!r.salesBonus && <small>Премия {fmtMoney(r.salesBonus)}</small>}</span>
+          <ChevronRight size={17}/>
+        </button>)}
+      </div>)}
+    </section>
+    {dialog==="new"&&<AddPerson people={people.data??[]} close={close}/>}
+    {typeof dialog==="object"&&<PayEditor row={dialog} person={person(dialog)} close={close}/>}
+    {dialog==="compare"&&access&&<CompareSales rows={rows} close={close}/>}
+    {dialog==="summary"&&<FinanceDialog title="Расчёт зарплат" onClose={close}>
+      {periods.map(at=>{
+        const list=rows.filter(r=>r.periodKey===at);
+        return <div key={at}>
+          <div className="fw-group">{label(list[0]!)} · {at.slice(0,4)}</div>
+          {list.map(r=><button key={r.id} className="fd-split fw-summary-row" onClick={()=>open(r)}>
+            <span>{r.personName}<small>{fmtMoney(r.salary)} + {fmtMoney(r.salesBonus)}</small></span>
+            <b>{fmtMoney(r.salary+r.salesBonus)}</b><ChevronRight size={16}/>
+          </button>)}
+        </div>})}
+      <div className="fw-result"><span>В расходах</span><b>{fmtMoney(total)}</b></div>
+    </FinanceDialog>}
+  </div>;
 }
 
-function Total({ label, value, strong = false }: { label: string; value: number; strong?: boolean }) {
-  return (
-    <div className="min-w-0">
-      <div className="truncate text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted-2">
-        {label}
-      </div>
-      <div
-        className={
-          strong
-            ? "font-display text-[18px] font-extrabold tabular-nums text-ink"
-            : "font-display text-[16px] font-bold tabular-nums text-ink-2"
-        }
-      >
-        {fmtMoney(value)}
-      </div>
+function AddPerson({people,close}:{people:FinancePerson[];close:()=>void}){
+  const create=useCreateFinancePerson();
+  const state=useSaving();
+  const [name,setName]=useState(""), [role,setRole]=useState("");
+  const [salary,setSalary]=useState(""), [pct,setPct]=useState("");
+  function save(){
+    const clean=name.trim();
+    if(!clean) return state.setError("Введите имя сотрудника");
+    if(people.some(p=>p.name.toLowerCase()===clean.toLowerCase())) return state.setError("Такое имя уже есть. Добавьте фамилию.");
+    void state.save(async()=>{
+      await create.mutateAsync({name:clean,role:role.trim()||null,salaryDefault:+salary,salesPct:+pct});
+      close();
+      toast.success("Сотрудник добавлен",clean+" · с "+fullDate(current()));
+    });
+  }
+  return <Editor title="Новый сотрудник" onClose={close} state={state} onSave={save} submit="Добавить сотрудника"
+    disabled={invalidAmount(salary,salaryMax)||invalidAmount(pct,100)}
+    warning={"Начисления начнутся с текущего периода, с "+fullDate(current())+". Оклад и ставка сохранятся на будущее."}>
+    <label>Имя и фамилия<input className="fd-input" maxLength={120} required value={name} onChange={e=>setName(e.target.value)}/></label>
+    <label>Должность<input className="fd-input" maxLength={120} placeholder="Необязательно" value={role} onChange={e=>setRole(e.target.value)}/></label>
+    <div className="fw-pair">
+      <Amount label="Оклад" value={salary} onChange={setSalary} max={salaryMax}/>
+      <Amount label="С продаж" value={pct} onChange={setPct} max={100} percent/>
     </div>
-  );
+  </Editor>;
 }
 
-// Календарный месяц программы и расчётный месяц ФОТ могут начинаться в разные дни.
-// Не сопоставляем однофамильцев и не прибавляем премию к уже внесённой вручную.
-function CompareSales({rows}:{rows:FinancePayrollRow[]}) {
-  const {data,isLoading,isError}=useSaleDeals();
-  const [managerId,setManagerId]=useState("");
-  const [rowId,setRowId]=useState("");
-  const [selected,setSelected]=useState("");
+function PayEditor({row,person,close}:{row:Row;person?:FinancePerson;close:()=>void}){
+  const state=useSaving(), update=useUpdateFinancePayroll(), drop=useDeleteFinancePerson();
+  const [salary,setSalary]=useState(String(row.salary)), [pct,setPct]=useState(String(row.salesPct));
+  const [base,setBase]=useState(String(row.salesBase)), [bonus,setBonus]=useState(String(row.salesBonus));
+  const [manual,setManual]=useState(row.salesBonus!==bonusFor(row.salesBase,row.salesPct));
+  const [useSalary,rememberSalary]=useState(false),[useRate,rememberRate]=useState(false);
+  const auto=bonusFor(+base,+pct);
+  const pay=manual?+bonus:auto;
+  const changed=+salary!==row.salary||pay!==row.salesBonus||+pct!==row.salesPct||+base!==row.salesBase;
+  const invalid=invalidAmount(salary,salaryMax)||invalidAmount(pct,100)||invalidAmount(base)||
+    (manual?invalidAmount(bonus,salaryMax):pay>salaryMax);
+  const canRemove=person&&row.periodKey===current();
+  const salaryDiff=!!person&&person.salaryDefault!==+salary;
+  const pctDiff=!!person&&person.salesPct!==+pct;
+  const futureSalary=salaryDiff&&useSalary, futurePct=pctDiff&&useRate;
+  function save(){
+    void state.save(async()=>{
+      await update.mutateAsync({id:row.id,salary:+salary,salesPct:+pct,salesBase:+base,salesBonus:pay,
+        rememberSalary:futureSalary,rememberPct:futurePct});
+      close();
+      toast.success("Начисление сохранено",row.personName+" · "+fmtMoney(+salary+pay));
+    });
+  }
+  return <Editor title={row.personName} state={state} onClose={close} onSave={save}
+    disabled={invalid||!(changed||futureSalary||futurePct)}
+    remove={canRemove?{label:"Исключить из ФОТ",
+      detail:row.personName+". Из расходов за "+label(row)+" уйдёт "+fmtMoney(row.salary+row.salesBonus)+". Новых начислений не будет. Прошлые периоды сохранятся.",
+      run:()=>state.save(async()=>{ await drop.mutateAsync(person.id); close(); toast.success("Сотрудник исключён из ФОТ") })
+    }:undefined}>
+    <div className="fw-calc" aria-live="polite">
+      <span>{label(row)} · {row.periodKey.slice(0,4)}</span>
+      <strong>{invalid?"Проверьте поля":fmtMoney(+salary+pay)}</strong>
+      {!invalid&&<span>Оклад {fmtMoney(+salary)} + премия {fmtMoney(pay)}</span>}
+    </div>
+    <Amount label="Оклад" value={salary} onChange={setSalary} max={salaryMax} required/>
+    <div className="fd-segments fw-choice" aria-label="Расчёт премии">
+      <button type="button" aria-pressed={!manual} onClick={()=>setManual(false)}>Процент с продаж</button>
+      <button type="button" aria-pressed={manual} onClick={()=>{if(!manual&&!invalid)setBonus(String(auto));setManual(true)}}>Вручную</button>
+    </div>
+    {manual?<Amount label="Премия" value={bonus} onChange={setBonus} max={salaryMax} required/>:
+      <><div className="fw-pair">
+        <Amount label="Продажи за период" value={base} onChange={setBase}/>
+        <Amount label="Ставка" value={pct} onChange={setPct} percent max={100}/>
+      </div>
+      {pay>salaryMax && <p className="fw-error">Максимальная премия 100 000 000 ₽</p>}
+      {!invalid&&<div className="fw-formula"><Calculator size={18}/>{fmtMoney(+base)} × {+pct}% = {fmtMoney(pay)}</div>}</>}
+    {salaryDiff&&<label className="fw-check"><input type="checkbox" checked={useSalary} onChange={e=>rememberSalary(e.target.checked)}/>Сохранить оклад для новых периодов</label>}
+    {pctDiff&&<label className="fw-check"><input type="checkbox" checked={useRate} onChange={e=>rememberRate(e.target.checked)}/>Сохранить ставку для новых периодов</label>}
+  </Editor>;
+}
+
+function CompareSales({rows,close}:{rows:Row[];close:()=>void}){
+  const {data,isLoading,isError,refetch}=useSaleDeals();
+  const [managerId,setManagerId]=useState(""),[rowId,setRowId]=useState(""),[selected,setSelected]=useState("");
   const periods=[...new Set(rows.map(r=>r.periodKey.slice(0,7)))].sort().reverse();
   const monthOf=(d:SaleDeal)=>d.soldAt ? new Date(d.soldAt).toLocaleDateString("sv-SE",{timeZone:"Europe/Moscow"}).slice(0,7) : "";
   const sales=(data?.items??[]).filter(d=>d.status==="signed"&&d.managerId&&d.soldAt);
@@ -343,27 +160,30 @@ function CompareSales({rows}:{rows:FinancePayrollRow[]}) {
   const matches=inMonth.filter(d=>String(d.managerId)===managerId);
   const amount=matches.reduce((n,d)=>n+(d.managerCommission??0),0);
   const row=rows.find(r=>String(r.id)===rowId);
-  const field="mt-1 h-11 w-full rounded-xl border border-border bg-white px-2 text-sm text-ink";
+  const delta=amount-(row?.salesBonus??0);
   const monthLabel=(v:string)=>new Date(v+"-01T12:00:00Z").toLocaleDateString("ru-RU",{month:"long",year:"numeric"});
-  return <details className="mb-3 rounded-xl bg-surface-soft px-3 text-sm text-ink">
-    <summary className="cursor-pointer py-3 font-semibold">Сверить премию с продажами</summary>
-    <p className="text-[13px] text-muted">Программа продаж действует с 1-го числа. Выберите месяц и сравните начисление с премией в ФОТ. Сверка не меняет начислений.</p>
-    <div className="my-3 grid gap-2 sm:grid-cols-2">
-      <label className="min-w-0">Месяц продаж<select className={field} value={month} onChange={e=>{setSelected(e.target.value);setManagerId("")}}>
+  return <FinanceDialog title="Сверка премий" onClose={close}>
+    <div className="fw-form">
+      <label>Месяц продаж<select className="fd-input" value={month} onChange={e=>{setSelected(e.target.value);setManagerId("")}}>
         {months.map(m=><option key={m} value={m}>{monthLabel(m)}</option>)}</select></label>
-      <label className="min-w-0">Менеджер<select className={field} value={managerId} onChange={e=>setManagerId(e.target.value)}>
-        <option value="">{isLoading?"Загрузка…":isError?"Не удалось загрузить продажи":options.size?"Выберите менеджера":"Нет продаж за месяц"}</option>
-        {[...options].map(([id,name])=><option value={id} key={id}>{name||"Менеджер"} · №{id}</option>)}</select></label>
-      <label className="min-w-0 sm:col-span-2">Сотрудник и начало периода ФОТ<select className={field} value={rowId} onChange={e=>setRowId(e.target.value)}>
-        <option value="">Выберите строку ФОТ</option>
-        {rows.map(r=><option key={r.id} value={r.id}>{r.personName} · {r.periodKey.split("-").reverse().join(".")}</option>)}</select></label>
+      {isError?<button className="fw-link" onClick={()=>refetch()}>Загрузить продажи повторно</button>:
+        <label>Менеджер<select className="fd-input" value={managerId} disabled={!options.size} onChange={e=>setManagerId(e.target.value)}>
+          <option value="">{isLoading?"Загрузка…":options.size?"Выберите менеджера":"Нет продаж за месяц"}</option>
+          {[...options].map(([id,name])=><option value={id} key={id}>{name||"Менеджер"} · №{id}</option>)}</select></label>}
+      <label>Сотрудник и расчётный период<select className="fd-input" value={rowId} onChange={e=>setRowId(e.target.value)}>
+        <option value="">Выберите начисление</option>
+        {rows.map(r=><option key={r.id} value={r.id}>{r.personName} · {label(r)} · {r.periodKey.slice(0,4)}</option>)}</select></label>
+      {!!matches.length && <div aria-live="polite">
+        <div className="fd-split"><span>Премия по продажам</span><b>{fmtMoney(amount)}</b></div>
+        {row&&<>
+          <div className="fd-split"><span>В зарплате</span><b>{fmtMoney(row.salesBonus)}</b></div>
+          <div className="fw-result">{!delta?<><CheckCircle2 size={18}/>Суммы совпадают</>:<><span>В зарплате {delta>0?"меньше":"больше"} на</span><b>{fmtMoney(Math.abs(delta))}</b></>}</div>
+        </>}
+        <details className="fw-deals"><summary>Продажи за месяц · {matches.length}</summary>
+          {matches.map(m=><div key={m.id} className="fd-split"><span>№{m.id} · {dateOf(new Date(m.soldAt!).toLocaleDateString("sv-SE",{timeZone:"Europe/Moscow"}),true)}</span><b>{fmtMoney(m.managerCommission??0)}</b></div>)}
+        </details>
+      </div>}
+      <p className="fw-hint">Продажи считаются с 1-го числа. Сверка не меняет зарплату.</p>
     </div>
-    {!!matches.length && <div className="space-y-2 pb-3" aria-live="polite">
-      <div className="flex justify-between gap-2"><span>По продажам · {matches.length} шт.</span><b>{fmtMoney(amount)}</b></div>
-      {row && <>
-        <div className="flex justify-between gap-2"><span>Премия в ФОТ</span><b>{fmtMoney(row.salesBonus)}</b></div>
-        <div className="border-t border-border pt-2 font-semibold">{amount===row.salesBonus?"Суммы совпадают":(amount>row.salesBonus?"В ФОТ меньше на ":"В ФОТ больше на ")+fmtMoney(Math.abs(amount-row.salesBonus))}</div>
-      </>}
-    </div>}
-  </details>;
+  </FinanceDialog>;
 }

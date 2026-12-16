@@ -15,13 +15,10 @@ import {
   type FinanceEntry,
 } from "@/lib/api/finance";
 import { FinanceOverview } from "./FinanceOverview";
-import { FinancePayroll } from "./FinancePayroll";
-import { FinanceRecurringList } from "./FinanceRecurring";
-import { FinanceCategories } from "./FinanceCategories";
 import { PeriodBar, type RangeMode } from "./PeriodBar";
 
 
-export type FinanceTab = "overview" | "income" | "expense" | "recurring" | "payroll" | "categories" | "operations" | "budgets" | "analysis" | "team";
+export type FinanceTab = "overview" | "income" | "expense" | "recurring" | "payroll" | "categories" | "operations" | "budgets" | "analysis";
 
 export const fmtMoney = (n: number): string => `${Math.round(n).toLocaleString("ru-RU")} ₽`;
 
@@ -110,12 +107,11 @@ export function Finance({ embedded = false }: { embedded?: boolean } = {}) {
     return m;
   }, [payroll]);
   const { data: previousPayroll = [], isError: payError, isPending: payLoading } = useFinancePayrollRange(prev.from, prev.to);
-  const prevPayroll = previousPayroll.reduce((s, r) => s + r.salary + r.salesBonus, 0);
   return (
     <main className="flex min-w-0 flex-1 flex-col gap-4">
       {!embedded && <Topbar />}
       <FinanceDesk
-        range={range} tab={tab} setTab={setTab} embedded={embedded}
+        periods={entriesData?.periods ?? []} range={range} tab={tab} setTab={setTab} embedded={embedded}
         entries={entries} categories={categories} payroll={payroll}
         payrollTotal={payrollTotal} payrollByPeriod={payrollByPeriod}
         loading={flowsQuery.isPending || payrollQuery.isPending || catsQuery.isPending}
@@ -139,15 +135,12 @@ export function Finance({ embedded = false }: { embedded?: boolean } = {}) {
       >
         {tab === "analysis" && (
           prevError || payError ? <p role="alert">Не удалось загрузить данные для сравнения</p> : prevLoading || payLoading ? <p role="status">Загружаем сравнение…</p> : <FinanceOverview
-            entries={entries} prevEntries={prevEntries} categories={categories}
+            prev={prev} range={range} entries={entries} prevEntries={prevEntries} categories={categories}
             periods={entriesData?.periods ?? []}
-            payrollTotal={payrollTotal} prevPayroll={prevPayroll} payrollByPeriod={payrollByPeriod}
+            prevPayroll={previousPayroll} payrollByPeriod={payrollByPeriod}
             onOpenTab={setTab}
           />
         )}
-        {tab === "recurring" && <FinanceRecurringList categories={categories} periodKey={entriesData?.periodKey ?? range.from} entries={entries} />}
-        {tab === "team" && <FinancePayroll rows={payroll} rangeLabel={range.label} />}
-        {tab === "categories" && <FinanceCategories categories={categories} entries={entries} />}
       </FinanceDesk>
     </main>
   );

@@ -1,3 +1,7 @@
+import { FinancePayroll } from "./FinancePayroll";
+import { FinanceCategories } from "./FinanceCategories";
+import { FinanceRecurringList } from "./FinanceRecurring";
+import { ChartNoAxesCombined, Repeat, Tags } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, ChartPie, CalendarDays, ChevronLeft, ChevronRight, Ellipsis, Gauge, List, Plus, Search, SlidersHorizontal, UsersRound, X } from "lucide-react";
@@ -13,14 +17,15 @@ import { operations, budgetUse, total, type Operation } from "./financeReport";
 import { Bill, FlowTotals, Chart, BudgetMeter, Journal, signed } from "./FinanceWidgets";
 import { FinanceDialog } from "./FinanceDialog";
 import "./financeDesk.css";
+import "./financeTools.css";
 
 const tabs = [
   ["overview","Обзор",ChartPie], ["operations","Операции",List],
   ["budgets","Бюджеты",Gauge], ["payroll","Зарплаты",UsersRound],
 ] as const;
 const tools = [
-  ["analysis","Динамика и сравнение периодов"], ["recurring","Постоянные платежи"],
-  ["categories","Категории и лимиты"], ["team","Сотрудники и начисления"],
+  ["analysis","Динамика и сравнение периодов",ChartNoAxesCombined], ["recurring","Постоянные платежи",Repeat],
+  ["categories","Категории и лимиты",Tags], ["payroll","Сотрудники и начисления",UsersRound],
 ] as const;
 
 type Props = {
@@ -29,11 +34,11 @@ type Props = {
   range:{from:string;to:string;label:string;sub:string};
   entries:FinanceEntry[]; categories:FinanceCategory[]; payroll:FinancePayrollRow[];
   payrollTotal:number; payrollByPeriod:Record<string,number>;
-  period:ReactNode; children:ReactNode;
+  periods:string[]; period:ReactNode; children:ReactNode;
 };
 
 export function FinanceDesk({ range, tab, setTab, embedded, entries, categories, payroll, payrollTotal,
-  payrollByPeriod, loading, failed, period, children }:Props) {
+  payrollByPeriod, loading, failed, periods, period, children }:Props) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   useEffect(() => {
     if (embedded) setSlot(document.getElementById("finance-header"));
@@ -47,7 +52,7 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
   const [back, setBack] = useState<FinanceTab>("overview");
   const head = useRef<HTMLDivElement>(null);
   const rows = useMemo(()=>operations(entries,categories,payrollByPeriod),[entries,categories,payrollByPeriod]);
-  const budgets = useMemo(()=>budgetUse(rows,categories),[rows,categories]);
+  const budgets = useMemo(()=>budgetUse(rows,categories,periods),[rows,categories,periods]);
   const budget = budgets.find(b=>b.id===budgetId) ?? budgets[0];
   const incomes = rows.filter(r=>r.kind==="income");
   const expenses = rows.filter(r=>r.kind==="expense");
@@ -55,14 +60,13 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
   const sales = total(incomes.filter(r=>r.entry?.source==="sale"));
   const value = income-expense;
   const isJournal = tab==="operations" || tab==="income" || tab==="expense";
-  const active = isJournal ? "operations" : tab==="team" ? "payroll" : tab;
-  const tool = tools.find(t=>t[0]===tab);
+  const active = isJournal ? "operations" : tab;
+  const tool = tools.find(t=>t[0]===tab && tab!=='payroll');
   const visible = rows.filter(row=>(tab==="operations"||row.kind===tab)
     && (!filter || row[filter.key]===filter.name)
     && (!query || [row.name,row.category,row.description,row.group,row.amount,row.at,row.entry?.note]
       .join(" ").toLowerCase().includes(query.trim().toLowerCase())));
   const plus = total(visible.filter(r=>r.kind==="income")), minus = total(visible.filter(r=>r.kind==="expense"));
-  const periodCount = new Set(payroll.map(p=>p.periodKey)).size;
   const change = (next:FinanceTab, name="", key:"group"|"category"="category") => {
     if (!tool && tools.some(t=>t[0]===next)) setBack(tab);
     search(undefined);
@@ -104,7 +108,11 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
     {failed ? <p role="alert" className="fd-empty">Не удалось загрузить отчёт. <button onClick={()=>window.location.reload()}>Повторить</button></p> :
     loading ? <p className="fd-empty" role="status">Загружаем операции…</p> :
     tool ? <>
-      <button className="fd-back" onClick={()=>change(back)}><ChevronLeft size={18}/>{tool[1]}</button>{children}
+      <div className="fw-title"><button className="fw-link" aria-label="Назад" onClick={()=>change(back)}><ChevronLeft size={20}/></button><h2>{tool[1]}</h2></div>
+      {tab==="categories"?<FinanceCategories categories={categories} rows={rows} onOpen={open} periods={periods}
+        initial={back==="income"?"income":"expense"} onAdd={(kind,initialCategory)=>edit({kind,initialCategory})}
+        onBudget={id=>{setBudgetId(id);change("budgets")}}/>:
+        tab==="recurring"?<FinanceRecurringList categories={categories} rows={rows} onOpen={open}/>:children}
     </> : tab==="overview" ? <>
       <section className="fd-summary fd-card">
         <Bill caption="Итог периода" value={value} line={<>До вычета зарплат <b>{signed(value+payrollTotal)}</b></>} onClick={()=>show("bill")}/>
@@ -174,24 +182,9 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
       </div> : <section className="fd-card"><h2>Месячный лимит ещё не задан</h2>
         <button className="fd-back" onClick={()=>change("categories")}>Выбрать категорию <ArrowRight size={17}/></button></section>}
       <button className="fd-back" onClick={()=>change("categories")}>Настроить категории и лимиты <ChevronRight size={16}/></button>
-    </> : <div className="fd-detail">
-      <section className="fd-card fd-wages">
-        <Bill salary caption="Начислено за период" value={payrollTotal} line={(expense ? Math.round(payrollTotal/expense*100) : 0)+"% всех расходов"} onClick={()=>change("team")}/>
-        <div className="fd-split"><span>Оклады</span><b>{fmtMoney(payroll.reduce((s,p)=>s+p.salary,0))}</b></div>
-        <div className="fd-split"><span>Премии</span><b>{fmtMoney(payroll.reduce((s,p)=>s+p.salesBonus,0))}</b></div>
-      </section>
-      <section className="fd-card">
-        <div className="fd-heading"><h2>Начисления</h2><button onClick={()=>change("team")}>Изменить <ArrowRight/></button></div>
-        {payroll.map(p=><button key={p.id} className="fd-person" onClick={()=>change("team")}>
-          <div><b>{p.personName}</b><small>{periodCount>1&&p.periodKey.split("-").reverse().join(".")+" · "}
-            {p.salesBonus ? fmtMoney(p.salary)+" + "+fmtMoney(p.salesBonus)+" премия" : "Фиксированный оклад"}</small></div>
-          <b>{fmtMoney(p.salary+p.salesBonus)}</b><ChevronRight size={16}/>
-        </button>)}
-        {!payroll.length&&<button className="fd-back" onClick={()=>change("team")}>Добавить сотрудника <Plus size={16}/></button>}
-      </section>
-    </div>}
+    </> : <FinancePayroll rows={payroll} expense={expense}/>}
     {dialog==="tools"&&<FinanceDialog title="Финансы" onClose={()=>show(null)}>
-      {tools.map(([id,label])=><button className="fd-option" key={id} onClick={()=>change(id)}>{label}<ChevronRight size={16}/></button>)}
+      {tools.map(([id,label,Icon])=><button className="fd-option fw-option" key={id} onClick={()=>change(id)}><Icon size={20}/>{label}<ChevronRight size={16}/></button>)}
     </FinanceDialog>}
     {dialog==="period"&&<FinanceDialog title="Расчётный период" onClose={()=>show(null)}>
       <p className="fd-range">{range.from.split("-").reverse().join(".")} – {range.to.split("-").reverse().join(".")}</p>

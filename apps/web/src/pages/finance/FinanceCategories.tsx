@@ -1,235 +1,128 @@
-import { fmtMoney } from "./Finance";
-import { BudgetLine } from "./BudgetLine";
-import { useState } from "react";
-import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { toast, confirmDialog } from "@/lib/toast";
+import { useRef, useState } from "react";
+import { ArrowDownRight, ArrowUpRight, ChevronLeft, ChevronRight, Pencil, Plus, Search, X } from "lucide-react";
 import {
-  useCreateFinanceCategory,
-  useDeleteFinanceCategory,
-  useUpdateFinanceCategory,
-  type FinanceCategory,
-  type FinanceEntry,
-  type FinanceKind,
+  useCreateFinanceCategory, useDeleteFinanceCategory, useUpdateFinanceCategory,
+  type FinanceCategory, type FinanceKind,
 } from "@/lib/api/finance";
-import { Btn, EmptyHint, SectionCard, TextInput } from "./ui";
+import { toast } from "@/lib/toast";
+import { fmtMoney } from "./Finance";
+import { Amount, Editor, invalidAmount, Jump, useSaving } from "./FinanceForm";
+import { budgetUse, categoryRows, duplicateCategory, type Operation, total } from "./financeReport";
+import { BudgetMeter, Journal, signed } from "./FinanceWidgets";
+import { plural } from "./EntryDialog";
 
-/**
- * Справочник категорий — то, по чему потом собирается отчёт.
- *
- * Категорию можно переименовать (движения переедут вместе с ней), пометить
- * постоянной (тогда она попадает в долю постоянных издержек) и убрать из
- * списка. Убранная категория не удаляет движения — они остаются в истории, а
- * из выпадающих списков категория просто исчезает.
- */
-
-export function FinanceCategories({
-  categories,
-  entries,
-}: {
-  categories: FinanceCategory[];
-  entries: FinanceEntry[];
-}) {
-  return (
-    <div className="flex flex-col gap-3">
-      <Group kind="income" title="Категории прихода" categories={categories} entries={entries} />
-      <Group kind="expense" title="Категории расхода" categories={categories} entries={entries} />
-    </div>
-  );
+const source={sale:"Из продаж техники",debtor:"Из дел должников",buyout:"Из аренды с выкупом"};
+type Group=ReturnType<typeof categoryRows>[number];
+function description(g:Group){
+  if(g.id===-1) return "Из начислений";
+  if(!g.cat) return "Ранее внесённые операции";
+  if(g.cat.systemKey) return source[g.cat.systemKey];
+  if(g.cat.kind==="income") return g.list.length ? g.list.length+" "+plural(g.list.length,"операция","операции","операций") : "Нет операций";
+  return [g.cat.fixed?"Постоянные":"Переменные",g.cat.monthlyBudget!=null?"лимит "+fmtMoney(g.cat.monthlyBudget):""].filter(Boolean).join(" · ");
 }
 
-function Group({
-  kind,
-  title,
-  categories,
-  entries,
-}: {
-  kind: FinanceKind;
-  title: string;
-  categories: FinanceCategory[];
-  entries: FinanceEntry[];
-}) {
-  const list = categories.filter((c) => c.kind === kind);
-  const [budget, setBudget] = useState("");
-  const [adding, setAdding] = useState(false);
-  const [name, setName] = useState("");
-  const [editId, setEditId] = useState<number | null>(null);
-  const [editName, setEditName] = useState("");
-  const create = useCreateFinanceCategory();
-  const update = useUpdateFinanceCategory();
-  const remove = useDeleteFinanceCategory();
-
-  const limit = () => kind === "expense" && budget.trim() !== "" ? Number(budget) : null;
-  const valid = () => {
-    if (kind === "income" && (editId ? editName : name).trim().replace(/\s+/g," ").toLowerCase() === "продажа техники") {
-      toast.error("Категория уже есть", "Продажи техники попадают в неё автоматически.");
-      return false;
-    }
-    if (limit() == null || (/^\d+$/.test(budget) && Number(budget) <= 1e9)) return true;
-    toast.error("Укажите бюджет в целых рублях");
-    return false;
-  };
-  const limitField = kind === "expense" && <label className="flex min-w-0 flex-wrap items-center gap-2 text-sm sm:order-none">
-    Бюджет на месяц, ₽
-    <input value={budget} inputMode="numeric" placeholder="Без лимита" onChange={e => setBudget(e.target.value)}
-      className="h-11 w-36 rounded-xl border border-border px-3 text-base outline-none focus:border-blue" />
-  </label>;
-  const add = async () => {
-    const n = name.trim();
-    if (!n) return;
-    if (!valid()) return;
-    await create.mutateAsync({ kind, name: n, monthlyBudget: limit() });
-    toast.success("Категория добавлена", n);
-    setName("");
-    setAdding(false);
-  };
-
-  const rename = async (id: number) => {
-    const n = editName.trim();
-    if (!n) return;
-    if (!valid()) return;
-    await update.mutateAsync({ id, name: n, monthlyBudget: limit() });
-    toast.success("Переименовали", n);
-    setEditId(null);
-  };
-
-  const drop = async (c: FinanceCategory) => {
-    const used = entries.filter((e) => e.categoryId === c.id).length;
-    const ok = await confirmDialog({
-      title: `Убрать категорию «${c.name}»?`,
-      message: used
-        ? `С этой категорией записано движений: ${used}. Они останутся в истории — категория просто пропадёт из списков.`
-        : "Категория пропадёт из списков. Движения с ней не записаны.",
-      confirmText: "Убрать",
+export function FinanceCategories({categories,rows,onOpen,onAdd,onBudget,initial,periods}:{
+  categories:FinanceCategory[];rows:Operation[];onOpen:(r:Operation)=>void;
+  onAdd:(kind:FinanceKind,id:number)=>void;onBudget:(id:number)=>void;initial:FinanceKind;periods:string[];
+}){
+  const [kind,select]=useState(initial);
+  const [query,search]=useState<string>();
+  const [editor,edit]=useState<FinanceCategory|"new">();
+  const [id,pick]=useState<number>();
+  const from=useRef<HTMLButtonElement|null>(null), detail=useRef<HTMLElement>(null);
+  const income=kind==="income";
+  const all=categoryRows(kind,categories,rows);
+  const groups=all.filter(g=>!query||g.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const active=groups.find(g=>g.id===id)??groups[0];
+  const sum=total(rows.filter(r=>r.kind===kind));
+  const budgets=budgetUse(rows,categories,periods);
+  const budget=budgets.find(b=>b.id===active?.id);
+  const cat=active?.cat;
+  const tone=income?"fd-plus":"fd-minus";
+  function focusDetail(){
+    requestAnimationFrame(()=>{
+      if(detail.current?.querySelector<HTMLElement>(".fw-return")?.offsetWidth) {
+        detail.current.focus({preventScroll:true});
+        detail.current.scrollIntoView({block:"start"});
+      } else detail.current?.scrollTo(0,0);
     });
-    if (!ok) return;
-    await remove.mutateAsync(c.id);
-    toast.success("Категория убрана", c.name);
+  }
+  function reset(){
+    pick(undefined);
+    requestAnimationFrame(()=>{from.current?.focus();from.current?.scrollIntoView({block:"nearest"})});
+  }
+  return <div className="fw-categories" data-detail={id!=null&&!!active} onKeyDown={e=>{
+    if(e.key==="Escape"&&!editor&&id!=null&&detail.current?.querySelector<HTMLElement>(".fw-return")?.offsetWidth)reset();
+  }}>
+    <section className="fd-card fw-directory">
+      <div className="fd-toolbar">
+        <div className="fd-segments fw-choice">
+          <button className="income" aria-pressed={income} onClick={()=>{select("income");pick(undefined);search(undefined)}}><ArrowUpRight size={17}/>Приход</button>
+          <button className="expense" aria-pressed={!income} onClick={()=>{select("expense");pick(undefined);search(undefined)}}><ArrowDownRight size={17}/>Расход</button>
+        </div>
+        <button aria-label="Поиск категорий" aria-expanded={query!==undefined} onClick={()=>search(query===undefined?"":undefined)}>{query===undefined?<Search size={19}/>:<X size={19}/>}</button>
+      </div>
+      {query!==undefined&&<input autoFocus type="search" className="fd-input" aria-label="Название категории" placeholder="Найти категорию"
+        value={query} onChange={e=>{search(e.target.value);pick(undefined)}} onKeyDown={e=>{if(e.key==="Escape")search(undefined)}}/>}
+      <div className="fd-heading"><h2 className={tone}>{fmtMoney(sum)}</h2>
+        <button onClick={()=>edit("new")}><Plus/> Категория</button></div>
+      {groups.map(g=><button key={g.id} type="button" className="fw-row fw-cat" data-picked={active?.id===g.id}
+        onClick={e=>{from.current=e.currentTarget;pick(g.id);focusDetail()}}>
+        <span><b>{g.name}</b><small>{description(g)}</small></span>
+        <span className={"fw-value "+(g.amount?tone:"fw-muted")}>{fmtMoney(g.amount)}</span><ChevronRight size={16}/>
+        <span className={"fw-share "+tone} aria-hidden="true"><i style={{width:(g.amount/Math.max(sum,1)*100)+"%"}}/></span>
+      </button>)}
+      {!groups.length&&<p className="fd-empty">{query?"Категория не найдена":"Добавьте первую категорию"}</p>}
+    </section>
+    {active&&<section ref={detail} className="fd-card fw-drill" tabIndex={-1} aria-label={active.name}>
+      <button className="fw-return fw-link" onClick={reset}><ChevronLeft size={17}/>Все категории</button>
+      <div className="fd-heading"><h2>{active.name}</h2>
+        {cat&&!cat.systemKey&&<button onClick={()=>edit(cat)}><Pencil/> Изменить</button>}</div>
+      <div className="fw-balance"><strong className={tone}>{signed(income?active.amount:-active.amount)}</strong>
+        <small>{sum?Math.round(active.amount/sum*100):0}% {income?"прихода":"расходов"}</small></div>
+      {cat?.systemKey&&<p className="fw-hint">{description(active)}. Суммы учитываются автоматически.</p>}
+      {budget&&<div className="fw-meter">
+        <Jump onClick={()=>onBudget(budget.id)}>Бюджет на месяц <b>{fmtMoney(budget.limit)}</b></Jump>
+        {budget.periods.length===1&&<BudgetMeter limit={budget.limit} spent={active.amount}/>}
+      </div>}
+      <div className="fd-heading"><h3>Операции · {active.list.length}</h3>
+        {cat&&!cat.systemKey&&<button onClick={()=>onAdd(kind,cat.id)}><Plus/> {income?"Приход":"Расход"}</button>}</div>
+      <Journal rows={active.list} onOpen={onOpen}/>
+    </section>}
+    {editor&&<CategoryEditor kind={kind} cat={editor==="new"?undefined:editor} categories={categories}
+      close={()=>edit(undefined)} done={next=>{edit(undefined);search(undefined);pick(next);if(next)focusDetail()}}/>}
+  </div>;
+}
+
+function CategoryEditor({cat,kind,categories,close,done}:{cat?:FinanceCategory;kind:FinanceKind;categories:FinanceCategory[];close:()=>void;done:(id?:number)=>void}){
+  const [name,setName]=useState(cat?.name??"");
+  const [limit,setLimit]=useState(cat?.monthlyBudget?.toString()??"");
+  const [fixed,setFixed]=useState(!!cat?.fixed);
+  const create=useCreateFinanceCategory(),update=useUpdateFinanceCategory(),drop=useDeleteFinanceCategory(),state=useSaving();
+  const expense=kind==="expense";
+  const clean=name.trim().replace(/\s+/g," ");
+  const duplicate=duplicateCategory(categories,kind,clean,cat?.id);
+  const save=()=>{
+    if(!clean)return state.setError("Укажите название категории");
+    if(duplicate)return state.setError("Такое название уже есть");
+    void state.save(async()=>{
+      const values={name:clean,fixed,monthlyBudget:expense&&limit!==""?+limit:null};
+      const {item}=cat? await update.mutateAsync({id:cat.id,...values}):await create.mutateAsync({kind,...values});
+      done(item.id);toast.success(cat?"Категория обновлена":"Категория добавлена",item.name);
+    });
   };
-
-  return (
-    <SectionCard
-      title={title}
-      hint={
-        kind === "expense"
-          ? "Отметка «постоянная» — категория считается в долю постоянных издержек"
-          : "Направления, по которым в организацию приходят деньги"
-      }
-      right={
-        <Btn tone="primary" onClick={() => { setBudget(""); setEditId(null); setAdding(true); }}>
-          <Plus size={16} /> Категория
-        </Btn>
-      }
-    >
-      {adding && (
-        <div className="mb-2 flex flex-wrap items-center gap-2">
-          <TextInput
-            autoFocus
-            value={name}
-            placeholder={kind === "income" ? "Например: Доставка" : "Например: Обучение"}
-            onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") void add();
-              if (e.key === "Escape") setAdding(false);
-            }}
-          />
-          {limitField}
-          <Btn tone="primary" onClick={() => void add()} aria-label="Создать категорию">
-            <Check size={16} />
-          </Btn>
-          <Btn onClick={() => setAdding(false)}>
-            <X size={16} />
-          </Btn>
-        </div>
-      )}
-
-      {list.length === 0 && !adding ? (
-        <EmptyHint text="Категорий пока нет." />
-      ) : (
-        <div className="flex flex-col gap-1.5">
-          {list.map((c) => {
-            const list = entries.filter(e => e.categoryId === c.id && e.kind === kind);
-            return (
-              <div
-                key={c.id}
-                className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-white px-3 py-2"
-              >
-                {editId === c.id ? (
-                  <>
-                    <TextInput
-                      autoFocus
-                      value={editName}
-                      className="min-w-0 flex-1"
-                      onChange={(e) => setEditName(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") void rename(c.id);
-                        if (e.key === "Escape") setEditId(null);
-                      }}
-                    />
-                    {limitField}
-                    <Btn tone="primary" onClick={() => void rename(c.id)} aria-label="Сохранить категорию">
-                      <Check size={16} />
-                    </Btn>
-                    <Btn onClick={() => setEditId(null)}>
-                      <X size={16} />
-                    </Btn>
-                  </>
-                ) : (
-                  <>
-                    <details className="min-w-0 flex-1 basis-full sm:basis-1/2">
-                      <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold text-ink">
-                        <span className="float-right ml-2 tabular-nums">{fmtMoney(list.reduce((sum, e) => sum + e.amount, 0))}</span>
-                        <span className="break-words">{c.name}</span>
-                      </summary>
-                      {list.length === 0 && <p className="pb-2 text-sm text-muted">За этот период операций нет</p>}
-                      {list.map(e => <div key={e.id} className="flex items-start justify-between gap-2 border-t border-border py-2 text-sm">
-                        <div className="min-w-0 break-words">{e.name}<div className="text-xs text-muted">{e.at.split("-").reverse().join(".")}{c.systemKey === "sale" && !e.sale && " · внесено вручную"}</div></div>
-                        <b className="whitespace-nowrap tabular-nums">{fmtMoney(e.amount)}</b>
-                      </div>)}
-                    </details>
-                    {kind === "expense" && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void update.mutateAsync({ id: c.id, fixed: !c.fixed });
-                        }}
-                        className={cn(
-                          "inline-flex h-9 items-center rounded-full px-3 text-[11.5px] font-semibold transition-colors",
-                          c.fixed
-                            ? "bg-blue-50 text-blue-700"
-                            : "border border-border text-muted-2 hover:text-ink",
-                        )}
-                        title="Постоянная категория — считается в долю постоянных издержек"
-                      >
-                        {c.fixed ? "постоянная" : "переменная"}
-                      </button>
-                    )}
-                    {c.systemKey ? (
-                      <span className="text-[13px] text-muted">{c.systemKey==="buyout"?"Из аренды с выкупом":c.systemKey==="sale"?"Из раздела «Продажи»":"Из раздела «Должники»"}</span>
-                    ) : <>
-                    <Btn
-                      className="h-10 px-3"
-                      onClick={() => {
-                        setEditId(c.id);
-                        setEditName(c.name);
-                          setAdding(false);
-                          setBudget(c.monthlyBudget?.toString() ?? "");
-                      }}
-                    >
-                      <Pencil size={14} /><span className="sr-only">Изменить {c.name}</span>
-                    </Btn>
-                    <Btn tone="danger" className="h-10 px-3" onClick={() => void drop(c)}>
-                      <Trash2 size={14} /><span className="sr-only">Удалить {c.name}</span>
-                    </Btn>
-                    </>}
-                    {c.monthlyBudget != null && kind === "expense" && <div className="w-full"><BudgetLine category={c} entries={list} /></div>}
-                  </>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </SectionCard>
-  );
+  return <Editor title={cat?"Настройки категории":expense?"Новая категория расхода":"Новая категория прихода"}
+    state={state} onClose={close} submit={cat?"Сохранить":"Добавить категорию"} onSave={save} disabled={invalidAmount(limit)}
+    remove={cat?{label:"Убрать категорию",detail:"«"+cat.name+"» исчезнет из списков. Прошлые операции останутся в отчёте без категории.",
+      run:()=>state.save(async()=>{await drop.mutateAsync(cat.id);done();toast.success("Категория убрана")})}:undefined}>
+    <label>Название<input className="fd-input" maxLength={120} required value={name} onChange={e=>setName(e.target.value)}/></label>
+    {expense&&<>
+      <Amount label="Лимит на расчётный месяц" value={limit} onChange={setLimit} placeholder="Без лимита"/>
+      <div className="fd-segments fw-choice">
+        <button type="button" aria-pressed={!fixed} onClick={()=>setFixed(false)}>Переменные</button>
+        <button type="button" aria-pressed={fixed} onClick={()=>setFixed(true)}>Постоянные</button>
+      </div>
+      <p className="fw-hint">Тип расхода влияет на отчёт. Для автоматического повтора откройте «Постоянные платежи».</p>
+    </>}
+  </Editor>;
 }
