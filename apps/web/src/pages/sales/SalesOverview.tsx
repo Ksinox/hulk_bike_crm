@@ -1,3 +1,5 @@
+import { useIsMobile } from "@/lib/useIsMobile";
+import { MobileSalesHome } from "./MobileSales";
 import { useMemo, useState } from "react";
 import {
   BadgePercent,
@@ -62,12 +64,17 @@ import { Sensitive, useSaleAccess } from "./SalesAccess";
  */
 
 export function SalesOverview({
+  resume,more,
   onOpenStock,
   onOpenDeal,
 }: {
+  resume:(d:SaleDeal)=>void;
+  more:()=>void;
   onOpenStock: () => void;
   onOpenDeal: (id: number) => void;
 }) {
+  const mobile=useIsMobile();
+  const [report,setReport]=useState(false);
   const canProfit = useSaleAccess();
   const canCommission=useSaleAccess("showCommission");
   const { data: dealsData } = useSaleDeals();
@@ -91,7 +98,12 @@ export function SalesOverview({
    * пресеты сверху просто задают стартовое окно.
    */
   const [view, setView] = useState<ChartView>(() => viewForPreset("month"));
-  const range: Range = useMemo(() => rangeFromView(view), [view]);
+  const range: Range = useMemo(() => {
+    if(preset==="custom" && custom.from && custom.to) return {
+      from:new Date(custom.from+"T00:00:00"),to:new Date(custom.to+"T23:59:59.999"),label:ruDateShort(custom.from)+" – "+ruDateShort(custom.to)
+    };
+    return rangeFromView(preset==="custom"?view:viewForPreset(preset));
+  }, [view, custom, preset, dealsData]);
   const bucket = view.bucket;
 
   const sold = useMemo(() => soldIn(deals, range, managerId), [deals, range, managerId]);
@@ -154,8 +166,44 @@ export function SalesOverview({
     [deals, planRange, managerId],
   );
 
+  const period=(<PeriodPicker
+                preset={preset}
+                custom={custom}
+                onChange={(p, c) => {
+                  setPreset(p);
+                  setCustom(c);
+                  if (p === "custom" && c.from && c.to) {
+                    const from = new Date(`${c.from}T00:00:00`);
+                    const to = new Date(`${c.to}T23:59:59`);
+                    const b = bucketForRange(from, to);
+                    const stepMs =
+                      b === "hour"
+                        ? 3_600_000
+                        : b === "day"
+                          ? 86_400_000
+                          : b === "week"
+                            ? 7 * 86_400_000
+                            : b === "month"
+                              ? 30 * 86_400_000
+                              : 365 * 86_400_000;
+                    setView({
+                      bucket: b,
+                      count: Math.max(
+                        2,
+                        Math.round((to.getTime() - from.getTime()) / stepMs) + 1,
+                      ),
+                      end: to,
+                    });
+                  } else {
+                    setView(viewForPreset(p));
+                  }
+                }}
+              />);
   return (
     <div className="flex min-w-0 flex-col gap-3">
+      {mobile?<MobileSalesHome data={now} points={dyn.points} range={range} managers={managers} managerId={managerId}
+        onManager={setManagerId} period={period} deals={deals} resume={resume} open={onOpenDeal} more={more} report={report}
+        toggle={()=>setReport(!report)} stock={onOpenStock} units={stock.units}/>:<>
       {/* Фильтр по менеджеру. Период живёт в шапке «Динамики продаж»
           (правка 31.08): рядом с табами раздела получался частокол
           одинаковых переключателей. */}
@@ -245,7 +293,8 @@ export function SalesOverview({
           hint={`было ${before.marginPct}%`}
           icon={<BadgePercent size={13} />}
         />
-      </StatRow>
+      </StatRow></>}
+      {(!mobile||report) && <>
 
       <div className="grid min-w-0 items-stretch gap-3 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         {/* Динамика */}
@@ -254,39 +303,7 @@ export function SalesOverview({
           hint={range.label}
           action={
             <>
-              <PeriodPicker
-                preset={preset}
-                custom={custom}
-                onChange={(p, c) => {
-                  setPreset(p);
-                  setCustom(c);
-                  if (p === "custom" && c.from && c.to) {
-                    const from = new Date(`${c.from}T00:00:00`);
-                    const to = new Date(`${c.to}T23:59:59`);
-                    const b = bucketForRange(from, to);
-                    const stepMs =
-                      b === "hour"
-                        ? 3_600_000
-                        : b === "day"
-                          ? 86_400_000
-                          : b === "week"
-                            ? 7 * 86_400_000
-                            : b === "month"
-                              ? 30 * 86_400_000
-                              : 365 * 86_400_000;
-                    setView({
-                      bucket: b,
-                      count: Math.max(
-                        2,
-                        Math.round((to.getTime() - from.getTime()) / stepMs) + 1,
-                      ),
-                      end: to,
-                    });
-                  } else {
-                    setView(viewForPreset(p));
-                  }
-                }}
-              />
+              {!mobile && period}
               {!isAtNow(view) && (
                 <button
                   type="button"
@@ -320,11 +337,11 @@ export function SalesOverview({
                 forecast={dyn.forecast}
                 bucket={bucket}
                 onZoom={(dir) => {
-                  setPreset("custom");
+                  setPreset("custom");setCustom({from:"",to:""});
                   setView((v) => zoomView(v, dir));
                 }}
                 onPan={(steps) => {
-                  setPreset("custom");
+                  setPreset("custom");setCustom({from:"",to:""});
                   setView((v) => panView(v, steps, new Date(), earliestSale));
                 }}
               />
@@ -510,6 +527,7 @@ export function SalesOverview({
         )}
       </div>
 
+      </>}
       {planOpen && (
         <PlanDialog
           period={plan?.period ?? ymdLocal(new Date(new Date().getFullYear(), new Date().getMonth(), 1))}
