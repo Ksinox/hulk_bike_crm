@@ -11,6 +11,9 @@ import type { ApplicationFields, FileKind } from "./applicationApi";
 
 const STORAGE_KEY = /[?&]p=sale(?:&|$)/.test(window.location.hash) ? "hulk-sale-draft" : "hulk-application-draft";
 
+// Паспорт покупателя нужен только в текущей вкладке.
+const storage = () => STORAGE_KEY === "hulk-sale-draft" ? sessionStorage : localStorage;
+
 export type DraftSnapshot = {
   applicationId: number | null;
   uploadToken: string | null;
@@ -24,7 +27,11 @@ export type DraftSnapshot = {
 
 export function loadDraft(): DraftSnapshot | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = storage().getItem(STORAGE_KEY) ?? localStorage.getItem(STORAGE_KEY);
+    if (STORAGE_KEY === "hulk-sale-draft" && raw) {
+      sessionStorage.setItem(STORAGE_KEY,raw);
+      localStorage.removeItem(STORAGE_KEY);
+    }
     if (!raw) return null;
     const parsed = JSON.parse(raw) as DraftSnapshot;
     // Проверяем срок жизни токена — если истёк, считаем что черновика нет
@@ -40,7 +47,7 @@ export function loadDraft(): DraftSnapshot | null {
 
 export function saveDraft(snapshot: DraftSnapshot): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+    storage().setItem(STORAGE_KEY, JSON.stringify(snapshot));
   } catch {
     /* квота, приватный режим — игнор */
   }
@@ -48,6 +55,7 @@ export function saveDraft(snapshot: DraftSnapshot): void {
 
 export function clearDraft(): void {
   try {
+    storage().removeItem(STORAGE_KEY);
     localStorage.removeItem(STORAGE_KEY);
   } catch {
     /* */

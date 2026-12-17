@@ -23,6 +23,8 @@ import {
   saveDraft,
   type DraftSnapshot,
 } from "./applicationDraft";
+import logo from "@/assets/hulk-logo.png";
+import { ChevronRight as NextIcon, Smartphone, PenLine } from "lucide-react";
 import { PhotoUpload } from "./PhotoUpload";
 import {
   LicenseSample,
@@ -334,7 +336,7 @@ export function ApplicationForm() {
 
   const purpose = useMemo(readPurpose, []);
   const isSale = purpose === "sale";
-  const [paper, setPaper] = useState(false);
+  const [mode, setMode] = useState<"choose" | "paper" | "online">("choose");
   const steps = useMemo(
     () => getSteps(form.isForeigner, purpose),
     [form.isForeigner, purpose],
@@ -350,6 +352,7 @@ export function ApplicationForm() {
   useEffect(() => {
     const draft = loadDraft();
     if (draft) {
+      if (isSale && draft.fields.name) setMode("online");
       setForm((prev) => ({ ...prev, ...stateFromFields(draft.fields) }));
       setAppId(draft.applicationId);
       setToken(draft.uploadToken);
@@ -365,6 +368,7 @@ export function ApplicationForm() {
   const saveTimerRef = useRef<number | null>(null);
   useEffect(() => {
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    if (submitted || (isSale && mode !== "online")) return;
     saveTimerRef.current = window.setTimeout(() => {
       const snapshot: DraftSnapshot = {
         applicationId: appId,
@@ -380,7 +384,7 @@ export function ApplicationForm() {
     return () => {
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     };
-  }, [form, appId, token, tokenExpiresAt, uploaded, step]);
+  }, [form, appId, token, tokenExpiresAt, uploaded, step, submitted, isSale, mode]);
 
   // Каталог моделей/экипировки — лениво при входе в любой из wish-шагов.
   useEffect(() => {
@@ -534,7 +538,7 @@ export function ApplicationForm() {
     setBusy(true);
     try {
       // Не PATCHим если на фото-шаге (там файлы уже на сервере, поля не менялись)
-      if (!currentStepId.startsWith("photo_")) {
+      if (!isSale && !currentStepId.startsWith("photo_")) {
         await ensureDraft();
       }
       setStep((s) => Math.min(s + 1, totalSteps));
@@ -562,7 +566,7 @@ export function ApplicationForm() {
   };
 
   const submit = async () => {
-    if (!appId || !token) {
+    if (!isSale && (!appId || !token)) {
       setError("Черновик не создан. Перезагрузите страницу.");
       return;
     }
@@ -571,8 +575,14 @@ export function ApplicationForm() {
     setBusy(true);
     setMissingFields([]);
     try {
-      await applicationApi.patch(appId, token, fieldsFromState(form));
-      await applicationApi.submit(appId, token);
+      // При покупке данные покидают устройство только после согласия.
+      if (isSale) {
+        const {id,tok} = await ensureDraft();
+        await applicationApi.submit(id,tok);
+      } else if (appId && token) {
+        await applicationApi.patch(appId, token, fieldsFromState(form));
+        await applicationApi.submit(appId, token);
+      }
       clearDraft();
       setSubmitted(true);
     } catch (e) {
@@ -656,17 +666,39 @@ export function ApplicationForm() {
     void goNext();
   };
 
-  if (isSale && paper) return (
-    <main className="mx-auto max-w-md space-y-4 px-5 py-10">
-      <h1 className="text-[22px] font-bold">Заполнение от руки</h1>
-      <p>Попросите менеджера распечатать договор с пустыми полями покупателя. Впишите данные при подписании. Отправлять анкету не нужно.</p>
-      <button type="button" className="min-h-12 w-full rounded-xl bg-slate-100 px-4 font-semibold" onClick={() => setPaper(false)}>Вернуться к анкете</button>
+  if (isSale && mode !== "online") return (
+    <main className="grid min-h-dvh place-items-center bg-surface-soft px-4 py-8 text-ink">
+      <section className="w-full max-w-[470px] rounded-[28px] bg-white p-5 shadow-sm sm:p-8">
+        <div className="mb-7 flex items-center gap-2 font-bold"><img className="size-9 rounded-xl" src={logo} alt=""/>Халк Байк</div>
+        <h1 className="font-display text-[26px] font-extrabold leading-tight">{mode==="paper" ? "Заполнение от руки" : "Как заполнить договор?"}</h1>
+        {mode==="paper" ? <>
+          <p className="mb-6 mt-3 text-[15px] leading-relaxed text-muted">Попросите менеджера распечатать договор с пустыми полями. Впишите данные из паспорта перед подписанием.</p>
+          <div className="flex items-center gap-2 font-semibold text-emerald-700"><ShieldCheck size={19}/>Данные не отправлены</div>
+          <button type="button" className="mt-8 min-h-12 w-full rounded-2xl bg-surface-soft font-bold text-blue" onClick={()=>setMode("choose")}>Изменить выбор</button>
+        </> : <>
+          <p className="mb-6 mt-2 text-sm text-muted">Для покупки скутера понадобится паспорт.</p>
+          {(["online","paper"] as const).map(method=>{
+            const online=method==="online", Icon=online?Smartphone:PenLine;
+            return <button key={method} type="button" onClick={()=>{
+              if (!online) {clearDraft();setForm({...EMPTY});setStep(1);setAppId(null);setToken(null)}
+              setMode(method);
+            }} className="mt-3 flex w-full items-center gap-3 rounded-[20px] border border-border p-4 text-left transition-colors hover:border-blue focus-visible:outline-blue active:bg-blue-50">
+              <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-blue-50 text-blue"><Icon size={22}/></span>
+              <span className="flex-1"><strong className="block text-base">{online?"В анкете":"От руки"}</strong>
+                <span className="mt-1 block text-sm text-muted">{online?"Ввести данные без фото и селфи":"Вписать данные в бумажный договор"}</span></span><NextIcon className="text-muted" size={18}/>
+            </button>;
+          })}
+        </>}
+      </section>
     </main>
   );
   return (
     <div className="min-h-screen bg-slate-50">
-      <div className="mx-auto flex min-h-screen max-w-md flex-col px-4 py-6">
-        <header className="mb-4">
+      <div className={isSale?"mx-auto flex min-h-dvh max-w-[500px] flex-col bg-white px-5 pt-5 sm:my-8 sm:min-h-0 sm:rounded-[26px] sm:px-7 sm:shadow-sm":"mx-auto flex min-h-screen max-w-md flex-col px-4 py-6"}>
+        {isSale ? <header className="mb-6">
+          <div className="flex items-center gap-2 font-bold text-ink"><img className="size-8 rounded-xl" src={logo} alt=""/>Анкета покупателя<span className="ml-auto text-sm font-medium text-muted">{step} из {totalSteps}</span></div>
+          <div className="mt-4 flex gap-1">{steps.map((s,i)=><div key={s} className={`h-1 flex-1 rounded-full ${step>i?"bg-blue":"bg-surface-soft"}`}/>)}</div>
+        </header> : <header className="mb-4">
           <div className="flex items-center gap-2 text-[18px] font-bold text-slate-900">
             <ShieldCheck size={20} className="text-emerald-600" />
             Анкета клиента · Халк Байк
@@ -680,7 +712,7 @@ export function ApplicationForm() {
           <div className="mt-1 text-[12px] text-slate-500">
             Шаг {step} из {totalSteps}
           </div>
-        </header>
+        </header>}
 
         <main className="flex-1">
           {/* Плавный переход между шагами: key={step} ремонтит контейнер,
@@ -694,13 +726,7 @@ export function ApplicationForm() {
           >
           {currentStepId === "contact" && (
             <>
-              {isSale && <div className="mb-5 space-y-3">
-                <h1 className="text-[22px] font-bold text-slate-900">Данные для договора</h1>
-                <p className="text-sm text-slate-600">Заполните анкету без фотографий или впишите данные в бумажный договор.</p>
-                <button type="button" onClick={() => setPaper(true)} className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 font-semibold text-slate-800">
-                  Заполню от руки в договоре
-                </button>
-              </div>}
+              {isSale && <h1 className="mb-4 text-[22px] font-bold text-ink">Данные покупателя</h1>}
               <Step1 form={form} setField={setField} />
             </>
           )}
@@ -789,7 +815,7 @@ export function ApplicationForm() {
           )}
         </main>
 
-        <footer className="sticky bottom-0 -mx-4 mt-6 border-t border-slate-200 bg-slate-50 px-4 pb-4 pt-3">
+        <footer className={isSale?"sticky bottom-0 z-10 mt-6 border-t border-border bg-white pb-[max(20px,env(safe-area-inset-bottom))] pt-4 sm:rounded-b-2xl":"sticky bottom-0 -mx-4 mt-6 border-t border-slate-200 bg-slate-50 px-4 pb-4 pt-3"}>
           {/* Выдвижной сниппет «Ваш выбор» — над кнопками, на шагах аренды.
               Совет «возьмите подольше» прокинут ВНУТРЬ сниппета: клиент тапнул
               дату → открывает «Ваш выбор» → видит выгоду (в свёрнутом виде —
@@ -821,6 +847,7 @@ export function ApplicationForm() {
             />
           )}
           <div className="flex gap-2">
+            {isSale && step===1 && <button className="h-12 px-4 font-bold text-blue" type="button" disabled={busy} onClick={()=>setMode("choose")}>Назад</button>}
             {step > 1 && (
               <button
                 type="button"
@@ -888,7 +915,7 @@ export function ApplicationForm() {
                 disabled={busy || !canSubmit}
                 className="inline-flex h-12 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 text-[14px] font-semibold text-white disabled:opacity-50"
               >
-                {busy ? "Отправляем…" : "Отправить заявку"}
+                {busy ? "Отправляем…" : isSale ? "Отправить анкету" : "Отправить заявку"}
                 <Check size={16} />
               </button>
             )}
@@ -899,7 +926,7 @@ export function ApplicationForm() {
             currentStepId !== "confirm" &&
             currentStepId !== "agreement" &&
             !busy &&
-            stepHint() && (
+            (!isSale || (step === 1 ? form.name && form.birth : form.passIssuer || form.passRegistration)) && stepHint() && (
             <div className="mt-2 flex items-start gap-1.5 text-[12px] text-amber-700">
               <AlertCircle size={14} className="mt-px shrink-0" />
               <span>{stepHint()}</span>
@@ -1760,7 +1787,7 @@ function SuccessScreen() {
           <Check size={40} className="text-emerald-600" />
         </div>
         <h1 className="mt-6 text-[24px] font-bold text-slate-900">
-          Заявка отправлена!
+          {IS_SALE ? "Анкета отправлена" : "Заявка отправлена!"}
         </h1>
         <p className="mt-3 text-[14px] text-slate-600">
           {IS_SALE ? "Сообщите менеджеру, что заполнили анкету для договора купли-продажи." :
