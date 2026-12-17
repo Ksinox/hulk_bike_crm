@@ -70,6 +70,11 @@ export async function run(page, ctx) {
   await page.waitForSelector(loaded);
   await toggle('[aria-label="Следующий шаг"]', "Space");
   assert.match(await page.$eval(".demo-caption", el => el.innerText), /2 \/ /);
+  await toggle('[aria-label="Описание задачи"]');
+  await page.waitForSelector('.dev-detail[open]');
+  await page.keyboard.press("Escape");
+  await page.waitForSelector('.dev-detail[open]', { hidden: true });
+  assert(await page.$(loaded), "Закрытие описания должно вернуть к показу");
   await screen("demo");
   if (phase === "phone") await toggle('[aria-label="К списку задач"]');
 

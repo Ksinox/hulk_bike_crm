@@ -127,7 +127,7 @@ export function DemoPlayer({ scenario, expanded, onExpand, covered }: {
     const observer = new ResizeObserver(resize);
     Promise.all(Array.from(element.querySelectorAll("img"), img => img.decode())).then(() => {
       if (stopped) return;
-      let active = -1, finished = false;
+      let active = -1, finished: boolean | undefined;
       draw.current = () => {
         if (!render) return;
         const ms = position.current;

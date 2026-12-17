@@ -104,7 +104,12 @@ export function DevelopmentStudio({ period, status }: { period: string; status: 
       </section>
       {!item && !compact && <div className="dev-empty">Измените запрос или очистите поиск</div>}
       {visible && <dialog ref={modal} aria-label="Показ задачи" className="dev-viewer"
-        onCancel={e => { e.preventDefault(); leave(); }} data-expanded={expanded || undefined}>
+        onCancel={e => {
+          // React передаёт сюда и Escape из вложенного окна с описанием.
+          if (e.target !== e.currentTarget) return;
+          e.preventDefault();
+          leave();
+        }} data-expanded={expanded || undefined}>
         <header className="dev-title">
           {full && <button aria-label={expanded ? "Назад к задаче" : "К списку задач"} onClick={leave}><ArrowLeft size={21}/></button>}
           <div className="min-w-0 flex-1">

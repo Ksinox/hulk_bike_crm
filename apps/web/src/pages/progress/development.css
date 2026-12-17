@@ -95,6 +95,10 @@ body:has(.dev-studio :modal) { overflow: hidden; }
   .dev-title h2 { font-size: 17px; }
   .dev-cases { padding: 0 12px 10px; scrollbar-width: none; }
   .dev-cases button { min-height: 44px; padding-inline: 10px; }
+  .dev-cases { scroll-padding-inline: 12px; }
+  @media (max-width: 380px) {
+    .dev-cases button { flex: 1 1 0; min-width: 0; padding: 4px; font-size: 12px; line-height: 1.15; border-radius: 14px; hyphens: auto; overflow-wrap: anywhere; }
+  }
   .demo-film { padding: 0 12px 10px; }
   .demo-caption { min-height: 82px; gap: 10px; font-size: 14px; padding-inline: 4px; }
   .demo-viewport { inset: 5px; }
