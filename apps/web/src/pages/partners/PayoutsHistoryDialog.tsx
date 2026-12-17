@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useState } from "react";
 import { Banknote, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -144,7 +145,7 @@ export function PayoutsHistoryDialog({ onClose }: { onClose: () => void }) {
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5">
           {q.isLoading ? (
-            <div className="py-10 text-center text-[13px] text-muted-2">Загрузка…</div>
+            <SectionLoader compact label="Загружаем данные…"/>
           ) : items.length === 0 ? (
             <div className="flex flex-col items-center gap-2 py-10 text-center">
               <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-violet-100 text-violet-600">

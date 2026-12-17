@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { EquipmentCatalog } from "@/pages/fleet/EquipmentCatalog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
@@ -134,7 +135,7 @@ export function App() {
   if (isLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-surface-soft text-muted">
-        Загрузка…
+        <SectionLoader label="Открываем CRM"/>
       </div>
     );
   }

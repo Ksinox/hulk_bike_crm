@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { SalesVisibilitySettings } from "../sales/SalesAccess";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -30,7 +31,7 @@ export function DirectorRules() {
       Ключ директора <ChevronDown size={18} className="group-open:rotate-180" />
     </summary>
     <p className="pb-2 text-[13px] text-muted">Включите ключ для действий, которые требуют вашего согласования. Изменения действуют сразу для всей команды.</p>
-    {isFetching && !data.length && <p role="status">Загружаем настройки…</p>}
+    {isFetching && !data.length && <SectionLoader compact label="Загружаем настройки…"/>}
     {isError && <button type="button" onClick={() => refetch()} className="min-h-11 text-blue">Загрузить ещё раз</button>}
     {Array.from(new Set(data.map(r => r.group))).map(group => <fieldset key={group} className="my-4 min-w-0">
       <legend className="mb-1 text-[13px] font-bold text-muted">{group}</legend>

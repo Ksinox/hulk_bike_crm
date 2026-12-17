@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { useState } from "react";
 import { ChevronRight, Pause, Plus, Repeat, X } from "lucide-react";
 import { currentBillingPeriod } from "@/lib/billingPeriod";
@@ -20,7 +21,7 @@ export function FinanceRecurringList({categories,rows,onOpen}:{categories:Financ
   const expenses=rows.filter(r=>r.entry?.source==="recurring"&&r.kind==="expense");
   const cats=categories.filter(c=>c.kind==="expense");
   if(query.isError)return <button className="fw-link" onClick={()=>query.refetch()}>Загрузить платежи повторно</button>;
-  if(query.isLoading)return <p role="status">Загружаем платежи…</p>;
+  if(query.isLoading)return <SectionLoader compact label="Загружаем платежи…"/>;
   return <div className="fd-detail">
     <section className="fd-card">
       <div className="fd-heading"><h2>Каждый месяц</h2><button onClick={()=>edit("new")}><Plus/> Добавить</button></div>

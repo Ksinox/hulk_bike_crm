@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { useEffect, useRef, useState } from "react";
 import {
   Ban,
@@ -257,7 +258,7 @@ export function BuyoutDealCard({
               </button>}
             </>}
             {tab==="receipts" && <>
-              {detail.isLoading ? <p className="bo-empty">Загружаем платежи…</p> : detail.isError ?
+              {detail.isLoading ? <SectionLoader compact label="Загружаем платежи…"/> : detail.isError ?
                 <button className="bo-last" onClick={()=>detail.refetch()}>Загрузить платежи повторно</button> :
                 !payments.length && <p className="bo-empty">Платежей пока нет</p>}
               {payments.map(pay=><div className="bo-in" key={pay.id}>

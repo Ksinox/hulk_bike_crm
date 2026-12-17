@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { bucketKey } from "@/pages/sales/salesUtils";
 import { useEffect, useMemo, useState } from "react";
 import { BottomTabs } from "@/mobile/BottomTabs";
@@ -164,7 +165,7 @@ export function Buyout() {
               </button>)}
             </nav>
           </BottomTabs>
-          {isPending?<Empty>Загружаем договоры…</Empty>:isError?<button className="bx-panel p-4" onClick={()=>void refetch()}>Не удалось загрузить. Повторить</button>:<>
+          {isPending?<SectionLoader label="Загружаем договоры…"/>:isError?<button className="bx-panel p-4" onClick={()=>void refetch()}>Не удалось загрузить. Повторить</button>:<>
             {tab==="overview"&&<Overview paymentsQ={paymentsQ} deals={deals} onOpen={setOpenDealId} show={(status)=>{setFilters({q:"",status});setTab(status==="Просрочки"?"overdue":"deals")}}/>}
             {tab==="deals"&&<DealsList selected={openDealId} deals={deals} onOpen={setOpenDealId} filters={filters} setFilters={setFilters}/>}
             {tab==="stock"&&<AvailableStock stock={stock} onOpenScooter={setOpenScooterId} onStart={id=>setWizard({open:true,scooterId:id})}/>}
@@ -344,7 +345,7 @@ function Dynamics({deals,onOpen,paymentsQ}:WithPayments){
         }else setView(viewForPreset(pr,new Date(localClock())));
       }}/>
     </div>
-    {paymentsQ.isError?<button onClick={()=>void paymentsQ.refetch()}>Платежи не загрузились. Повторить</button>:paymentsQ.isPending?<Empty>Загружаем платежи…</Empty>:<>
+    {paymentsQ.isError?<button onClick={()=>void paymentsQ.refetch()}>Платежи не загрузились. Повторить</button>:paymentsQ.isPending?<SectionLoader compact label="Загружаем платежи…"/>:<>
       <div className="bx-chart-value"><b>{cash(events.reduce((s,p)=>s+p.amount,0))}</b><small>{range.label}</small>
         {(preset==="custom"||moved)&&<button onClick={showNow}>К сегодня</button>}</div>
       <SalesChart points={points} milestones={markers} forecast={null} height={138} bucket={view.bucket}

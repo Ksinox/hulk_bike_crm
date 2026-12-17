@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 /**
  * InlineHistory — компактная подсказка «последние события» под календарём
  * в карточке аренды. Показывает 3-5 строк, кнопка «Все события →» открывает
@@ -54,7 +55,7 @@ export function InlineHistory({
       </div>
       <div>
         {loading ? (
-          <div className="px-4 py-4 text-[12px] text-muted">Загружаем…</div>
+          <SectionLoader compact label="Загружаем данные…"/>
         ) : items.length === 0 ? (
           <div className="px-4 py-4 text-[12px] text-muted">
             Событий ещё нет. Они появятся автоматически по мере работы с арендой.

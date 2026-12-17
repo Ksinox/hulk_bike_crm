@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 /**
  * v0.4.0 — модалка выбора пунктов из прейскуранта повреждений.
  *
@@ -161,7 +162,7 @@ export function PriceItemsPicker({
 
         <div className="flex-1 overflow-y-auto px-5 py-3">
           {isLoading && (
-            <div className="text-[13px] text-muted">Загружаем прайс…</div>
+            <SectionLoader compact label="Загружаем прайс…"/>
           )}
           {!isLoading && filtered.length === 0 && (
             <div className="text-[13px] text-muted">Ничего не найдено.</div>

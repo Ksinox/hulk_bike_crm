@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 /**
  * v0.4.0 — отдельный таб «Заявки» в /clients.
  *
@@ -46,9 +47,7 @@ export function ApplicationsTab() {
 
   if (isLoading) {
     return (
-      <div className="flex min-h-[300px] items-center justify-center text-[13px] text-muted">
-        Загружаем заявки…
-      </div>
+      <SectionLoader label="Загружаем заявки…"/>
     );
   }
 

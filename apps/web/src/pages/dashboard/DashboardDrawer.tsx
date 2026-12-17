@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import {
   createContext,
   Fragment,
@@ -1163,9 +1164,7 @@ function ApplicationsListDrawerContent({
       />
       <div className="flex-1 min-h-0 overflow-y-auto p-3">
         {isLoading ? (
-          <div className="flex h-full items-center justify-center text-muted">
-            Загружаем заявки…
-          </div>
+          <SectionLoader compact label="Загружаем заявки…"/>
         ) : items.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2 px-4 py-12 text-center">
             <MailQuestion size={28} className="text-muted-2" />

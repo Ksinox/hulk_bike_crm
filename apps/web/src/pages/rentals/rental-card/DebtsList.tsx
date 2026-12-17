@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 /**
  * DebtsList — содержимое side-drawer'а «История долгов».
  *
@@ -80,7 +81,7 @@ export function DebtsList({
 
   if (debtQ.isLoading) {
     return (
-      <div className="p-5 text-[12px] text-muted">Загружаем данные долга…</div>
+      <SectionLoader compact label="Загружаем данные долга…"/>
     );
   }
 

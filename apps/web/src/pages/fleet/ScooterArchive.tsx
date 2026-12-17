@@ -34,7 +34,7 @@ export function ScooterArchive() {
     <div className="flex flex-col gap-3">
       <div className="text-[13px] text-muted">
         {isLoading
-          ? "Загрузка…"
+          ? <span role="status" aria-label="Загружаем данные" className="inline-block h-3 w-24 rounded bg-border-strong motion-safe:animate-pulse"/>
           : `${items.length} в архиве — хранятся бессрочно. Удалить позицию навсегда может только директор.`}
       </div>
 

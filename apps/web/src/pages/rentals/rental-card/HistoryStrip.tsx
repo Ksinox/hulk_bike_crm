@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 /**
  * HistoryStrip — компактная правая колонка с последними событиями аренды
  * (~16 строк со скроллом). По клику «Открыть всё» — выезжает SideDrawer
@@ -148,7 +149,7 @@ export function HistoryStrip({
       </div>
       <div className="flex-1 overflow-y-auto max-h-[420px]">
         {loading ? (
-          <div className="px-4 py-6 text-[12px] text-muted">Загружаем…</div>
+          <SectionLoader compact label="Загружаем данные…"/>
         ) : items.length === 0 ? (
           <div className="px-4 py-6 text-[12px] text-muted">
             Событий ещё нет. Они появятся автоматически по мере работы с

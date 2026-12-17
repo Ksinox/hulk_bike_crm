@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { useSalesStockMetrics } from "@/lib/api/sales";
 import { useAdminFlags } from "./SalesAccess";
 import { useMemo, useState } from "react";
@@ -107,7 +108,7 @@ export function SalesStock({
         </div>
       </div>
       {filtered && <div className="rs-found">Найдено {list.length}<button onClick={reset}>Сбросить фильтры</button></div>}
-      {isLoading ? <p>Загружаем технику…</p> : !list.length ?
+      {isLoading ? <SectionLoader label="Загружаем технику…"/> : !list.length ?
         <p>{filtered?"По этим условиям техники нет":"В продаже пока нет техники"}</p> : list.map(s=>{
           const m=s.modelId!=null?modelById.get(s.modelId):null;
           const photo=fileUrl(m?.avatarKey,{variant:"thumb"});

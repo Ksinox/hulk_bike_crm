@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useState } from "react";
 import { payrollFor, previousRange } from "./financeReport";
 import { FinanceDesk } from "./FinanceDesk";
@@ -104,7 +105,7 @@ export function Finance({ embedded = false }: { embedded?: boolean } = {}) {
         choice={choice} onPeriod={choose}
       >
         {tab === "analysis" && (
-          prevError || payError ? <p role="alert">Не удалось загрузить данные для сравнения</p> : prevLoading || payLoading ? <p role="status">Загружаем сравнение…</p> : <FinanceOverview
+          prevError || payError ? <p role="alert">Не удалось загрузить данные для сравнения</p> : prevLoading || payLoading ? <SectionLoader label="Загружаем сравнение…"/> : <FinanceOverview
             prev={prev} range={range} entries={entries} prevEntries={prevEntries} categories={categories}
             periods={entriesData?.periods ?? []}
             prevPayroll={previousPayroll?.items??[]} payrollByPeriod={payrollByPeriod}

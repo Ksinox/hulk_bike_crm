@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useRef, useState } from "react";
 import { ScooterName, scooterModelName } from "@/components/ScooterName";
 import {
@@ -158,9 +159,7 @@ export function Service() {
       )}
 
       {scope === "own" && (isLoading ? (
-        <div className="flex items-center gap-2 rounded-2xl bg-surface px-6 py-12 text-muted-2 shadow-card-sm">
-          <Loader2 size={16} className="animate-spin" /> Загружаем ремонты…
-        </div>
+        <SectionLoader label="Загружаем ремонты…"/>
       ) : filtered.length === 0 ? (
         <EmptyState tab={tab} search={search} />
       ) : tab === "active" ? (

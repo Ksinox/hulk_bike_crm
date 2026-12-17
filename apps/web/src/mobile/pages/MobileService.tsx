@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useRef, useState } from "react";
 import { BottomTabs } from "../BottomTabs";
 import { useReloadRestoredState } from "@/lib/usePersistedState";
@@ -102,7 +103,7 @@ export function MobileService() {
       <MobileChips options={chips} value={filter} onChange={setFilter} />
 
       {isLoading ? (
-        <div className="py-10 text-center text-[13px] text-muted-2">Загрузка…</div>
+        <SectionLoader label="Загружаем данные…"/>
       ) : filtered.length === 0 ? (
         <MobileEmpty
           icon={<Wrench size={26} />}

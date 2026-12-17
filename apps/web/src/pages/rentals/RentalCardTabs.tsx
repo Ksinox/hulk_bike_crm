@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useState } from "react";
 import {
   useRentalDebt,
@@ -2415,9 +2416,7 @@ export function ActivityTimelineSection({
 
   if (loading) {
     return (
-      <div className="rounded-2xl bg-surface p-4 text-[12px] text-muted shadow-card-sm">
-        Загружаем ленту событий…
-      </div>
+      <SectionLoader compact label="Загружаем ленту событий…"/>
     );
   }
   return (
@@ -2503,7 +2502,7 @@ export function DebtHistoryTab({ rental }: { rental: Rental }) {
   const data = debtQ.data;
 
   if (debtQ.isLoading) {
-    return <Empty text="Загружаем историю…" />;
+    return <SectionLoader compact label="Загружаем историю…"/>;
   }
   if (!data) {
     return <Empty text="Нет данных" hint="Не удалось загрузить долг по аренде." />;

@@ -111,7 +111,7 @@ export function Staff() {
           </h1>
           <div className="mt-1.5 text-[13px] text-muted">
             {isLoading
-              ? "Загрузка…"
+              ? <span role="status" aria-label="Загружаем данные" className="inline-block h-3 w-24 rounded bg-border-strong motion-safe:animate-pulse"/>
               : `${users.length} ${plural(users.length, ["сотрудник", "сотрудника", "сотрудников"])} · ${users.filter((u) => u.active).length} активных`}
           </div>
         </div>

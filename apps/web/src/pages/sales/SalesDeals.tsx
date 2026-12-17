@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useState } from "react";
 import { FileText, Handshake, Paperclip, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -172,7 +173,7 @@ export function SalesDeals({
         }
       >
         {isLoading ? (
-          <div className="px-4 py-10 text-center text-[13px] text-muted">Загружаем…</div>
+          <SectionLoader label="Загружаем данные…"/>
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={<Handshake size={22} />}

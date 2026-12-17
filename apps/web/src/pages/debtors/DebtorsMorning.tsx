@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 /**
  * Главная модуля «Должники» (партия 23.10).
  *
@@ -70,9 +71,7 @@ export function DebtorsMorning({
 
   if (todayQ.isLoading) {
     return (
-      <div className="flex h-64 items-center justify-center text-muted">
-        Загрузка…
-      </div>
+      <SectionLoader label="Загружаем данные…"/>
     );
   }
   if (!todayQ.data) return null;
