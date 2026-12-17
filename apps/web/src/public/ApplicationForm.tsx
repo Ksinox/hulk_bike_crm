@@ -104,7 +104,7 @@ type StepId =
  * Анкета покупателя (31.08) — открывается по ссылке «#/apply?p=sale».
  * Отличия от арендной: не спрашиваем модель, экипировку и срок аренды,
  * не просим водительские права — при покупке они не нужны. Остаётся
- * паспорт, его фото и селфи для подтверждения личности.
+ * только реквизиты паспорта, без загрузки фотографий.
  */
 export type ApplicationPurpose = "rent" | "sale";
 
@@ -119,6 +119,11 @@ function readPurpose(): ApplicationPurpose {
 /** Режим задан адресом страницы и в рантайме не меняется — под-компоненты
  *  читают его отсюда, чтобы не тащить проп через десяток шагов. */
 const IS_SALE = readPurpose() === "sale";
+
+function SalePrivacyLink() {
+  return <a className="inline-flex min-h-11 items-center py-2 text-[13px] font-medium text-blue-700 underline underline-offset-4 focus-visible:outline-blue"
+    href="/sale-privacy.html" target="_blank" rel="noopener noreferrer">Политика обработки персональных данных</a>;
+}
 
 function getSteps(isForeigner: boolean, purpose: ApplicationPurpose): StepId[] {
   const all: StepId[] = [
@@ -689,6 +694,7 @@ export function ApplicationForm() {
             </button>;
           })}
         </>}
+        <div className="mt-4 text-center"><SalePrivacyLink/></div>
       </section>
     </main>
   );
@@ -932,6 +938,7 @@ export function ApplicationForm() {
               <span>{stepHint()}</span>
             </div>
           )}
+          {isSale && currentStepId!=="confirm" && <div className="text-center"><SalePrivacyLink/></div>}
           {/* Honeypot — невидимое поле для ботов */}
           <input
             type="text"
@@ -1736,6 +1743,8 @@ function Confirm({
           {IS_SALE ? "купли-продажи" : "аренды"} транспортного средства.
         </span>
       </label>
+
+      {IS_SALE && <SalePrivacyLink/>}
 
       {/* R2.7: соглашение принимается на отдельном шаге «Инструктаж» (до
           подтверждения). Здесь — только статус, read-only.
