@@ -395,7 +395,7 @@ async function applyToDamageReport(
       entityId: rep.rentalId,
       action: "damage_payment",
       summary: `Оплата ущерба ${damagePart.toLocaleString("ru-RU")} ₽ по акту — принята в «Должниках» (${d.caseNumber})`,
-      meta: { debtorId: d.id, damageReportId: rep.id, amount: damagePart, method },
+      meta: { debtorId: d.id, receiptId: debtorReceiptId, damageReportId: rep.id, amount: damagePart, method },
     }, tx);
   }
   // Пеня по п. 5.7 — тоже живые деньги: в аренду платежом-штрафом (идёт в
@@ -566,7 +566,7 @@ async function applyToRentDebt(
         });
         await logActivity(req, { entity: "rental", entityId: rid, action: "parking_paid",
           summary: `Паркинг по делу ${d.caseNumber} · ${method === "cash" ? "наличными" : "переводом"} · ${periods.join(", ")} · подтверждено директором`,
-          meta: { directorApproved: true, parking: { amount: parkTaken }, parkingTitle: "Оплата паркинга в «Должниках»",
+          meta: { directorApproved: true, debtorId: d.id, receiptId: debtorReceiptId, method, parking: { amount: parkTaken }, parkingTitle: "Оплата паркинга в «Должниках»",
             parkingFacts: periods.map(value => ({ label: d.caseNumber, value })), confirmed: "Подтверждено директором" },
         }, tx);
         parts.push(`паркинг ${parkTaken.toLocaleString("ru-RU")} ₽`);
@@ -580,7 +580,7 @@ async function applyToRentDebt(
         entityId: rid,
         action: "debt_payment",
         summary: `Оплата долга за аренду ${applied.toLocaleString("ru-RU")} ₽ — принята в «Должниках» (${d.caseNumber}): ${parts.join(", ")}`,
-        meta: { debtorId: d.id, amount: applied, method },
+        meta: { debtorId: d.id, receiptId: debtorReceiptId, amount: applied, method },
         diff: { payment: { label: "Принято", from: 0, to: applied, kind: "money" } },
       }, tx);
     return applied;

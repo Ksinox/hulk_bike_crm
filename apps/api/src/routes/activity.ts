@@ -1,176 +1,71 @@
 import type { FastifyInstance } from "fastify";
-import {
-  and,
-  desc,
-  eq,
-  gte,
-  ilike,
-  inArray,
-  isNotNull,
-  lt,
-  or,
-  sql,
-  type SQL,
-} from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.js";
-import {
-  activityLog,
-  saleDeals,
-  rentals,
-  damageReports,
-  payments,
-  debtors,
-} from "../db/schema.js";
+import { activityLog, saleDeals, rentals, damageReports, debtors } from "../db/schema.js";
+import { categoryCondition, journalLinks, journalQuery, journalSubject } from "../services/journal.js";
+import { saleInJournal } from "../services/journalSale.js";
+import { isDirectorSession } from "./approvals.js";
 
-/**
- * Категории фильтра «Весь журнал» → условие по action/entity. Ключи совпадают
- * с фронтом (ActivityFeed.tsx JOURNAL_CATEGORIES). Ущерб ловим и по entity
- * (damage_report), т.к. его action='created'.
- */
-function categoryCondition(cat: string): SQL | undefined {
-  const A = activityLog.action;
-  const E = activityLog.entity;
-  switch (cat) {
-    case "created":
-      return and(eq(E, "rental"), eq(A, "created"));
-    case "payment":
-      return or(ilike(A, "%payment%"), ilike(A, "%paid%"), eq(A, "debt_payment"),
-        and(eq(E, "buyout"), eq(A, "closed"), sql`(${activityLog.meta}->>'amount') ~ '^[1-9][0-9]*$'`));
-    case "parking":
-      return or(ilike(A, "parking%"), sql`${activityLog.meta}->>'kind' LIKE 'parking%'`,
-        sql`${activityLog.meta}->>'type' = 'parking'`);
-    case "extend":
-      return ilike(A, "%extend%");
-    case "swap":
-      return ilike(A, "%swap%");
-    case "equipment":
-      return ilike(A, "%equipment%");
-    case "damage":
-      return or(
-        eq(E, "damage_report"),
-        ilike(A, "%damage%"),
-        ilike(A, "%debt%"),
-        ilike(A, "%overdue%"),
-        and(ilike(A, "%forgiv%"), sql`${A} <> 'parking_forgiven'`),
-      );
-    case "complete":
-      return or(ilike(A, "%complet%"), ilike(A, "%status%"), and(eq(E, "buyout"), eq(A, "closed")));
-    case "rollback":
-      return or(ilike(A, "%rolled_back%"), eq(A, "revert_completion"));
-    case "scooter":
-      /**
-       * Правка 31.08: «Техника» — все действия со скутерами в одном месте
-       * (задача заказчика после инцидента с «пропавшим» скутером).
-       * Ловим и события самой техники (добавление, архив, удаление,
-       * смена статуса, правка VIN/рамы/двигателя), и те действия из аренд,
-       * которые МЕНЯЮТ технику: замена скутера в аренде переводит снятый в
-       * другой статус — без неё картина неполная.
-       */
-      return or(
-        eq(E, "scooter"),
-        ilike(A, "%scooter%"),
-      );
-    case "approved":
-      // Пункт 2: фильтр «подтверждено ключом директора» — сами события
-      // очереди подтверждений + действия, выполненные с подтверждением
-      // (meta.directorApproved = true).
-      return or(
-        eq(E, "approval"),
-        sql`(${activityLog.meta} ->> 'directorApproved')::boolean IS TRUE`,
-      );
-    default:
-      return undefined;
-  }
+type LogRow = typeof activityLog.$inferSelect;
+
+// Запрос и решение могут оказаться на разных страницах или вне выбранного
+// периода. Показываем оба в деталях без подмены выдачи самого фильтра.
+async function enrich(rows: LogRow[], director:boolean) {
+  if(!rows.length) return [];
+  const ids = sql.join(rows.map(r=>sql`${r.id}::bigint`),sql`,`);
+  const result = await db.execute<{id:number; links:Record<string,unknown>}>(sql`
+    select l.id, jsonb_strip_nulls(jsonb_build_object(
+      'rentalId',l.rental_id,'clientId',l.client_id,'dealId',l.sale_id,'buyoutId',l.buyout_id,
+      'debtorId',l.debtor_id,'caseNumber',l.case_number,'reportId',l.report_id,
+      'receipt',case when l.receipt_id is not null and l.client_id is not null then (
+        select jsonb_agg(jsonb_build_object('id',p.id,'caseNumber',d.case_number,
+          'amount',p.meta->'amount','cash',p.meta->'cash','transfer',p.meta->'transfer') order by p.id)
+        from activity_log p join debtors d on p.entity_id=d.id and d.client_id=l.client_id
+        where p.entity='debtor' and p.action='payment_received'
+          and p.meta->>'receiptId'=l.receipt_id and jsonb_typeof(p.meta->'amount')='number'
+        having count(*)>1
+      ) end,
+      'approval',case when l.entity='approval' then (
+        select jsonb_agg(jsonb_build_object('id',p.id,'action',p.action,'userName',p.user_name,
+          'userRole',p.user_role,'createdAt',p.created_at) order by p.created_at,p.id)
+        from activity_log p where p.entity='approval' and p.entity_id=l.entity_id
+      ) end
+    )) links from (${journalLinks(sql`a.id in (${ids})`)}) l
+  `);
+  const byId = new Map(result.map(r=>[Number(r.id),r.links]));
+  return rows.map(item=>{
+    const links=byId.get(item.id);
+    if (item.entity==="sale_deal" || item.entity==="sale_manager") {
+      return {...item,links,...saleInJournal(item,director)};
+    }
+    return {...item,links};
+  });
 }
 
-/**
- * GET /api/activity?limit=50&offset=0&from=YYYY-MM-DD&to=YYYY-MM-DD&category=...
- * Лента последних действий. Видна всем авторизованным ролям.
- * Возвращает items + total чтобы UI мог пагинировать полный журнал.
- * from/to/category — серверная фильтрация для модалки «Весь журнал»
- * (фильтровать надо ДО пагинации, поэтому на сервере, не на клиенте).
- */
 export async function activityRoutes(app: FastifyInstance) {
-  app.get<{
-    Querystring: {
-      limit?: string;
-      offset?: string;
-      from?: string;
-      to?: string;
-      category?: string;
-      role?: string;
-    };
-  }>("/", async (req) => {
-    const Q = z.object({
-      limit: z.coerce.number().int().min(1).max(500).optional(),
-      offset: z.coerce.number().int().min(0).optional(),
-      from: z
-        .string()
-        .regex(/^\d{4}-\d{2}-\d{2}$/)
-        .optional(),
-      to: z
-        .string()
-        .regex(/^\d{4}-\d{2}-\d{2}$/)
-        .optional(),
-      category: z
-        .enum([
-          "created",
-          "payment",
-          "parking",
-          "extend",
-          "swap",
-          "equipment",
-          "damage",
-          "complete",
-          "rollback",
-          "scooter",
-          // Пункт 2: действия, подтверждённые ключом директора.
-          "approved",
-        ])
-        .optional(),
-      // Фильтр по исполнителю (роли): director / admin / creator / mechanic / accountant.
-      role: z.string().max(40).optional(),
-    });
-    const parsed = Q.safeParse(req.query);
-    const data = parsed.success ? parsed.data : {};
-    const limit = data.limit ?? 50;
-    const offset = data.offset ?? 0;
-
-    const conds: SQL[] = [];
-    // Даты журнала — календарные сутки CRM по Москве, включая 00:00–02:59.
-    if (data.from) {
-      conds.push(gte(activityLog.createdAt, new Date(`${data.from}T00:00:00.000+03:00`)));
-    }
-    if (data.to) {
-      const t = new Date(`${data.to}T00:00:00.000+03:00`);
-      t.setUTCDate(t.getUTCDate() + 1); // включительно по конец дня
-      conds.push(lt(activityLog.createdAt, t));
-    }
-    if (data.category) {
-      const c = categoryCondition(data.category);
-      if (c) conds.push(c);
-    }
-    if (data.role) {
-      conds.push(eq(activityLog.userRole, data.role));
-    }
-    const whereCond = conds.length ? and(...conds) : undefined;
-
-    const [rows, totalRow] = await Promise.all([
-      db
-        .select()
-        .from(activityLog)
-        .where(whereCond)
-        .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
-        .limit(limit)
-        .offset(offset),
-      db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(activityLog)
-        .where(whereCond),
+  app.get("/", async (req,reply)=>{
+    const parsed=journalQuery.safeParse(req.query);
+    if(!parsed.success) return reply.code(400).send({error:"invalid_activity_filters"});
+    const q=parsed.data;
+    const conds:SQL[]=[];
+    if(q.subject && q.subjectId) conds.push(journalSubject(q.subject,q.subjectId));
+    if(q.from) conds.push(gte(activityLog.createdAt,new Date(q.from+"T00:00:00+03:00")));
+    if(q.to) conds.push(lt(activityLog.createdAt,new Date(Date.parse(q.to+"T00:00:00+03:00")+86400000)));
+    if(q.category) conds.push(categoryCondition(q.category));
+    if(q.role) conds.push(q.role==="system"?isNull(activityLog.userRole):eq(activityLog.userRole,q.role));
+    if(q.actor) conds.push(eq(activityLog.userId,q.actor));
+    // Фиксируем границу выборки, чтобы новые действия не сдвигали следующие страницы.
+    const through=q.through??Number((await db.select({id:activityLog.id}).from(activityLog).orderBy(desc(activityLog.id)).limit(1))[0]?.id??0);
+    conds.push(lte(activityLog.id,through));
+    const condition=and(...conds);
+    const sort=q.order==="asc"?asc:desc;
+    const [rows,count,director]=await Promise.all([
+      db.select().from(activityLog).where(condition).orderBy(sort(activityLog.createdAt),sort(activityLog.id)).limit(q.limit??50).offset(q.offset??0),
+      db.select({n:sql<number>`count(*)::int`}).from(activityLog).where(condition),
+      req.perms?.["data.profit"] ? isDirectorSession(req) : false,
     ]);
-
-    return { items: rows, total: totalRow[0]?.count ?? 0 };
+    return {items:await enrich(rows,director),total:count[0]?.n??0,through};
   });
 
   /**
@@ -324,6 +219,15 @@ export async function activityRoutes(app: FastifyInstance) {
       if (purchases.length) orParts.push(and(eq(activityLog.entity,"sale_deal"),
         inArray(activityLog.entityId,purchases.map(s=>s.id)),inArray(activityLog.action,["signed","cancelled"])));
       for (const f of directEntityFilter) {
+        if(f.entity==="client") {
+          // У заявки entityId содержит её номер, а не идентификатор клиента.
+          orParts.push(sql`${activityLog.entity}='client' and (
+            (${activityLog.action} not in ('application_submitted','application_deleted') and ${activityLog.entityId}=${id})
+            or (${activityLog.action} in ('application_submitted','application_deleted') and
+              (${activityLog.entityId} in (select id from client_applications where client_id=${id})
+               or ${activityLog.meta}->>'clientId'=${String(id)}::text)))`);
+          continue;
+        }
         orParts.push(
           and(
             eq(activityLog.entity, f.entity),
@@ -341,9 +245,6 @@ export async function activityRoutes(app: FastifyInstance) {
         // При откате последним должен идти платёж, как при проверке по id в rentals.
         .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
         .limit(limit);
-      // Доп.инфа в meta — добавим связанный rentalId/scooterId/clientId
-      // на клиенте по контексту, тут отдаём как есть.
-      void payments; // payments-events идут через rental-связь
       return {
         items: rows.map(row=>{
           if(row.entity!=="sale_deal")return row;

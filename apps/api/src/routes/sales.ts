@@ -726,7 +726,7 @@ export async function salesRoutes(app: FastifyInstance) {
               ? "переводом"
               : "наличными"
         }`,
-      meta: { price: row!.price, profit, dealId: id },
+      meta: { price: row!.price, profit, dealId: id, method: payMethod, cash: payCash, transfer: payTransfer },
     });
     return row;
   });

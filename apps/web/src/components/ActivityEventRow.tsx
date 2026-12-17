@@ -1609,13 +1609,16 @@ export function ActivityEventRow({
   if (feed) {
     const extrasToShow =
       maxExtras != null ? view.extras.slice(0, maxExtras) : view.extras;
+    const clientId = item.action.startsWith("application_")
+      ? item.links?.clientId ?? contextParts?.client?.id
+      : item.entityId;
     const openPrimary = () => {
       if (item.entity === "rental" && item.entityId != null)
         onOpenRental?.(item.entityId);
       else if (item.entity === "scooter" && item.entityId != null)
         onOpenScooter?.(item.entityId);
-      else if (item.entity === "client" && item.entityId != null)
-        onOpenClient?.(item.entityId);
+      else if (item.entity === "client" && clientId != null)
+        onOpenClient?.(clientId);
       // Акт ущерба / долг: entityId — это id акта/дела, поэтому открываем
       // СВЯЗАННУЮ аренду (контекст резолвит её из summary) — там сам акт в
       // карточке. Запрос заказчика: клик по записи → попасть в акт.
@@ -1626,7 +1629,7 @@ export function ActivityEventRow({
       (item.entityId != null &&
         ((item.entity === "rental" && !!onOpenRental) ||
           (item.entity === "scooter" && !!onOpenScooter) ||
-          (item.entity === "client" && !!onOpenClient))) ||
+          (item.entity === "client" && clientId != null && !!onOpenClient))) ||
       (contextParts?.rental?.id != null && !!onOpenRental);
     const headlineTone =
       view.headline?.tone === "green"

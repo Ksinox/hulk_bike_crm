@@ -11,6 +11,7 @@ type NavRequest = {
   newSale?: boolean;
   /** 01.09: открыть карточку сделки выкупа (переход из напоминаний). */
   buyoutDealId?: number;
+  saleDealId?: number;
   /**
    * Открыть превью договора+акта по аренде сразу после перехода.
    * Используется при продлении: оператор продлил → видим новую карточку
@@ -60,6 +61,7 @@ export function consumePending(route: RouteId):
       openTab?: NavRequest["openTab"];
       newSale?: boolean;
       buyoutDealId?: number;
+      saleDealId?: number;
     }
   | null {
   if (!pending || pending.route !== route) return null;
@@ -72,6 +74,7 @@ export function consumePending(route: RouteId):
     openTab,
     newSale,
     buyoutDealId,
+    saleDealId,
   } = pending;
   pending = null;
   return {
@@ -83,6 +86,7 @@ export function consumePending(route: RouteId):
     openTab,
     newSale,
     buyoutDealId,
+    saleDealId,
   };
 }
 
