@@ -578,6 +578,7 @@ export async function clientApplicationsRoutes(app: FastifyInstance) {
       entity: "client",
       entityId: id,
       action: "application_deleted",
+      meta: { clientId: appRow.clientId },
       summary: `Удалена заявка #${id}${appRow.name ? ` (${appRow.name})` : ""}`,
     });
 
