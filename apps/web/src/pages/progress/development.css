@@ -61,12 +61,9 @@ body:has(.dev-studio :modal) { overflow: hidden; }
 .demo-film { display: flex; flex-direction: column; min-height: 0; flex: 1; padding: 0 22px 14px; }
 .demo-window { position: relative; flex: 1; min-height: 0; border-radius: 16px; background: hsl(var(--bg-grad-1)); overflow: hidden; }
 .demo-viewport { position: absolute; inset: 10px; overflow: hidden; border-radius: 10px; isolation: isolate; }
-.demo-image, [data-pointer], [data-ripple], [data-mask] { position: absolute; top: 0; left: 0; pointer-events: none; }
-.demo-image { transform-origin: 0 0; width: max-content; visibility: hidden; overflow: hidden; border-radius: 14px; box-shadow: 0 5px 25px hsl(var(--ink) / .13); }
-.demo-image img { max-width: none; display: block; }
+[data-pointer], [data-ripple] { position: absolute; top: 0; left: 0; pointer-events: none; }
 [data-pointer] { z-index: 4; opacity: 0; margin: -3px; transform-origin: 3px 3px; filter: drop-shadow(0 2px 3px hsl(var(--ink) / .35)); }
 [data-ripple] { z-index: 3; opacity: 0; margin: -24px; width: 48px; height: 48px; border-radius: 50%; background: hsl(var(--blue-600) / .18); border: 2px solid var(--accent); }
-[data-mask] { z-index: 2; background: var(--paper); border-left: 2px solid var(--accent); }
 .demo-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--quiet); }
 .demo-caption { display: grid; place-items: center; text-align: center; min-height: 66px; padding: 10px 12px 0; font-size: 16px; font-weight: 600; line-height: 1.4; }
 .demo-caption p { text-wrap: balance; }

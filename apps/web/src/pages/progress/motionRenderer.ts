@@ -1,6 +1,12 @@
 import type { MotionCue } from "./demoModel";
 import { plus, distance } from "../rentals/rental-card/parkingDates";
 
+// Между состояниями одной формы камера движется непрерывно.
+const sameWindow = new Set([
+  "fill:quantity", "item:amount", "limit:adjusted", "below:point", "point:above",
+  "rates:commission", "stock:rented", "byNumber:matched", "total:after",
+]);
+
 const unit = (v: number) => Math.min(1, Math.max(0, v));
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 const glide = (v: number) => { const t = unit(v); return t * t * t * (10 + t * (6 * t - 15)); };
@@ -37,6 +43,7 @@ function bounds(panel: HTMLElement, selector: string, shift: number): Box {
 export function makeMotion(stage: HTMLElement, steps: MotionCue[], still: boolean, hover: (d: string | null) => void) {
   const w = stage.clientWidth, h = stage.clientHeight;
   const root = stage.querySelector<HTMLElement>(".motion-studio")!;
+  const crm = root.hasAttribute("data-crm");
   const pointer = stage.querySelector<HTMLElement>("[data-pointer]")!;
   const ripple = stage.querySelector<HTMLElement>("[data-ripple]")!;
   const spot = stage.querySelector<HTMLElement>("[data-spot]")!;
@@ -56,14 +63,21 @@ export function makeMotion(stage: HTMLElement, steps: MotionCue[], still: boolea
     const shift = panel === "menu" ? menu.offsetHeight + 12 : panel === "dates" || panel === "range" ? picker.offsetHeight + 12 : 0;
     const full = { x: el.offsetWidth / 2, y: (el.offsetHeight + shift) / 2, w: el.offsetWidth, h: el.offsetHeight + shift };
     const field = bounds(el, area, shift);
+    const anchor = target ? el.querySelector<HTMLElement>(target)! : null;
+    const input = steps[i].typeIn && anchor ? (anchor instanceof HTMLInputElement ? anchor : anchor.querySelector("input")) : null;
+    if (steps[i].typeIn && !input) throw Error("Нет поля ввода " + panel + " " + target);
+    const value = input?.defaultValue ?? "";
     const button = target ? bounds(el, target, shift) : undefined;
-    const wide = frame(full, 42, 1.4);
+    const wide = frame(full, crm ? 84 : 42, crm ? 1.2 : 1.4);
     // В начале видна карточка, на результате — сумма, срок и контекст аренды.
     const result = i === steps.length - 1;
     const calendar = panel === "dates" || panel === "range";
     const crop = panel === "home" || panel === "menu" ? { ...field, w: full.w - 24, h: 202 } :
       calendar ? bounds(el, "[data-shift]", shift) : { ...field, h: Math.max(field.h, 142) };
-    const final = result || panel === "director" ? frame(full, 28, 1.55) :
+    // В остальных разделах весь контекст формы помещается в одну карточку.
+    // Держим заголовок и итог в пределах окна и при приближении.
+    const final = crm ? frame(full, result ? 32 : 20, result ? 1.55 : 1.82) :
+      result || panel === "director" ? frame(full, 28, 1.55) :
       frame(crop, panel === "range" ? 28 : panel === "dates" ? 62 : 40, 1.82);
     // В портретном окне держим края карточки в кадре, пока целевой элемент виден полностью.
     const inset = (pos: number, space: number, size: number) => size <= space - 24
@@ -84,31 +98,40 @@ export function makeMotion(stage: HTMLElement, steps: MotionCue[], still: boolea
     const aim = button ? {
       ...button, x: button.x + Math.min(button.w * .22, 38), y: button.y + Math.min(button.h * .21, 12),
     } : field;
-    return { el, wide, final, shift, button, aim, field, panel, result };
+    return { el, wide, final, shift, button, aim, field, panel, result, input, value, anchor };
   });
   let active = -1;
   let previousDate: string | null | undefined;
   return (index: number, progress: number) => {
     const current = views[index], prev = views[index - 1];
-    const { el, panel, final, wide, button, result } = current;
+    const { el, panel, final, wide, button, result, input, value } = current;
     const t = still ? .76 : progress;
     const same = prev?.el === el;
     const morph = !!prev && !same && (
+      sameWindow.has(prev.panel + ":" + panel) ||
       (["now", "free"].includes(panel) && prev.panel === "order") ||
       (panel === "full" && prev.panel === "balance") || panel === "shorter" || panel === "entries");
     if (active !== index) {
       for (const item of all) { item.style.visibility = "hidden"; item.style.clipPath = ""; }
       root.dataset.step = panel;
+      root.querySelector("[data-aim]")?.removeAttribute("data-aim");
+      current.anchor?.setAttribute("data-aim", "");
+      // После повтора или изменения размера незаполненные поля снова пусты.
+      views.forEach((v, j) => {
+        if (v.input) v.input.value = j < index ? v.value : "";
+        if (v.input) v.el.toggleAttribute("data-pending", j >= index);
+      });
       if (row) row.querySelector<HTMLElement>("[aria-expanded]")!.setAttribute("aria-expanded", String(panel === "menu"));
       active = index;
     }
     const entering = glide(t / .21);
     const widen = !same && !!prev && !morph;
-    const flight = glide((t - (prev ? widen ? .18 : .025 : .14)) / (prev ? widen ? .32 : .39 : .41));
+    const flight = input ? glide((t - .11) / .29)
+      : glide((t - (prev ? widen ? .18 : .025 : .14)) / (prev ? widen ? .32 : .39 : .41));
     const start = same || morph ? prev.final : wide;
-    const to = result ? zoom(final, 1.13, w / 2, h / 2) : final;
+    const to = result && !crm ? zoom(final, 1.13, w / 2, h / 2) : final;
     let pose = lerp(start, to, flight);
-    if (result) pose = lerp(to, final, glide((t - .05) / .56));
+    if (result && !crm) pose = lerp(to, final, glide((t - .05) / .56));
     if (home && el === home) {
       const reveal = glide(t / .21);
       const shift = mix(prev?.shift ?? 0, current.shift, reveal);
@@ -144,20 +167,26 @@ export function makeMotion(stage: HTMLElement, steps: MotionCue[], still: boolea
     const aim = button ?? current.field;
     const center = point(pose, aim);
     const end = point(pose, current.aim);
-    const u = glide((t - (!index ? .17 : panel === "range" ? .23 : .12)) / (panel === "range" ? .38 : .47));
+    const u = input ? glide((t - .08) / .32) : glide((t - (!index ? .17 : panel === "range" ? .23 : .12)) / (panel === "range" ? .38 : .47));
     const from = panel === "range" && prev ? point(pose, prev.aim) : origin;
     const x = mix(from.x, end.x, u);
     const y = mix(from.y, end.y, u) - Math.sin(Math.PI * u) * (panel === "range" ? 7 : 20);
-    const pulse = still || !button ? 0 : unit((t - .87) / .13);
+    const pulse = still || !button ? 0 : unit((t - (input ? .45 : .87)) / .13);
+    if (input) {
+      const typed = still ? 1 : unit((t - .51) / .31);
+      const text = value.slice(0, Math.ceil(typed * value.length));
+      if (text !== input.value) input.value = text;
+      el.toggleAttribute("data-pending", typed < 1);
+    }
     const at = "translate3d(" + x + "px," + y + "px,0)";
     const arrived = glide((t - .42) / .16);
     const pointerVisible = button ? (!index || !prev?.button ? glide(t / .22) : 1) :
       prev?.button ? 1 - glide(t / .19) : 0;
-    pointer.style.opacity = String(pointerVisible);
+    pointer.style.opacity = String(pointerVisible * (input ? 1 - glide((t - .48) / .1) : 1));
     pointer.style.transform = at + " scale(" + (1 - Math.sin(Math.PI * pulse) * .23) + ")";
     ripple.style.opacity = String(pulse > 0 ? 1 - pulse : 0);
     ripple.style.transform = at + " scale(" + (.18 + 1.32 * pulse) + ")";
-    const halo = button || (!result && panel === "order");
+    const halo = button || (crm && !result && aim.h * pose.z < h - 24) || (!result && panel === "order");
     spot.style.opacity = String(halo ? arrived * (1 - glide((t - .87) / .13)) : 0);
     if (halo && arrived) {
       const bw = aim.w * pose.z + 10, bh = aim.h * pose.z + 10;

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { currentProgressItems } from "../../data/progress";
-import { camera, duration, frames, locate } from "./demoModel";
+import { duration, locate } from "./demoModel";
 import { demos } from "./demos";
 import { order, parkingStories } from "./parkingStories";
 
@@ -13,27 +13,31 @@ describe("Развитие · презентация", () => {
     expect([...requests].sort((a,b) => a-b)).toEqual(Array.from({ length: 28 }, (_, i) => i + 1).filter(n => n !== 4));
   });
   it("каждая ситуация содержит самостоятельные шаги и цели в кадре", () => {
-    const used = new Set<string>();
+
     for (const { variants } of Object.values(demos)) {
       expect(new Set(variants.map(v => v.label)).size).toBe(variants.length);
       expect(variants.length).toBeGreaterThan(0);
       for (const scenario of variants) {
         const { steps } = scenario;
         expect(steps.length).toBeGreaterThanOrEqual(2);
-        if ("story" in scenario) {
-          expect(scenario.steps.at(-1)?.target).toBeUndefined();
-          expect(scenario.steps.every(s => s.ms >= 2200 && s.caption.length > 10 && s.area)).toBe(true);
-          continue;
-        }
-        for (const { frame, x, y, focus: [cx, cy, w, h] } of scenario.steps) {
-          expect(frames[frame]).toBeTruthy();
-          used.add(frame);
-          expect(Math.abs(cx - x), frame).toBeLessThan(w / 2);
-          expect(Math.abs(cy - y), frame).toBeLessThan(h / 2);
+        expect(steps.at(-1)?.target).toBeUndefined();
+        for (const s of steps) {
+          expect(s.ms >= 2200 && s.caption.length > 10 && !!s.area && !!s.panel).toBe(true);
+          if (s.typeIn) expect(s.target).toBeTruthy();
         }
       }
     }
-    expect([...used].sort()).toEqual(Object.keys(frames).sort());
+  });
+  it("все варианты состоят только из сцен с целями в разметке", () => {
+    const variants = Object.values(demos).flatMap(d => d.variants);
+    expect(variants.length).toBeGreaterThanOrEqual(72);
+    for (const { steps } of variants) {
+      expect(steps.some(s => s.target || s.area)).toBe(true);
+      for (const cue of steps) {
+        expect(cue).not.toHaveProperty("frame");
+        expect(cue.area).not.toMatch(/\.(png|webp|jpg)/i);
+      }
+    }
   });
   it("различает начало, границу и конец при перемотке", () => {
     const { steps } = demos["bug-38"].variants[0];
@@ -56,9 +60,5 @@ describe("Развитие · презентация", () => {
       expect(locate(steps, (length - 1) % length).index).toBe(steps.length - 1);
       expect(locate(steps, (length + 1) % length).index).toBe(0);
     }
-  });
-  it("оставляет область у края кадра видимой и центрирует узкую картинку", () => {
-    expect(camera([95, 10, 10, 20], 1000, 1000, 100, 200)).toEqual({ scale: 1, left: -900, top: 0 });
-    expect(camera([50, 50, 100, 100], 300, 600, 800, 600)).toEqual({ scale: 1, left: 250, top: 0 });
   });
 });

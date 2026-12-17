@@ -75,3 +75,31 @@
   .motion-studio [data-scene] > :first-child > span { font-size: 11px; }
   .motion-studio [data-scene="director"] dl > div { padding-block: 6px; }
 }
+
+.motion-studio [data-pending] :is([data-depends], #agreed-figures, [data-scene=mixed] label + div) { opacity:0; }
+.motion-studio [data-aim]:is(input), .motion-studio [data-aim] input { border-color: hsl(var(--blue-600)); }
+.motion-studio .fd { padding:0; gap:14px; }
+.motion-studio .fd-dialog { position:static; width:100%; height:auto; box-shadow:none; padding:0; }
+.motion-studio .jr { margin:0; box-shadow:none; }
+.motion-studio .jr .jr-content { padding:0; margin:0; box-shadow:none; }
+.motion-studio .jr .jr-detail { overflow:visible; }
+.motion-studio .jr .jr-row { padding-inline:0; }
+.motion-studio .jr .jr-detail footer { position:static; }
+.motion-studio .bo { height:auto; }
+.motion-studio .ur.ur-receipt { padding:0; box-shadow:none; }
+.motion-studio [data-scene=inspect] > div > div { padding-block:4px; }
+.motion-studio[data-crm] h3 { letter-spacing:-.025em; }
+.motion-studio [aria-label="Контакты по аренде"] { margin-top:0; padding:0; box-shadow:none; }
+.motion-studio[data-crm] [data-aim] { outline: none; }
+@container demo (width<490px) {
+  .motion-studio[data-crm] button { white-space: normal; }
+  .motion-studio .fd .fd-bill { padding-inline:14px; }
+}
+
+.motion-studio .rs-stock { padding:0; box-shadow:none; }
+.motion-studio .rs-stock .rs-tools { padding-bottom:0; }
+.motion-studio .db-ui > header { display:block; }
+.motion-studio .db-ui .pc { padding-top:10px; }
+.motion-studio .bo-number { min-height:80px; }
+.motion-studio .fd .fd-summary { border-radius:16px; }
+.motion-studio [data-scene=terms][data-pending] :is([data-cue=sum], [data-cue=dates]) { opacity:0; }
