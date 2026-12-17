@@ -94,7 +94,7 @@ body:has(.dev-studio :modal) { overflow: hidden; }
   .dev-title { padding: 10px; }
   .dev-title h2 { font-size: 17px; }
   .dev-cases { padding: 0 12px 10px; scrollbar-width: none; }
-  .dev-cases button { min-height: 44px; padding-inline: 12px; }
+  .dev-cases button { min-height: 44px; padding-inline: 10px; }
   .demo-film { padding: 0 12px 10px; }
   .demo-caption { min-height: 82px; gap: 10px; font-size: 14px; padding-inline: 4px; }
   .demo-viewport { inset: 5px; }

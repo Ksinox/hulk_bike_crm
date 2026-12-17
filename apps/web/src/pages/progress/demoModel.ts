@@ -129,6 +129,7 @@ export interface Cue {
   x: number;
   y: number;
   typing?: Typing;
+  pointOnly?: boolean;
 }
 
 export type Scenario = { label: string; steps: Cue[] };

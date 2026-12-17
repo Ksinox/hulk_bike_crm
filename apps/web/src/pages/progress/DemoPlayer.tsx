@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Expand, Minimize2, Pause, Play, RotateCcw } from "lucide-react";
 import { camera, duration, frames, locate, type Cue, type Scenario } from "./demoModel";
@@ -55,8 +56,9 @@ function makeRenderer(stage: HTMLElement, steps: Cue[], still: boolean) {
     const pulse = unit((t - click) / 0.115);
     const last = index === steps.length - 1;
     const point = `translate3d(${x}px,${y}px,0)`;
-    const tap = !still && (!last || step.typing);
-    pointer.style.opacity = String((index || still ? 1 : ease(t / 0.08)) * (step.typing ? 1 - ease((t - 0.33) / 0.08) : last && !still ? 1 - ease((t - 0.65) / 0.22) : 1));
+    const result = last || step.pointOnly;
+    const tap = !still && (!result || step.typing);
+    pointer.style.opacity = String((index || still ? 1 : ease(t / 0.08)) * (step.typing ? 1 - ease((t - 0.33) / 0.08) : result ? 1 - ease((t - 0.45) / 0.11) : 1));
     pointer.style.transform = point + ` scale(${tap ? 1 - Math.sin(pulse * Math.PI) * 0.17 : 1})`;
     ripple.style.opacity = String(tap && pulse > 0 ? 1 - pulse : 0);
     ripple.style.transform = point + ` scale(${0.25 + pulse})`;
@@ -125,7 +127,7 @@ export function DemoPlayer({ scenario, expanded, onExpand, covered }: {
     const observer = new ResizeObserver(resize);
     Promise.all(Array.from(element.querySelectorAll("img"), img => img.decode())).then(() => {
       if (stopped) return;
-      let active = -1;
+      let active = -1, finished = false;
       draw.current = () => {
         if (!render) return;
         const ms = position.current;
@@ -135,7 +137,10 @@ export function DemoPlayer({ scenario, expanded, onExpand, covered }: {
           active = i;
           bar.setAttribute("aria-valuetext", `Шаг ${i + 1} из ${steps.length}. ${steps[i]!.caption}`);
         }
-        setDone(ms >= total);
+        if (finished !== (ms >= total)) {
+          finished = ms >= total;
+          setDone(finished);
+        }
         render(i, fraction);
         bar.value = String(ms);
         bar.style.setProperty("--played", (ms * 100 / total) + "%");
@@ -182,7 +187,7 @@ export function DemoPlayer({ scenario, expanded, onExpand, covered }: {
         </div>
         {!ready && <div className="demo-loading">{failed ?
           <button onClick={() => { setFailed(false); setAttempt(n => n + 1); }}>Не удалось загрузить показ. Повторить</button>
-          : "Загружаем показ…"}</div>}
+          : <SectionLoader compact label="Загружаем показ"/>}</div>}
       </div>
       <div className="demo-caption" aria-live={playing ? "off" : "polite"}>
         <span className="tabular-nums">{index + 1} / {steps.length}</span>
@@ -196,7 +201,7 @@ export function DemoPlayer({ scenario, expanded, onExpand, covered }: {
           }
         }}/>
       <div className="demo-toolbar">
-        <button aria-label="Скорость показа" onClick={() => setSpeed(speed === 1 ? 1.5 : speed === 1.5 ? 2 : 1)}>
+        <button aria-label={`Скорость показа ${speed}×`} onClick={() => setSpeed(speed === 1 ? 1.5 : speed === 1.5 ? 2 : 1)}>
           {String(speed).replace(".", ",")}×
         </button>
         <div>
