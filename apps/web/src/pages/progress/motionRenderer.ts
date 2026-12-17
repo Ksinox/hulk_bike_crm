@@ -45,9 +45,8 @@ export function makeMotion(stage: HTMLElement, steps: MotionCue[], still: boolea
   const part = (key: string) => home?.querySelector<HTMLElement>("[data-" + key + "]")!;
   const menu = part("menu"), picker = part("picker"), title = part("pick-title"), row = part("actions"), month = part("shift");
   for (const el of [...all, menu, picker, title, row, month]) if (el) el.style.transform = "";
-  if (home) home.style.height = "";
+  if (month) month.style.marginBottom = "";
   for (const el of all) el.style.visibility = "hidden";
-  const height = home?.offsetHeight ?? 0;
   const frame = (region: Box, margin: number, max: number): Pose => {
     const z = Math.min(w / (region.w + margin), h / (region.h + margin), max);
     return { x: w / 2 - region.x * z, y: h / 2 - region.y * z, z };
@@ -61,16 +60,27 @@ export function makeMotion(stage: HTMLElement, steps: MotionCue[], still: boolea
     const wide = frame(full, 42, 1.4);
     // В начале видна карточка, на результате — сумма, срок и контекст аренды.
     const result = i === steps.length - 1;
-    const crop = panel === "home" ? { ...button!, w: w < 490 ? 280 : 400, h: 206 } :
-      panel === "range" ? { ...field, w: w < 490 ? 296 : Math.min(field.w, 370), h: 162 } :
-      panel === "dates" ? { ...field, h: 276, y: button!.y - 58 } :
-      { ...field, h: Math.max(field.h, 142) };
-    const final = result || panel === "director" ? frame(full, 28, 1.55) : frame(crop, panel === "range" ? 26 : 40, 1.82);
+    const calendar = panel === "dates" || panel === "range";
+    const crop = panel === "home" || panel === "menu" ? { ...field, w: full.w - 24, h: 202 } :
+      calendar ? bounds(el, "[data-shift]", shift) : { ...field, h: Math.max(field.h, 142) };
+    const final = result || panel === "director" ? frame(full, 28, 1.55) :
+      frame(crop, panel === "range" ? 28 : panel === "dates" ? 62 : 40, 1.82);
     // В портретном окне держим края карточки в кадре, пока целевой элемент виден полностью.
     const inset = (pos: number, space: number, size: number) => size <= space - 24
       ? (space - size) / 2 : Math.max(space - size - 12, Math.min(12, pos));
     final.x = inset(final.x, w, full.w * final.z);
     final.y = inset(final.y, h, full.h * final.z);
+    if ((panel === "home" || panel === "menu") && full.h * final.z > h - 24) {
+      final.y = Math.min(12, h - 18 - (field.y + field.h / 2) * final.z);
+    }
+    if (calendar && w < 490) {
+      // На телефоне оставляем в кадре весь ряд выбора конца и предварительную сумму.
+      final.y = Math.min(12 - (crop.y - crop.h / 2 - shift) * final.z,
+        Math.max(final.y, h - 14 - (crop.y + crop.h / 2) * final.z));
+      if (button && final.y + (button.y + button.h / 2) * final.z > h - 14) {
+        final.y = h - 14 - (button.y + button.h / 2) * final.z;
+      }
+    }
     const aim = button ? {
       ...button, x: button.x + Math.min(button.w * .22, 38), y: button.y + Math.min(button.h * .21, 12),
     } : field;
@@ -87,7 +97,7 @@ export function makeMotion(stage: HTMLElement, steps: MotionCue[], still: boolea
       (["now", "free"].includes(panel) && prev.panel === "order") ||
       (panel === "full" && prev.panel === "balance") || panel === "shorter" || panel === "entries");
     if (active !== index) {
-      for (const item of all) item.style.visibility = "hidden";
+      for (const item of all) { item.style.visibility = "hidden"; item.style.clipPath = ""; }
       root.dataset.step = panel;
       if (row) row.querySelector<HTMLElement>("[aria-expanded]")!.setAttribute("aria-expanded", String(panel === "menu"));
       active = index;
@@ -105,7 +115,7 @@ export function makeMotion(stage: HTMLElement, steps: MotionCue[], still: boolea
       const isMenu = panel === "menu";
       const menuOpen = isMenu ? reveal : panel === "dates" ? 1 - reveal : 0;
       const pickerOpen = panel === "dates" ? reveal : panel === "range" ? 1 : 0;
-      home.style.height = height + shift + "px";
+      month.style.marginBottom = shift + "px";
       month.style.transform = "translate3d(0," + shift + "px,0)";
       row.style.opacity = String(1 - pickerOpen);
       title.style.opacity = String(pickerOpen);
@@ -123,14 +133,13 @@ export function makeMotion(stage: HTMLElement, steps: MotionCue[], still: boolea
     }
     const origin = prev ? point(prev.final, prev.aim) : { x: w * .5, y: h * .72 };
     if (widen) {
-      show(prev.el, zoom(prev.final, 1 - entering * .075, w / 2, h / 2), 1 - entering, 0);
-      const lift = (1 - entering) * (result ? -32 : 40);
-      pose = zoom(pose, .81 + .19 * entering, origin.x, origin.y);
-      pose.y += lift;
-    } else if (morph) {
-      show(prev.el, prev.final, 1 - glide(t / .08), 0);
+      show(prev.el, zoom(prev.final, 1 - entering * .075, w / 2, h / 2), 1 - glide((t - .05) / .16), 0);
+      // Окно раскрывается непрозрачным слоем, так тексты двух форм не накладываются друг на друга.
+      pose = zoom(pose, .56 + .44 * entering, origin.x, origin.y);
+      const mask = 1 - glide(t / .16);
+      el.style.clipPath = mask ? "inset(" + (50 * mask) + "% " + (38 * mask) + "% round 18px)" : "";
     }
-    show(el, pose, widen ? glide(t / .155) : morph ? glide(t / .08) : 1, 1);
+    show(el, pose, 1, 1);
 
     const aim = button ?? current.field;
     const center = point(pose, aim);
