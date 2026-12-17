@@ -75,7 +75,12 @@ export function PaymentChart({
   open: (id: number) => void;
   history: () => void;
 }) {
-  const points = paymentChart(a);
+  return <PaymentTimeline points={paymentChart(a)} open={open} history={history}/>;
+}
+
+export function PaymentTimeline({points,open,history}: {
+  points: ChartPoint[]; open: (id:number)=>void; history: ()=>void;
+}) {
   const [picked, pick] = useState("");
   const [expanded, expand] = useState(false);
   const [paged, setPaged] = useState(false);

@@ -418,50 +418,8 @@ export function ClientCard({ client }: { client: Client }) {
       {/* Предзаполненную заявку показываем только если у клиента НЕТ активной
           аренды — иначе она не нужна (клиент уже катается). */}
       {rentalDraftApp && !activeRental && (
-        <div className="flex items-start gap-2.5 rounded-[14px] bg-blue-50 p-3 text-[13px] text-blue-900 ring-1 ring-inset ring-blue-100">
-          <Inbox size={16} className="mt-0.5 shrink-0 text-blue-600" />
-          <div className="min-w-0 flex-1">
-            <b>Есть предзаполненная аренда из заявки.</b>
-            <div className="mt-0.5 text-[12px] text-blue-900/80">
-              {[
-                rentalDraftApp.requestedModelName ??
-                  (rentalDraftApp.requestedModel
-                    ? ((MODEL_LABEL as Record<string, string>)[
-                        rentalDraftApp.requestedModel
-                      ] ?? rentalDraftApp.requestedModel)
-                    : null),
-                rentalDraftApp.requestedDays
-                  ? `${rentalDraftApp.requestedDays} ${daysWord(rentalDraftApp.requestedDays)}`
-                  : null,
-                (rentalDraftApp.requestedEquipmentIds?.length ?? 0) > 0
-                  ? `экипировка: ${rentalDraftApp.requestedEquipmentIds!.length} поз.`
-                  : null,
-                rentalDraftApp.requestedStartDate
-                  ? `с ${rentalDraftApp.requestedStartDate.slice(8, 10)}.${rentalDraftApp.requestedStartDate.slice(5, 7)}`
-                  : null,
-              ]
-                .filter(Boolean)
-                .join(" · ") || "клиент указал пожелания в анкете"}
-            </div>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => setOpenedDraftId(rentalDraftApp.id)}
-                className="inline-flex items-center gap-1.5 rounded-full bg-green px-3 py-1.5 text-[12px] font-bold text-white shadow-card-sm transition-colors hover:bg-green-ink"
-              >
-                <Bike size={13} /> Продолжить оформление аренды
-              </button>
-              <button
-                type="button"
-                onClick={removeRentalDraft}
-                disabled={clearDraftMut.isPending}
-                className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-[12px] font-semibold text-red-ink ring-1 ring-inset ring-red-100 transition-colors hover:bg-red-soft/50 disabled:opacity-50"
-              >
-                <Trash2 size={13} /> Удалить
-              </button>
-            </div>
-          </div>
-        </div>
+        <RentalDraftNotice rentalDraftApp={rentalDraftApp} resume={() => setOpenedDraftId(rentalDraftApp.id)}
+          removeRentalDraft={removeRentalDraft} pending={clearDraftMut.isPending}/>
       )}
       {client.blacklisted && (
         <div className="flex items-start gap-2 rounded-[14px] bg-red-soft/70 p-3 text-[13px] text-red-ink">
@@ -790,5 +748,59 @@ function ClientTimelineTab({ clientId }: { clientId: number }) {
       items={q.data?.items ?? []}
       loading={q.isLoading}
     />
+  );
+}
+
+export function RentalDraftNotice({ rentalDraftApp, resume, removeRentalDraft, pending }: {
+  rentalDraftApp: Pick<NonNullable<ReturnType<typeof pendingRentalDraft>>, "requestedModelName" | "requestedModel" | "requestedDays" | "requestedEquipmentIds" | "requestedStartDate">;
+  resume: () => void;
+  removeRentalDraft: () => void;
+  pending?: boolean;
+}) {
+  return (
+    <div className="flex items-start gap-2.5 rounded-[14px] bg-blue-50 p-3 text-[13px] text-blue-900 ring-1 ring-inset ring-blue-100">
+      <Inbox size={16} className="mt-0.5 shrink-0 text-blue-600" />
+      <div className="min-w-0 flex-1">
+        <b>Есть предзаполненная аренда из заявки.</b>
+        <div className="mt-0.5 text-[12px] text-blue-900/80">
+          {[
+            rentalDraftApp.requestedModelName ??
+              (rentalDraftApp.requestedModel
+                ? ((MODEL_LABEL as Record<string, string>)[
+                    rentalDraftApp.requestedModel
+                  ] ?? rentalDraftApp.requestedModel)
+                : null),
+            rentalDraftApp.requestedDays
+              ? `${rentalDraftApp.requestedDays} ${daysWord(rentalDraftApp.requestedDays)}`
+              : null,
+            (rentalDraftApp.requestedEquipmentIds?.length ?? 0) > 0
+              ? `экипировка: ${rentalDraftApp.requestedEquipmentIds!.length} поз.`
+              : null,
+            rentalDraftApp.requestedStartDate
+              ? `с ${rentalDraftApp.requestedStartDate.slice(8, 10)}.${rentalDraftApp.requestedStartDate.slice(5, 7)}`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" · ") || "клиент указал пожелания в анкете"}
+        </div>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={resume}
+            className="inline-flex items-center gap-1.5 rounded-full bg-green px-3 py-1.5 text-[12px] font-bold text-white shadow-card-sm transition-colors hover:bg-green-ink"
+          >
+            <Bike size={13} /> Продолжить оформление аренды
+          </button>
+          <button
+            type="button"
+            onClick={removeRentalDraft}
+            disabled={pending}
+            className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-[12px] font-semibold text-red-ink ring-1 ring-inset ring-red-100 transition-colors hover:bg-red-soft/50 disabled:opacity-50"
+          >
+            <Trash2 size={13} /> Удалить
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

@@ -149,30 +149,7 @@ export function PaymentDialog({ deal, closeInitially, onClose }: {
                     onBack={()=>{setVariant("contract");setError("")}}
                   />
                 ) : <>
-                {([false,true] as const).map(v=>v && !q.reduction ? null :
-                  <button type="button" key={String(v)} aria-pressed={v===reduce} onClick={()=>{setVariant(v?"time":"contract");setError("")}}
-                    className={cn("flex min-h-[68px] w-full items-center gap-2 rounded-2xl border px-3 py-3 text-left transition-colors",
-                      v === reduce ? "border-blue-500 bg-blue-50/60" : "border-border hover:bg-surface-soft")}>
-                    <span className={cn("grid size-5 shrink-0 place-items-center rounded-full border",v===reduce ? "border-blue-600 bg-blue-600 text-white" : "border-border bg-surface")}>
-                      {v===reduce && <Check size={14} strokeWidth={3}/>}</span>
-                    <span className="min-w-0 flex-1 text-[13px] min-[380px]:text-[14px] font-bold leading-tight text-ink">
-                      {v ? "С перерасчётом" : "По договору"}
-                      <span className="mt-1 block text-xs font-medium text-muted">{v ? q.elapsed+" из "+q.span+" дн." : "Без снижения"}</span>
-                    </span>
-                    <span className="text-right font-display text-base min-[380px]:text-[17px] font-extrabold leading-tight tabular-nums text-ink">
-                      {money(v ? q.payable : q.left)}
-                      {v && <span className="mt-1 block text-xs font-bold text-emerald-700">−{money(q.reduction)}</span>}
-                    </span>
-                  </button>)}
-                {typeof q.agreementKey === "boolean" && balance > 1 && <button type="button" onClick={()=>{setVariant("agreed");setError("")}}
-                  className="flex min-h-[60px] w-full items-center gap-2 rounded-2xl border border-border px-3 py-2 text-left hover:bg-surface-soft focus-visible:outline-blue-600">
-                  <span className="grid size-5 shrink-0 place-items-center rounded-full border border-border"/>
-                  <span className="min-w-0 flex-1 text-[14px] font-bold text-ink">По договорённости
-                    <span className="mt-0.5 block text-xs font-medium text-muted">Указать сумму вручную</span>
-                  </span>
-                  {q.agreementKey !== false && <KeyRound size={16} aria-label="Нужно подтверждение директора" className="text-muted"/>}
-                  <ChevronRight className="text-muted" size={17}/>
-                </button>}
+                <PayoffChoices q={q} balance={balance} reduce={reduce} choose={v=>{setVariant(v);setError("")}}/>
                 {q.reduction ? <details className="group">
                   <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between text-[13px] font-semibold text-muted [&::-webkit-details-marker]:hidden">
                     <span>Итоговая стоимость</span>
@@ -223,7 +200,7 @@ export function PaymentDialog({ deal, closeInitially, onClose }: {
     </div>, document.body);
 }
 
-function AgreementForm({
+export function AgreementForm({
   agreedAmount, reason, amountError, originalTotal, discount, left, price, onAmount, onReason, onBack,
 }: {
   agreedAmount:string; reason:string; amountError:string; originalTotal:number; discount:number;
@@ -233,7 +210,7 @@ function AgreementForm({
   const [focused,setFocused] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(()=>{
-    inputRef.current?.focus({preventScroll:true});
+    if (!inputRef.current?.closest("[inert]")) inputRef.current?.focus({preventScroll:true});
   },[]);
   return (
     <div className="space-y-3">
@@ -279,4 +256,36 @@ function AgreementForm({
       </label>
     </div>
   );
+}
+
+export function PayoffChoices({q, balance, reduce, choose}: {
+  q: { reduction:number; elapsed:number; span:number; payable:number; left:number; agreementKey:boolean };
+  balance:number; reduce:boolean; choose:(next:"contract"|"time"|"agreed")=>void;
+}) {
+  return <>
+    {([false,true] as const).map(v=>v && !q.reduction ? null :
+      <button type="button" key={String(v)} aria-pressed={v===reduce} onClick={()=>{choose(v?"time":"contract")}}
+        className={cn("flex min-h-[68px] w-full items-center gap-2 rounded-2xl border px-3 py-3 text-left transition-colors",
+          v === reduce ? "border-blue-500 bg-blue-50/60" : "border-border hover:bg-surface-soft")}>
+        <span className={cn("grid size-5 shrink-0 place-items-center rounded-full border",v===reduce ? "border-blue-600 bg-blue-600 text-white" : "border-border bg-surface")}>
+          {v===reduce && <Check size={14} strokeWidth={3}/>}</span>
+        <span className="min-w-0 flex-1 text-[13px] min-[380px]:text-[14px] font-bold leading-tight text-ink">
+          {v ? "С перерасчётом" : "По договору"}
+          <span className="mt-1 block text-xs font-medium text-muted">{v ? q.elapsed+" из "+q.span+" дн." : "Без снижения"}</span>
+        </span>
+        <span className="text-right font-display text-base min-[380px]:text-[17px] font-extrabold leading-tight tabular-nums text-ink">
+          {money(v ? q.payable : q.left)}
+          {v && <span className="mt-1 block text-xs font-bold text-emerald-700">−{money(q.reduction)}</span>}
+        </span>
+      </button>)}
+    {typeof q.agreementKey === "boolean" && balance > 1 && <button type="button" onClick={()=>{choose("agreed")}}
+      className="flex min-h-[60px] w-full items-center gap-2 rounded-2xl border border-border px-3 py-2 text-left hover:bg-surface-soft focus-visible:outline-blue-600">
+      <span className="grid size-5 shrink-0 place-items-center rounded-full border border-border"/>
+      <span className="min-w-0 flex-1 text-[14px] font-bold text-ink">По договорённости
+        <span className="mt-0.5 block text-xs font-medium text-muted">Указать сумму вручную</span>
+      </span>
+      {q.agreementKey !== false && <KeyRound size={16} aria-label="Нужно подтверждение директора" className="text-muted"/>}
+      <ChevronRight className="text-muted" size={17}/>
+    </button>}
+  </>;
 }

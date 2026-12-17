@@ -11,8 +11,6 @@ export function ManagerMotivation({manager,sales,director}:{manager:SaleManager;
   if (!director && !manager.motivation && !manager.personalProgram && manager.commissionPct==null) return null;
   const now=new Date();
   const count=sales.filter(d=>d.status==="signed"&&d.soldAt&&month(new Date(d.soldAt))===month(now)).length;
-  const active=config.tiers.filter(t=>t.from<=Math.max(count,1)).at(-1)!;
-  const next=config.tiers.find(t=>t.from>Math.max(count,1));
   const ok=draft?.tiers.every(({from,pct},i,a)=>Number.isInteger(from)&&Number.isInteger(pct)&&pct>=0&&pct<=100&&from<=10000&&
     (i===0?from===1:from>a[i-1].from&&pct>a[i-1].pct));
   const set=(i:number,patch:{from?:number;pct?:number})=>draft&&setDraft({...draft,tiers:draft.tiers.map((t,j)=>i===j?{...t,...patch}:t)});
@@ -23,10 +21,7 @@ export function ManagerMotivation({manager,sales,director}:{manager:SaleManager;
       <h2 className="font-display text-lg font-bold">Мотивация · {now.toLocaleString("ru-RU",{month:"long",timeZone:"Europe/Moscow"})}</h2>
       {director && !draft && <button className="min-h-11 font-bold text-blue" onClick={()=>{setSaved(false);setDraft(config)}}>Настроить ставки</button>}
     </div>
-    <div className="flex flex-wrap items-baseline justify-between gap-2"><strong className="text-xl">{active.pct}% от {config.base==="profit"?"маржи":"выручки"}</strong><span>Продано за месяц · {count} шт.</span></div>
-    {next && <><div role="progressbar" aria-label="Продажи до повышения" aria-valuenow={count} aria-valuemax={next.from} className="h-2.5 overflow-hidden rounded-full bg-surface-soft"><div className="h-full rounded-full bg-blue" style={{width:100*count/next.from+"%"}}/></div>
-      <p>До ставки <b>{next.pct}%</b> осталось продать <b>{next.from-count} шт.</b></p></>}
-    <div className="flex flex-wrap gap-x-5 gap-y-2">{config.tiers.map(t=><span key={t.from} className={t===active?"font-bold text-blue":"text-muted"}>С {t.from}-й · {t.pct}%</span>)}</div>
+    <MotivationLevel config={config} count={count}/>
     <p className="text-[13px] text-muted">{config.tiers.length===1?"Единая ставка для всех продаж":config.mode==="month"?"Повышенная ставка применяется ко всем продажам месяца.":"Новая ставка действует с продажи, на которой достигнут порог."}</p>
     <p className="text-[13px] text-muted">При срочном выкупе процент всегда считаем с прибыли после вычета закупки и вложений.</p>
     {saved && <p role="status" className="text-emerald-700">Ставки сохранены. Вознаграждение за месяц пересчитано.</p>}
@@ -54,4 +49,15 @@ export function ManagerMotivation({manager,sales,director}:{manager:SaleManager;
         <button className="min-h-12 rounded-full bg-blue px-5 font-bold text-white disabled:opacity-50" disabled={!ok||update.isPending}>Сохранить ставки</button></div>
     </form>}
   </section>;
+}
+
+export function MotivationLevel({config,count}:{config:Program; count:number}) {
+  const active=config.tiers.filter(t=>t.from<=Math.max(count,1)).at(-1)!;
+  const next=config.tiers.find(t=>t.from>Math.max(count,1));
+  return <>
+    <div className="flex flex-wrap items-baseline justify-between gap-2"><strong className="text-xl">{active.pct}% от {config.base==="profit"?"маржи":"выручки"}</strong><span>Продано за месяц · {count} шт.</span></div>
+    {next && <><div role="progressbar" aria-label="Продажи до повышения" aria-valuenow={count} aria-valuemax={next.from} className="h-2.5 overflow-hidden rounded-full bg-surface-soft"><div className="h-full rounded-full bg-blue" style={{width:100*count/next.from+"%"}}/></div>
+      <p>До ставки <b>{next.pct}%</b> осталось продать <b>{next.from-count} шт.</b></p></>}
+    <div className="flex flex-wrap gap-x-5 gap-y-2">{config.tiers.map(t=><span key={t.from} className={t===active?"font-bold text-blue":"text-muted"}>С {t.from}-й · {t.pct}%</span>)}</div>
+  </>;
 }

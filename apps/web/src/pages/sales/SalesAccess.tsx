@@ -45,11 +45,19 @@ export function SalesVisibilitySettings() {
     <summary className="cursor-pointer py-4 text-sm font-bold">Продажи · доступ администратора</summary>
     <p className="pb-2 text-[13px] text-muted">Включённые показатели видны без ключа всем администраторам в продажах. Закуп срочного выкупа указывает сам менеджер.</p>
     {isError && <button type="button" className="min-h-11 text-blue" onClick={()=>refetch()}>Повторить загрузку</button>}
-    {data && rows.map(([k,label])=><button type="button" key={k} role="switch" aria-checked={data[k]}
-      className="flex min-h-12 w-full items-center justify-between gap-2 border-t border-border text-left text-sm"
-      disabled={change.isPending} onClick={()=>change.mutate({...data,[k]:!data[k]})}>{label}
-      <span className={"flex h-6 w-11 shrink-0 rounded-full p-0.5 "+(data[k]?"justify-end bg-blue":"bg-muted-2")}><span className="size-5 rounded-full bg-white"/></span>
-    </button>)}
+    {data && <VisibilityRows data={data} pending={change.isPending} update={v=>change.mutate(v)}/>}
     {change.isError && <p role="alert" className="py-2 text-sm text-red-600">Не удалось изменить доступ</p>}
   </details>;
+}
+
+export function VisibilityRows({data,pending,update}: {
+  data:SalesVisibility; pending:boolean; update:(next:SalesVisibility)=>void;
+}) {
+  return <>
+    {rows.map(([k,label])=><button type="button" key={k} role="switch" aria-checked={data[k]}
+      className="flex min-h-12 w-full items-center justify-between gap-2 border-t border-border text-left text-sm"
+      disabled={pending} onClick={()=>update({...data,[k]:!data[k]})}>{label}
+      <span className={"flex h-6 w-11 shrink-0 rounded-full p-0.5 "+(data[k]?"justify-end bg-blue":"bg-muted-2")}><span className="size-5 rounded-full bg-white"/></span>
+    </button>)}
+  </>;
 }

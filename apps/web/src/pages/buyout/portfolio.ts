@@ -6,7 +6,7 @@ export function localClock(iso?:string) {
   return business.format(iso ? new Date(iso) : new Date()).replace(" ", "T");
 }
 export function localDay(iso?:string) {return localClock(iso).slice(0,10)}
-export const signed = (d:BuyoutDeal) => !!d.signedAt || ["active","closed","defaulted"].includes(d.status);
+export const signed = (d:Pick<BuyoutDeal,"signedAt"|"status">) => !!d.signedAt || ["active","closed","defaulted"].includes(d.status);
 export const refNo = (id:number) => "№"+String(id).padStart(4,"0");
 
 // Порог определяем по поступлениям за всю жизнь договора. Ни начисления,
