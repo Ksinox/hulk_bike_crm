@@ -96,7 +96,7 @@ export function SalesStock({
         <button className="rs-action" onClick={()=>setAddOpen(true)}><Plus size={18}/>Добавить</button>
       </header>}
       <div className="rs-tools">
-        <label className="rs-find"><Search size={18}/><input aria-label="Найти технику" type="search" value={q} placeholder="Поиск по VIN, названию или номеру" onChange={e=>setQ(e.target.value)}/></label>
+        <label className="rs-find"><Search size={18}/><input aria-label="Найти технику" type="search" value={q} placeholder="VIN или номер" onChange={e=>setQ(e.target.value)}/></label>
         <select aria-label="Модель" value={model} onChange={e=>setModel(e.target.value)}>
           <option value="">Все модели</option>
           {modelOptions.map(([id,label])=><option key={id} value={id}>{label}</option>)}
