@@ -5,7 +5,7 @@ import {
   AlertTriangle,
   BarChart3,
   Bike,
-  ChevronRight, ArrowRight, Phone, Plus, CalendarClock, Flag,
+  ChevronRight, ArrowRight, Phone, Plus, CalendarClock,
   HandCoins,
   Search,
   Star,
@@ -51,8 +51,8 @@ import {
 import { NewBuyoutWizard } from "./NewBuyoutWizard";
 import { BuyoutDealCard } from "./BuyoutDealCard";
 
-import { coverage,localDay,localClock,refNo,clientRating,signed } from "./portfolio";
-import {useCostAccess} from "./Recovery";
+import { coverage,paymentScale,localDay,localClock,refNo,clientRating,signed } from "./portfolio";
+import {ScaleMark,useCostAccess} from "./Recovery";
 import "./buyout.css";
 
 type ListProps = {deals:BuyoutDeal[];onOpen:(id:number)=>void};
@@ -165,7 +165,7 @@ export function Buyout() {
           </BottomTabs>
           {isPending?<Empty>Загружаем договоры…</Empty>:isError?<button className="bx-panel p-4" onClick={()=>void refetch()}>Не удалось загрузить. Повторить</button>:<>
             {tab==="overview"&&<Overview deals={deals} onOpen={setOpenDealId} show={(status)=>{setFilters({q:"",status});setTab(status==="Просрочки"?"overdue":"deals")}}/>}
-            {tab==="deals"&&<DealsList deals={deals} onOpen={setOpenDealId} filters={filters} setFilters={setFilters}/>}
+            {tab==="deals"&&<DealsList selected={openDealId} deals={deals} onOpen={setOpenDealId} filters={filters} setFilters={setFilters}/>}
             {tab==="stock"&&<AvailableStock stock={stock} onOpenScooter={setOpenScooterId} onStart={id=>setWizard({open:true,scooterId:id})}/>}
             {tab==="overdue"&&<OverdueList deals={overdue} onOpen={setOpenDealId}/>}
             {tab==="clients"&&<ClientsRating deals={deals} onOpen={setOpenDealId}/>}
@@ -219,22 +219,27 @@ function Query({q,onChange,placeholder}:{q:string;onChange:(q:string)=>void;plac
     {q&&<button aria-label="Очистить" onClick={()=>onChange("")}><X size={16}/></button>}</label>
 }
 
-function DealRow({d,onOpen,task=false}:{d:BuyoutDeal;onOpen:(id:number)=>void;task?:boolean}){
+function DealRow({d,onOpen,task=false,showCost=false,selected=false}:{d:BuyoutDeal;selected?:boolean;showCost?:boolean;onOpen:(id:number)=>void;task?:boolean}){
   const p=d.progress, active=d.status==="active", late=active&&p.overdueAmount>0;
   const draft=["draft","contract"].includes(d.status);
   const due=p.nextDue?.date;
   const label=late?p.overdueDays+" дн. просрочки":active&&due?due===today()?"Сегодня":"До "+date(due):BUYOUT_STATUS_LABEL[d.status];
   const sum=d.earlySettlement?.finalTotal??d.total;
+  const cost=showCost && active ? d.purchasePrice : null;
+  const scale=paymentScale(p.paid+d.downPayment,sum,cost);
+  const threshold=cost && cost>0 ? "Закупка "+cash(cost)+(scale.covered?" покрыта":" не покрыта") : undefined;
   const amount=late?p.overdueAmount:active?p.nextDue?.amount??p.left:sum;
   return <div className={"bx-row"+(late?" late":"")}>
-    <button className="bx-person" onClick={()=>onOpen(d.id)}>
+    <button className="bx-person" aria-current={selected||undefined} onClick={()=>onOpen(d.id)}>
       <span className="bx-avatar">{initials(d.clientName||"—")}</span>
       <span className="bx-name"><b title={d.clientName??undefined}>{shortName(d.clientName||"Клиент не выбран")}</b>
         <small>{refNo(d.id)}{d.scooterName?" · "+d.scooterName:""}{d.customTariff?" · Свой тариф":""}</small>
       </span>
       <span className="bx-amount"><b>{draft&&!d.scooterId?"—":cash(amount)}</b><small>{label}</small></span>
       {!task&&<ChevronRight className="bx-arrow" size={16}/>}
-      {!task && active&&<span className="bx-track"><span className="bx-bar"><i style={{width:p.percent+"%"}}/></span>
+      {!task && active&&<span className="bx-track" title={threshold}>
+        <span className="bx-bar"><i style={{width:scale.fill+"%"}}/><ScaleMark scale={scale}/></span>
+        {threshold && <span className="sr-only">{threshold}</span>}
         <small>{p.percent}%</small><small>Остаток {cash(p.left)}</small></span>}
     </button>
     {task&&(d.clientPhone?<a href={"tel:"+phone(d.clientPhone)} aria-label={"Позвонить · "+d.clientName} title={d.clientPhone}><Phone size={17}/></a>:<ChevronRight size={16}/>)}
@@ -288,6 +293,7 @@ function Overview({deals,onOpen,show}:ListProps&{show:(status:string)=>void}){
 
 function Dynamics({deals,onOpen}:ListProps){
   const access=useCostAccess();
+  const [showHits,setShowHits]=useState(false);
   const [preset,setPreset]=useState<PeriodPreset>("month");
   const [custom,setCustom]=useState({from:"",to:""});
   const [view,setView]=useState<ChartView>(()=>viewForPreset("month",new Date(localClock())));
@@ -344,19 +350,24 @@ function Dynamics({deals,onOpen}:ListProps){
         onZoom={dir=>{setMoved(true);setView(v=>zoomView(v,dir))}}
         onPan={steps=>{setMoved(true);setView(v=>panView(v,steps))}}/>
       {access.allowed&&<div className="bx-marks">
-        <header><Flag size={16}/>Точка безубыточности{access.control}</header>
-        {access.visible&&(hits.length?hits.map(h=><button key={h.id} onClick={()=>onOpen(h.id)}>
+        <header>
+          {access.visible && hits.length ? <button type="button" aria-expanded={showHits} onClick={()=>setShowHits(v=>!v)}>
+            <i/>Окупились за период · {hits.length}<ChevronRight size={16}/>
+          </button> : access.visible ? "За период нет новых окупившихся договоров" : "Окупаемость"}
+          {access.control}
+        </header>
+        {access.visible && showHits && hits.map(h=><button key={h.id} onClick={()=>onOpen(h.id)}>
           <i/><span className="truncate">{refNo(h.id)} · {h.name}</span><small>{h.at.toLocaleDateString("ru-RU")}</small><b>{cash(h.cost)}</b><ChevronRight size={14}/>
-        </button>):<small>За период новых окупившихся договоров нет</small>)}
-        {access.visible && hits.length>0&&<small>Синяя точка — день, когда поступления покрыли закупку.</small>}
+        </button>)}
       </div>}
     </>}
   </section>
 }
 
 type Filters={q:string;status:string};
-function DealsList({deals,onOpen,filters,setFilters}:ListProps&{filters:Filters;setFilters:(f:Filters)=>void}){
+function DealsList({deals,onOpen,filters,setFilters,selected}:ListProps&{selected:number|null;filters:Filters;setFilters:(f:Filters)=>void}){
   const {q,status}=filters;
+  const access=useCostAccess();
   const list=deals.filter(d=>{
     if(!search([d.clientName,d.clientPhone,d.scooterName,d.modelName,d.engineNo,d.frameNumber,d.vin,refNo(d.id)].join(" "),q))return false;
     switch(status){
@@ -375,7 +386,11 @@ function DealsList({deals,onOpen,filters,setFilters}:ListProps&{filters:Filters;
     <div className="bx-status">{["Все","Выплаты","Сегодня","Просрочки","Оформление","Закрыты","Сорваны","Отменены"].map(s=>
       <button key={s} onClick={()=>setFilters({q,status:s})} aria-pressed={status===s}>{s}</button>)}</div>
     <div className="bx-panel bx-deals">
-      {list.length?list.map(d=><DealRow key={d.id} d={d} onOpen={onOpen}/>):<Empty>{status==="Сегодня"&&!q?"На сегодня платежей нет":"Договоров не найдено"}</Empty>}
+      {access.allowed && list.some(d=>d.status==="active") && <div className="bx-scale-key">
+        {access.visible && <span className="bx-point" aria-hidden="true"/>}
+        {access.visible ? "Точка безубыточности" : "Окупаемость"}{access.control}
+      </div>}
+      {list.length?list.map(d=><DealRow key={d.id} d={d} selected={selected===d.id} showCost={access.visible} onOpen={onOpen}/>):<Empty>{status==="Сегодня"&&!q?"На сегодня платежей нет":"Договоров не найдено"}</Empty>}
     </div>
   </>
 }

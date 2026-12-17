@@ -296,7 +296,7 @@ export function SalesChart({
                   className="group relative flex h-full min-w-0 flex-1 flex-col justify-end"
                   style={{ maxWidth: 72 }}
                 >
-                  {milestone && <span title={milestone} aria-label={milestone} role="img"
+                  {milestone && <span data-milestone title={milestone} aria-label={milestone} role="img"
                     className="absolute left-1/2 z-10 size-3 -translate-x-1/2 rounded-full border-2 border-white bg-blue-600 ring-2 ring-blue-600"
                     style={{ bottom: Math.max(0, h - 6) }} />}
                   <div

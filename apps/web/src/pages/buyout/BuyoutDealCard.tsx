@@ -9,8 +9,7 @@ import {
   Ellipsis, UserRound, Bike, History, Phone, ChevronLeft, ArrowDownLeft, Clock3, Minus,
 } from "lucide-react";
 import "./buyoutCard.css";
-import {Recovery} from "./Recovery";
-import {signed} from "./portfolio";
+import { DealProgress } from "./Recovery";
 import { useApiScooters } from "@/lib/api/scooters";
 import { useApiScooterModels } from "@/lib/api/scooter-models";
 import { fileUrl } from "@/lib/files";
@@ -72,7 +71,6 @@ export function BuyoutDealCard({
   const due = future[0]?.dueDate;
   const target = due ? future.filter(r=>r.dueDate === due).reduce((s,r)=>s+r.amount-r.paidAmount,0) : 0;
   const price = settlement?.finalTotal ?? deal.total;
-  const paid = p.paid + deal.downPayment;
   const amount = unfinished || finished ? price : !active ? p.left : late ? p.overdueAmount : target;
   const label = unfinished ? "Стоимость по договору" : finished ? "Выкуп завершён" :
     !active ? BUYOUT_STATUS_LABEL[deal.status] : late ? "Просрочено · " + p.overdueDays + " дн." :
@@ -194,15 +192,7 @@ export function BuyoutDealCard({
                 {unfinished && <span>{BUYOUT_STATUS_LABEL[deal.status]}</span>}
               </div>
             </div>
-            {!unfinished && <div className="bo-progress">
-              <div className="bo-total"><span>{finished ? "Выплачено полностью" : "Внесено "+cash(paid)}</span>
-                <strong>{p.percent}%</strong></div>
-              <div className="bo-track" role="progressbar" aria-label="Выплачено" aria-valuenow={p.percent} aria-valuemax={100}>
-                <span style={{width:p.percent+"%"}}/>
-              </div>
-              <div className="bo-total"><span>{finished ? "Остаток 0 ₽" : "Остаток "+cash(p.left)}</span>
-                <span>{settlement ? "Снижение "+cash(settlement.reduction) : "из "+cash(price)}</span></div>
-            </div>}
+            {!unfinished && <DealProgress deal={deal} payments={detail.data?.payments}/>}
           </section>
           <button className="bo-model" type="button" disabled={!deal.scooterId} onClick={()=>deal.scooterId && onOpenScooter(deal.scooterId)}>
             <span>{modelLabel}</span>
@@ -267,7 +257,6 @@ export function BuyoutDealCard({
               </button>}
             </>}
             {tab==="receipts" && <>
-              {signed(deal) && <Recovery cost={deal.purchasePrice} payments={detail.data?.payments}/> }
               {detail.isLoading ? <p className="bo-empty">Загружаем платежи…</p> : detail.isError ?
                 <button className="bo-last" onClick={()=>detail.refetch()}>Загрузить платежи повторно</button> :
                 !payments.length && <p className="bo-empty">Платежей пока нет</p>}
