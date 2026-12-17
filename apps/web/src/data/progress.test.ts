@@ -22,13 +22,15 @@ describe("Развитие по периодам", () => {
   });
 
   it("продолжает нумерацию задач декабрьского этапа", () => {
-    expect(currentProgressItems.slice(0,36).map(v=>v.num)).toEqual(Array.from({length:36},(_,i)=>String(i+1)));
-    expect(currentProgressItems.slice(7,36).every(item=>item.group.endsWith("-december"))).toBe(true);
+    expect(currentProgressItems.map(v => v.num)).toEqual(currentProgressItems.map((_, i) => String(i + 1)));
+    expect(currentProgressItems.slice(7).every(item=>item.group.endsWith("-december"))).toBe(true);
   });
 
   it("различает выпуск и проверку без отметки заказчика", () => {
-    expect(currentProgressItems.slice(7,36).every(item=>item.status==="live")).toBe(true);
-    for(const item of currentProgressItems.slice(17,19)) {
+    expect(currentProgressItems.slice(7,37).every(item=>item.status==="live")).toBe(true);
+    const journal = currentProgressItems[36];
+    expect(journal).toMatchObject({ id: "dec-37", num: "37", status: "live" });
+    for (const item of [...currentProgressItems.slice(17, 19), journal]) {
       expect(item.updatedAt).toBe("2026-12-17");
       expect(item.story?.[0]?.imgs?.map(img=>img.label)).toEqual(["На компьютере", "На телефоне"]);
     }
