@@ -5,6 +5,7 @@ import { db } from "../db/index.js";
 import { loadCaseFinance } from "../services/debtorFinance.js";
 import {
   clients,
+  clientDocuments,
   damageReports,
   debtorPayments,
   debtors,
@@ -191,10 +192,20 @@ export async function clientsRoutes(app: FastifyInstance) {
         Number(d.unpaidDamageDebt),
       ]),
     );
-    const debtorMap = await debtorCasesByClient(rows.map((r) => r.id));
+    // Спискам нужен только ключ фотографии. Как и в карточке, берём первое
+    // фото по id, в том числе во время замены. Остальные документы не читаем.
+    const [debtorMap, photos] = await Promise.all([
+      debtorCasesByClient(rows.map(r => r.id)),
+      db.selectDistinctOn([clientDocuments.clientId], {
+        id: clientDocuments.clientId, key: clientDocuments.fileKey,
+      }).from(clientDocuments).where(eq(clientDocuments.kind, "photo"))
+        .orderBy(clientDocuments.clientId, clientDocuments.id),
+    ]);
+    const photoKeys = new Map(photos.map(p => [p.id, p.key]));
     return {
       items: rows.map((r) => ({
         ...r,
+        photoKey: photoKeys.get(r.id) ?? null,
         unpaidDamageDebt:
           (debtMap.get(r.id) ?? 0) + openDamageCasesLeft(debtorMap.get(r.id)),
         debtorCases: debtorMap.get(r.id) ?? [],

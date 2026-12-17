@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 /**
  * Секция «Лента событий» — используется в ClientCard и в карточках скутера
  * (ScooterCard / ScooterQuickView). Раньше жила в RentalCardTabs.tsx, после
@@ -31,9 +32,7 @@ export function ActivityTimelineSection({
   };
   if (loading) {
     return (
-      <div className="rounded-2xl bg-surface p-4 text-[12px] text-muted shadow-card-sm">
-        Загружаем ленту событий…
-      </div>
+      <SectionLoader compact label="Загружаем ленту событий…"/>
     );
   }
   if (items.length === 0) {

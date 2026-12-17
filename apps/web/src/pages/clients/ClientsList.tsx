@@ -5,7 +5,7 @@ import {
   SOURCE_LABEL,
   type Client,
 } from "@/lib/mock/clients";
-import { useClientPhoto } from "./clientStore";
+import { useListThumb } from "./clientStore";
 import type { ViewMode } from "@/lib/viewMode";
 
 export function ClientsList({
@@ -111,7 +111,7 @@ function ClientTile({
   active: boolean;
   onSelect: (id: number) => void;
 }) {
-  const photo = useClientPhoto(c.id);
+  const thumb = useListThumb(c.id, c.photoKey);
   const hasDebt = (c.allDebt ?? c.debt) > 0;
   return (
     <button
@@ -135,8 +135,8 @@ function ClientTile({
           c.blacklisted ? "bg-red-soft text-red-ink" : "bg-surface-soft text-ink-2",
         )}
       >
-        {photo?.thumbUrl ? (
-          <img src={photo.thumbUrl} alt="" className="h-full w-full object-cover" />
+        {thumb ? (
+          <img loading="lazy" decoding="async" src={thumb} alt="" className="h-full w-full object-cover" />
         ) : c.blacklisted ? (
           "✕"
         ) : (
@@ -181,7 +181,7 @@ function ClientRow({
   active: boolean;
   onSelect: (id: number) => void;
 }) {
-  const photo = useClientPhoto(c.id);
+  const thumb = useListThumb(c.id, c.photoKey);
   const hasDebt = (c.allDebt ?? c.debt) > 0;
 
   const accent =
@@ -215,9 +215,9 @@ function ClientRow({
               : "bg-surface-soft text-ink-2",
         )}
       >
-        {photo?.thumbUrl ? (
+        {thumb ? (
           <img
-            src={photo.thumbUrl}
+            loading="lazy" decoding="async" src={thumb}
             alt=""
             className="h-full w-full object-cover"
           />

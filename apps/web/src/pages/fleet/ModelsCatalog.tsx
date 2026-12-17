@@ -85,7 +85,7 @@ export function ModelsCatalog() {
           </div>
           <div className="text-[13px] text-muted">
             {isLoading
-              ? "Загрузка…"
+              ? <span role="status" aria-label="Загружаем данные" className="inline-block h-3 w-24 rounded bg-border-strong motion-safe:animate-pulse"/>
               : `${items.filter((x) => x.quickPick).length} в быстром выборе`}
           </div>
         </div>

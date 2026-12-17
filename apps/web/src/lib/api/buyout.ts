@@ -363,8 +363,9 @@ export type BuyoutPaymentRow = {
   clientName: string | null;
 };
 
-export function useAllBuyoutPayments() {
+export function useAllBuyoutPayments(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: ["buyout", "payments", "all"],
     queryFn: () => api.get<{ items: BuyoutPaymentRow[] }>("/api/buyout/payments"),
   });

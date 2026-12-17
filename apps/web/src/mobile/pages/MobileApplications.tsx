@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useState } from "react";
 import { useReloadRestoredState } from "@/lib/usePersistedState";
 import { Inbox, ChevronRight } from "lucide-react";
@@ -186,7 +187,7 @@ export function MobileApplications() {
       <MobileChips options={chips} value={filter} onChange={setFilter} />
 
       {isLoading ? (
-        <div className="py-10 text-center text-[13px] text-muted-2">Загрузка…</div>
+        <SectionLoader label="Загружаем данные…"/>
       ) : sorted.length === 0 ? (
         <MobileEmpty
           icon={<Inbox size={26} />}

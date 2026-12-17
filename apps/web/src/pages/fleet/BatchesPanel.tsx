@@ -164,7 +164,7 @@ export function BatchesPanel({
         </div>
         <div className="text-[12.5px] text-muted">
           {isLoading
-            ? "Загружаем…"
+            ? <span role="status" aria-label="Загружаем данные" className="inline-block h-3 w-24 rounded bg-border-strong motion-safe:animate-pulse"/>
             : `${batches.length} ${plural(batches.length, ["партия", "партии", "партий"])} · номер, дату, закуп и статус меняют кнопкой «Изменить»`}
         </div>
       </div>

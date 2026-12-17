@@ -1,0 +1,32 @@
+.hb-loading {
+  --paint: hsl(var(--blue-600));
+  --road: hsl(var(--surface));
+  --light: hsl(var(--orange));
+  display: grid;
+  place-items: center;
+  min-height: clamp(180px, 42dvh, 390px);
+  width: 100%;
+  color: hsl(var(--ink));
+  pointer-events: none;
+}
+.hb-loading.hb-short { min-height: 84px; }
+.hb-loading svg { width: 132px; max-width: 90%; height: auto; opacity: 0; animation: hb-arrive .18s ease-out .16s forwards; }
+.hb-short svg { width: 82px; }
+@keyframes hb-arrive { to { opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) {
+  .hb-road { animation: hb-roll .48s linear infinite; }
+  .hb-spokes { animation: hb-spin .88s linear infinite; transform-box: fill-box; transform-origin: center; }
+  .hb-shell { animation: hb-ride .85s ease-in-out infinite; }
+  .hb-wind { animation: hb-breeze .85s ease-out infinite; }
+  @keyframes hb-roll { to { stroke-dashoffset: 36; } }
+  @keyframes hb-spin { to { transform: rotate(360deg); } }
+  @keyframes hb-ride { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.6px); } }
+  @keyframes hb-breeze {
+    from { opacity: 0; transform: translateX(5px); }
+    45% { opacity: .8; }
+    to { opacity: 0; transform: translateX(-8px); }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hb-loading svg { animation: none; opacity: 1; }
+}

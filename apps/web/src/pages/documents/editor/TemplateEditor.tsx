@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { useEditor, EditorContent } from "@tiptap/react";
 import { Extension } from "@tiptap/core";
 import { TabVariablePopup } from "./TabVariablePopup";
@@ -235,7 +236,7 @@ export function TemplateEditor({
   if (!editor) {
     return (
       <div className="tpl-editor-wrap">
-        <div className="p-4 text-[12px] text-muted-2">Загружаем редактор…</div>
+        <SectionLoader label="Загружаем редактор…"/>
       </div>
     );
   }

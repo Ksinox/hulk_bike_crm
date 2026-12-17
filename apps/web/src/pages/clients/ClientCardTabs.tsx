@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useRef, useState } from "react";
 import {
   FileText,
@@ -102,7 +103,7 @@ export function RentalsTab({ client }: { client: Client }) {
   const naming = useScooterNaming();
   if (rentals.length === 0) {
     if (failed) return <Empty text="Не удалось загрузить историю аренды" />;
-    if (!ready) return <Empty text="Загружаем историю аренды…" />;
+    if (!ready) return <SectionLoader compact label="Загружаем историю аренды…"/>;
     return <Empty text="У клиента ещё не было аренд" />;
   }
 
@@ -285,7 +286,7 @@ function DetailLine({ label, value }: { label: string; value: string }) {
 export function InstalmentsTab({clientId}: {clientId:number}) {
   const deals=useBuyoutDeals();
   const rows=deals.data?.items.filter(row=>row.clientId===clientId)??[];
-  if(deals.isPending)return <Empty text="Загружаем договоры…"/>;
+  if(deals.isPending)return <SectionLoader compact label="Загружаем договоры…"/>;
   if(deals.isError)return <button onClick={()=>void deals.refetch()}>Договоры не загрузились. Повторить</button>;
   if (!rows.length) return <Empty text="Договоров аренды с выкупом пока нет" />;
   return (

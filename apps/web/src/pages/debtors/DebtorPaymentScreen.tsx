@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 /**
  * Фокус-экран «Платёж». Один шаг — сумма + способ + live-предпросмотр.
  */
@@ -86,7 +87,7 @@ export function DebtorPaymentScreen({
   };
 
   if (q.isLoading || !q.data) {
-    return <div className="flex h-64 items-center justify-center text-muted">Загрузка…</div>;
+    return <SectionLoader label="Загружаем данные…"/>;
   }
 
   const fmtNum = (n: number) => Math.floor(n).toLocaleString("ru-RU");

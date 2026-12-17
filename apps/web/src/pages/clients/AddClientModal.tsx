@@ -77,6 +77,7 @@ async function uploadClientDocFile(
   });
   if (!res.ok) throw new Error(`upload ${res.status}`);
   queryClient.invalidateQueries({ queryKey: clientDocsKeys.byClient(clientId) });
+  queryClient.invalidateQueries({ queryKey: clientsKeys.list() });
 }
 
 async function uploadClientPhoto(

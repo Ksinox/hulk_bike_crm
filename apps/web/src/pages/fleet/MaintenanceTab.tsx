@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { useState } from "react";
 import {
   CheckCircle2,
@@ -151,9 +152,7 @@ export function RepairsTab({
 
       {/* Список ремонтов */}
       {repairsLoading ? (
-        <div className="py-6 text-center text-[12px] text-muted">
-          Загружаем ремонты…
-        </div>
+        <SectionLoader compact label="Загружаем ремонты…"/>
       ) : repairs.length === 0 ? (
         <div className="flex items-center gap-3 rounded-xl bg-surface px-4 py-5 shadow-card-sm">
           <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-surface-soft text-muted-2">
@@ -219,9 +218,7 @@ export function ExpensesTab({ scooterId }: { scooterId: number }) {
       </div>
 
       {isLoading ? (
-        <div className="py-6 text-center text-[12px] text-muted">
-          Загрузка…
-        </div>
+        <SectionLoader compact label="Загружаем данные…"/>
       ) : expenses.length === 0 ? (
         <div className="flex items-center gap-3 rounded-xl bg-surface px-4 py-5 shadow-card-sm">
           <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-surface-soft text-muted-2">

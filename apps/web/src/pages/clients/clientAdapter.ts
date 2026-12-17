@@ -22,6 +22,7 @@ function isoToRu(iso: string): string {
 export function adaptClient(a: ApiClient): Client {
   return {
     id: a.id,
+    photoKey: a.photoKey,
     name: a.name,
     phone: a.phone,
     rating: a.rating,

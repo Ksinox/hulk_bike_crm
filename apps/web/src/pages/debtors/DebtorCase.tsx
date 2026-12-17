@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { RentalDebtDocuments } from "./RentalDebtDocuments";
 import { useQuery as useRentalDocumentQuery } from "@tanstack/react-query";
 import { api as rentalApi } from "@/lib/api";
@@ -255,7 +256,7 @@ export function DebtorCase({
     enabled: !!rentalId && q.data?.type === "rental_overdue" && !isClosed(q.data.stage),
   });
   if (q.isLoading) {
-    return <div className="flex h-64 items-center justify-center text-muted">Загрузка…</div>;
+    return <SectionLoader label="Загружаем данные…"/>;
   }
   if (!q.data) return <div className="text-muted">Не найдено</div>;
   const d = q.data;

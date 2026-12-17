@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 /**
  * ActivityFeed — расширенная лента событий для drawer «История» в карточке
  * аренды (Phase 2, v0.6.6).
@@ -261,9 +262,7 @@ export function ActivityFeed({
 
   if (loading) {
     return (
-      <div className="px-5 py-6 text-[12.5px] text-muted">
-        Загружаем ленту событий…
-      </div>
+      <SectionLoader compact label="Загружаем ленту событий…"/>
     );
   }
 

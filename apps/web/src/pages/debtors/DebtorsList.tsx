@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 /**
  * v0.6 — список ВСЕХ дел-должников (а не только «очередь на сегодня»).
  *
@@ -140,9 +141,7 @@ export function DebtorsList({
       </div>
 
       {q.isLoading ? (
-        <div className="flex h-40 items-center justify-center text-muted">
-          Загрузка…
-        </div>
+        <SectionLoader label="Загружаем данные…"/>
       ) : filtered.length === 0 ? (
         <div className="flex h-40 items-center justify-center text-muted">
           {kind === "problem" ? "Проблемных дел нет." : "Дел нет."}

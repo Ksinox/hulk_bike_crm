@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -409,9 +410,7 @@ function ServerDocSlot({
           {uploading ? (
             <>
               <Loader2 size={18} className="animate-spin text-blue-600" />
-              <div className="text-[12px] font-semibold text-blue-700">
-                Загрузка…
-              </div>
+              <SectionLoader compact label="Загружаем данные…"/>
             </>
           ) : (
             <>
