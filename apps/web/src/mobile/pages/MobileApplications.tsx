@@ -11,7 +11,7 @@ import {
   type RejectionReasonCode,
 } from "@/lib/api/clientApplications";
 import { toast, confirmDialog } from "@/lib/toast";
-import { navigate } from "@/app/navigationStore";
+import { NewSaleWizard } from "@/pages/sales/NewSaleWizard";
 import { cn } from "@/lib/utils";
 import { MobileNewClient } from "../forms/MobileNewClient";
 import { AddClientModal } from "@/pages/clients/AddClientModal";
@@ -251,7 +251,8 @@ export function MobileApplications() {
       {/* Оформление клиента из заявки (convert) */}
       {/* Планшет: полная форма клиента, как на компьютере (фото, права,
           чёрный список). Телефон — короткая пошаговая. */}
-      {convertApp && tabletLayout && (
+      {convertApp?.purpose==="sale" && <NewSaleWizard application={convertApp} onClose={()=>{setConvertApp(null);setOpenId(null)}}/>}
+      {convertApp && convertApp.purpose!=="sale" && tabletLayout && (
         <AddClientModal
           applicationId={convertApp.id}
           initialData={applicationToFormInit(convertApp)}
@@ -263,11 +264,6 @@ export function MobileApplications() {
             const app = convertApp;
             setConvertApp(null);
             setOpenId(null);
-            if ((app?.purpose ?? "rent") === "sale") {
-              toast.success("Клиент создан", "Открываю оформление продажи");
-              navigate({ route: "sales", newSale: true, clientId: client.id });
-              return;
-            }
             setRentalPrefill({
               clientId: client.id,
               modelFilter: app?.requestedModel ?? undefined,
@@ -279,7 +275,7 @@ export function MobileApplications() {
         />
       )}
 
-      {convertApp && !tabletLayout && (
+      {convertApp && convertApp.purpose!=="sale" && !tabletLayout && (
         <MobileNewClient
           applicationId={convertApp.id}
           initial={{
@@ -304,11 +300,6 @@ export function MobileApplications() {
             setConvertApp(null);
             setOpenId(null);
             // Заказчик 06.09 (п.3): анкета покупателя → мастер продажи, не аренда.
-            if ((app?.purpose ?? "rent") === "sale") {
-              toast.success("Клиент создан", "Открываю оформление продажи");
-              navigate({ route: "sales", newSale: true, clientId: client.id });
-              return;
-            }
             setRentalPrefill({
               clientId: client.id,
               modelFilter: app?.requestedModel ?? undefined,
@@ -359,7 +350,7 @@ function AppRow({ app, onClick }: { app: ApiApplication; onClick: () => void }) 
           </span>
         </div>
         <div className="mt-0.5 truncate text-[12px] text-muted">
-          {app.phone || "телефон не указан"}
+          {app.purpose==="sale"?"Покупка · №"+app.id:app.phone || "телефон не указан"}
         </div>
       </div>
       <div className="text-right text-[11px] text-muted-2">
@@ -386,7 +377,7 @@ function AppDetail({
   const deleteApp = useDeleteApplication();
   const actionable = app.status === "new" || app.status === "viewed";
   // Принята, клиент создан, но аренду не дооформили — даём возобновить.
-  const canResumeRental = app.status === "accepted" && app.clientId != null;
+  const canResumeRental = app.purpose!=="sale" && app.status === "accepted" && app.clientId != null;
   const handleDelete = async () => {
     const ok = await confirmDialog({
       title: "Удалить заявку?",
@@ -409,7 +400,7 @@ function AppDetail({
     : canResumeRental
       ? onCreateRental
       : undefined;
-  const acceptLabel = canResumeRental ? "Оформить аренду" : "Принять";
+  const acceptLabel = app.purpose==="sale"?"Оформить продажу":canResumeRental ? "Оформить аренду" : "Принять";
 
   return (
     <div className="pb-1">

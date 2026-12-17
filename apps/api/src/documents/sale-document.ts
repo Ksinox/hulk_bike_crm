@@ -151,8 +151,8 @@ const CSS = `
 </style>`;
 
 /** Паспортные данные покупателя одной строкой. */
-function buyerPassport(c: SaleBundle["client"], urgent: boolean): string {
-  const blank = !urgent ? "____________________________" : "паспорт __________ № ______________, выдан ________________________________________________ дата ______________, код ____________, адрес регистрации ________________________________________________________";
+function buyerPassport(c: SaleBundle["client"]): string {
+  const blank = "паспорт __________ № ______________, выдан ________________________________________________ дата ______________, код ____________, адрес регистрации ________________________________________________________";
   if (!c) return blank;
   if (c.isForeigner && c.passportRaw) return escape(c.passportRaw);
   const parts: string[] = [];
@@ -190,7 +190,7 @@ export function renderSaleHtmlSystem(b: SaleBundle): string {
     код подразделения ${escape(LANDLORD.passportDivisionCode)},
     зарегистрирован по адресу: ${escape(LANDLORD.registrationAddress)},
     именуемый в дальнейшем «<b>Продавец</b>», с одной стороны, и
-    гр. <b>${escape(client?.name) || "____________________________"}</b>, ${buyerPassport(client, deal.urgent)},
+    гр. <b>${escape(client?.name) || "____________________________"}</b>, ${buyerPassport(client)},
     именуемый в дальнейшем «<b>Покупатель</b>», с другой стороны,
     заключили настоящий договор о нижеследующем.
   </div>

@@ -46,6 +46,7 @@ const FILE_KIND_MAP: Record<
 
 /** Body для convert — поля клиента + флаги «оставить файл этого вида». */
 const ConvertBody = CreateClientBody.extend({
+  phone:z.string().max(30),
   keepFiles: z
     .object({
       passport_main: z.boolean().optional(),
@@ -425,8 +426,32 @@ export async function clientApplicationsRoutes(app: FastifyInstance) {
         .from(clientApplications)
         .where(eq(clientApplications.id, id));
       if (!appRow) return reply.code(404).send({ error: "not_found" });
+      if (appRow.purpose !== "sale" && !clientFields.phone.trim())
+        return reply.code(400).send({error:"phone_required"});
       if (appRow.status !== "new" && appRow.status !== "viewed") {
         return reply.code(409).send({ error: "wrong_status", status: appRow.status });
+      }
+
+      // В анкете продажи нет файлов. Захватываем заявку до создания
+      // карточки, чтобы два открытых окна не создали двух покупателей.
+      if (appRow.purpose === "sale") {
+        const buyer = await db.transaction(async tx => {
+          const [current] = await tx.select({status:clientApplications.status}).from(clientApplications)
+            .where(eq(clientApplications.id,id)).for("update");
+          if (!current || !["new","viewed"].includes(current.status)) return null;
+          const [created] = await tx.insert(clients).values({
+            ...clientFields, source:clientFields.source ?? "other", rating:clientFields.rating ?? 80,
+            fromApplication:true,
+          }).returning();
+          if (!created) throw new Error("client_insert_failed");
+          await tx.update(clientApplications).set({status:"accepted",clientId:created.id,
+            acceptedAt:sql`now()`,updatedAt:sql`now()`}).where(eq(clientApplications.id,id));
+          return created;
+        });
+        if (!buyer) return reply.code(409).send({error:"wrong_status"});
+        await logActivity(req,{entity:"client",entityId:buyer.id,action:"created_from_application",
+          summary:`Покупатель «${buyer.name}» зарегистрирован по анкете #${id}`});
+        return reply.code(201).send(buyer);
       }
 
       const appFiles = await db

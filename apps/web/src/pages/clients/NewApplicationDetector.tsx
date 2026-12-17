@@ -83,6 +83,12 @@ export function NewApplicationDetector() {
     [items, seen],
   );
 
+  // Анкета в открытой продаже уже видна менеджеру. После её принятия
+  // не оставляем поверх CRM второе окно с устаревшей заявкой.
+  useEffect(()=>{
+    if(activeApp?.purpose==="sale" && !items.some(a=>a.id===activeApp.id && (a.status==="new"||a.status==="viewed"))) setActiveApp(null);
+  },[activeApp,items]);
+
   // При появлении новой заявки и пустом active/converting — показываем
   useEffect(() => {
     if (activeApp || convertingApp) return;

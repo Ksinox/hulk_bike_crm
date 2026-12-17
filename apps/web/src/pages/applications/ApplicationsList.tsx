@@ -40,11 +40,13 @@ function formatDate(iso: string | null): string {
 }
 
 export function ApplicationsList({
+  sale,
   items,
   loading,
   onOpen,
   onRestore,
 }: {
+  sale?:boolean;
   items: ApiApplication[];
   loading: boolean;
   onOpen: (id: number) => void;
@@ -72,6 +74,22 @@ export function ApplicationsList({
     );
   }
 
+  if(sale) return <div className="divide-y divide-border rounded-[20px] bg-white px-4">
+    {items.map(a=>{
+      const badge=STATUS_BADGE[a.status];
+      return <div key={a.id} className="py-2">
+        <button className="flex w-full items-center gap-3 py-3 text-left" onClick={()=>onOpen(a.id)}>
+          <span className="min-w-0 flex-1">
+            <b className="block break-words text-[15px]">{a.name||"Без имени"}</b>
+            <span className="mt-1 block text-[13px] text-muted">№{a.id} · {formatDate(a.submittedAt??a.createdAt)}</span>
+          </span>
+          <span className={cn("rounded-xl px-2 py-1 text-xs font-semibold",badge.className)}>{badge.label}</span>
+          <ChevronRight className="shrink-0 text-muted" size={16}/>
+        </button>
+        {(a.status==="rejected" || a.status==="spam") && <button className="min-h-11 text-sm font-bold text-blue-700" onClick={()=>onRestore(a.id)}>Вернуть в новые</button>}
+      </div>
+    })}
+  </div>;
   return (
     <div className="overflow-hidden rounded-2xl border border-border bg-surface">
       <div className="grid grid-cols-[1fr_140px_140px_140px_56px] items-center gap-3 border-b border-border bg-surface-soft px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-muted-2">

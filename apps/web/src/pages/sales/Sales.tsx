@@ -1,4 +1,4 @@
-import { usePageFab } from "@/mobile/fab";
+import { MobileSalesNav } from "./MobileSales";
 import { Zap } from "lucide-react";
 import { UrgentSales, UrgentSummary } from "./UrgentSales";
 import { useRefreshSalesAccess } from "./SalesAccess";
@@ -44,7 +44,7 @@ const TABS: { id: Tab; label: string; icon: typeof Users }[] = [
   { id: "managers", label: "Менеджеры", icon: Users },
 ];
 
-export function Sales({onMobileSale}:{onMobileSale?:()=>void}={}) {
+export function Sales(_props:{onMobileSale?:()=>void}={}) {
   useRefreshSalesAccess();
   const [urgentId,setUrgentId]=useState<number|null>(null);
   const [tab, setTab] = useState<Tab>("overview");
@@ -118,31 +118,36 @@ export function Sales({onMobileSale}:{onMobileSale?:()=>void}={}) {
 
   const drawer = openDeal ? "deal" : openScooter ? "scooter" : null;
   useEffect(() => {
-    if (!openDeal?.urgent) return;
+    if (!openDeal && !openScooter) return;
     function closeCard(e: KeyboardEvent) {
       if(e.key!=="Escape" || e.defaultPrevented || document.querySelector("dialog[open],[role=alertdialog],[aria-modal=true]")) return;
-      setOpenDealId(null);
+      setOpenDealId(null);setOpenScooterId(null);
     }
     window.addEventListener("keydown",closeCard);
     return ()=>window.removeEventListener("keydown",closeCard);
-  },[openDeal?.urgent]);
+  },[openDeal?.id,openScooter]);
   const isMobile = useIsMobile();
-  usePageFab("Продажа",()=>onMobileSale?.(),!onMobileSale||tab==="urgent"||tab==="stock"||tab==="managers"||!!drawer||wizard.open);
+  function resumeSale(d: NonNullable<typeof openDeal>){
+    if(d.urgent){setTab("urgent");setUrgentId(d.id)}
+    else setWizard({open:true,dealId:d.id});
+  }
 
   return (
     <main className="flex min-w-0 flex-1 flex-col gap-4">
       {/* На телефоне свой app-shell со своей шапкой — десктопная панель
           поверх него дублировала поиск и ломала строку (фидбэк 01.09). */}
       {!isMobile && <Topbar />}
-      <header className="flex flex-wrap items-center gap-3">
+      {isMobile?<MobileSalesNav tab={tab} stock={stockCount} hidden={!!drawer||wizard.open}
+        change={id=>{setTab(id);setOpenDealId(null);setOpenScooterId(null)}}
+        sell={()=>setWizard({open:true})}/>:<header className="flex flex-wrap items-center gap-3">
         {!isMobile && <h1 className="font-display text-[34px] font-extrabold leading-none text-ink">
           Продажи
         </h1>}
-        {tab!=="urgent" && <span className="rounded-full bg-emerald-100 px-3 py-1 text-[11.5px] font-bold text-emerald-700">
+        {tab!=="urgent" && tab!=="stock" && <span className="rounded-full bg-emerald-100 px-3 py-1 text-[11.5px] font-bold text-emerald-700">
           {stockCount} в продаже
         </span>}
         <SensitiveToggle />
-        {tab!=="urgent" && inWork > 0 && (
+        {tab!=="urgent" && !(tab==="stock" && isMobile) && inWork > 0 && (
           <button
             type="button"
             onClick={() => setTab("deals")}
@@ -156,11 +161,11 @@ export function Sales({onMobileSale}:{onMobileSale?:()=>void}={}) {
             продажа» здесь нет: сделка заводится из «Новой сделки» в шапке,
             где выбирается её тип — иначе две кнопки об одном и том же. */}
         <ApplicationsButton purpose="sale" />
-      </header>
+      </header>}
 
       <div className="flex min-w-0 items-start gap-4">
         <div className="flex min-w-0 flex-1 flex-col gap-4">
-          <BottomTabs>
+          {!isMobile && <BottomTabs>
             <div className="ur-navigation grid w-full max-w-full grid-cols-12 gap-1 rounded-2xl bg-surface p-1 sm:flex sm:w-fit sm:flex-wrap sm:rounded-full shadow-card-sm">
               {TABS.map((t) => (
                 <button
@@ -178,12 +183,13 @@ export function Sales({onMobileSale}:{onMobileSale?:()=>void}={}) {
                 </button>
               ))}
             </div>
-          </BottomTabs>
+          </BottomTabs>}
 
           {tab==="urgent" && <UrgentSales deals={dealsData?.items??[]} start={urgentId} onReset={()=>setUrgentId(null)}
               onView={id=>{setOpenScooterId(null);setOpenDealId(id)}}/>}
             {tab === "overview" && (
             <SalesOverview
+              resume={resumeSale} more={()=>setTab("deals")}
               onOpenStock={() => setTab("stock")}
               onOpenDeal={(id) => {
                 setOpenScooterId(null);
@@ -191,7 +197,7 @@ export function Sales({onMobileSale}:{onMobileSale?:()=>void}={}) {
               }}
             />
           )}
-          {tab==="overview" && <UrgentSummary deals={dealsData?.items??[]} onOpen={()=>setTab("urgent")}/>}
+          {tab==="overview" && !isMobile && <UrgentSummary deals={dealsData?.items??[]} onOpen={()=>setTab("urgent")}/>}
             {tab === "deals" && (
             <SalesDeals
               onOpenDeal={(id) => {

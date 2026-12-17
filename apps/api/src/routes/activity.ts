@@ -16,6 +16,7 @@ import { z } from "zod";
 import { db } from "../db/index.js";
 import {
   activityLog,
+  saleDeals,
   rentals,
   damageReports,
   payments,
@@ -315,6 +316,13 @@ export async function activityRoutes(app: FastifyInstance) {
           ),
         );
       }
+      // В ленте клиента показываем факт покупки без внутренних затрат
+      // и комиссий из директорского журнала. По технике уже есть смена статуса.
+      const purchases = entity !== "client" ? [] : await db.select({
+        id:saleDeals.id, name:saleDeals.scooterName, price:saleDeals.price,
+      }).from(saleDeals).where(and(eq(saleDeals.clientId,id),eq(saleDeals.urgent,false),isNotNull(saleDeals.signedAt)));
+      if (purchases.length) orParts.push(and(eq(activityLog.entity,"sale_deal"),
+        inArray(activityLog.entityId,purchases.map(s=>s.id)),inArray(activityLog.action,["signed","cancelled"])));
       for (const f of directEntityFilter) {
         orParts.push(
           and(
@@ -337,7 +345,14 @@ export async function activityRoutes(app: FastifyInstance) {
       // на клиенте по контексту, тут отдаём как есть.
       void payments; // payments-events идут через rental-связь
       return {
-        items: rows,
+        items: rows.map(row=>{
+          if(row.entity!=="sale_deal")return row;
+          const sale=purchases.find(s=>s.id===row.entityId)!;
+          const name=sale.name??"Скутер";
+          return {...row,meta:null,summary:row.action==="cancelled"
+            ? `Отменена продажа №${sale.id} · ${name}`
+            : `Покупка · ${name} · ${sale.price.toLocaleString("ru-RU")} ₽ · сделка №${sale.id}`};
+        }),
         rentalIds: Array.from(rentalIds),
         damageReportIds: Array.from(damageReportIds),
       };

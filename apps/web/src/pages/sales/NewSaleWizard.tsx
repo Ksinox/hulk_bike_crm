@@ -1,1193 +1,215 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  AlertTriangle,
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  FileText,
-  Image as ImageIcon,
-  Printer,
-  Search,
-  Trash2,
-  UserPlus,
-  X,
-} from "lucide-react";
-import { cn } from "@/lib/utils";
-import { useTabletLayout } from "@/lib/useIsMobile";
-import { TABLET_DIALOG_OVERLAY, TABLET_DIALOG_PANEL } from "@/mobile/tablet";
-import { toast } from "@/lib/toast";
-import {
-  PayMethodPicker,
-  splitByMethod,
-  type PayMethod,
-} from "@/components/PayMethodPicker";
-import { fileUrl } from "@/lib/files";
-import { useAllClients } from "@/pages/clients/clientStore";
-import { AddClientModal } from "@/pages/clients/AddClientModal";
-import { SendApplicationButton } from "@/pages/applications/SendApplicationButton";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, Bike, Check, ChevronRight, Download, Printer, X } from "lucide-react";
+import { PayMethodPicker, type PayMethod } from "@/components/PayMethodPicker";
+import { ApiError } from "@/lib/api";
+import { useConvertApplication, type ApiApplication } from "@/lib/api/clientApplications";
 import { useApiScooters } from "@/lib/api/scooters";
 import { useApiScooterModels } from "@/lib/api/scooter-models";
+import { fileUrl } from "@/lib/files";
+import { toast } from "@/lib/toast";
+import { useAllClients } from "@/pages/clients/clientStore";
+import { AddClientModal } from "@/pages/clients/AddClientModal";
 import {
-  saleContractUrl,
-  useCreateSaleDeal,
-  useDeleteSaleDocument,
-  useGenerateSaleContract,
-  usePatchSaleDeal,
-  useSaleDeals,
-  useSaleManagers,
-  useSignSaleDeal,
-  useUploadSaleDocument,
-  type SaleDeal,
+  saleContractUrl, useSaleManagers, useSaleDeals, useCreateSaleDeal, usePatchSaleDeal,
+  useGenerateSaleContract, useSignSaleDeal, type SaleDeal,
 } from "@/lib/api/sales";
-import { ManagerAvatar } from "./SalesUI";
-import { saleFormUrl } from "./saleForm";
+import { SalesStock } from "./SalesStock";
+import { SaleBuyer, buyerFields, type Buyer } from "./SaleBuyer";
+import { Copies } from "./UrgentCard";
+import { useSaleAccess, useSaleMasked } from "./SalesAccess";
 import { fmt, nextCommissionPct } from "./salesUtils";
-import { Sensitive } from "@/components/Sensitive";
-import { useCan } from "@/lib/permissions";
 
-/**
- * Мастер сделки продажи (31.08) — этапы из задания заказчика:
- *   1) клиент (с паспортными данными — они уходят в договор);
- *   2) техника из списка продающихся;
- *   3) цена (можно отличную от той, что стоит в карточке);
- *   4) менеджер, который продал;
- *   5) договор — кнопка «Сформировать», печать;
- *   6) подпись — приложить фото подписанного договора и завершить.
- *
- * Черновик создаётся сразу после выбора клиента: если оформление прервали,
- * сделка не теряется — её видно в «Сделках» со статусом «Черновик» и можно
- * продолжить с того же места.
- */
+type Props={application?:ApiApplication;dealId?:number|null;presetScooterId?:number|null;presetClientId?:number|null;onClose:()=>void};
+const steps=["Техника","Покупатель","Условия","Оплата"];
+const rub=(price:number)=>fmt(price)+" ₽";
 
-const STEPS = [
-  "Клиент",
-  "Техника",
-  "Цена",
-  "Менеджер",
-  "Договор",
-  "Подпись",
-] as const;
-
-export function NewSaleWizard({
-  dealId: initialDealId,
-  presetScooterId,
-  presetClientId,
-  onClose,
-}: {
-  /** Продолжить уже начатую сделку. */
-  dealId?: number | null;
-  /** Открыть сразу с выбранной техникой (кнопка «Продать» в списке). */
-  presetScooterId?: number | null;
-  /** Клиент уже выбран — пришли из его карточки («Создать сделку»). */
-  presetClientId?: number | null;
-  onClose: () => void;
-}) {
-  const { data: dealsData } = useSaleDeals();
-  const clients = useAllClients();
-  const { data: scooters = [] } = useApiScooters();
-  const { data: models = [] } = useApiScooterModels();
-  const { data: managersData } = useSaleManagers();
-  const managers = managersData?.items ?? [];
-
-  const createDeal = useCreateSaleDeal();
-  const patchDeal = usePatchSaleDeal();
-  const genContract = useGenerateSaleContract();
-  const signDeal = useSignSaleDeal();
-  /** Способ расчёта за технику — фиксируется на шаге подписи (01.09). */
-  const [payMethod, setPayMethod] = useState<PayMethod>("cash");
-  const [payCash, setPayCash] = useState(0);
-  const upload = useUploadSaleDocument();
-  const delDoc = useDeleteSaleDocument();
-
-  const [dealId, setDealId] = useState<number | null>(initialDealId ?? null);
-  const deal: SaleDeal | null =
-    (dealId != null && dealsData?.items.find((d) => d.id === dealId)) || null;
-
-  /** Планшет: мастер во весь экран, рядом с шагом — сводка сделки. */
-  const tabletLayout = useTabletLayout();
-  const [step, setStep] = useState(0);
-  const [clientId, setClientId] = useState<number | null>(
-    deal?.clientId ?? presetClientId ?? null,
-  );
-  const [scooterId, setScooterId] = useState<number | null>(
-    deal?.scooterId ?? presetScooterId ?? null,
-  );
-  const [price, setPrice] = useState<string>(deal?.price ? String(deal.price) : "");
-  const [managerId, setManagerId] = useState<number | null>(deal?.managerId ?? null);
-  const [comment, setComment] = useState(deal?.comment ?? "");
-  const [clientQ, setClientQ] = useState("");
-  const [scooterQ, setScooterQ] = useState("");
-  const [addClient, setAddClient] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const hydrated = useRef(false);
-
-  // Продолжение начатой сделки: подставляем сохранённое и встаём на первый
-  // незаполненный шаг, чтобы не прокликивать заново то, что уже указано.
-  //
-  // Только для сделки, ОТКРЫТОЙ на продолжение (initialDealId). Иначе
-  // эффект срабатывал и на черновик, который мы сами создали на первом
-  // шаге, и затирал уже выбранное — например технику, подставленную
-  // кнопкой «Продать» (тогда «Далее» на шаге 2 оставалась неактивной).
-  useEffect(() => {
-    if (initialDealId == null) {
-      hydrated.current = true;
-      return;
-    }
-    if (!deal || hydrated.current) return;
-    hydrated.current = true;
-    setClientId(deal.clientId);
-    setScooterId(deal.scooterId);
-    setPrice(deal.price ? String(deal.price) : "");
-    setManagerId(deal.managerId);
-    setComment(deal.comment ?? "");
-    if (deal.status === "contract") setStep(5);
-    else if (deal.managerId) setStep(4);
-    else if (deal.price) setStep(3);
-    else if (deal.scooterId) setStep(2);
-    else if (deal.clientId) setStep(1);
-  }, [deal, initialDealId]);
-
-  const modelById = useMemo(
-    () => new Map(models.map((m) => [m.id, m] as const)),
-    [models],
-  );
-
-  const stock = useMemo(
-    () =>
-      scooters.filter(
-        (s) =>
-          !s.archivedAt &&
-          (s.baseStatus === "for_sale" || s.id === scooterId),
-      ),
-    [scooters, scooterId],
-  );
-
-  const client = clients.find((c) => c.id === clientId) ?? null;
-  const scooter = scooters.find((s) => s.id === scooterId) ?? null;
-  const manager = managers.find((m) => m.id === managerId) ?? null;
-  const purchase = scooter?.purchasePrice ?? deal?.purchasePrice ?? null;
-  const priceNum = Number(price) || 0;
-  const profit = purchase != null ? priceNum - purchase : null;
-
-  const hasPassport = !!(
-    client &&
-    (client.passportRaw ||
-      (client.passportSeries && client.passportNumber))
-  );
-
-  /** Сохраняем шаг в черновик; создаём сделку при первом сохранении. */
-  const persist = async (patch: {
-    clientId?: number | null;
-    scooterId?: number | null;
-    managerId?: number | null;
-    price?: number;
-    comment?: string | null;
-  }) => {
-    if (dealId == null) {
-      const created = await createDeal.mutateAsync(patch);
-      setDealId(created.id);
-      return created;
-    }
-    return patchDeal.mutateAsync({ id: dealId, ...patch });
-  };
-
-  const next = async () => {
-    setBusy(true);
-    try {
-      if (step === 0) {
-        if (!clientId) {
-          toast.error("Выберите клиента");
-          return;
-        }
-        await persist({ clientId });
-      } else if (step === 1) {
-        if (!scooterId) {
-          toast.error("Выберите технику");
-          return;
-        }
-        const created = await persist({ scooterId });
-        // Цену подставляем из карточки, если оператор ещё не задал свою.
-        if (!price && created?.price) setPrice(String(created.price));
-        else if (!price && scooter?.salePrice) setPrice(String(scooter.salePrice));
-      } else if (step === 2) {
-        if (priceNum <= 0) {
-          toast.error("Укажите продажную стоимость");
-          return;
-        }
-        await persist({ price: priceNum, comment: comment.trim() || null });
-      } else if (step === 3) {
-        await persist({ managerId });
-      } else if (step === 4) {
-        if (dealId != null) await genContract.mutateAsync(dealId);
+export function NewSaleWizard(props:Props){
+  const deals=useSaleDeals();
+  const deal=deals.data?.items.find(i=>i.id===props.dealId);
+  if(props.dealId && !deal) return <div className="fixed inset-0 z-[80] grid place-items-center bg-ink/40">
+    <button className="rounded-2xl bg-white p-5" onClick={props.onClose}>{deals.isLoading?"Загрузка…":"Сделка недоступна · Закрыть"}</button></div>;
+  return <Wizard {...props} initial={deal}/>;
+}
+function Wizard({initial,application,presetScooterId,presetClientId,onClose}:Props & {initial?:SaleDeal}) {
+  const {data:deals,refetch}=useSaleDeals();
+  const {data:scooters=[]}=useApiScooters();
+  const {data:models=[]}=useApiScooterModels();
+  const {data:managers}=useSaleManagers();
+  const create=useCreateSaleDeal(), patch=usePatchSaleDeal(), convert=useConvertApplication();
+  const contract=useGenerateSaleContract(),sign=useSignSaleDeal();
+  const clients=useAllClients();
+  const [deal,setDeal]=useState(initial);
+  const [scooterId,setScooter]=useState(initial?.scooterId??presetScooterId);
+  const [buyer,choose]=useState<Buyer>(initial?.manualBuyer?{mode:"paper"}:initial?.clientId||presetClientId?
+    {mode:"client",id:initial?.clientId??presetClientId!}:{mode:"application",form:application});
+  const [manager,setManager]=useState(initial?.managerId?.toString()??(initial?.contractAt?"none":""));
+  const [customPrice,setPrice]=useState(initial?.price?String(initial.price):null);
+  const [comment,setComment]=useState(initial?.comment??"");
+  const [method,setMethod]=useState<PayMethod>("cash");
+  const [cash,setCash]=useState(0);
+  const [step,setStep]=useState(!scooterId?0:initial?.status==="contract"?3:initial?.manualBuyer||initial?.clientId?2:1);
+  const [busy,setBusy]=useState(false), [error,setError]=useState("");
+  const [add,setAdd]=useState(false);
+  const [discard,setDiscard]=useState(false);
+  const dialog=useRef<HTMLDialogElement>(null), body=useRef<HTMLDivElement>(null);
+  const scooter=scooters.find(s=>s.id===scooterId);
+  const model=models.find(m=>m.id===scooter?.modelId);
+  const photo=fileUrl(model?.avatarKey,{variant:"thumb"});
+  const price=Number(customPrice??scooter?.salePrice??0);
+  const clientId=buyer.mode==="client"?buyer.id:null;
+  const customer=clients.find(c=>c.id===clientId);
+  const active=managers?.items.filter(m=>m.active&&!m.archivedAt)??[];
+  const seller=active.find(m=>m.id===Number(manager));
+  const pct=seller ? nextCommissionPct(seller,deals?.items??[]) : 0;
+  const revenue=seller?.motivation?.base==="revenue";
+  const canReward=useSaleAccess("showCommission"), hideReward=useSaleMasked("showCommission");
+  const base=revenue?price:scooter?.purchasePrice!=null?Math.max(0,price-scooter.purchasePrice):null;
+  const latest=deals?.items.find(d=>d.id===deal?.id);
+  const splitError=method==="mixed" && (cash<=0 || cash>=price);
+  const unavailable=!!scooterId && !!scooter && (scooter.baseStatus!=="for_sale" || !!scooter.archivedAt);
+  const validBuyer=buyer.mode==="paper" || (buyer.mode==="application"?!!buyer.form:!!clientId);
+  const canContinue=step===1?validBuyer:step===2?price>0 && (!!seller||manager==="none"):!splitError;
+  const dirty=step===2 && (price!==(deal?.price??scooter?.salePrice??0)||comment!==(deal?.comment??"")||
+    Number(seller?.id??0)!==(deal?.managerId??0));
+  const name=buyer.mode==="paper"?"От руки":buyer.mode==="application"?buyer.form?.name:customer?.name??(clientId?"Клиент №"+clientId:"");
+  function go(to:number){setError("");setStep(to);setDiscard(false)}
+  function leave(){
+    if (busy) return;
+    const share = dialog.current?.querySelector<HTMLButtonElement>('.fixed [aria-label="Закрыть"]');
+    if(share&&!add){share.click();return}
+    if (add) setAdd(false);else if (discard) setDiscard(false);else if(dirty)setDiscard(true);else onClose();
+  }
+  useEffect(()=>{
+    const d=dialog.current!;
+    d.showModal();
+    return ()=>d.close();
+  },[]);
+  useEffect(()=>{
+    body.current?.scrollTo(0,0);
+    if(step===2 && matchMedia("(pointer:fine)").matches) body.current?.querySelector<HTMLInputElement>("[name=price]")?.select();
+    else body.current?.focus({preventScroll:true});
+  },[step]);
+  function pick(id:number){
+    if (id!==scooterId){setScooter(id);setPrice(null);setCash(0)}
+    go(1);
+  }
+  async function advance(saveOnly=false){
+    if(busy||!scooter||unavailable||(!canContinue&&!saveOnly))return;
+    setError("");setBusy(true);
+    try{
+      if(step===3 && deal){
+        await sign.mutateAsync({id:deal.id,expectedUpdatedAt:deal.updatedAt,payMethod:method,payCash:cash});
+        toast.success("Продано. В финансах учтено "+rub(deal.price));
+        onClose();return;
       }
-      setStep((s) => Math.min(STEPS.length - 1, s + 1));
-    } catch {
-      toast.error("Не удалось сохранить шаг");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const finish = async () => {
-    if (dealId == null) return;
-    setBusy(true);
-    try {
-      const parts = splitByMethod(deal?.price ?? 0, payMethod, payCash);
-      await signDeal.mutateAsync({ id: dealId, payMethod, payCash: parts.cash });
-      toast.success("Продажа оформлена. Сумма учтена в финансах.");
-      onClose();
-    } catch {
-      toast.error("Не удалось завершить сделку");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  /**
-   * Правка 31.08 (заказчик): не хочется целиться мышью — на каждом шаге
-   * нужное поле само в фокусе, Enter ведёт дальше. Печатаешь → Enter →
-   * печатаешь → Enter.
-   */
-  const bodyRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const t = window.setTimeout(() => {
-      const el = bodyRef.current?.querySelector<HTMLElement>(
-        "input:not([type=file]):not([disabled])",
-      );
-      el?.focus();
-      if (el instanceof HTMLInputElement && el.value) el.select();
-    }, 60);
-    return () => window.clearTimeout(t);
-  }, [step]);
-
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key !== "Enter" || e.shiftKey) return;
-    const el = e.target as HTMLElement;
-    // В многострочном комментарии Enter — перенос строки, а не «Далее».
-    if (el.tagName === "TEXTAREA") return;
-    e.preventDefault();
-    if (step < STEPS.length - 1) {
-      if (canNext && !busy) void next();
-    } else if (!busy) {
-      void finish();
-    }
-  };
-
-  const canNext =
-    (step === 0 && !!clientId) ||
-    (step === 1 && !!scooterId) ||
-    (step === 2 && priceNum > 0) ||
-    step === 3 ||
-    step === 4;
-
-  return (
-    <div
-      className={cn(
-        "fixed inset-0 z-[80] flex items-end justify-center bg-black/40 p-0 animate-backdrop-in sm:items-center sm:p-4",
-        tabletLayout && TABLET_DIALOG_OVERLAY,
-      )}
-    >
-      <div
-        className={cn(
-          "flex h-[100dvh] w-full max-w-[720px] flex-col overflow-hidden bg-surface shadow-card-lg animate-modal-in sm:h-auto sm:max-h-[92vh] sm:rounded-2xl",
-          tabletLayout && TABLET_DIALOG_PANEL,
-        )}
-      >
-        {/* Шапка + степпер */}
-        <header className="shrink-0 border-b border-border px-4 py-3 sm:px-5">
-          <div className="flex items-center gap-3">
-            <div className="min-w-0 flex-1">
-              <div className="text-[16px] font-bold text-ink">
-                {deal ? `Сделка #${String(deal.id).padStart(4, "0")}` : "Новая продажа"}
-              </div>
-              <div className="truncate text-[12px] text-muted">
-                Шаг {step + 1} из {STEPS.length} · {STEPS[step]}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex h-9 w-9 items-center justify-center rounded-full text-muted-2 hover:bg-surface-soft hover:text-ink"
-            >
-              <X size={18} />
-            </button>
-          </div>
-          <div className="mt-3 flex gap-1">
-            {STEPS.map((s, i) => (
-              <button
-                key={s}
-                type="button"
-                disabled={i > step}
-                onClick={() => i < step && setStep(i)}
-                className={cn(
-                  "group flex min-w-0 flex-1 flex-col gap-1",
-                  i < step ? "cursor-pointer" : "cursor-default",
-                )}
-              >
-                <span
-                  className={cn(
-                    "h-1.5 rounded-full transition-colors",
-                    i < step
-                      ? "bg-emerald-500"
-                      : i === step
-                        ? "bg-ink"
-                        : "bg-surface-soft",
-                  )}
-                />
-                <span
-                  className={cn(
-                    "truncate text-[10px] font-semibold",
-                    i === step ? "text-ink" : "text-muted-2",
-                  )}
-                >
-                  {s}
-                </span>
-              </button>
-            ))}
-          </div>
-        </header>
-
-        {/* Тело шага */}
-        <div
-          ref={bodyRef}
-          onKeyDown={onKeyDown}
-          className={cn(
-            "min-h-0 flex-1 overflow-y-auto p-4 sm:p-5",
-            // Планшет: шаг слева, справа — что уже набрано по сделке.
-            tabletLayout &&
-              "grid grid-cols-[minmax(0,1fr)_340px] items-start gap-7 overflow-hidden px-7 py-5",
-          )}
-        >
-          <div
-            className={cn(
-              tabletLayout
-                ? "scrollbar-thin flex h-full min-h-0 flex-col overflow-y-auto pr-1"
-                : "contents",
-            )}
-          >
-          {step === 0 && (
-            <StepClient
-              clients={clients}
-              q={clientQ}
-              setQ={setClientQ}
-              clientId={clientId}
-              setClientId={setClientId}
-              onAddClient={() => setAddClient(true)}
-            />
-          )}
-
-          {step === 1 && (
-            <StepScooter
-              stock={stock}
-              modelById={modelById}
-              q={scooterQ}
-              setQ={setScooterQ}
-              scooterId={scooterId}
-              setScooterId={setScooterId}
-            />
-          )}
-
-          {step === 2 && (
-            <StepPrice
-              price={price}
-              setPrice={setPrice}
-              comment={comment}
-              setComment={setComment}
-              purchase={purchase}
-              profit={profit}
-              cardPrice={scooter?.salePrice ?? null}
-            />
-          )}
-
-          {step === 3 && (
-            <StepManager price={priceNum}
-              managers={managers}
-              managerId={managerId}
-              setManagerId={setManagerId}
-              profit={profit}
-            />
-          )}
-
-          {step === 4 && (
-            <StepContract
-              dealId={dealId}
-              client={client?.name ?? "—"}
-              hasPassport={hasPassport}
-              scooterLabel={
-                scooter
-                  ? (scooter.modelId != null ? modelById.get(scooter.modelId)?.name : null) ??
-                    scooter.name
-                  : "—"
-              }
-              price={priceNum}
-              manager={manager?.name ?? null}
-            />
-          )}
-
-          {step === 5 && (
-            <StepSign
-              deal={deal}
-              payMethod={payMethod}
-              onPayMethod={setPayMethod}
-              payCash={payCash}
-              onPayCash={setPayCash}
-              onPick={() => fileRef.current?.click()}
-              onDelete={async (docId) => {
-                if (dealId == null) return;
-                await delDoc.mutateAsync({ dealId, docId });
-              }}
-              uploading={upload.isPending}
-            />
-          )}
-
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/*,application/pdf"
-            className="hidden"
-            onChange={async (e) => {
-              const file = e.target.files?.[0];
-              e.target.value = "";
-              if (!file || dealId == null) return;
-              try {
-                await upload.mutateAsync({ dealId, file });
-                toast.success("Копия договора приложена");
-              } catch {
-                toast.error("Не удалось загрузить файл");
-              }
-            }}
-          />
-          </div>
-
-          {/* Планшет: постоянная сводка сделки справа — видно, что уже набрано,
-              и не нужно возвращаться шагами назад, чтобы это проверить. */}
-          {tabletLayout && (
-            <aside className="scrollbar-thin flex h-full min-h-0 flex-col gap-2 overflow-y-auto rounded-2xl border border-border bg-surface-soft p-4">
-              <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-2">
-                Сводка сделки
-              </div>
-              <SumRow label="Покупатель" value={client?.name ?? "—"} />
-              <SumRow
-                label="Техника"
-                value={
-                  scooter
-                    ? (scooter.modelId != null ? modelById.get(scooter.modelId)?.name : null) ??
-                      scooter.name
-                    : "—"
-                }
-              />
-              <SumRow
-                label="Цена"
-                value={priceNum > 0 ? `${priceNum.toLocaleString("ru-RU")} ₽` : "—"}
-              />
-              <SumRow
-                label="Закуп"
-                value={purchase != null ? `${purchase.toLocaleString("ru-RU")} ₽` : "—"}
-              />
-              <SumRow
-                label="Прибыль"
-                value={profit != null ? `${profit.toLocaleString("ru-RU")} ₽` : "—"}
-                accent={profit != null && profit > 0}
-              />
-              <SumRow label="Менеджер" value={manager?.name ?? "—"} />
-              <SumRow
-                label="Паспорт"
-                value={client ? (hasPassport ? "есть" : "не заполнен") : "—"}
-              />
-            </aside>
-          )}
-        </div>
-
-        {/* Навигация */}
-        <footer
-          className={cn(
-            "flex shrink-0 items-center gap-2 border-t border-border px-4 py-3 sm:px-5",
-            tabletLayout && "px-7 py-4",
-          )}
-        >
-          {step > 0 && (
-            <button
-              type="button"
-              onClick={() => setStep((s) => s - 1)}
-              className={cn(
-                "inline-flex h-11 items-center gap-1 rounded-full px-4 text-[13px] font-semibold text-muted hover:text-ink",
-                tabletLayout && "h-14 min-w-[150px] justify-center text-[15px]",
-              )}
-            >
-              <ChevronLeft size={16} /> Назад
-            </button>
-          )}
-          <div className="flex-1" />
-          <span className="hidden text-[11px] text-muted-2 sm:inline">
-            Enter — дальше
-          </span>
-          {step < STEPS.length - 1 ? (
-            <button
-              type="button"
-              onClick={next}
-              disabled={!canNext || busy}
-              className={cn(
-                "inline-flex h-11 items-center gap-1.5 rounded-full bg-emerald-600 px-6 text-[14px] font-bold text-white transition-transform active:scale-[0.98] disabled:opacity-50",
-                tabletLayout && "h-14 min-w-[260px] justify-center text-[16px]",
-              )}
-            >
-              {step === 4 ? "Договор сформирован" : "Далее"}
-              <ChevronRight size={16} />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={finish}
-              disabled={busy}
-              className={cn(
-                "inline-flex h-11 items-center gap-1.5 rounded-full bg-emerald-600 px-6 text-[14px] font-bold text-white transition-transform active:scale-[0.98] disabled:opacity-50",
-                tabletLayout && "h-14 min-w-[260px] justify-center text-[16px]",
-              )}
-            >
-              <Check size={16} /> Завершить сделку
-            </button>
-          )}
-        </footer>
-      </div>
-
-      {addClient && (
-        <AddClientModal
-          onClose={() => setAddClient(false)}
-          onCreated={(c) => {
-            setClientId(c.id);
-            setAddClient(false);
-          }}
-        />
-      )}
-    </div>
-  );
-}
-
-/* ==================== шаги ==================== */
-
-function StepClient({
-  clients,
-  q,
-  setQ,
-  clientId,
-  setClientId,
-  onAddClient,
-}: {
-  clients: ReturnType<typeof useAllClients>;
-  q: string;
-  setQ: (v: string) => void;
-  clientId: number | null;
-  setClientId: (id: number) => void;
-  onAddClient: () => void;
-}) {
-  const needle = q.trim().toLowerCase();
-  const list = clients
-    .filter((c) =>
-      needle ? `${c.name} ${c.phone}`.toLowerCase().includes(needle) : true,
-    )
-    .slice(0, 40);
-  const selected = clients.find((c) => c.id === clientId) ?? null;
-  const hasPassport = !!(
-    selected &&
-    (selected.passportRaw || (selected.passportSeries && selected.passportNumber))
-  );
-
-  return (
-    <div className="flex flex-col gap-3">
-      <StepHint text="Покупатель попадёт в договор — нужны паспортные данные. Если клиента ещё нет в базе, заведите его здесь же или отправьте ему анкету: заполненная придёт в «Заявки», оттуда одним нажатием станет клиентом." />
-      <div className="flex flex-wrap gap-2">
-        {/* min-w — чтобы на телефоне поле не схлопывалось до «Имя или телес»,
-            а кнопки уезжали на вторую строку. */}
-        <div className="relative min-w-[200px] flex-1">
-          <Search
-            size={15}
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-2"
-          />
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Имя или телефон"
-            className="h-11 w-full rounded-[14px] border border-border bg-surface pl-9 pr-3 text-[14px] outline-none focus:border-emerald-500"
-          />
-        </div>
-        <button
-          type="button"
-          onClick={onAddClient}
-          className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-[14px] bg-ink px-4 text-[13px] font-bold text-white"
-        >
-          <UserPlus size={15} /> Новый
-        </button>
-        <SendApplicationButton
-          label="Анкета покупателя"
-          text="Здравствуйте! Для оформления покупки скутера в Халк Байк заполните, пожалуйста, короткую анкету с паспортными данными: "
-          formUrl={saleFormUrl()}
-          className="h-11 shrink-0 rounded-[14px]"
-        />
-      </div>
-
-      {selected && !hasPassport && (
-        <div className="flex items-start gap-2 rounded-xl bg-orange-soft px-3 py-2.5 text-[12.5px] text-orange-ink">
-          <AlertTriangle size={15} className="mt-0.5 shrink-0" />
-          <span>
-            У клиента не заполнен паспорт — в договоре эти поля останутся
-            пустыми. Заполните анкету в карточке клиента.
-          </span>
-        </div>
-      )}
-
-      <div className="flex flex-col overflow-hidden rounded-2xl border border-border">
-        {list.length === 0 ? (
-          <div className="px-4 py-8 text-center text-[13px] text-muted">
-            Никого не нашли — заведите нового клиента.
-          </div>
-        ) : (
-          list.map((c) => {
-            const ok = !!(c.passportRaw || (c.passportSeries && c.passportNumber));
-            return (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => setClientId(c.id)}
-                className={cn(
-                  "flex items-center gap-3 border-b border-border/60 px-3 py-3 text-left transition-colors last:border-b-0",
-                  clientId === c.id ? "bg-emerald-50" : "hover:bg-surface-soft/60",
-                )}
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[14px] font-semibold text-ink">
-                    {c.name}
-                  </span>
-                  <span className="block truncate text-[12px] text-muted">
-                    {c.phone}
-                    {!ok && " · паспорт не заполнен"}
-                  </span>
-                </span>
-                {clientId === c.id && (
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-600 text-white">
-                    <Check size={14} />
-                  </span>
-                )}
-              </button>
-            );
-          })
-        )}
-      </div>
-    </div>
-  );
-}
-
-function StepScooter({
-  stock,
-  modelById,
-  q,
-  setQ,
-  scooterId,
-  setScooterId,
-}: {
-  stock: ReturnType<typeof useApiScooters>["data"] & object;
-  modelById: Map<number, { name: string }>;
-  q: string;
-  setQ: (v: string) => void;
-  scooterId: number | null;
-  setScooterId: (id: number) => void;
-}) {
-  const canProfit = useCan("data.profit");
-  const needle = q.trim().toLowerCase();
-  const list = (stock ?? []).filter((s) => {
-    if (!needle) return true;
-    const model = s.modelId != null ? modelById.get(s.modelId)?.name : "";
-    return [s.name, s.vin, s.engineNo, model]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase()
-      .includes(needle);
-  });
-
-  return (
-    <div className="flex flex-col gap-3">
-      <StepHint text="Показана техника со статусом «Продаётся». Если нужной единицы нет — переведите её в продажу в карточке техники." />
-      <div className="relative">
-        <Search
-          size={15}
-          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-2"
-        />
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Модель, VIN, номер двигателя"
-          className="h-11 w-full rounded-[14px] border border-border bg-surface pl-9 pr-3 text-[14px] outline-none focus:border-emerald-500"
-        />
-      </div>
-      <div className="flex flex-col overflow-hidden rounded-2xl border border-border">
-        {list.length === 0 ? (
-          <div className="px-4 py-8 text-center text-[13px] text-muted">
-            Техники в продаже нет.
-          </div>
-        ) : (
-          list.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => setScooterId(s.id)}
-              className={cn(
-                "flex items-center gap-3 border-b border-border/60 px-3 py-3 text-left transition-colors last:border-b-0",
-                scooterId === s.id ? "bg-emerald-50" : "hover:bg-surface-soft/60",
-              )}
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[14px] font-semibold text-ink">
-                  {(s.modelId != null ? modelById.get(s.modelId)?.name : null) ?? s.name}
-                </span>
-                <span className="block truncate text-[12px] text-muted">
-                  {fmt(s.mileage ?? 0)} км · VIN {s.vin || "—"}
-                  {s.engineNo && ` · двиг. ${s.engineNo}`}
-                </span>
-              </span>
-              <span className="shrink-0 text-right">
-                <span className="block text-[13px] font-bold tabular-nums text-ink">
-                  {s.salePrice ? `${fmt(s.salePrice)} ₽` : "цена не задана"}
-                </span>
-                {canProfit && s.purchasePrice != null && (
-                  <span className="block text-[11px] text-muted-2">
-                    закуп <Sensitive>{fmt(s.purchasePrice)} ₽</Sensitive>
-                  </span>
-                )}
-              </span>
-              {scooterId === s.id && (
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white">
-                  <Check size={14} />
-                </span>
-              )}
-            </button>
-          ))
-        )}
-      </div>
-    </div>
-  );
-}
-
-function StepPrice({
-  price,
-  setPrice,
-  comment,
-  setComment,
-  purchase,
-  profit,
-  cardPrice,
-}: {
-  price: string;
-  setPrice: (v: string) => void;
-  comment: string;
-  setComment: (v: string) => void;
-  purchase: number | null;
-  profit: number | null;
-  cardPrice: number | null;
-}) {
-  const priceNum = Number(price) || 0;
-  const margin = priceNum > 0 && profit != null ? Math.round((profit / priceNum) * 100) : null;
-  return (
-    <div className="flex flex-col gap-3">
-      <StepHint text="По умолчанию подставлена цена из карточки техники. Если договорились о другой — впишите её здесь: в карточке цена останется прежней, а в сделку уйдёт фактическая." />
-      <label className="flex flex-col gap-1.5">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-muted-2">
-          Продажная стоимость
-        </span>
-        <span className="relative">
-          <input
-            inputMode="numeric"
-            value={price}
-            onChange={(e) => setPrice(e.target.value.replace(/[^\d]/g, ""))}
-            placeholder="0"
-            className="h-14 w-full rounded-[16px] border-2 border-border bg-surface pl-4 pr-10 font-display text-[26px] font-extrabold tabular-nums outline-none focus:border-emerald-500"
-          />
-          <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[18px] font-bold text-muted-2">
-            ₽
-          </span>
-        </span>
-      </label>
-
-      {cardPrice != null && cardPrice !== priceNum && (
-        <button
-          type="button"
-          onClick={() => setPrice(String(cardPrice))}
-          className="self-start rounded-full bg-surface-soft px-3 py-1.5 text-[12px] font-semibold text-muted hover:text-ink"
-        >
-          Вернуть цену из карточки — {fmt(cardPrice)} ₽
-        </button>
-      )}
-
-      {/* 14.09: без права на прибыль этого ряда нет целиком. */}
-      <div className="grid grid-cols-3 gap-2 empty:hidden">
-        <MiniStat sensitive label="Закуп" value={purchase != null ? `${fmt(purchase)} ₽` : "—"} />
-        <MiniStat
-          sensitive
-          label="Прибыль"
-          value={profit != null ? `${profit >= 0 ? "+" : ""}${fmt(profit)} ₽` : "—"}
-          tone={profit != null && profit < 0 ? "bad" : "good"}
-        />
-        <MiniStat sensitive label="Маржа" value={margin != null ? `${margin}%` : "—"} />
-      </div>
-
-      <label className="flex flex-col gap-1.5">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-muted-2">
-          Комментарий к сделке
-        </span>
-        <textarea
-          value={comment}
-          onChange={(e) => setComment(e.target.value)}
-          rows={2}
-          placeholder="Торг, доукомплектация, договорённости"
-          className="rounded-[14px] border border-border bg-surface px-3 py-2.5 text-[14px] outline-none focus:border-emerald-500"
-        />
-      </label>
-    </div>
-  );
-}
-
-function StepManager({
-  price,
-  managers,
-  managerId,
-  setManagerId,
-  profit,
-}: {
-  managers: import("@/lib/api/sales").SaleManager[];
-  price:number;
-  managerId: number | null;
-  setManagerId: (id: number | null) => void;
-  profit: number | null;
-}) {
-  const {data:all}=useSaleDeals();
-  const canProfit = useCan("data.profit");
-  return (
-    <div className="flex flex-col gap-3">
-      <StepHint
-        text={
-          canProfit
-            ? "Оценка вознаграждения за эту продажу с учётом текущей ступени. Итог зависит от продаж за месяц."
-            : "Кто провёл продажу."
+      let id=clientId??null;
+      if (buyer.mode==="application" && buyer.form){
+        const a=buyer.form;
+        const existing=a.passportNumber && a.passportSeries && clients.find(c=>c.passportNumber===a.passportNumber && c.passportSeries===a.passportSeries);
+        if(existing){
+          choose({mode:"client",id:existing.id});
+          setError("Такой паспорт уже есть в базе. Сверьте покупателя перед продолжением.");
+          return;
         }
-      />
-      {managers.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border px-4 py-8 text-center text-[13px] text-muted">
-          Менеджеров пока нет. Сделку можно оформить без менеджера, а список
-          завести во вкладке «Менеджеры».
-        </div>
-      ) : (
-        <div className="grid gap-2 sm:grid-cols-2">
-          {managers.map((m) => {
-            const pct=nextCommissionPct(m,all?.items??[]);
-            const revenue=m.motivation?.base==="revenue";
-            const basis=revenue?price:profit;
-            const cut=basis!=null&&pct>0?Math.max(0,Math.round(basis*pct/100)):null;
-            return (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => setManagerId(managerId === m.id ? null : m.id)}
-                className={cn(
-                  "flex items-center gap-3 rounded-2xl border px-3 py-3 text-left transition-colors",
-                  managerId === m.id
-                    ? "border-emerald-500 bg-emerald-50"
-                    : "border-border hover:bg-surface-soft/60",
-                )}
-              >
-                <ManagerAvatar name={m.name} color={m.avatarColor} size={36} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[14px] font-semibold text-ink">
-                    {m.name}
-                  </span>
-                  {canProfit && (
-                    <span className="block text-[12px] text-muted">
-                      {pct}% от {revenue?"выручки":"прибыли"}
-                      {cut != null && (
-                        <>
-                          {" · ему "}
-                          <Sensitive>{fmt(cut)} ₽</Sensitive>
-                        </>
-                      )}
-                    </span>
-                  )}
-                </span>
-                {managerId === m.id && (
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-600 text-white">
-                    <Check size={14} />
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function StepContract({
-  dealId,
-  client,
-  hasPassport,
-  scooterLabel,
-  price,
-  manager,
-}: {
-  dealId: number | null;
-  client: string;
-  hasPassport: boolean;
-  scooterLabel: string;
-  price: number;
-  manager: string | null;
-}) {
-  return (
-    <div className="flex flex-col gap-3">
-      <StepHint text="Проверьте данные — они уйдут в договор купли-продажи. Договор откроется в новой вкладке, оттуда его можно распечатать или скачать в Word." />
-      <div className="flex flex-col gap-2 rounded-2xl bg-surface-soft p-3">
-        <SummaryRow label="Покупатель" value={client} warn={!hasPassport} />
-        <SummaryRow label="Техника" value={scooterLabel} />
-        <SummaryRow label="Стоимость" value={`${fmt(price)} ₽`} />
-        <SummaryRow label="Менеджер" value={manager ?? "не указан"} />
-      </div>
-      {!hasPassport && (
-        <div className="flex items-start gap-2 rounded-xl bg-orange-soft px-3 py-2.5 text-[12.5px] text-orange-ink">
-          <AlertTriangle size={15} className="mt-0.5 shrink-0" />
-          <span>
-            Паспорт покупателя не заполнен — в договоре останутся пустые места.
-            Их можно дописать от руки или заполнить анкету и сформировать заново.
-          </span>
-        </div>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          disabled={dealId == null}
-          onClick={() => window.open(saleContractUrl(dealId!, "html"), "_blank")}
-          className="inline-flex h-11 items-center gap-2 rounded-full bg-ink px-5 text-[13.5px] font-bold text-white disabled:opacity-50"
-        >
-          <Printer size={16} /> Сформировать договор
-        </button>
-        <button
-          type="button"
-          disabled={dealId == null}
-          onClick={() => window.open(saleContractUrl(dealId!, "docx"), "_blank")}
-          className="inline-flex h-11 items-center gap-2 rounded-full bg-surface-soft px-5 text-[13.5px] font-semibold text-ink disabled:opacity-50"
-        >
-          <FileText size={16} /> Скачать Word
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function StepSign({
-  deal,
-  onPick,
-  onDelete,
-  uploading,
-  payMethod,
-  onPayMethod,
-  payCash,
-  onPayCash,
-}: {
-  deal: SaleDeal | null;
-  onPick: () => void;
-  onDelete: (docId: number) => void;
-  uploading: boolean;
-  payMethod: PayMethod;
-  onPayMethod: (m: PayMethod) => void;
-  payCash: number;
-  onPayCash: (v: number) => void;
-}) {
-  const docs = deal?.documents ?? [];
-  return (
-    <div className="flex flex-col gap-3">
-      <StepHint text="Распечатайте договор, подпишите его с клиентом, сфотографируйте подписанный экземпляр и приложите сюда. После этого сделка закрывается: техника переходит в статус «Продан», продажа попадает в отчёты." />
-
-      <ol className="flex flex-col gap-2">
-        <CheckItem done={!!deal?.contractAt} text="Договор сформирован" />
-        <CheckItem done={docs.length > 0} text="Копия подписанного договора приложена" />
-      </ol>
-
-      {/* Как рассчитались — фиксируем при подписании (01.09) */}
-      <div className="rounded-2xl bg-surface-soft/60 p-3">
-        <div className="mb-2 flex items-baseline justify-between gap-2">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-muted-2">
-            Расчёт за технику
-          </span>
-          <span className="font-display text-[15px] font-extrabold tabular-nums text-ink">
-            {(deal?.price ?? 0).toLocaleString("ru-RU")} ₽
-          </span>
-        </div>
-        <PayMethodPicker
-          total={deal?.price ?? 0}
-          method={payMethod}
-          onMethod={onPayMethod}
-          cash={payCash}
-          onCash={onPayCash}
-          compact
-        />
-      </div>
-
-      <button
-        type="button"
-        onClick={onPick}
-        disabled={uploading || !deal}
-        className="flex h-24 flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-border text-[13px] font-semibold text-muted transition-colors hover:border-emerald-400 hover:text-emerald-700 disabled:opacity-50"
-      >
-        <ImageIcon size={22} />
-        {uploading ? "Загружаем…" : "Приложить фото или PDF договора"}
-      </button>
-
-      {docs.length > 0 && (
-        <div className="grid gap-2 sm:grid-cols-2">
-          {docs.map((d) => (
-            <div
-              key={d.id}
-              className="flex items-center gap-2 rounded-xl border border-border p-2"
-            >
-              {d.mimeType.startsWith("image/") ? (
-                <img
-                  src={fileUrl(d.fileKey, { variant: "thumb" }) ?? undefined}
-                  alt={d.fileName}
-                  className="h-12 w-12 shrink-0 rounded-lg object-cover"
-                />
-              ) : (
-                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-surface-soft text-muted">
-                  <FileText size={18} />
-                </span>
-              )}
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[12.5px] font-semibold text-ink">
-                  {d.title || d.fileName}
-                </span>
-                <span className="block text-[11px] text-muted-2">
-                  {Math.round(d.size / 1024)} КБ
-                </span>
-              </span>
-              <button
-                type="button"
-                onClick={() => onDelete(d.id)}
-                className="flex h-7 w-7 items-center justify-center rounded-full text-muted-2 hover:bg-red-soft hover:text-red-ink"
-              >
-                <Trash2 size={13} />
-              </button>
+        const created=await convert.mutateAsync({id:buyer.form.id,input:buyerFields(buyer.form)});
+        id=created.id;choose({mode:"client",id});
+      }
+      const fields={scooterId:scooter.id,clientId:id,manualBuyer:buyer.mode==="paper",price,
+        ...(step===2?{managerId:seller?.id??null,comment:comment.trim()||null}:{})};
+      const saved=deal?await patch.mutateAsync({id:deal.id,expectedUpdatedAt:deal.updatedAt,...fields}):await create.mutateAsync(fields);
+      setDeal(saved);
+      if(saveOnly){toast.success("Черновик сохранён");onClose();return}
+      if(step===1){go(2);return}
+      const ready=saved.status==="contract"?saved:await contract.mutateAsync({id:saved.id,expectedUpdatedAt:saved.updatedAt});
+      setDeal(ready);setCash(0);go(3);
+    }catch(err){
+      void refetch();
+      if(err instanceof ApiError && err.status===409){
+        setError(err.message==="inactive_manager"?"Выберите действующего менеджера.":err.message==="wrong_status"?
+          "Анкета уже обработана. Найдите покупателя в базе.":"Данные изменились. Проверьте доступность техники и откройте сделку заново.");
+      }else setError(step===3?"Проверьте статус сделки перед повторной оплатой.":"Не удалось сохранить данные. Проверьте поля и связь.");
+    }finally{setBusy(false)}
+  }
+  return <dialog className="rs-dialog" ref={dialog} onCancel={e=>{e.preventDefault();leave()}} aria-label="Продажа техники">
+    <header>
+      <strong>{step===0&&application?"Анкета №"+application.id+" · Выберите технику":<>Продажа {deal?"№"+String(deal.id).padStart(4,"0"):"техники"}</>}</strong>
+      <button className="rs-icon" aria-label="Закрыть" disabled={busy} onClick={leave}><X size={21}/></button>
+    </header>
+    <ol className="rs-steps">{steps.map((s,i)=><li key={s} aria-current={i===step?"step":undefined} data-done={step>i}>
+      <span>{step>i?<Check size={14}/>:i+1}</span>{s}</li>)}</ol>
+    <div className="rs-scroll" tabIndex={-1} ref={body}>
+      {!step?<SalesStock picker onOpenScooter={pick} onSell={pick}/>:<>
+        <aside>
+          <button className="rs-unit" disabled={busy} onClick={()=>go(0)}>
+            <span className="rs-photo">{photo?<img src={photo} alt=""/>:<Bike size={30}/>}</span>
+            <span><b>{model?.name??scooter?.name??deal?.scooterName}</b>
+              <small>{scooter?.vin?"VIN "+scooter.vin:scooter?.name}</small>
+              {step===1 && !!price && <strong className="rs-compact-price">{rub(price)}</strong>}
+            </span><ChevronRight size={17}/>
+          </button>
+          <dl>
+            <div><dt>Пробег</dt><dd>{scooter?.mileageNeedsCheck||scooter?.mileage==null?"Сверить":fmt(scooter.mileage)+" км"}</dd></div>
+            {scooter?.exRentalSlot!=null&&<div><dt>Был в аренде</dt><dd>№{scooter.exRentalSlot}</dd></div>}
+            {step>1&&<div><dt>Покупатель</dt><dd>{name}</dd></div>}
+            {step===3&&<div><dt>Менеджер</dt><dd>{seller?.name??"Без менеджера"}</dd></div>}
+            <div><dt>Цена продажи</dt><dd>{price?rub(price):"Не указана"}</dd></div>
+          </dl>
+        </aside>
+        <section key={step}>
+          {step===1 && <><h2>Покупатель</h2><SaleBuyer value={buyer} choose={choose} add={()=>setAdd(true)}/></>}
+          {step===2 && <>
+            <h2>Условия продажи</h2>
+            <button className="rs-mobile rs-link" onClick={()=>go(1)}>{name}<ChevronRight size={16}/></button>
+            <label className="rs-field">Цена продажи
+              <span className="rs-amount"><input autoComplete="off" name="price" inputMode="numeric"
+                value={price?fmt(price):""} placeholder="0" onChange={e=>{
+                  const raw=e.target.value.replace(/[\s₽]/g,"");
+                  if(/^\d*$/.test(raw)&&Number(raw)<=100000000){setPrice(raw);setError("")}
+                  else setError("Введите целую сумму до 100 000 000 ₽");
+                }}/><span>₽</span></span>
+            </label>
+            {!!scooter?.salePrice && price!==scooter.salePrice && <button className="rs-link" onClick={()=>setPrice(null)}>Вернуть цену {rub(scooter.salePrice)}</button>}
+            <label className="rs-field">Кто продал
+              <select className="rs-input" name="manager" value={manager} onChange={e=>setManager(e.target.value)}>
+                <option value="" disabled>Выберите менеджера</option>
+                {active.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}
+                <option value="none">Без менеджера</option>
+              </select>
+            </label>
+            {seller && canReward && !hideReward && base!=null && <p className="rs-note">Премия · {pct}% от {revenue?"выручки":"прибыли"} · {rub(Math.round(base*pct/100))}</p>}
+            <details open={!!initial?.comment}><summary>Комментарий к сделке</summary>
+              <textarea aria-label="Комментарий" className="rs-input" rows={2} maxLength={1000} value={comment} onChange={e=>setComment(e.target.value)}/>
+            </details>
+          </>}
+          {step===3 && deal && <>
+            <div className="rs-total"><small>К оплате</small><h2>{rub(deal.price)}</h2></div>
+            <p className="rs-mobile rs-note">{name} · {seller?.name??"Без менеджера"}</p>
+            <div className="rs-inline">
+              <a className="rs-doc" target="_blank" rel="noopener" href={saleContractUrl(deal.id)}><Printer size={18}/>Печать договора</a>
+              <a className="rs-link" href={saleContractUrl(deal.id,"docx")}><Download size={17}/>Word</a>
             </div>
-          ))}
-        </div>
-      )}
-
-      {docs.length === 0 && (
-        <div className="text-[12px] text-muted-2">
-          Завершить сделку можно и без копии — тогда в списке сделок она будет
-          помечена как «без скана договора», чтобы вы про неё не забыли.
-        </div>
-      )}
+            {deal.manualBuyer && <small>Покупатель вписывает данные от руки до подписания.</small>}
+            <h3>Способ оплаты</h3>
+            <PayMethodPicker total={deal.price} method={method} onMethod={setMethod} cash={cash} onCash={setCash} touch/>
+            {splitError && <p role="alert">Обе части платежа должны быть больше нуля.</p>}
+            <div className="ur"><Copies id={deal.id} docs={latest?.documents??[]} busy={busy} setBusy={setBusy}/></div>
+          </>}
+        </section>
+      </>}
     </div>
-  );
-}
-
-/* ==================== мелочи ==================== */
-
-function StepHint({ text }: { text: string }) {
-  return (
-    <p className="rounded-xl bg-blue-50 px-3 py-2.5 text-[12.5px] leading-relaxed text-blue-700">
-      {text}
-    </p>
-  );
-}
-
-function MiniStat({
-  label,
-  value,
-  tone,
-  sensitive,
-}: {
-  label: string;
-  value: string;
-  tone?: "good" | "bad";
-  /** 06.09 (п.11): закуп/прибыль/маржа — размыты без ключа директора. */
-  sensitive?: boolean;
-}) {
-  const canProfit = useCan("data.profit");
-  if (sensitive && !canProfit) return null;
-  return (
-    <div className="rounded-xl bg-surface-soft px-3 py-2">
-      <div className="text-[10px] font-bold uppercase tracking-wider text-muted-2">
-        {label}
-      </div>
-      <div
-        className={cn(
-          "mt-0.5 text-[15px] font-bold tabular-nums",
-          tone === "bad" ? "text-red-ink" : tone === "good" ? "text-emerald-700" : "text-ink",
-        )}
-      >
-        {sensitive ? <Sensitive>{value}</Sensitive> : value}
-      </div>
-    </div>
-  );
-}
-
-function SummaryRow({
-  label,
-  value,
-  warn,
-}: {
-  label: string;
-  value: string;
-  warn?: boolean;
-}) {
-  return (
-    <div className="flex items-baseline gap-3">
-      <span className="w-[110px] shrink-0 text-[11.5px] text-muted-2">{label}</span>
-      <span
-        className={cn(
-          "min-w-0 flex-1 truncate text-[13.5px] font-semibold",
-          warn ? "text-orange-ink" : "text-ink",
-        )}
-      >
-        {value}
-      </span>
-    </div>
-  );
-}
-
-function CheckItem({ done, text }: { done: boolean; text: string }) {
-  return (
-    <li className="flex items-center gap-2 text-[13px]">
-      <span
-        className={cn(
-          "flex h-5 w-5 shrink-0 items-center justify-center rounded-full",
-          done ? "bg-emerald-600 text-white" : "bg-surface-soft text-muted-2",
-        )}
-      >
-        <Check size={12} />
-      </span>
-      <span className={done ? "text-ink" : "text-muted"}>{text}</span>
-    </li>
-  );
-}
-
-/** Строка планшетной сводки: подпись слева, значение справа. */
-function SumRow({
-  label,
-  value,
-  accent,
-}: {
-  label: string;
-  value: string;
-  accent?: boolean;
-}) {
-  return (
-    <div className="flex items-baseline justify-between gap-3 border-b border-border/60 py-1.5 last:border-b-0">
-      <span className="shrink-0 text-[12.5px] text-muted">{label}</span>
-      <span
-        className={cn(
-          "min-w-0 truncate text-right text-[13.5px] font-semibold",
-          accent ? "text-emerald-700" : "text-ink",
-        )}
-      >
-        {value}
-      </span>
-    </div>
-  );
+    {(error||unavailable) && <p role="alert">{unavailable?"Техника недоступна. Выберите другой скутер.":error}</p>}
+    {discard?<footer><strong>Сохранить изменения?</strong>
+      <button className="rs-link" onClick={onClose}>Выйти без сохранения</button>
+      <button className="rs-action" onClick={()=>void advance(true)} disabled={busy}>Сохранить</button>
+    </footer>:!!step && <footer>
+      <button className="rs-icon" aria-label="Назад" disabled={busy} onClick={()=>go(step-1)}><ArrowLeft size={20}/></button>
+      {step===2 && <button className="rs-draft" onClick={()=>void advance(true)} disabled={busy}>В черновики</button>}
+      <button className="rs-action" data-pay={step===3} disabled={!canContinue||busy||unavailable||!scooter||!!error?.startsWith("Введите")}
+        onClick={()=>void advance()}>
+        {busy?"Сохраняем…":step===3?"Принять "+rub(price):step===2?"Создать договор":"Далее"}
+        {step===3?<Check size={18}/>:<ArrowRight size={18}/>}
+      </button>
+    </footer>}
+    {add && <AddClientModal onClose={()=>setAdd(false)} onCreated={c=>{choose({mode:"client",id:c.id});setAdd(false)}}/>}
+  </dialog>
 }

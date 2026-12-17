@@ -52,6 +52,8 @@ export function SaleDealDrawer({
   /** Правки 7.0 (п.7): директор исправляет проданную сделку. */
   const [editing, setEditing] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const canCommission=useSaleAccess("showCommission");
+  const maskedCommission=useSaleMasked("showCommission");
   const canEditSigned = isDirector && deal.status === "signed";
 
   const profit = (deal.profit ?? (deal.price - (deal.purchasePrice ?? 0)));
@@ -101,7 +103,7 @@ export function SaleDealDrawer({
           {/* Деньги */}
           {/* 14.09: без права на прибыль «Закуп» и «Прибыль» уходят, «Продажа»
               остаётся одна и занимает всю ширину. */}
-          <div className={cn("grid grid-cols-3 gap-2 [&>*:only-child]:col-span-3", editing && "hidden")}>
+          <div className={cn("grid grid-cols-2 gap-2 [&>*:first-child]:col-span-2", editing && "hidden")}>
             <Money label="Продажа" value={`${fmt(deal.price)} ₽`} accent />
             <Money
               sensitive
@@ -123,12 +125,12 @@ export function SaleDealDrawer({
 
           {/* Чем рассчитались — видно сразу, не заглядывая в журнал (01.09) */}
           {deal.status === "signed" && (
-            <div className="flex items-center gap-2 rounded-xl bg-surface-soft/70 px-3 py-2 text-[12.5px]">
+            <div className="flex items-center gap-2 rounded-xl bg-surface-soft/70 px-3 py-3 text-[14px]">
               <Banknote size={14} className="shrink-0 text-muted-2" />
               <span className="text-muted">Расчёт</span>
-              <span className="ml-auto font-semibold text-ink">
+              <span className="ml-auto text-right font-semibold text-ink">
                 {deal.payMethod === "mixed"
-                  ? `${fmt(deal.payCash ?? 0)} ₽ наличными + ${fmt(deal.payTransfer ?? 0)} ₽ переводом`
+                  ? <>{fmt(deal.payCash ?? 0)} ₽ наличными<br/>{fmt(deal.payTransfer ?? 0)} ₽ переводом</>
                   : deal.payMethod === "transfer"
                     ? "переводом"
                     : "наличными"}
@@ -164,7 +166,7 @@ export function SaleDealDrawer({
           {/* Покупатель и менеджер */}
           <Section title="Стороны">
             <Row label="Покупатель" value={deal.clientName ?? "—"} />
-            <Row label="Телефон" value={deal.clientPhone ?? "—"} />
+            {deal.clientPhone && <Row label="Телефон" value={deal.clientPhone} />}
             <div className="flex items-center gap-3 px-4 py-2.5">
               <span className="w-[130px] shrink-0 text-[11.5px] text-muted-2">
                 Менеджер
@@ -179,7 +181,7 @@ export function SaleDealDrawer({
                   <span className="min-w-0 truncate text-[13px] font-semibold text-ink">
                     {deal.managerName}
                   </span>
-                  {deal.managerCommission ? (
+                  {canCommission && !maskedCommission && (deal.managerCommission ? (
                     <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
                       {deal.managerCommissionPct}% → {fmt(deal.managerCommission)} ₽
                     </span>
@@ -187,7 +189,7 @@ export function SaleDealDrawer({
                     <span className="shrink-0 rounded-full bg-surface-soft px-2 py-0.5 text-[11px] font-bold text-muted-2">
                       {deal.managerCommissionPct}%
                     </span>
-                  ) : null}
+                  ) : null)}
                 </span>
               ) : (
                 <span className="text-[13px] text-muted-2">не указан</span>
@@ -211,7 +213,7 @@ export function SaleDealDrawer({
           )}
 
           {/* Документы */}
-          {(!deal.urgent || !!deal.contractAt) && <Section title="Документы">
+          {(!!deal.contractAt || (!deal.urgent && deal.status==="signed")) && <Section title="Документы">
             <div className="flex flex-wrap gap-2 px-4 py-3">
               <button
                 type="button"
@@ -260,7 +262,7 @@ export function SaleDealDrawer({
                   </a>
                 ))}
               </div>
-            ) : deal.urgent && deal.status==="signed" ? (
+            ) : deal.status==="signed" ? (
               <div className="ur px-3 pb-2"><Copies id={deal.id} docs={[]} busy={uploading} setBusy={setUploading}/></div>
             ) : (
               <div className="px-4 pb-3 text-[12px] text-orange-ink">
@@ -412,14 +414,14 @@ function Money({
   return (
     <div
       className={cn(
-        "rounded-xl px-3 py-2.5",
-        accent ? "bg-emerald-600 text-white" : "bg-surface-soft",
+        "rounded-xl px-4 py-3",
+        accent ? "bg-blue-50 text-ink" : "bg-surface-soft",
       )}
     >
       <div
         className={cn(
           "text-[10px] font-bold uppercase tracking-wider",
-          accent ? "text-white/70" : "text-muted-2",
+          accent ? "text-blue-700" : "text-muted",
         )}
       >
         {label}
@@ -428,7 +430,7 @@ function Money({
         className={cn(
           "mt-0.5 text-[15px] font-bold tabular-nums",
           accent
-            ? "text-white"
+            ? "font-display text-[25px] font-extrabold text-ink"
             : showDetails && tone === "bad"
               ? "text-red-ink"
               : showDetails && tone === "good"

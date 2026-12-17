@@ -510,10 +510,11 @@ export function AddClientModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const saleApplication=!!applicationId && initialData?.sale===true;
   const errors = useMemo(
     () => ({
       name: validateName(f.name),
-      phone: validatePhone(f.phone),
+      phone: saleApplication && !f.phone ? null : validatePhone(f.phone),
       birth: validateBirth(f.birth),
       // Для иностранца паспорт в свободной форме — структурные поля не валидируем.
       passSer: f.isForeigner ? null : validateSeries(f.passSer),
@@ -530,7 +531,7 @@ export function AddClientModal({
           ? null
           : "Укажите адрес регистрации",
       source:
-        !f.source
+        !saleApplication && !f.source
           ? "Выберите источник"
           : null,
       sourceCustom:
@@ -542,7 +543,7 @@ export function AddClientModal({
           ? "Укажите причину"
           : null,
     }),
-    [f],
+    [f,saleApplication],
   );
 
   const { data: apiClients } = useApiClients();
@@ -836,7 +837,7 @@ export function AddClientModal({
 <div className={M("phone")} {...(FIELD_SCREEN.phone === micro && microMode ? { "data-micro-active": "" } : {})}>
             <Field
               label="Телефон"
-              required
+              required={!saleApplication}
               error={showErr("phone")}
               hint="Формат +7 (XXX) XXX-XX-XX"
               htmlFor="f-phone"
@@ -899,7 +900,7 @@ export function AddClientModal({
 <div className={M("source")} data-micro-single {...(FIELD_SCREEN.source === micro && microMode ? { "data-micro-active": "" } : {})}>
               <Field
                 label="Источник"
-                required
+                required={!saleApplication}
                 error={showErr("source")}
                 htmlFor="f-source"
               >
