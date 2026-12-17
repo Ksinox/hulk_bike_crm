@@ -1,14 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
-import { useProgressSeen } from "./useProgressSeen";
+import { useEffect, useState } from "react";
+import { DevelopmentStudio } from "./DevelopmentStudio";
 import { Check, ChevronDown, Download, Loader2, Maximize2, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import {
   completedStages,
-  currentProgressItems,
   currentStage,
   progressGroups,
-  progressSummary,
   stageItems,
   type ProgressStage,
   type ProgressItem,
@@ -16,18 +14,6 @@ import {
   type ProgressStep,
   type StoryImage,
 } from "@/data/progress";
-
-/**
- * «Развитие» — презентационная страница плана работ для заказчика.
- *
- * Подача: не список задач из админки, а разворот делового отчёта —
- * тёмный титул с кольцом готовности, крупная статистика, главы-разделы
- * и «трек» работ: пункты нанизаны на вертикальную линию времени.
- *
- * Один компонент на десктоп и мобилу (адаптив через sm:/lg:), чтобы версии
- * не расходились. Данные — `@/data/progress`.
- */
-
 
 /**
  * Кадры пересъёмок живут под теми же именами файлов, из-за чего браузер
@@ -96,14 +82,7 @@ const STATUS_META: Record<
   },
 };
 
-/** Тонкая точечная текстура для тёмного титула — глубина без «AI-градиента». */
-const DOT_TEXTURE = {
-  backgroundImage:
-    "radial-gradient(rgba(255,255,255,0.16) 1px, transparent 1px)",
-  backgroundSize: "22px 22px",
-};
-
-function useProgressCards(seen?: ReturnType<typeof useProgressSeen>) {
+function useProgressCards() {
   const [open, setOpen] = useState<Set<string>>(new Set());
   // Лайтбокс: клик по скриншоту → полный экран.
   const [zoom, setZoom] = useState<StoryImage | null>(null);
@@ -119,10 +98,9 @@ function useProgressCards(seen?: ReturnType<typeof useProgressSeen>) {
       key={it.id}
       item={it}
       expanded={open.has(it.id)}
-      fresh={seen?.isFresh(it.id, it.updatedAt) ?? false}
+      fresh={false}
       onToggle={() => {
         toggle(it.id);
-        seen?.markSeen(it.id, it.updatedAt);
       }}
       onZoom={setZoom}
     />
@@ -132,208 +110,7 @@ function useProgressCards(seen?: ReturnType<typeof useProgressSeen>) {
 }
 
 export function ProgressBoard() {
-  const s = useMemo(() => progressSummary(currentProgressItems), []);
-  const seen = useProgressSeen();
-  const { isFresh, markSeen, freshCount } = seen;
-  const { renderItem, setOpen, lightbox } = useProgressCards(seen);
-  /**
-   * Правка 31.08 (заказчик): вместо плашки — окно при входе. Кнопка ведёт
-   * к первому непросмотренному пункту: раскрывает его и подводит к нему
-   * страницу. Отдельной «отметить всё» нет — открыл, значит посмотрел.
-   */
-  const [newsOpen, setNewsOpen] = useState(freshCount > 0);
-  const firstFresh = useMemo(
-    () => currentProgressItems.find((i) => isFresh(i.id, i.updatedAt)) ?? null,
-    [isFresh],
-  );
-
-  const goToFresh = () => {
-    setNewsOpen(false);
-    if (!firstFresh) return;
-    setOpen((prev) => new Set(prev).add(firstFresh.id));
-    markSeen(firstFresh.id, firstFresh.updatedAt);
-    window.setTimeout(() => {
-      document
-        .getElementById(`progress-item-${firstFresh.id}`)
-        ?.scrollIntoView({ behavior: "smooth", block: "center" });
-    }, 80);
-  };
-  return (
-    <div className="flex flex-col">
-      <style>{`@keyframes wnFadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}`}</style>
-
-      {/* ─────────────── ТИТУЛ ─────────────── */}
-      <header
-        className="relative overflow-hidden rounded-3xl bg-ink px-5 py-6 text-white shadow-card sm:px-10 sm:py-10"
-        style={{ animation: "wnFadeUp .5s ease-out both" }}
-      >
-        <div className="pointer-events-none absolute inset-0" style={DOT_TEXTURE} />
-        <div className="pointer-events-none absolute -right-24 -top-28 h-72 w-72 rounded-full bg-blue-600/35 blur-[90px]" />
-        <div className="pointer-events-none absolute -bottom-32 -left-20 h-64 w-64 rounded-full bg-blue-700/20 blur-[90px]" />
-
-        <div className="relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 sm:gap-x-8">
-          <div className="min-w-0 max-w-2xl">
-            <div className="flex items-center gap-2.5">
-              <span className="h-px w-8 bg-blue-400/70" />
-              <span className="text-[10px] font-bold uppercase tracking-[0.28em] text-blue-300">
-                {currentStage.eyebrow}
-              </span>
-            </div>
-            <h1 className="mt-3 font-display text-[clamp(26px,8.5vw,34px)] font-extrabold leading-[1.05] tracking-tight sm:text-[44px] lg:text-[50px]">
-              {currentStage.title[0]}
-              <br />
-              {currentStage.title[1]}
-            </h1>
-          </div>
-          <div className="col-span-2 sm:col-span-1">
-            <p className="mt-4 text-[14px] font-semibold text-white/80 sm:text-[17px]">
-              {stagePeriod(currentStage)}
-            </p>
-            <p className="mt-2 max-w-md text-[13px] leading-relaxed text-white/70">
-              {s.done > 0 ? (
-                <>
-                  <b className="text-white/85">
-                    {s.done} {pluralRu(s.done, "пункт", "пункта", "пунктов")}
-                  </b>{" "}
-                  {pluralRu(s.done, "готов и ждёт", "готовы и ждут", "готовы и ждут")}{" "}
-                  вашей проверки. В каждом пункте есть шаги для проверки на превью.
-                </>
-              ) : (
-                <>
-                  <b className="text-white/85">
-                    {s.live} {pluralRu(s.live, "пункт", "пункта", "пунктов")}
-                  </b>{" "}
-                  {pluralRu(s.live, "уже работает", "уже работают", "уже работают")} в
-                  CRM.
-                </>
-              )}
-            </p>
-          </div>
-
-          <ProgressRing percent={s.percent} />
-        </div>
-      </header>
-
-      {/* ─────────────── СТАТИСТИКА ─────────────── */}
-      <div
-        className={cn(
-          "mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-2xl bg-border",
-          s.accepted > 0 ? "sm:grid-cols-5" : "sm:grid-cols-4",
-        )}
-        style={{ animation: "wnFadeUp .5s ease-out both", animationDelay: "80ms" }}
-      >
-        <Stat value={s.live} label="Выпущено" tone="green" />
-        {s.accepted > 0 && <Stat value={s.accepted} label="Принято" tone="green" />}
-        <Stat value={s.done} label="На проверке" tone="blue" />
-        <Stat value={s.inProgress} label="В разработке" tone="amber" />
-        <Stat value={s.planned} label="Запланировано" tone="muted" />
-      </div>
-
-      {/* ─────────────── КАК ПРИНИМАТЬ РАБОТУ ─────────────── */}
-      {s.done > 0 && (
-        <div
-          className="mt-6 rounded-2xl border border-blue-100 bg-blue-50/50 p-5 sm:p-6"
-          style={{ animation: "wnFadeUp .5s ease-out both", animationDelay: "120ms" }}
-        >
-          <div className="text-[11px] font-bold uppercase tracking-[0.22em] text-blue-700">
-            Как принимать работу
-          </div>
-          <div className="mt-3 grid gap-3 sm:grid-cols-3">
-            {[
-              {
-                n: "1",
-                t: "Откройте пункт",
-                d: "Прочитайте, что изменилось и какой результат нужно проверить.",
-              },
-              {
-                n: "2",
-                t: "Проверьте вживую",
-                d: "Повторите шаги на тестовых данных и сверьте результат.",
-              },
-              {
-                n: "3",
-                t: "Сообщите результат",
-                d: "Укажите номера принятых пунктов и замечания. Выпуск в рабочую систему согласуем отдельно.",
-              },
-            ].map((st) => (
-              <div key={st.n} className="flex gap-3">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-600 font-display text-[14px] font-extrabold text-white">
-                  {st.n}
-                </span>
-                <div className="min-w-0">
-                  <div className="text-[13.5px] font-bold text-ink">{st.t}</div>
-                  <div className="mt-0.5 text-[12px] leading-relaxed text-muted">
-                    {st.d}
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <StageChapters stage={currentStage} entries={currentProgressItems} renderItem={renderItem} />
-
-      {newsOpen && freshCount > 0 && (
-        <div
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-ink/45 p-4 backdrop-blur-sm"
-          role="dialog"
-          aria-label="Свежие правки"
-          aria-modal="true"
-          onKeyDown={event => { if (event.key === "Escape") setNewsOpen(false); }}
-          onClick={() => setNewsOpen(false)}
-        >
-          <div
-            className="w-full max-w-[420px] overflow-hidden rounded-[22px] bg-surface shadow-card-lg animate-modal-in"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="relative overflow-hidden bg-gradient-to-br from-ink to-[#1b2a4a] px-6 pb-7 pt-6 text-white">
-              <span className="absolute -right-10 -top-12 h-36 w-36 rounded-full bg-amber-400/20 blur-2xl" />
-              <div className="relative flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.14em] text-amber-300">
-                <span className="inline-block h-2 w-2 rounded-full bg-amber-400" />
-                Свежие правки
-              </div>
-              <div className="relative mt-2 font-display text-[26px] font-extrabold leading-tight">
-                {freshCount}{" "}
-                {freshCount === 1
-                  ? "пункт обновлён"
-                  : freshCount < 5
-                    ? "пункта обновлены"
-                    : "пунктов обновлено"}
-              </div>
-              <div className="relative mt-1.5 text-[13px] leading-relaxed text-white/70">
-                Жёлтой точкой отмечены изменения текущего этапа с вашего
-                прошлого посещения. Откройте пункт, чтобы увидеть подробности.
-              </div>
-            </div>
-            <div className="flex flex-col gap-2 p-4">
-              <button
-                type="button"
-                autoFocus
-                onClick={goToFresh}
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-blue-600 text-[14px] font-bold text-white transition-colors hover:bg-blue-700"
-              >
-                Посмотреть новые изменения
-              </button>
-              <button
-                type="button"
-                onClick={() => setNewsOpen(false)}
-                className="h-9 text-[13px] font-semibold text-muted transition-colors hover:text-ink"
-              >
-                Позже
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <footer className="mt-14 border-t border-border pt-5 text-[12px] leading-relaxed text-muted-2">
-        Завершённые этапы и историю выпусков можно посмотреть на вкладке «Что уже сделано».
-      </footer>
-
-      {lightbox}
-    </div>
-  );
+  return <DevelopmentStudio period={stagePeriod(currentStage)} status={item => STATUS_META[item.status].label} />;
 }
 
 /** На вкладке «Что уже сделано» открываем историю по этапам, отдельно от выпусков. */
@@ -496,99 +273,6 @@ function Lightbox({ img, onClose }: { img: StoryImage; onClose: () => void }) {
     document.body,
   );
 }
-
-/* ─────────────── Кольцо готовности ─────────────── */
-
-function ProgressRing({ percent }: { percent: number }) {
-  const R = 52;
-  const C = 2 * Math.PI * R;
-  const filled = (Math.min(100, Math.max(0, percent)) / 100) * C;
-  return (
-    <div className="col-start-2 row-start-1 sm:row-span-2 sm:row-start-1">
-      <div className="relative h-[100px] w-[100px] sm:h-[148px] sm:w-[148px]">
-        <svg viewBox="0 0 128 128" className="h-full w-full -rotate-90">
-          <circle
-            cx="64"
-            cy="64"
-            r={R}
-            fill="none"
-            stroke="rgba(255,255,255,0.14)"
-            strokeWidth="9"
-          />
-          {/* При 0 % дугу не рисуем: скруглённый конец давал бы одинокую
-              точку на окружности — читается как артефакт. */}
-          {percent > 0 && (
-            <circle
-              cx="64"
-              cy="64"
-              r={R}
-              fill="none"
-              stroke="url(#ringGrad)"
-              strokeWidth="9"
-              strokeLinecap="round"
-              strokeDasharray={`${filled} ${C}`}
-              style={{
-                transition: "stroke-dasharray .9s cubic-bezier(.22,1,.36,1)",
-              }}
-            />
-          )}
-          <defs>
-            <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#60A5FA" />
-              <stop offset="100%" stopColor="#34D399" />
-            </linearGradient>
-          </defs>
-        </svg>
-        <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <div className="font-display text-[25px] font-extrabold leading-none tabular-nums sm:text-[38px]">
-            {percent}
-            <span className="text-[14px] text-white/65 sm:text-[18px]">%</span>
-          </div>
-          <div className="mt-1 text-[8px] font-bold uppercase tracking-wider text-white/70 sm:text-[9.5px] sm:tracking-[0.18em]">
-            готовность
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ─────────────── Статистика ─────────────── */
-
-const STAT_TONE = {
-  green: "text-green-ink",
-  blue: "text-blue-700",
-  amber: "text-amber-600",
-  muted: "text-muted-2",
-} as const;
-
-function Stat({
-  value,
-  label,
-  tone,
-}: {
-  value: number;
-  label: string;
-  tone: keyof typeof STAT_TONE;
-}) {
-  return (
-    <div className="bg-surface px-4 py-4 sm:px-5 sm:py-5">
-      <div
-        className={cn(
-          "font-display text-[28px] font-extrabold leading-none tabular-nums sm:text-[32px]",
-          STAT_TONE[tone],
-        )}
-      >
-        {value}
-      </div>
-      <div className="mt-1.5 text-[10.5px] font-bold uppercase tracking-[0.12em] text-muted-2">
-        {label}
-      </div>
-    </div>
-  );
-}
-
-/* ─────────────── Пункт на треке ─────────────── */
 
 function ItemCard({
   item,

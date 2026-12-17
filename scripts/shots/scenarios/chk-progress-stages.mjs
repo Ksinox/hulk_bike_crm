@@ -62,10 +62,16 @@ export async function run(page, ctx) {
   assert.equal(await page.$(archive), null);
   assert.match(await page.evaluate(() => document.body.innerText), /14 декабря 2026 — 14 марта 2027/);
   await screen("current");
-  const first = "#progress-item-bug-38 button[aria-expanded]";
+  const first = "#progress-item-bug-38 button";
   await toggle(first);
-  await page.waitForFunction(() => document.querySelector("#progress-item-bug-38 img")?.naturalWidth > 0);
-  await toggle(first, "Space");
+  const loaded = '.dev-viewer[open] [data-ready="true"]';
+  await page.waitForSelector(loaded);
+  await toggle('.dev-cases button:nth-child(2)');
+  await page.waitForSelector(loaded);
+  await toggle('[aria-label="Следующий шаг"]', "Space");
+  assert.match(await page.$eval(".demo-caption", el => el.innerText), /2 \/ /);
+  await screen("demo");
+  if (phase === "phone") await toggle('[aria-label="К списку задач"]');
 
   await toggle(done);
   await page.waitForSelector(archive);

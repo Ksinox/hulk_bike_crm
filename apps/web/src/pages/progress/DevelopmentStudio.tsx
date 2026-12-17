@@ -1,0 +1,143 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowLeft, ChevronLeft, ChevronRight, CircleHelp, Search, X } from "lucide-react";
+import { currentProgressItems as items, type ProgressItem } from "@/data/progress";
+import { useProgressSeen } from "./useProgressSeen";
+import { demos } from "./demos";
+import { DemoPlayer } from "./DemoPlayer";
+import "./development.css";
+
+const compactSize = "(max-width: 979px)";
+const findText = (s: string) => s.toLowerCase().replaceAll("ё", "е").trim();
+function match(it: ProgressItem, query: string) {
+  const demo = demos[it.id];
+  if (/^№?\d+$/.test(query)) return it.num === query.replace("№", "");
+  if (/^тз\s*\d+$/.test(query)) return demo?.requests.includes(Number(query.replace(/\D/g, "")));
+  return findText([it.title, demo?.area, it.quote, demo?.variants.map(v => v.label).join(" ")].join(" ")).includes(query);
+}
+
+export function DevelopmentStudio({ period, status }: { period: string; status: (item: ProgressItem) => string }) {
+  const { isFresh, markSeen } = useProgressSeen();
+  const [query, setQuery] = useState("");
+  const [compact, setCompact] = useState(() => matchMedia(compactSize).matches);
+  const [show, setShow] = useState(!compact);
+  const [expanded, setExpanded] = useState(false);
+  const [details, setDetails] = useState(false);
+  const [current, setCurrent] = useState<string | undefined>(compact ? undefined : items[0]?.id);
+  const [variants, setVariants] = useState<Record<string, number>>({});
+  const modal = useRef<HTMLDialogElement>(null);
+  const info = useRef<HTMLDialogElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const results = items.filter(item => match(item, findText(query)));
+  const item = results.find(it => it.id === current) ?? results[0];
+  const index = results.findIndex(it => it.id === item?.id);
+  const demo = item && demos[item.id];
+  const selected = (item && variants[item.id]) ?? 0;
+  const scenario = demo?.variants[selected];
+  const visible = show && !!item;
+  const full = visible && (compact || expanded);
+  useEffect(() => {
+    const media = matchMedia(compactSize);
+    const resize = () => { setCompact(media.matches); setShow(true); };
+    media.addEventListener("change", resize);
+    return () => media.removeEventListener("change", resize);
+  }, []);
+  useLayoutEffect(() => {
+    const el = modal.current;
+    if (!el || !visible) return;
+    if (full) el.showModal();
+    else el.show();
+    return () => el.close();
+  }, [visible, full]);
+  useEffect(() => {
+    if (!visible || !item) return;
+    markSeen(item.id, item.updatedAt);
+    const row = list.current?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (row && list.current) {
+      const area = list.current.getBoundingClientRect();
+      const bounds = row.getBoundingClientRect();
+      if (bounds.top < area.top || bounds.bottom > area.bottom) list.current.scrollTop += bounds.top - area.top - 12;
+    }
+  }, [visible, item, markSeen]);
+  const leave = () => {
+    if (expanded) setExpanded(false);
+    else if (compact) {
+      setShow(false);
+      requestAnimationFrame(() => list.current?.querySelector<HTMLElement>('[aria-current="true"]')?.focus());
+    }
+  };
+  const pick = (target: ProgressItem) => { setCurrent(target.id); setShow(true); };
+  return (
+    <div className="dev-studio">
+      <section className="dev-browser" aria-label="Задачи текущего периода">
+        <header>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display font-bold text-lg">Задачи</h2>
+            <span className="text-sm text-muted tabular-nums">{results.length}{query && " из " + items.length}</span>
+          </div>
+          <div className="mt-1 text-[13px] text-muted">{period}</div>
+          <div className="dev-search">
+            <Search size={17} aria-hidden/>
+            <input ref={search} type="text" inputMode="search" aria-label="Поиск по задачам" placeholder="Название или номер задачи"
+              onChange={e => { setQuery(e.target.value); if (list.current) list.current.scrollTop = 0; }} value={query} />
+            {query && <button aria-label="Очистить поиск" onClick={() => { setQuery(""); search.current?.focus(); }}><X size={16}/></button>}
+          </div>
+        </header>
+        <ul ref={list} onKeyDown={e => {
+          if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+          const all = [...e.currentTarget.querySelectorAll("button")];
+          e.preventDefault();
+          all[all.indexOf(e.target as HTMLButtonElement) + (e.key === "ArrowDown" ? 1 : -1)]?.focus();
+        }}>
+          {results.map(it => (
+            <li key={it.id} id={"progress-item-" + it.id}>
+              <button onClick={() => pick(it)} aria-current={item === it && (!compact || current === it.id || visible) || undefined}>
+                <span>{it.num ?? it.id}</span>
+                <span>{it.title}</span>
+                {isFresh(it.id, it.updatedAt) && <i aria-label="Обновлено"/>}
+                {compact && <ChevronRight className="text-muted" size={16}/>}
+              </button>
+            </li>
+          ))}
+        </ul>
+        {!item && <p className="px-5 py-3 text-sm text-muted">Задачи не найдены</p>}
+      </section>
+      {!item && !compact && <div className="dev-empty">Измените запрос или очистите поиск</div>}
+      {visible && <dialog ref={modal} aria-label="Показ задачи" className="dev-viewer"
+        onCancel={e => { e.preventDefault(); leave(); }} data-expanded={expanded || undefined}>
+        <header className="dev-title">
+          {full && <button aria-label={expanded ? "Назад к задаче" : "К списку задач"} onClick={leave}><ArrowLeft size={21}/></button>}
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-medium text-muted">{demo?.area ?? "Задача"} · №{item.num ?? item.id}</div>
+            <h2>{item.title}</h2>
+          </div>
+          <button aria-label="Описание задачи" title="Описание задачи" onClick={() => { setDetails(true); info.current?.showModal(); }}><CircleHelp size={20}/></button>
+        </header>
+        {demo && demo.variants.length > 1 && <div role="group" aria-label="Сценарии" className="dev-cases">
+          {demo.variants.map((v, i) => <button key={v.label} aria-pressed={i === selected} onClick={e => {
+            e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+            setVariants(prev => ({ ...prev, [item.id]: i }));
+          }}>{v.label}</button>)}
+        </div>}
+        {scenario ? <DemoPlayer key={item.id + ":" + selected} scenario={scenario} covered={details}
+          expanded={expanded} onExpand={() => setExpanded(!expanded)}/> : <div className="dev-empty">{item.note ?? status(item)}</div>}
+        {compact && !expanded && <footer>
+          <button disabled={index <= 0} onClick={() => pick(results[index - 1]!)}><ChevronLeft size={17}/>Назад</button>
+          <span>{index + 1} из {results.length}</span>
+          <button disabled={index + 1 >= results.length} onClick={() => pick(results[index + 1]!)}>Дальше<ChevronRight size={17}/></button>
+        </footer>}
+        <dialog ref={info} className="dev-detail" aria-label="О задаче" onClose={() => setDetails(false)}>
+          <div className="flex justify-between items-center text-muted text-sm">
+            <div>{demo?.requests.length ? "ТЗ №" + demo.requests.join(", ") + " · " : ""}{status(item)}</div>
+            <button aria-label="Закрыть описание" onClick={() => info.current?.close()}><X size={20}/></button>
+          </div>
+          <h3 className="font-display font-bold text-xl">{item.title}</h3>
+          {item.quote && <blockquote>{item.quote}</blockquote>}
+          {item.note && <p>{item.note}</p>}
+          {item.story?.map((step, i) => <p key={i}>{step.text}
+            {step.link && <a className="block text-blue-600" href={step.link.href}>{step.link.label}</a>}</p>)}
+        </dialog>
+      </dialog>}
+    </div>
+  );
+}
