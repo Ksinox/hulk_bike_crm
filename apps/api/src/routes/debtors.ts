@@ -858,11 +858,13 @@ export async function debtorsRoutes(app: FastifyInstance) {
   });
   app.get<{
     Querystring: { workspace?: string; stage?: string; type?: string; closed?: string };
-  }>("/", async (req) => {
+  }>("/", async (req, reply) => {
+    const started = performance.now();
     // v0.6: авто-ингест должников из аренд (просрочка/ущерб/паркинг/...).
     await syncRentalDebtorCases().catch((e) =>
       app.log.warn({ err: e }, "debtor sync failed"),
     );
+    const synced = performance.now();
     const rows = await db.select().from(debtors).orderBy(desc(debtors.createdAt));
     // По умолчанию исключаем closed_*
     const includeClosed = req.query.closed === "1";
@@ -881,37 +883,51 @@ export async function debtorsRoutes(app: FastifyInstance) {
     );
     // v0.6: подмешиваем имя/телефон клиента (для списка дел) — как в /today.
     const cids = sorted.map((r) => r.clientId).filter(Boolean) as number[];
-    const nameMap = new Map<number, { name: string; phone: string }>();
-    if (cids.length > 0) {
-      const cs = await db
-        .select({ id: clients.id, name: clients.name, phone: clients.phone })
-        .from(clients);
-      for (const c of cs) nameMap.set(c.id, { name: c.name, phone: c.phone });
-    }
-    const fin = await loadCaseFinance(sorted);
-    const photos = await clientPhotoKeys(cids);
     const ids = sorted.map(d=>d.id);
-    const rentalIds = sorted.flatMap(d=>d.relatedRentalId?[d.relatedRentalId]:[]);
-    const details = req.query.workspace==="1" && ids.length ? await Promise.all([
-      db.select().from(debtorPayments).where(inArray(debtorPayments.debtorId,ids)),
-      db.select().from(debtorCalls).where(inArray(debtorCalls.debtorId,ids)),
-      db.select().from(debtorNotes).where(inArray(debtorNotes.debtorId,ids)),
-      db.select().from(debtorStageEvents).where(inArray(debtorStageEvents.debtorId,ids)),
-      db.select({id:users.id,name:users.name}).from(users).where(eq(users.active,true)),
-      db.select({id:rentals.id, start:rentals.startAt, planned:rentals.endPlannedAt, end:rentals.endActualAt,rate:rentals.rate,unit:rentals.rateUnit})
-        .from(rentals).where(inArray(rentals.id,rentalIds)),
-      db.select({id:damageReports.id,note:damageReports.note,total:damageReports.total,deposit:damageReports.depositCovered,createdAt:damageReports.createdAt})
-        .from(damageReports).where(inArray(damageReports.rentalId,rentalIds)),
-    ]) : null;
+    const rentalIds = [...new Set(sorted.flatMap(d=>d.relatedRentalId?[d.relatedRentalId]:[]))];
+    // Сначала синхронизация. Независимые чтения запускаем вместе только после неё.
+    const [names, fin, photos, details] = await Promise.all([
+      cids.length ? db.select({ id: clients.id, name: clients.name, phone: clients.phone })
+        .from(clients).where(inArray(clients.id, [...new Set(cids)])) : [],
+      loadCaseFinance(sorted),
+      clientPhotoKeys(cids),
+      req.query.workspace==="1" && ids.length ? Promise.all([
+        db.select().from(debtorPayments).where(inArray(debtorPayments.debtorId,ids)),
+        db.select().from(debtorCalls).where(inArray(debtorCalls.debtorId,ids)),
+        db.select().from(debtorNotes).where(inArray(debtorNotes.debtorId,ids)),
+        db.select().from(debtorStageEvents).where(inArray(debtorStageEvents.debtorId,ids)),
+        db.select({id:users.id,name:users.name}).from(users).where(eq(users.active,true)),
+        db.select({id:rentals.id, start:rentals.startAt, planned:rentals.endPlannedAt, end:rentals.endActualAt,rate:rentals.rate,unit:rentals.rateUnit})
+          .from(rentals).where(inArray(rentals.id,rentalIds)),
+        db.select({id:damageReports.id,note:damageReports.note,total:damageReports.total,deposit:damageReports.depositCovered,createdAt:damageReports.createdAt})
+          .from(damageReports).where(inArray(damageReports.rentalId,rentalIds)),
+      ]) : null,
+    ]);
+    const nameMap = new Map(names.map(c => [c.id, c]));
+    // Индексируем списки один раз, сохраняя порядок строк внутри каждого дела.
+    const group = <T extends { debtorId: number }>(rows: T[]) => {
+      const byId = new Map<number, T[]>();
+      for (const row of rows) {
+        const bucket = byId.get(row.debtorId);
+        if (bucket) bucket.push(row);
+        else byId.set(row.debtorId, [row]);
+      }
+      return (id: number) => byId.get(id) ?? [];
+    };
+    const byCase = details && {
+      payments: group(details[0]), calls: group(details[1]), notes: group(details[2]), events: group(details[3]),
+      rentals: new Map(details[5].map(r => [r.id, r])), reports: new Map(details[6].map(r => [r.id, r])),
+    };
     const items = sorted.map((r) => {
       const c = r.clientId ? nameMap.get(r.clientId) ?? null : null;
       const f = fin.get(r.id);
-      const plan = details ? paymentBalances(details[0].filter(v=>v.debtorId===r.id)) : [];
+      const plan = byCase ? paymentBalances(byCase.payments(r.id)) : [];
       return {
         ...r,
-        ...(details ? {plan, scheduleKey:scheduleKey(plan,r.paymentDueDate), contacts:details[1].filter(v=>v.debtorId===r.id),
-          memo:details[2].filter(v=>v.debtorId===r.id), events:details[3].filter(v=>v.debtorId===r.id),
-          rental:details[5].find(v=>v.id===r.relatedRentalId), report:details[6].find(v=>v.id===r.damageReportId)} : {}),
+        ...(byCase ? {plan, scheduleKey:scheduleKey(plan,r.paymentDueDate), contacts:byCase.calls(r.id),
+          memo:byCase.notes(r.id), events:byCase.events(r.id),
+          rental:r.relatedRentalId ? byCase.rentals.get(r.relatedRentalId) : undefined,
+          report:r.damageReportId ? byCase.reports.get(r.damageReportId) : undefined} : {}),
         clientName: c?.name ?? r.externalName ?? null,
         clientPhone: c?.phone ?? r.externalPhone ?? null,
         clientPhotoKey: r.clientId ? photos.get(r.clientId) ?? null : null,
@@ -920,6 +936,7 @@ export async function debtorsRoutes(app: FastifyInstance) {
         penalty: f?.penalty ?? 0,
       };
     });
+    reply.header("Server-Timing", `sync;dur=${Math.round(synced - started)}, cases;dur=${Math.round(performance.now() - synced)}`);
     return { items, staff:details?.[4] };
   });
 
