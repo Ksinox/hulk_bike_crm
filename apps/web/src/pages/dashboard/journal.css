@@ -860,6 +860,9 @@
   .jr-sub {
     font-size: 12px;
   }
+  .jr-layer, .jr-wrap {
+    max-height: calc(100dvh - max(24px, env(safe-area-inset-top)));
+  }
   .jr-layer {
     margin: auto 0 0;
     width: 100%;

@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { visibleAction } from "./journalPrivacy";
 import type { ApiActivityItem } from "@/lib/api/activity";
 import { journalLine, receiptDetails, allocation } from "./journalLine";
 
@@ -16,6 +17,20 @@ const payment: ApiActivityItem = {
     "D-023: внеплановый платёж · 500 ₽ (смешанно: наличными 180 ₽ + переводом 320 ₽)",
 };
 describe("Платежи журнала", () => {
+  it("скрытые показатели продажи не попадают в ленту даже при смене режима в той же вкладке", () => {
+    const row = {
+      ...payment,
+      entity: "sale_deal",
+      summary: "Сделка",
+      saleDetails: { summary: "Закуп", meta: { profit: 1000 } },
+    };
+    expect(visibleAction(row, false).summary).toBe("Сделка");
+    expect(visibleAction(row, true).summary).toBe("Закуп");
+    expect(visibleAction(row, false).summary).toBe("Сделка");
+    expect(
+      visibleAction({ ...row, saleDetails: undefined }, true).summary,
+    ).toBe("Сделка");
+  });
   it("восстанавливает из старой записи только сверенную разбивку", () => {
     expect(receiptDetails(payment)).toEqual({
       amount: 500,

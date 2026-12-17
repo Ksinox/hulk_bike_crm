@@ -12,6 +12,7 @@ export type ApiActivityItem = {
   summary: string;
   meta: unknown;
   createdAt: string;
+  saleDetails?: { summary: string; meta: unknown };
   links?: {
     clientId?: number;
     rentalId?: number;

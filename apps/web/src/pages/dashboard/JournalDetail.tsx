@@ -51,6 +51,7 @@ type Meta = {
   amount?: number;
   remaining?: number;
   left?: number;
+  price?: number;
   cashPart?: number;
   transferPart?: number;
   method?: string;
@@ -164,7 +165,9 @@ export function EventDetails({
   const client = parts?.client;
   const op = breakdown(meta);
   const split =
-    meta.cash && meta.transfer && meta.cash + meta.transfer === meta.amount;
+    meta.cash &&
+    meta.transfer &&
+    meta.cash + meta.transfer === (meta.amount ?? meta.price);
   const receipt = l?.receipt;
   const total = receipt?.reduce((sum, r) => sum + r.amount, 0);
   const remaining = meta.remaining ?? meta.left;

@@ -40,6 +40,7 @@ import {
   recentDays,
 } from "./journalModel";
 import { journalLine, categories, roleOptions, actorName } from "./journalLine";
+import { useJournalAccess, visibleAction } from "./journalPrivacy";
 import "./journal.css";
 
 type Filters = ActivityFilters & { name?: string };
@@ -359,9 +360,13 @@ export function Journal({
     staleTime: 15000,
     gcTime: 60000,
   });
+  const revealed = useJournalAccess();
   const items = useMemo(
-    () => data.data?.pages.flatMap((p) => p.items) ?? [],
-    [data.data],
+    () =>
+      data.data?.pages.flatMap((p) =>
+        p.items.map((row) => visibleAction(row, revealed)),
+      ) ?? [],
+    [data.data, revealed],
   );
   const active = items.find((row) => row.id === selected) ?? items[0];
   const total = data.data?.pages[0]?.total;

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db } from "../db/index.js";
 import { activityLog, saleDeals, rentals, damageReports, debtors } from "../db/schema.js";
 import { categoryCondition, journalLinks, journalQuery, journalSubject } from "../services/journal.js";
+import { saleInJournal } from "../services/journalSale.js";
 import { isDirectorSession } from "./approvals.js";
 
 type LogRow = typeof activityLog.$inferSelect;
@@ -35,13 +36,8 @@ async function enrich(rows: LogRow[], director:boolean) {
   const byId = new Map(result.map(r=>[Number(r.id),r.links]));
   return rows.map(item=>{
     const links=byId.get(item.id);
-    // В старых событиях закуп, комиссия и прибыль были продублированы в тексте и снимке сделки.
-    if (!director && (item.entity==="sale_deal" || item.entity==="sale_manager")) {
-      const price=(item.meta as {price?:number}|null)?.price;
-      const title=item.entity==="sale_deal" ? "Продажа техники" : "Настройки продавца";
-      const what:Record<string,string>={created:"Создано",updated:"Изменено",cancelled:"Отменено",signed:"Продано",deleted:"Удалено",contract_generated:"Договор сформирован",document_downloaded:"Документ скачан"};
-      return {...item,links,meta:price!=null?{price}:null,
-        summary:[title+(item.entityId?" №"+item.entityId:""),what[item.action]??"Изменение",price!=null?price.toLocaleString("ru-RU")+" ₽":""].filter(Boolean).join(" · ")};
+    if (item.entity==="sale_deal" || item.entity==="sale_manager") {
+      return {...item,links,...saleInJournal(item,director)};
     }
     return {...item,links};
   });
@@ -67,7 +63,7 @@ export async function activityRoutes(app: FastifyInstance) {
     const [rows,count,director]=await Promise.all([
       db.select().from(activityLog).where(condition).orderBy(sort(activityLog.createdAt),sort(activityLog.id)).limit(q.limit??50).offset(q.offset??0),
       db.select({n:sql<number>`count(*)::int`}).from(activityLog).where(condition),
-      isDirectorSession(req),
+      req.perms?.["data.profit"] ? isDirectorSession(req) : false,
     ]);
     return {items:await enrich(rows,director),total:count[0]?.n??0,through};
   });

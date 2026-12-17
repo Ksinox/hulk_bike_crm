@@ -11,6 +11,7 @@ import { useRentals, useArchivedRentals } from "@/pages/rentals/rentalsStore";
 import { useApiClients } from "@/lib/api/clients";
 import { useDebtorsList } from "@/lib/api/debtors";
 import { Journal } from "./Journal";
+import { useJournalAccess, visibleAction } from "./journalPrivacy";
 
 const FEED_LIMIT = 5;
 
@@ -166,7 +167,9 @@ export function ActivityFeed({
 }) {
   // Всегда тянем ровно столько, сколько показываем на дашборде (5).
   // Полный журнал — через модалку с пагинацией.
-  const { data: items = [], isLoading } = useActivityLog(FEED_LIMIT);
+  const { data: feed = [], isLoading } = useActivityLog(FEED_LIMIT);
+  const revealed = useJournalAccess();
+  const items = feed.map((row) => visibleAction(row, revealed));
   const [openFull, setOpenFull] = useState(false);
   const resolveContext = useActivityContext();
 
