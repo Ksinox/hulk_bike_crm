@@ -18,6 +18,7 @@ export function DemoLoop({ scenario, covered }: { scenario: Scenario; covered: b
   const stage = useRef<HTMLDivElement>(null);
   const clock = useRef<Animation | null>(null);
   const draw = useRef<() => void>(() => {});
+  const caption = steps[index]!.caption.replace(/(\d) (?=\d{3}\b|₽)/g, "$1\u00a0");
   const total = steps.reduce((sum, step) => sum + duration(step), 0);
   useEffect(() => {
     const element = stage.current!;
@@ -110,7 +111,7 @@ export function DemoLoop({ scenario, covered }: { scenario: Scenario; covered: b
           <button onClick={() => { setFailed(false); setAttempt(n => n + 1); }}>Не удалось загрузить показ. Повторить</button>
           : <SectionLoader compact label="Загружаем показ"/>}</div>}
       </div>
-      <div className="demo-caption" aria-hidden="true"><p key={index}>{steps[index]!.caption}</p></div>
+      <div className="demo-caption" aria-hidden="true"><p key={index}>{caption}</p></div>
       <ol className="sr-only" aria-label="Как это работает">{steps.map((s, i) => <li key={i}>{s.caption}</li>)}</ol>
     </div>
   );

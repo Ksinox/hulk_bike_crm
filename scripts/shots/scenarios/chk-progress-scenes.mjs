@@ -32,6 +32,8 @@ export async function run(page, ctx) {
         await page.waitForSelector(".dev-viewer[open] [data-ready]");
         const error = await page.$eval(".demo-film", async film => {
           const wait = () => new Promise(resolve => requestAnimationFrame(resolve));
+          const cases = film.closest("dialog").querySelector(".dev-cases");
+          if (cases && cases.scrollWidth > cases.clientWidth + 1) return "Не все варианты умещаются";
           const stage = film.querySelector(".demo-viewport");
           const root = stage.querySelector(".motion-studio[inert]");
           if (!root || stage.querySelector("img, video, canvas, iframe")) return "Нужны живые компоненты";
