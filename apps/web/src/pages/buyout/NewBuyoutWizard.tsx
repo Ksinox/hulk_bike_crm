@@ -1,3 +1,6 @@
+import { installmentPlan, periodDate } from "../../../../api/src/services/buyoutPlan";
+import {localDay} from "./portfolio";
+import "./buyoutWizard.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -10,7 +13,7 @@ import {
   Search,
   ShieldCheck,
   UserPlus,
-  X, Plus } from "lucide-react";
+  X, Plus, KeyRound, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useTabletLayout } from "@/lib/useIsMobile";
 import { TABLET_DIALOG_OVERLAY, TABLET_DIALOG_PANEL } from "@/mobile/tablet";
@@ -53,6 +56,8 @@ import { DatePicker } from "@/components/ui/date-picker";
 
 const STEPS = ["Клиент", "Проверка", "Техника", "Условия", "Метка", "Договор"] as const;
 
+const tomorrow = () => localDay(new Date(Date.now()+86400000).toISOString());
+const ruDate = (iso:string)=>iso.split("-").reverse().join(".");
 const TERMS = [1, 2, 3, 4, 5, 6];
 
 export function NewBuyoutWizard({
@@ -60,12 +65,14 @@ export function NewBuyoutWizard({
   presetClientId,
   presetScooterId,
   onClose,
+  onSigned,
 }: {
   dealId?: number | null;
   presetClientId?: number | null;
   /** Из «Выкуп → Доступные»: техника уже выбрана, мастер начинается с клиента. */
   presetScooterId?: number | null;
   onClose: () => void;
+  onSigned?: (id:number)=>void;
 }) {
   const { data: dealsData } = useBuyoutDeals();
   const { data: markupsData } = useBuyoutMarkups();
@@ -111,11 +118,17 @@ export function NewBuyoutWizard({
   const [scooterId, setScooterId] = useState<number | null>(
     deal?.scooterId ?? presetScooterId ?? null,
   );
+  const [customTariff, setCustomTariff] = useState(!!deal?.customTariff);
   const [termMonths, setTermMonths] = useState(deal?.termMonths ?? 3);
   const [period, setPeriod] = useState<"month" | "week">(deal?.period ?? "month");
   const [down, setDown] = useState(String(deal?.downPayment ?? ""));
   const [price, setPrice] = useState(String(deal?.scooterPrice ?? ""));
-  const [startDate, setStartDate] = useState(deal?.startDate ?? "");
+  const [invalidDates,setInvalidDates]=useState<string[]>([]);
+  function calendarField(name:string) {
+    return { typeOnly:true,clearable:false,onInputValidityChange:(ok:boolean)=>
+      setInvalidDates(old=>ok?old.filter(field=>field!==name):old.includes(name)?old:[...old,name]) };
+  }
+  const [startDate, setStartDate] = useState(deal?.startDate ?? tomorrow());
   /** 06.09 (п.15): свой график — даты/суммы вручную, «уже оплачено». */
   const [customOn, setCustomOn] = useState(!!deal?.customSchedule?.length);
   const [customRows, setCustomRows] = useState<CustomScheduleRow[]>(
@@ -143,25 +156,29 @@ export function NewBuyoutWizard({
     setBlacklistChecked(deal.blacklistChecked);
     setScooterId(deal.scooterId);
     setTermMonths(deal.termMonths);
+    setCustomTariff(!!deal.customTariff);
     setPeriod(deal.period);
     setDown(String(deal.downPayment || ""));
     setPrice(String(deal.scooterPrice || ""));
-    setStartDate(deal.startDate ?? "");
+    setStartDate(deal.startDate ?? tomorrow());
     setCustomOn(!!deal.customSchedule?.length);
     setCustomRows(deal.customSchedule ?? []);
     setAirtag(deal.airtagConfirmed);
-    if (deal.status === "contract") setStep(5);
+    if(deal.clientId&&!deal.blacklistChecked)setStep(1);
+    else if (deal.status === "contract") setStep(5);
     else if (deal.scooterId) setStep(3);
     else if (deal.clientId) setStep(2);
   }, [deal, initialDealId]);
 
   // Автофокус поля шага + Enter «дальше» — как в мастере продажи.
   useEffect(() => {
+    bodyRef.current?.scrollTo(0,0);
+    if(window.matchMedia("(pointer:coarse)").matches)return;
     const t = window.setTimeout(() => {
       const el = bodyRef.current?.querySelector<HTMLElement>(
         "input:not([type=file]):not([type=checkbox]):not([disabled])",
       );
-      el?.focus();
+      el?.focus({preventScroll:true});
       if (el instanceof HTMLInputElement && el.value) el.select();
     }, 60);
     return () => window.clearTimeout(t);
@@ -179,23 +196,16 @@ export function NewBuyoutWizard({
    */
   const stock = useMemo(
     () =>
-      availableForBuyout(scooters, dealsData?.items ?? [], scooterId).filter(
+      availableForBuyout(scooters, (dealsData?.items ?? []).filter(d=>d.id!==dealId)).filter(
         // Пока техника у клиента в аренде — в выкуп нельзя (правило 04.09).
-        (s) => !busyScooterIds.has(s.id) || s.id === scooterId,
+        (s) => !busyScooterIds.has(s.id),
       ),
-    [scooters, dealsData, scooterId, busyScooterIds],
+    [scooters, dealsData, dealId, busyScooterIds],
   );
 
   /** 06.09 (п.15): сумма и оплаченная часть своего графика. */
   const customSum = customRows.reduce((s, r) => s + (r.amount || 0), 0);
   const customPaid = customRows.reduce((s, r) => s + (r.paidAt ? r.amount || 0 : 0), 0);
-  const todayIso = () => new Date().toISOString().slice(0, 10);
-  const nextDateAfter = (iso?: string) => {
-    const d = iso ? new Date(`${iso}T00:00:00`) : new Date();
-    if (period === "week") d.setDate(d.getDate() + 7);
-    else d.setMonth(d.getMonth() + 1);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  };
   const updateRow = (i: number, p: Partial<CustomScheduleRow>) =>
     setCustomRows((rows) => rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
   const client = clients.find((c) => c.id === clientId) ?? null;
@@ -204,46 +214,41 @@ export function NewBuyoutWizard({
 
   // Калькулятор — считаем на месте, чтобы цифры менялись под рукой.
   const calc = useMemo(() => {
-    const base =
-      Number(price) ||
-      scooter?.salePrice ||
-      scooter?.marketValue ||
-      scooter?.purchasePrice ||
-      0;
-    const markup = Number(markups[String(termMonths)] ?? 0);
-    const total = base + markup;
-    const downNum = Math.min(Number(down) || 0, total);
-    const financed = total - downNum;
-    const count = period === "week" ? termMonths * 4 : termMonths;
-    const payment = count > 0 ? Math.ceil(financed / count / 100) * 100 : 0;
-    const last = Math.max(0, financed - payment * (count - 1));
-    return { base, markup, total, downNum, financed, count, payment, last };
-  }, [price, scooter, markups, termMonths, down, period]);
+    const base=Number(price)||0;
+    const markup=customTariff?0:Number(markups[String(termMonths)]??0);
+    const total=base+markup;
+    const downNum=Number(down)||0;
+    const financed=total-downNum;
+    const plan=installmentPlan(financed,termMonths,period,startDate);
+    return { base,markup,total,downNum,financed,plan };
+  },[price,customTariff,markups,termMonths,period,startDate,down]);
+  const rows=customOn?customRows:calc.plan;
+  const first=rows[0]?.dueDate??"";
+  const last=rows.at(-1)?.dueDate??"";
+  const dateError=invalidDates.some(name=>customOn?name!=="first":name==="first");
+  const err = dateError?"Проверьте даты платежей":!calc.base || calc.total>1000000000 ? "Укажите стоимость до 1 млрд ₽"
+    : !customTariff && !markupsData ? "Загружаем тарифы…"
+    : termMonths<1 || termMonths>(customTariff?24:6) ? "Срок от 1 до "+(customTariff?24:6)+" месяцев"
+    : calc.financed<=0 ? "Взнос должен быть меньше стоимости договора"
+    : !customOn && calc.financed < termMonths*(period==="week"?4:1) ? "Сократите срок или задайте свой график"
+    : !rows.length || rows.some((r,i)=>!r.dueDate||r.amount<=0||(i>0&&r.dueDate<rows[i-1]!.dueDate)) ? "Проверьте суммы и порядок дат"
+    : customOn && customRows.some(r=>r.paidAt && r.paidAt>localDay()) ? "Оплата не может быть в будущем"
+    : customOn && customSum!==calc.financed ? (customSum<calc.financed?"Распределите ещё ":"Уменьшите график на ")+fmt(Math.abs(customSum-calc.financed))+" ₽" : "";
+  const summary= <div className="bw-summary" aria-live="polite">
+    <div><span>{customOn?"По графику":period==="week"?"Первый платёж за неделю":"Первый платёж за месяц"}</span>
+      <strong>{err?"—":fmt(customOn?customSum:rows[0]!.amount)+" ₽"}</strong>
+      <small>{err || ("Платежей · "+rows.length+"   /   до "+ruDate(last))}</small></div>
+    <dl><div><dt>По договору</dt><dd>{fmt(calc.total)} ₽</dd></div><div><dt>Взнос</dt><dd>{fmt(calc.downNum)} ₽</dd></div>
+      {customOn&&customPaid>0&&<div><dt>Оплачено ранее</dt><dd>{fmt(customPaid)} ₽</dd></div>}
+      <div><dt>Останется</dt><dd>{fmt(Math.max(0,calc.financed-(customOn?customPaid:0)))} ₽</dd></div>
+    </dl>
+  </div>;
 
   const hasPassport = !!(
     client &&
     (client.passportRaw || (client.passportSeries && client.passportNumber))
   );
-  /** Разбить остаток поровну по датам с первого платежа — как автоматический график. */
-  const splitEvenly = (): CustomScheduleRow[] => {
-    const start = startDate || todayIso();
-    const rows: CustomScheduleRow[] = [];
-    let left = calc.financed;
-    for (let i = 0; i < calc.count && left > 0; i++) {
-      const last = i === calc.count - 1;
-      const amount = last ? left : Math.min(calc.payment, left);
-      const d = new Date(`${start}T00:00:00`);
-      if (period === "week") d.setDate(d.getDate() + 7 * i);
-      else d.setMonth(d.getMonth() + i);
-      rows.push({
-        dueDate: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`,
-        amount,
-      });
-      left -= amount;
-    }
-    return rows;
-  };
-
+  const splitEvenly=()=>calc.plan.map(({dueDate,amount})=>({dueDate,amount}));
   const persist = async (patch: Record<string, unknown>) => {
     if (dealId == null) {
       const created = await createDeal.mutateAsync(patch);
@@ -258,7 +263,7 @@ export function NewBuyoutWizard({
     try {
       if (step === 0) {
         if (!clientId) return toast.error("Выберите клиента");
-        await persist({ clientId });
+        if(deal?.clientId!==clientId)await persist({ clientId });
       } else if (step === 1) {
         if (!blacklistChecked) {
           return toast.error("Отметьте, что проверили клиента по чёрным спискам");
@@ -266,12 +271,15 @@ export function NewBuyoutWizard({
         await persist({ blacklistChecked: true });
       } else if (step === 2) {
         if (!scooterId) return toast.error("Выберите технику");
-        const created = await persist({ scooterId });
+        const created = deal?.scooterId===scooterId?deal:await persist({ scooterId, ...(deal?.scooterId?{customTariff:false,termMonths:3,customSchedule:null,downPayment:0,startDate:null}:{}) });
         if (!price && created?.scooterPrice) setPrice(String(created.scooterPrice));
       } else if (step === 3) {
+        if(err)return toast.error(err);
+        if (!termMonths || termMonths > 24) return toast.error("Срок от 1 до 24 месяцев");
+        if (customTariff && !Number(price)) return toast.error("Укажите сумму договора");
         if (calc.total <= 0) return toast.error("Укажите стоимость техники");
         if (calc.financed <= 0) {
-          return toast.error("Взнос покрывает всю сумму — это продажа, не выкуп");
+          return toast.error("Взнос покрывает всю сумму. Для разовой оплаты оформите продажу.");
         }
         if (customOn && customSum !== calc.financed) {
           return toast.error(
@@ -280,22 +288,22 @@ export function NewBuyoutWizard({
           );
         }
         await persist({
+          customTariff,
           scooterPrice: calc.base,
           termMonths,
           downPayment: calc.downNum,
           period,
-          startDate: startDate || (customOn && customRows[0] ? customRows[0].dueDate : null),
+          startDate:first,
           customSchedule: customOn ? customRows : null,
         });
       } else if (step === 4) {
         if (!airtag) return toast.error("Подтвердите установку метки на технику");
         await persist({ airtagConfirmed: true });
-      } else if (step === 5) {
         if (dealId != null) await genContract.mutateAsync(dealId);
       }
       setStep((s) => Math.min(STEPS.length - 1, s + 1));
-    } catch {
-      toast.error("Не удалось сохранить шаг");
+    } catch(e) {
+      toast.error("Шаг не сохранён",e instanceof Error && /[а-я]/i.test(e.message)?e.message:"Проверьте условия и согласование");
     } finally {
       setBusy(false);
     }
@@ -305,8 +313,9 @@ export function NewBuyoutWizard({
     if (dealId == null) return;
     setBusy(true);
     try {
-      await signDeal.mutateAsync(dealId);
-      toast.success("Выкуп начат — график платежей построен");
+      const signedDeal=await signDeal.mutateAsync(dealId);
+      toast.success(signedDeal.status==="closed"?"Договор оплачен полностью":"Договор подписан");
+      onSigned?.(dealId);
       onClose();
     } catch {
       toast.error("Не удалось подписать сделку");
@@ -318,37 +327,41 @@ export function NewBuyoutWizard({
   const canNext =
     (step === 0 && !!clientId) ||
     (step === 1 && blacklistChecked) ||
-    (step === 2 && !!scooterId) ||
-    (step === 3 &&
-      calc.total > 0 &&
-      calc.financed > 0 &&
-      (!customOn ||
-        (customRows.length > 0 &&
-          customRows.every((r) => r.dueDate && r.amount > 0) &&
-          customSum === calc.financed))) ||
+    (step === 2 && stock.some(s=>s.id===scooterId)) ||
+    (step === 3 && !err) ||
     (step === 4 && airtag) ||
     step === 5;
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key !== "Enter" || e.shiftKey) return;
     const el = e.target as HTMLElement;
-    if (el.tagName === "TEXTAREA") return;
+    if (el.tagName !== "INPUT" || el.closest(".bw-date-right") || step===5 || (step===3&&customOn)) return;
     e.preventDefault();
     if (step < STEPS.length - 1) {
       if (canNext && !busy) void next();
-    } else if (!busy) void finish();
+    }
   };
 
   return (
     <div
+      role="dialog" aria-modal="true" aria-label="Оформление договора"
+      onKeyDown={e=>{
+        if(e.defaultPrevented || busy || contractOpen || addClient || !e.currentTarget.contains(e.target as Node))return;
+        if(e.key==="Escape"){e.stopPropagation();onClose()}
+        if(e.key==="Tab"){
+          const nodes=[...e.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled):not([tabindex='-1']),input:not(:disabled),select,summary")].filter(el=>!!el.offsetWidth);
+          if(e.shiftKey&&e.target===nodes[0]){e.preventDefault();nodes.at(-1)?.focus()}
+          if(!e.shiftKey&&e.target===nodes.at(-1)){e.preventDefault();nodes[0]?.focus()}
+        }
+      }}
       className={cn(
-        "fixed inset-0 z-[80] flex items-end justify-center bg-black/40 p-0 animate-backdrop-in sm:items-center sm:p-4",
+        "bx-wiz fixed inset-0 z-[80] flex items-end justify-center bg-black/40 p-0 animate-backdrop-in sm:items-center sm:p-4",
         tabletLayout && TABLET_DIALOG_OVERLAY,
       )}
     >
       <div
         className={cn(
-          "flex h-[100dvh] w-full max-w-[720px] flex-col overflow-hidden bg-surface shadow-card-lg animate-modal-in sm:h-auto sm:max-h-[92vh] sm:rounded-2xl",
+          step===3?"bw-wide":"", "bw-window flex h-[100dvh] w-full max-w-[720px] flex-col overflow-hidden bg-surface shadow-card-lg animate-modal-in sm:h-auto sm:max-h-[92vh] sm:rounded-2xl",
           tabletLayout && TABLET_DIALOG_PANEL,
         )}
       >
@@ -356,7 +369,7 @@ export function NewBuyoutWizard({
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
               <div className="text-[16px] font-bold text-ink">
-                {deal ? `Выкуп #${String(deal.id).padStart(4, "0")}` : "Аренда с выкупом"}
+                {deal ? `Аренда с выкупом #${String(deal.id).padStart(4, "0")}` : "Аренда с выкупом"}
               </div>
               <div className="truncate text-[12px] text-muted">
                 Шаг {step + 1} из {STEPS.length} · {STEPS[step]}
@@ -364,7 +377,7 @@ export function NewBuyoutWizard({
             </div>
             <button
               type="button"
-              onClick={onClose}
+              disabled={busy} aria-label="Закрыть мастер" onClick={onClose}
               className="flex h-9 w-9 items-center justify-center rounded-full text-muted-2 hover:bg-surface-soft hover:text-ink"
             >
               <X size={18} />
@@ -375,7 +388,7 @@ export function NewBuyoutWizard({
               <button
                 key={s}
                 type="button"
-                disabled={i > step}
+                disabled={busy||i > step} aria-current={i===step?"step":undefined}
                 onClick={() => i < step && setStep(i)}
                 className="flex min-w-0 flex-1 flex-col gap-1"
               >
@@ -398,25 +411,10 @@ export function NewBuyoutWizard({
           </div>
         </header>
 
-        <div
-          ref={bodyRef}
-          onKeyDown={onKeyDown}
-          className={cn(
-            "min-h-0 flex-1 overflow-y-auto p-4 sm:p-5",
-            tabletLayout &&
-              "grid grid-cols-[minmax(0,1fr)_340px] items-start gap-7 overflow-hidden px-7 py-5",
-          )}
-        >
-          <div
-            className={cn(
-              tabletLayout
-                ? "scrollbar-thin flex h-full min-h-0 flex-col overflow-y-auto pr-1"
-                : "contents",
-            )}
-          >
+        <div ref={bodyRef} onKeyDown={onKeyDown} className="bw-body">
           {step === 0 && (
             <div className="flex flex-col gap-3">
-              <Hint text="Клиент забирает технику сразу, поэтому паспортные данные обязательны — они уходят в договор. Нового клиента можно завести здесь же или отправить ему анкету." />
+              <h2>Кто оформляет договор?</h2>
               <div className="flex flex-wrap gap-2">
                 <div className="relative min-w-[200px] flex-1">
                   <Search
@@ -461,7 +459,7 @@ export function NewBuyoutWizard({
                     <button
                       key={c.id}
                       type="button"
-                      onClick={() => setClientId(c.id)}
+                      onClick={() => {if(c.id!==clientId)setBlacklistChecked(false);setClientId(c.id)}}
                       className={cn(
                         "flex items-center gap-3 border-b border-border/60 px-3 py-3 text-left transition-colors last:border-b-0",
                         clientId === c.id ? "bg-blue-50" : "hover:bg-surface-soft/60",
@@ -493,9 +491,9 @@ export function NewBuyoutWizard({
 
           {step === 1 && (
             <div className="flex flex-col gap-3">
-              <Hint text="Техника уезжает к клиенту до полной оплаты, поэтому проверка обязательна: посмотрите клиента по чёрным спискам и своим заметкам. Отметка — ваша ответственность, она остаётся в сделке." />
+              <h2>Проверьте клиента</h2>
               {client?.blacklisted && (
-                <Warn text="Клиент в чёрном списке CRM. Оформлять выкуп на него — плохая идея." />
+                <Warn text="Клиент в чёрном списке CRM. Оформлять аренду с выкупом на него — плохая идея." />
               )}
               <button
                 type="button"
@@ -522,8 +520,7 @@ export function NewBuyoutWizard({
                     Клиент проверен по чёрным спискам
                   </span>
                   <span className="mt-0.5 block text-[12.5px] leading-relaxed text-muted">
-                    {client?.name ?? "Клиент"} — проверен по нашей базе и внешним
-                    источникам, ограничений не найдено.
+                    {client?.name} · {client?.phone}
                   </span>
                 </span>
                 <ShieldCheck
@@ -539,7 +536,7 @@ export function NewBuyoutWizard({
 
           {step === 2 && (
             <div className="flex flex-col gap-3">
-              <Hint text="Здесь техника из категории «Выкуп» в Скутерах, которая сейчас не у клиента. Стоимость подставится из карточки — на следующем шаге её можно изменить." />
+              <h2>Выберите скутер</h2>
               <div className="relative">
                 <Search
                   size={15}
@@ -555,10 +552,10 @@ export function NewBuyoutWizard({
               {stock.length === 0 && (
                 <div className="rounded-2xl border border-dashed border-border px-4 py-6 text-center">
                   <div className="text-[13.5px] font-bold text-ink">
-                    Нет техники, доступной для выкупа
+                    Нет техники, доступной для аренды с выкупом
                   </div>
                   <div className="mt-1 text-[12.5px] text-muted">
-                    Переведите скутер в категорию «Выкуп» в разделе Скутеры (карточка
+                    Переведите скутер в категорию «Аренда с выкупом» в разделе Скутеры (карточка
                     техники → статус) — он появится здесь.
                   </div>
                 </div>
@@ -589,7 +586,9 @@ export function NewBuyoutWizard({
                         key={s.id}
                         type="button"
                         onClick={() => {
-                          setScooterId(s.id);
+                          if(scooterId===s.id)return;
+                          if(scooterId){setInvalidDates([]);setCustomTariff(false);setCustomRows([]);setCustomOn(false);setTermMonths(3);setDown("");setStartDate(tomorrow())}
+                          setAirtag(false);setScooterId(s.id);
                           setPrice(String(base || ""));
                         }}
                         className={cn(
@@ -599,11 +598,11 @@ export function NewBuyoutWizard({
                       >
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-[14px] font-semibold text-ink">
-                            {m?.name ?? s.name}
+                            {s.name}
                             {s.rentalSlot != null && ` №${s.rentalSlot}`}
                           </span>
                           <span className="block truncate text-[12px] text-muted">
-                            {fmt(s.mileage ?? 0)} км · VIN {s.vin || "—"}
+                            {m?.name} · {s.mileage!=null?fmt(s.mileage)+" км":"Пробег не указан"}{s.vin&&" · VIN "+s.vin}
                           </span>
                         </span>
                         <span className="shrink-0 text-right text-[13px] font-bold tabular-nums text-ink">
@@ -621,305 +620,72 @@ export function NewBuyoutWizard({
             </div>
           )}
 
-          {step === 3 && (
-            <div className="flex flex-col gap-3">
-              <Hint text="Калькулятор считает всё сразу: наценка зависит от срока, взнос уменьшает остаток, остаток делится на равные платежи. Последний платёж добирает копейки округления." />
-
-              <label className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-muted-2">
-                  Стоимость техники
-                </span>
-                <span className="relative">
-                  <input
-                    inputMode="numeric"
-                    value={price}
-                    onChange={(e) => setPrice(e.target.value.replace(/[^\d]/g, ""))}
-                    placeholder="0"
-                    className="h-12 w-full rounded-[14px] border-2 border-border bg-surface pl-4 pr-9 text-[20px] font-extrabold tabular-nums outline-none focus:border-blue-600"
-                  />
-                  <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[15px] font-bold text-muted-2">
-                    ₽
-                  </span>
-                </span>
-              </label>
-
-              <div>
-                <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-2">
-                  Срок выкупа
-                </div>
-                <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
-                  {TERMS.map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => setTermMonths(t)}
-                      className={cn(
-                        "flex flex-col items-center rounded-xl border px-2 py-2 transition-colors",
-                        termMonths === t
-                          ? "border-blue-600 bg-blue-50"
-                          : "border-border hover:bg-surface-soft/60",
-                      )}
-                    >
-                      <span className="text-[14px] font-bold text-ink">{t} мес</span>
-                      <span className="text-[10.5px] text-muted-2">
-                        +{fmt(Number(markups[String(t)] ?? 0) / 1000)}к
-                      </span>
-                    </button>
-                  ))}
-                </div>
+          {step === 3 && <div className="bw-terms">
+            <section>
+              <div className="bw-toggle">
+                {["По тарифу","Произвольный"].map((label,i)=><button type="button" key={label} aria-pressed={customTariff===!!i}
+                  onClick={()=>{
+                    if(customTariff===!!i)return;
+                    setCustomTariff(!!i);
+                    if(!i){setTermMonths(t=>t>6||!t?3:t);setPrice(String(scooter?.salePrice??scooter?.marketValue??""))}
+                    else setPrice("");
+                  }}>{!!i&&<KeyRound size={15}/>}{label}</button>)}
               </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-muted-2">
-                    Первоначальный взнос
-                  </span>
-                  <span className="relative">
-                    <input
-                      inputMode="numeric"
-                      value={down}
-                      onChange={(e) => setDown(e.target.value.replace(/[^\d]/g, ""))}
-                      placeholder="0"
-                      className="h-11 w-full rounded-[14px] border border-border bg-surface pl-3 pr-8 text-[15px] font-bold tabular-nums outline-none focus:border-blue-600"
-                    />
-                    <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[12px] text-muted-2">
-                      ₽
-                    </span>
-                  </span>
-                </label>
-                <div className="flex flex-col gap-1.5">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-muted-2">
-                    Периодичность платежей
-                  </span>
-                  <div className="flex h-11 gap-1 rounded-[14px] bg-surface-soft p-1">
-                    {(["month", "week"] as const).map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        onClick={() => setPeriod(p)}
-                        className={cn(
-                          "flex-1 rounded-[11px] text-[13px] font-semibold transition-colors",
-                          period === p
-                            ? "bg-surface text-ink shadow-card-sm"
-                            : "text-muted",
-                        )}
-                      >
-                        {p === "month" ? "Раз в месяц" : "Раз в неделю"}
-                      </button>
-                    ))}
+              <div className="bw-pair">
+                <label className="bw-input">{customTariff?"Сумма договора":"Стоимость техники"}
+                  <span><input aria-label={customTariff?"Сумма договора":"Стоимость техники"} inputMode="numeric" placeholder="0"
+                    value={price} onChange={e=>setPrice(e.target.value.replace(/\D/g,"").slice(0,10))}/>₽</span></label>
+                {customTariff?<label className="bw-input">Срок
+                  <span><input aria-label="Срок в месяцах" inputMode="numeric" placeholder="1–24"
+                    value={termMonths||""} onChange={e=>setTermMonths(Number(e.target.value.replace(/\D/g,"").slice(0,2)))}/>мес.</span></label>
+                :<label className="bw-input">Срок<select value={termMonths} onChange={e=>setTermMonths(+e.target.value)}>
+                 {TERMS.map(t=><option key={t} value={t}>{t} мес.</option>)}</select></label>}
+              </div>
+              <small>{customTariff?"Включите взнос и наценку в сумму договора":"Наценка за срок +"+fmt(calc.markup)+" ₽"}</small>
+              <div className="bw-pair">
+                <label className="bw-input">Первый взнос<span><input aria-label="Первый взнос" inputMode="numeric" placeholder="0" value={down}
+                  onChange={e=>setDown(e.target.value.replace(/\D/g,"").slice(0,10))}/>₽</span></label>
+                <div className="bw-input"><label htmlFor="buyout-first">Первый платёж</label>
+                  <DatePicker {...calendarField("first")} className="bw-date-right" id="buyout-first" disabled={customOn} value={(customOn?first:startDate)||null} onChange={v=>setStartDate(v??"")}/></div>
+              </div>
+              <div className="bw-toggle">
+                {(["month","week","custom"] as const).map((value,i)=><button key={value} aria-pressed={customOn?i===2:value===period}
+                  onClick={()=>{
+                    if(value==="custom"){if(!customRows.length)setCustomRows(splitEvenly());setCustomOn(true)}
+                    else {setCustomOn(false);setPeriod(value)}
+                  }}>{["Ежемесячно","Еженедельно","Свой график"][i]}</button>)}
+              </div>
+              {customOn?<div className="bw-manual">
+                {customRows.map((r,i)=><div key={i}>
+                  <div className="bw-edit">
+                    <DatePicker {...calendarField("due-"+i)} id={"due-"+i} value={r.dueDate||null} onChange={v=>updateRow(i,{dueDate:v??""})}/>
+                    <label className="bw-input"><span><input aria-label={"Платёж "+(i+1)} inputMode="numeric" value={r.amount||""} placeholder="0"
+                      onChange={e=>updateRow(i,{amount:Number(e.target.value.replace(/\D/g,"").slice(0,10))})}/>₽</span></label>
+                    <button aria-label={"Удалить платёж "+(i+1)} onClick={()=>{
+                      setInvalidDates(values=>values.flatMap(k=>{
+                        const [kind,n]=k.split("-");return !n || +n<i?[k]:+n===i?[]:[kind+"-"+(+n-1)]
+                      }));setCustomRows(all=>all.filter((_,idx)=>idx!==i))
+                    }}><Trash2 size={17}/></button>
                   </div>
-                </div>
-              </div>
-
-              <label className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-muted-2">
-                  Первый платёж
-                </span>
-                <DatePicker value={startDate || null} onChange={(v) => setStartDate(v ?? "")} />
-                <span className="text-[11.5px] text-muted-2">
-                  Можно указать прошедшую дату — сделка оформляется задним числом.
-                </span>
-              </label>
-
-              {/* 06.09 (п.15): свой график — суммы и даты вручную, часть уже оплачена */}
-              <div className="flex flex-col gap-2 rounded-2xl border border-border p-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-muted-2">
-                    График платежей
-                  </span>
-                  <div className="ml-auto flex h-9 gap-1 rounded-[12px] bg-surface-soft p-1">
-                    {(
-                      [
-                        [false, "Автоматически"],
-                        [true, "Свой"],
-                      ] as const
-                    ).map(([on, label]) => (
-                      <button
-                        key={label}
-                        type="button"
-                        onClick={() => {
-                          setCustomOn(on);
-                          if (on && customRows.length === 0) setCustomRows(splitEvenly());
-                        }}
-                        className={cn(
-                          "rounded-[9px] px-3 text-[12.5px] font-semibold transition-colors",
-                          customOn === on ? "bg-surface text-ink shadow-card-sm" : "text-muted",
-                        )}
-                      >
-                        {label}
-                      </button>
-                    ))}
+                  <div className="bw-prior">
+                    <label><input type="checkbox" checked={!!r.paidAt} onChange={e=>{setInvalidDates(values=>values.filter(k=>k!=="paid-"+i));updateRow(i,{paidAt:e.target.checked?(r.dueDate&&r.dueDate<localDay()?r.dueDate:localDay()):null})}}/>Уже внесён</label>
+                    {r.paidAt&&<DatePicker {...calendarField("paid-"+i)} className="bw-date-right" value={r.paidAt} maxDate={localDay()} onChange={paidAt=>updateRow(i,{paidAt})}/>}
                   </div>
-                </div>
-                {!customOn ? (
-                  <div className="text-[12px] text-muted">
-                    {calc.count} платежей по {fmt(calc.payment)} ₽{" "}
-                    {period === "week" ? "еженедельно" : "ежемесячно"} с даты первого платежа.
-                    Нужно раскидать остаток по своим датам или отметить, что часть уже
-                    выплачена, — переключите на «Свой».
-                  </div>
-                ) : (
-                  <>
-                    <div className="text-[12px] text-muted">
-                      Даты и суммы — как договорились с клиентом. «Оплачено» — деньги уже
-                      получены: строка закроется при подписании, поступление встанет на
-                      указанную дату.
-                    </div>
-                    <div className="flex flex-col gap-1.5">
-                      {customRows.map((r, i) => (
-                        <div
-                          key={i}
-                          className="flex flex-wrap items-center gap-1.5 rounded-xl bg-surface-soft p-1.5"
-                        >
-                          <span className="w-5 text-center text-[11px] font-bold text-muted-2">
-                            {i + 1}
-                          </span>
-                          <span className="min-w-[150px] flex-1">
-                            <DatePicker
-                              value={r.dueDate || null}
-                              onChange={(v) => updateRow(i, { dueDate: v ?? "" })}
-                            />
-                          </span>
-                          <span className="relative min-w-[120px] flex-1">
-                            <input
-                              inputMode="numeric"
-                              value={r.amount ? String(r.amount) : ""}
-                              onChange={(e) =>
-                                updateRow(i, { amount: Number(e.target.value.replace(/[^\d]/g, "")) || 0 })
-                              }
-                              placeholder="0"
-                              className="h-10 w-full rounded-[10px] border border-border bg-surface pl-2 pr-7 text-[13px] font-bold tabular-nums outline-none focus:border-blue-600"
-                            />
-                            <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-muted-2">
-                              ₽
-                            </span>
-                          </span>
-                          <button
-                            type="button"
-                            role="checkbox"
-                            aria-checked={!!r.paidAt}
-                            onClick={() =>
-                              updateRow(i, { paidAt: r.paidAt ? null : r.dueDate || todayIso() })
-                            }
-                            className={cn(
-                              "inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-[10px] border px-2.5 text-[12px] font-semibold",
-                              r.paidAt
-                                ? "border-emerald-500 bg-emerald-50 text-emerald-700"
-                                : "border-border bg-surface text-muted",
-                            )}
-                          >
-                            <span
-                              className={cn(
-                                "flex h-[18px] w-[18px] items-center justify-center rounded-[6px] border-2",
-                                r.paidAt
-                                  ? "border-emerald-600 bg-emerald-600 text-white"
-                                  : "border-border bg-white",
-                              )}
-                            >
-                              {r.paidAt && <Check size={12} strokeWidth={3} />}
-                            </span>
-                            оплачено
-                          </button>
-                          {r.paidAt && (
-                            <span className="min-w-[150px]" title="Когда получены деньги">
-                              <DatePicker
-                                value={r.paidAt || null}
-                                maxDate={todayIso()}
-                                onChange={(v) => updateRow(i, { paidAt: v ?? "" })}
-                              />
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => setCustomRows((rows) => rows.filter((_, j) => j !== i))}
-                            className="flex h-10 w-9 items-center justify-center rounded-[10px] text-muted-2 hover:bg-red-soft hover:text-red-ink"
-                            title="Убрать строку"
-                          >
-                            <X size={15} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setCustomRows((rows) => [
-                            ...rows,
-                            {
-                              dueDate: nextDateAfter(rows[rows.length - 1]?.dueDate),
-                              amount: Math.max(0, calc.financed - customSum),
-                            },
-                          ])
-                        }
-                        className="inline-flex h-9 items-center gap-1 rounded-full bg-surface-soft px-3 text-[12.5px] font-semibold text-ink"
-                      >
-                        <Plus size={14} /> Строка
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCustomRows(splitEvenly())}
-                        className="inline-flex h-9 items-center rounded-full bg-surface-soft px-3 text-[12.5px] font-semibold text-ink"
-                      >
-                        Разбить поровну
-                      </button>
-                      <span
-                        className={cn(
-                          "ml-auto text-[12.5px] font-bold tabular-nums",
-                          customSum === calc.financed ? "text-emerald-700" : "text-red-ink",
-                        )}
-                      >
-                        {fmt(customSum)} из {fmt(calc.financed)} ₽
-                        {customSum !== calc.financed &&
-                          ` (${customSum < calc.financed ? "не хватает" : "лишние"} ${fmt(Math.abs(calc.financed - customSum))} ₽)`}
-                      </span>
-                    </div>
-                    {customPaid > 0 && (
-                      <div className="text-[12px] text-emerald-700">
-                        Уже оплачено {fmt(customPaid)} ₽ — остаток к выплате {fmt(calc.financed - customPaid)} ₽.
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-
-              {/* Итог калькулятора */}
-              <div className="rounded-2xl bg-ink p-4 text-white">
-                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-white/60">
-                    К выплате по договору
-                  </span>
-                  <span className="font-display text-[26px] font-extrabold tabular-nums">
-                    {fmt(calc.total)} ₽
-                  </span>
-                  <span className="text-[12px] text-white/70">
-                    техника {fmt(calc.base)} ₽ + наценка {fmt(calc.markup)} ₽
-                  </span>
-                </div>
-                <div className="mt-3 grid grid-cols-3 gap-2">
-                  <Tile label="Взнос" value={`${fmt(calc.downNum)} ₽`} />
-                  <Tile label="Остаток" value={`${fmt(calc.financed)} ₽`} />
-                  <Tile
-                    label={period === "week" ? "Платёж в неделю" : "Платёж в месяц"}
-                    value={`${fmt(calc.payment)} ₽`}
-                    accent
-                  />
-                </div>
-                <div className="mt-2 text-[12px] text-white/70">
-                  {calc.count} платеж
-                  {calc.count === 1 ? "" : calc.count < 5 ? "а" : "ей"} по{" "}
-                  {fmt(calc.payment)} ₽
-                  {calc.last !== calc.payment && calc.count > 1
-                    ? `, последний — ${fmt(calc.last)} ₽`
-                    : ""}
-                </div>
-              </div>
-            </div>
-          )}
-
+                </div>)}
+                <div className="bx-between"><button disabled={customRows.length>=120} onClick={()=>setCustomRows(all=>[...all,{dueDate:all.length?periodDate(all.at(-1)?.dueDate||startDate,period,1):startDate,amount:Math.max(calc.financed-customSum,0)}])}><Plus size={16}/>Платёж</button>
+                <button onClick={()=>{setInvalidDates(keys=>keys.filter(v=>v==="first"));setCustomRows(splitEvenly())}}>Разбить поровну</button></div>
+              </div>:<details className="bw-schedule"><summary>График платежей <b>{rows.length}</b><ChevronRight size={17}/></summary>
+                {rows.map((r,i)=><div className="bx-between" key={i}><span>{ruDate(r.dueDate)}</span><b>{fmt(r.amount)} ₽</b></div>)}
+              </details>}
+            </section>
+            <aside>{summary}
+              {customTariff&&<div className="bw-key"><KeyRound size={18}/><span>Произвольный тариф · до 24 месяцев</span></div>}
+              {!customOn&&!err&&rows.length>1&&<div className="bw-tail"><span>Последний платёж</span><b>{fmt(rows.at(-1)!.amount)} ₽</b></div>}
+            </aside>
+          </div>}
           {step === 4 && (
             <div className="flex flex-col gap-3">
-              <Hint text="Техника уезжает к клиенту до полной оплаты — на неё должна быть установлена метка поиска (AirTag). Без отметки сделку подписать нельзя." />
+              <h2>Проверьте метку · {scooter?.name}</h2>
               <button
                 type="button"
                 onClick={() => setAirtag((v) => !v)}
@@ -945,8 +711,7 @@ export function NewBuyoutWizard({
                     Метка установлена и проверена
                   </span>
                   <span className="mt-0.5 block text-[12.5px] leading-relaxed text-muted">
-                    AirTag стоит на технике, отображается в приложении и спрятан так,
-                    что его не найдут при беглом осмотре.
+                    AirTag отображается в приложении.
                   </span>
                 </span>
                 <Radar
@@ -962,7 +727,7 @@ export function NewBuyoutWizard({
 
           {step === 5 && (
             <div className="flex flex-col gap-3">
-              <Hint text="Проверьте условия — они уйдут в договор аренды с правом выкупа вместе с графиком платежей. Подписание построит график и переведёт технику в статус «Выкуп»." />
+              <h2>Проверьте договор</h2>
               <div className="flex flex-col gap-2 rounded-2xl bg-surface-soft p-3">
                 <Row label="Клиент" value={client?.name ?? "—"} warn={!hasPassport} />
                 <Row
@@ -973,20 +738,14 @@ export function NewBuyoutWizard({
                       : "—"
                   }
                 />
-                <Row label="Выкупная стоимость" value={`${fmt(calc.total)} ₽`} />
-                <Row label="Взнос" value={`${fmt(calc.downNum)} ₽`} />
-                <Row
-                  label="График"
-                  value={
-                    customOn
-                      ? `${customRows.length} платежей по своему графику${customPaid > 0 ? `, уже оплачено ${fmt(customPaid)} ₽` : ""}`
-                      : `${calc.count} × ${fmt(calc.payment)} ₽ ${period === "week" ? "еженедельно" : "ежемесячно"}`
-                  }
-                />
-                <Row
-                  label="Первый платёж"
-                  value={startDate ? startDate.split("-").reverse().join(".") : "завтра"}
-                />
+                <Row label="Тариф" value={(customTariff?"Произвольный":"Обычный")+" · "+termMonths+" мес."}/>
+                <Row label="График" value={customOn?"Свой график":period==="week"?"Еженедельно":"Ежемесячно"}/>
+                <Row label="Первый платёж" value={ruDate(first)+" · "+fmt(rows[0]?.amount??0)+" ₽"}/>
+                <Row label="Последний" value={ruDate(last)+" · "+fmt(rows.at(-1)?.amount??0)+" ₽"}/>
+              </div>
+              {summary}
+              <div className="text-sm text-muted">
+                {calc.downNum+customPaid>0?"При подписании запишем наличными "+fmt(calc.downNum+customPaid)+" ₽"+(first<localDay()?" · взнос от "+ruDate(first):""):"Без первоначального взноса"}
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
@@ -1008,48 +767,6 @@ export function NewBuyoutWizard({
               </div>
             </div>
           )}
-          </div>
-
-          {/* Планшет: расчёт всегда на виду — оператор видит, что получится,
-              не дожидаясь шага «График». */}
-          {tabletLayout && (
-            <aside className="scrollbar-thin flex h-full min-h-0 flex-col gap-2 overflow-y-auto rounded-2xl border border-border bg-surface-soft p-4">
-              <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-2">
-                Расчёт выкупа
-              </div>
-              <CalcRow label="Клиент" value={client?.name ?? "—"} />
-              <CalcRow label="Техника" value={scooter?.name ?? "—"} />
-              <CalcRow
-                label="Цена техники"
-                value={calc.base ? `${calc.base.toLocaleString("ru-RU")} ₽` : "—"}
-              />
-              <CalcRow
-                label="Наценка за срок"
-                value={calc.markup ? `${calc.markup.toLocaleString("ru-RU")} ₽` : "—"}
-              />
-              <CalcRow
-                label="Итого к выкупу"
-                value={calc.total ? `${calc.total.toLocaleString("ru-RU")} ₽` : "—"}
-                accent
-              />
-              <CalcRow
-                label="Первый взнос"
-                value={calc.downNum ? `${calc.downNum.toLocaleString("ru-RU")} ₽` : "—"}
-              />
-              <CalcRow
-                label={period === "week" ? "Платёж в неделю" : "Платёж в месяц"}
-                value={calc.payment ? `${calc.payment.toLocaleString("ru-RU")} ₽` : "—"}
-              />
-              <CalcRow
-                label="Платежей"
-                value={calc.count ? `${calc.count}` : "—"}
-              />
-              <CalcRow
-                label="Паспорт"
-                value={client ? (hasPassport ? "есть" : "не заполнен") : "—"}
-              />
-            </aside>
-          )}
         </div>
 
         <footer
@@ -1061,7 +778,7 @@ export function NewBuyoutWizard({
           {step > 0 && (
             <button
               type="button"
-              onClick={() => setStep((s) => s - 1)}
+              disabled={busy} onClick={() => setStep((s) => s - 1)}
               className={cn(
                 "inline-flex h-11 items-center gap-1 rounded-full px-4 text-[13px] font-semibold text-muted hover:text-ink",
                 tabletLayout && "h-14 min-w-[150px] justify-center text-[15px]",
@@ -1071,9 +788,7 @@ export function NewBuyoutWizard({
             </button>
           )}
           <div className="flex-1" />
-          <span className="hidden text-[11px] text-muted-2 sm:inline">
-            Enter — дальше
-          </span>
+          {step===3&&err&&<span className="bw-error">{err}</span>}
           {step < STEPS.length - 1 ? (
             <button
               type="button"
@@ -1084,7 +799,7 @@ export function NewBuyoutWizard({
                 tabletLayout && "h-14 min-w-[260px] justify-center text-[16px]",
               )}
             >
-              Далее <ChevronRight size={16} />
+              {busy?"Сохраняем…":step===3&&customTariff?"Продолжить":step===4?"К договору":"Далее"} <ChevronRight size={16} />
             </button>
           ) : (
             <button
@@ -1096,7 +811,7 @@ export function NewBuyoutWizard({
                 tabletLayout && "h-14 min-w-[280px] justify-center text-[16px]",
               )}
             >
-              <Check size={16} /> Подписать и начать выкуп
+              <Check size={16} /> Подписать договор
             </button>
           )}
         </footer>
@@ -1109,7 +824,7 @@ export function NewBuyoutWizard({
         <AddClientModal
           onClose={() => setAddClient(false)}
           onCreated={(c) => {
-            setClientId(c.id);
+            setBlacklistChecked(false);setClientId(c.id);
             setAddClient(false);
           }}
         />
@@ -1118,45 +833,11 @@ export function NewBuyoutWizard({
   );
 }
 
-function Hint({ text }: { text: string }) {
-  return (
-    <p className="rounded-xl bg-blue-50 px-3 py-2.5 text-[12.5px] leading-relaxed text-blue-700">
-      {text}
-    </p>
-  );
-}
-
 function Warn({ text }: { text: string }) {
   return (
     <div className="flex items-start gap-2 rounded-xl bg-orange-soft px-3 py-2.5 text-[12.5px] text-orange-ink">
       <AlertTriangle size={15} className="mt-0.5 shrink-0" />
       <span>{text}</span>
-    </div>
-  );
-}
-
-function Tile({
-  label,
-  value,
-  accent,
-}: {
-  label: string;
-  value: string;
-  accent?: boolean;
-}) {
-  return (
-    <div
-      className={cn(
-        "rounded-xl px-2.5 py-2",
-        accent ? "bg-white/15" : "bg-white/8",
-      )}
-    >
-      <div className="text-[10px] font-bold uppercase tracking-wider text-white/60">
-        {label}
-      </div>
-      <div className="mt-0.5 text-[15px] font-bold tabular-nums text-white">
-        {value}
-      </div>
     </div>
   );
 }
@@ -1172,36 +853,11 @@ function Row({
 }) {
   return (
     <div className="flex items-baseline gap-3">
-      <span className="w-[150px] shrink-0 text-[11.5px] text-muted-2">{label}</span>
+      <span className="w-[36%] shrink-0 text-[13px] text-muted">{label}</span>
       <span
         className={cn(
-          "min-w-0 flex-1 truncate text-[13.5px] font-semibold",
+          "min-w-0 flex-1 text-right text-[13.5px] font-semibold",
           warn ? "text-orange-ink" : "text-ink",
-        )}
-      >
-        {value}
-      </span>
-    </div>
-  );
-}
-
-/** Строка планшетного расчёта выкупа. */
-function CalcRow({
-  label,
-  value,
-  accent,
-}: {
-  label: string;
-  value: string;
-  accent?: boolean;
-}) {
-  return (
-    <div className="flex items-baseline justify-between gap-3 border-b border-border/60 py-1.5 last:border-b-0">
-      <span className="shrink-0 text-[12.5px] text-muted">{label}</span>
-      <span
-        className={cn(
-          "min-w-0 truncate text-right font-semibold",
-          accent ? "text-[15px] text-blue-700" : "text-[13.5px] text-ink",
         )}
       >
         {value}

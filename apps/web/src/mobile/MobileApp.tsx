@@ -156,6 +156,13 @@ export function MobileApp({
           className="shrink-0 empty:hidden [&:not(:empty)]:border-t [&:not(:empty)]:border-border [&:not(:empty)]:bg-bg [&:not(:empty)]:px-4 [&:not(:empty)]:py-2"
         />
 
+        {route==="rassrochki" && fab && !tabletLayout && !overlayOpen && !moreOpen && (
+          <div className="shrink-0 border-t border-border bg-surface px-4 py-2">
+            <button type="button" className="bx-primary w-full" data-tour="fab" onClick={fab.onClick}>
+              <Plus size={19}/>Новый договор
+            </button>
+          </div>
+        )}
         <MobileTabBar
           route={route}
           onSelect={go}
@@ -164,7 +171,7 @@ export function MobileApp({
           action={tabletLayout && !overlayOpen && !moreOpen ? fab : null}
         />
 
-        {fab && !tabletLayout && !overlayOpen && !moreOpen && (
+        {route!=="rassrochki" && fab && !tabletLayout && !overlayOpen && !moreOpen && (
           <button
             type="button"
             data-tour="fab"
@@ -242,7 +249,7 @@ function MobilePage({
       // Раздел свёрстан адаптивно: списки — карточками, мастер выкупа
       // полноэкранный (паритет с десктопом).
       return (
-        <WithFab label="Выкуп" onClick={() => openDeal("buyout")}>
+        <WithFab label="Договор" onClick={() => openDeal("buyout")}>
           <Buyout />
         </WithFab>
       );

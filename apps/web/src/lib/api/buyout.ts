@@ -62,6 +62,8 @@ export function usePayoffQuote(id: number, date: string, enabled: boolean) {
 
 export type BuyoutDeal = {
   earlySettlement?: (PayoffQuote & { changes: {id:number; original:number; amount:number}[] }) | null;
+  purchasePrice?: number | null;
+  customTariff?: boolean;
   id: number;
   status: BuyoutStatus;
   /** Свой график до подписания; null — автоматический. */
@@ -144,6 +146,7 @@ export function useBuyoutMarkups() {
 }
 
 export type BuyoutDealInput = {
+  customTariff?: boolean;
   clientId?: number | null;
   scooterId?: number | null;
   managerId?: number | null;
@@ -192,11 +195,12 @@ export function useSignBuyoutDeal() {
   return useMutation({
     mutationFn: (id: number) =>
       api.post<BuyoutDeal>(`/api/buyout/deals/${id}/sign`, {}),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: buyoutKeys.all });
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: buyoutKeys.all });
       qc.invalidateQueries({ queryKey: ["scooters"] });
       qc.invalidateQueries({ queryKey: ["finance"] });
       qc.invalidateQueries({ queryKey: ["payments"] });
+      for(const key of ["clients","reminders","activity"]) qc.invalidateQueries({queryKey:[key]});
     },
   });
 }

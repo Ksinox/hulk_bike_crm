@@ -41,7 +41,7 @@ export const DEAL_TYPES: {
   },
   {
     id: "buyout",
-    label: "Выкуп",
+    label: "Аренда с выкупом",
     hint: "Скутер переходит клиенту с еженедельными платежами",
     icon: CreditCard,
     blockIfBlacklisted: true,

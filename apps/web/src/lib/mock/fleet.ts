@@ -25,7 +25,7 @@ export const SCOOTER_STATUS_LABEL: Record<ScooterDisplayStatus, string> = {
   // сейчас у клиента».
   rented: "В аренде",
   repair: "Ремонт",
-  buyout: "Выкуп",
+  buyout: "Аренда с выкупом",
   for_sale: "Продаётся",
   sold: "Продан",
   disassembly: "В разборке",

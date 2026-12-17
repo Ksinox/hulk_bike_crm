@@ -74,10 +74,11 @@ const DealBody = z
     scooterId: z.number().int().positive().optional().nullable(),
     managerId: z.number().int().positive().optional().nullable(),
     scooterPrice: z.number().int().min(0).optional(),
+    customTariff: z.boolean().optional(),
     termMonths: z.number().int().min(1).max(24).optional(),
     downPayment: z.number().int().min(0).optional(),
     period: z.enum(["month", "week"]).optional(),
-    startDate: z.string().optional().nullable(),
+    startDate: z.string().date().optional().nullable(),
     blacklistChecked: z.boolean().optional(),
     airtagConfirmed: z.boolean().optional(),
     comment: z.string().max(1000).optional().nullable(),
@@ -88,9 +89,9 @@ const DealBody = z
     customSchedule: z
       .array(
         z.object({
-          dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+          dueDate: z.string().date(),
           amount: z.number().int().min(1),
-          paidAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+          paidAt: z.string().date().nullable().optional(),
         }),
       )
       .max(120)
@@ -105,19 +106,56 @@ type ScheduleRowLike = { seq: number; dueDate: string; amount: number };
 const fmtMoney = (n: number) => n.toLocaleString("ru-RU");
 
 function dealLabel(d: { id: number; scooterName: string | null }) {
-  return `выкуп #${String(d.id).padStart(4, "0")}${d.scooterName ? ` · ${d.scooterName}` : ""}`;
+  return `аренда с выкупом #${String(d.id).padStart(4, "0")}${d.scooterName ? ` · ${d.scooterName}` : ""}`;
 }
 
-/** Пересчёт условий сделки по текущим полям. */
-async function recalc(deal: typeof buyoutDeals.$inferSelect) {
-  const markups = await loadMarkups();
-  return computeTerms({
-    scooterPrice: deal.scooterPrice,
-    termMonths: deal.termMonths,
-    downPayment: deal.downPayment,
-    period: deal.period as BuyoutPeriod,
-    markups,
-  });
+async function checkTariff(app: FastifyInstance, req: Parameters<typeof requireDirectorApproval>[1],
+  reply: Parameters<typeof requireDirectorApproval>[2], values: Record<string, unknown>, before: typeof buyoutDeals.$inferSelect | null) {
+  const months = Number(values.termMonths);
+  const rows = (values.customSchedule ?? []) as CustomRow[];
+  const normal = (list: CustomRow[] | null) => JSON.stringify((list ?? []).map(r => [r.dueDate, r.amount, r.paidAt || null]));
+  if (rows.some(r => r.paidAt && !validPaymentDate(r.paidAt)) ||
+      (rows.length && rows.reduce((sum,r) => sum + r.amount,0) !== values.financed)) {
+    reply.code(400).send({error:"invalid_schedule", message:"Проверьте даты оплат и сумму графика"});
+    return false;
+  }
+  if (values.financed && !rows.length && Number(values.financed) < months * (values.period === "week" ? 4 : 1)) {
+    reply.code(400).send({error:"invalid_schedule", message:"Остаток меньше числа платежей. Сократите срок или задайте свой график"});
+    return false;
+  }
+  if (!values.customTariff) {
+    if (months <= 6 || (before?.termMonths === months && !before.customTariff)) return true;
+    reply.code(400).send({ error: "custom_required", message: "Выберите произвольный тариф" });
+    return false;
+  }
+  const total = Number(values.total);
+  if (!total || total > 1000000000 || Number(values.downPayment) >= total) {
+    reply.code(400).send({ error: "invalid_tariff" });
+    return false;
+  }
+  if (before?.customTariff && before.total === total && before.termMonths === months &&
+      before.period === values.period && before.downPayment === values.downPayment &&
+      before.startDate === values.startDate && normal(before.customSchedule as CustomRow[] | null) === normal(rows) &&
+      (values.scooterId === undefined || before.scooterId === values.scooterId) &&
+      (values.clientId === undefined || before.clientId === values.clientId)) return true;
+  return requireDirectorApproval(app, req, reply, "buyout_custom", () => ({
+    summary: "Аренда с выкупом · произвольный тариф",
+    facts: [
+      { label: "Техника", value: String(values.scooterName ?? before?.scooterName ?? "Не выбрана") },
+      { label: "Клиент", value: "№" + (values.clientId ?? before?.clientId ?? "—") },
+      { label: "Срок", value: months + " мес." },
+      { label: "Итого", value: fmtMoney(total) + " ₽" },
+      { label: "Взнос", value: fmtMoney(Number(values.downPayment)) + " ₽" },
+      { label: "Остаток", value: fmtMoney(Number(values.financed)) + " ₽" },
+      { label: "Первый платёж", value: String(values.startDate ?? "—").split("-").reverse().join(".") },
+      ...(rows.length ? [{label:"Свой график", value:rows.length<=12
+        ? rows.map(r => r.dueDate.split("-").reverse().join(".") + " · " + fmtMoney(r.amount) + " ₽" + (r.paidAt ? " (оплачено " + r.paidAt + ")" : "")).join(", ")
+        : rows.length+" пл. до "+rows.at(-1)!.dueDate.split("-").reverse().join(".")+
+          " · от "+fmtMoney(Math.min(...rows.map(r=>r.amount)))+" до "+fmtMoney(Math.max(...rows.map(r=>r.amount)))+
+          " ₽ · внесено ранее "+fmtMoney(rows.reduce((n,r)=>n+(r.paidAt?r.amount:0),0))+" ₽"}]
+        : [{label: values.period === "week" ? "Еженедельно" : "Ежемесячно", value: values.paymentsCount + " пл. · первый " + fmtMoney(Number(values.paymentAmount)) + " ₽"}]),
+    ],
+  }));
 }
 
 export async function buyoutRoutes(app: FastifyInstance) {
@@ -165,6 +203,7 @@ export async function buyoutRoutes(app: FastifyInstance) {
         deal: buyoutDeals,
         clientName: clients.name,
         clientPhone: clients.phone,
+        purchasePrice: scooters.purchasePrice,
         blacklisted: clients.blacklisted,
         managerName: saleManagers.name,
         managerColor: saleManagers.avatarColor,
@@ -172,6 +211,7 @@ export async function buyoutRoutes(app: FastifyInstance) {
       })
       .from(buyoutDeals)
       .leftJoin(clients, eq(clients.id, buyoutDeals.clientId))
+      .leftJoin(scooters, eq(scooters.id, buyoutDeals.scooterId))
       .leftJoin(saleManagers, eq(saleManagers.id, buyoutDeals.managerId))
       .leftJoin(users, eq(users.id, buyoutDeals.createdByUserId))
       .orderBy(desc(buyoutDeals.createdAt))
@@ -210,6 +250,7 @@ export async function buyoutRoutes(app: FastifyInstance) {
         const dc = openCases.find((c) => c.dealId === r.deal.id);
         return {
           ...r.deal,
+          purchasePrice: r.purchasePrice,
           debtorCase: dc ? { id: dc.id, caseNumber: dc.caseNumber } : null,
           clientName: r.clientName,
           clientPhone: r.clientPhone,
@@ -245,8 +286,7 @@ export async function buyoutRoutes(app: FastifyInstance) {
       .from(buyoutPayments)
       .leftJoin(buyoutDeals, eq(buyoutDeals.id, buyoutPayments.dealId))
       .leftJoin(clients, eq(clients.id, buyoutDeals.clientId))
-      .orderBy(desc(buyoutPayments.paidAt))
-      .limit(5000);
+      .orderBy(desc(buyoutPayments.paidAt));
     return { items: rows };
   });
 
@@ -263,6 +303,7 @@ export async function buyoutRoutes(app: FastifyInstance) {
       if (busy.length) return reply.code(409).send(activeRentalConflict(busy));
     }
     const values = await buildValues(parsed.data, null);
+    if (!await checkTariff(app, req, reply, values, null)) return;
     const [row] = await db
       .insert(buyoutDeals)
       .values({ ...values, createdByUserId: req.user?.userId ?? null })
@@ -287,7 +328,7 @@ export async function buyoutRoutes(app: FastifyInstance) {
       .from(buyoutDeals)
       .where(eq(buyoutDeals.id, id));
     if (!before) return reply.code(404).send({ error: "not found" });
-    if (before.status === "active" || before.status === "closed") {
+    if (!["draft", "contract"].includes(before.status)) {
       // Условия подписанной сделки не редактируем: график уже построен.
       return reply.code(409).send({ error: "deal_started" });
     }
@@ -299,16 +340,19 @@ export async function buyoutRoutes(app: FastifyInstance) {
       if (busy.length) return reply.code(409).send(activeRentalConflict(busy));
     }
     const values = await buildValues(parsed.data, before);
+    if (!await checkTariff(app, req, reply, values, before)) return;
     const [row] = await db
       .update(buyoutDeals)
-      .set({ ...values, updatedAt: new Date() })
-      .where(eq(buyoutDeals.id, id))
+      .set({ ...values, status: "draft", contractAt: null, updatedAt: new Date() })
+      .where(and(eq(buyoutDeals.id, id), inArray(buyoutDeals.status, ["draft", "contract"]),
+        sql`date_trunc('milliseconds', ${buyoutDeals.updatedAt}) = ${before.updatedAt.toISOString()}::timestamptz`))
       .returning();
+    if (!row) return reply.code(409).send({ error:"deal_changed", message:"Договор уже изменён. Обновите данные" });
     await logActivity(req, {
       entity: "buyout",
       entityId: id,
       action: "updated",
-      summary: `${dealLabel(row!)}: условия изменены · ${row!.termMonths} мес · взнос ${fmtMoney(row!.downPayment)} ₽ · платёж ${fmtMoney(row!.paymentAmount)} ₽`,
+      summary: `${dealLabel(row!)}: ${row.customTariff ? "произвольный тариф" : "обычный тариф"} · ${fmtMoney(row.total)} ₽ · ${row.termMonths} мес · взнос ${fmtMoney(row.downPayment)} ₽ · платежей ${row.paymentsCount} · остаток ${fmtMoney(row.financed)} ₽`,
     });
     return row;
   });
@@ -318,15 +362,24 @@ export async function buyoutRoutes(app: FastifyInstance) {
     "/deals/:id/contract",
     async (req, reply) => {
       const id = Number(req.params.id);
-      const [deal] = await db
+    return db.transaction(async (tx) => {
+      const [deal] = await tx
         .select()
         .from(buyoutDeals)
-        .where(eq(buyoutDeals.id, id));
+        .where(eq(buyoutDeals.id, id)).for("update");
       if (!deal) return reply.code(404).send({ error: "not found" });
       if (!deal.clientId || !deal.scooterId || deal.total <= 0) {
         return reply.code(409).send({ error: "deal_incomplete" });
       }
-      const [row] = await db
+      if (!["draft", "contract"].includes(deal.status)) return reply.code(409).send({error:"deal_started"});
+      const [vehicle] = await tx.select().from(scooters).where(eq(scooters.id, deal.scooterId)).for("update");
+      const [reservation] = await tx.select({id:buyoutDeals.id}).from(buyoutDeals).where(and(
+        eq(buyoutDeals.scooterId,deal.scooterId), inArray(buyoutDeals.status, ["active","contract"]),
+        sql`${buyoutDeals.id} <> ${id}`));
+      if (!vehicle || vehicle.archivedAt || vehicle.isPartner || vehicle.baseStatus !== "buyout" || reservation) {
+        return reply.code(409).send({error:"unavailable",message:"Скутер уже занят или выбыл. Выберите другую технику"});
+      }
+      const [row] = await tx
         .update(buyoutDeals)
         .set({
           status: deal.status === "draft" ? "contract" : deal.status,
@@ -339,9 +392,10 @@ export async function buyoutRoutes(app: FastifyInstance) {
         entity: "buyout",
         entityId: id,
         action: "contract_generated",
-        summary: `Сформирован договор выкупа · ${dealLabel(row!)} · ${fmtMoney(row!.total)} ₽ за ${row!.termMonths} мес`,
-      });
+        summary: `Сформирован договор аренды с выкупом · ${dealLabel(row!)} · ${fmtMoney(row!.total)} ₽ за ${row!.termMonths} мес`,
+      },tx);
       return row;
+    });
     },
   );
 
@@ -351,23 +405,32 @@ export async function buyoutRoutes(app: FastifyInstance) {
    */
   app.post<{ Params: { id: string } }>("/deals/:id/sign", async (req, reply) => {
     const id = Number(req.params.id);
-    const [deal] = await db
+    return db.transaction(async (tx) => {
+    const [deal] = await tx
       .select()
       .from(buyoutDeals)
-      .where(eq(buyoutDeals.id, id));
+      .where(eq(buyoutDeals.id, id)).for("update");
     if (!deal) return reply.code(404).send({ error: "not found" });
-    if (deal.status === "active" || deal.status === "closed") {
+    if (!["draft","contract"].includes(deal.status)) {
       return reply.code(409).send({ error: "already_active" });
     }
     if (!deal.clientId || !deal.scooterId || deal.total <= 0) {
       return reply.code(409).send({ error: "deal_incomplete" });
     }
+    if (!deal.blacklistChecked) return reply.code(409).send({error:"verification_required",message:"Подтвердите проверку клиента"});
     if (!deal.airtagConfirmed) {
       return reply.code(409).send({ error: "airtag_required" });
     }
     // Аренду могли открыть уже после выбора техники в черновике —
     // проверяем ещё раз в момент, когда техника реально меняет статус.
     {
+      const [vehicle] = await tx.select().from(scooters).where(eq(scooters.id, deal.scooterId)).for("update");
+      const [reservation] = await tx.select({id:buyoutDeals.id}).from(buyoutDeals).where(and(
+        eq(buyoutDeals.scooterId,deal.scooterId), inArray(buyoutDeals.status, ["active","contract"]),
+        sql`${buyoutDeals.id} <> ${id}`));
+      if (!vehicle || vehicle.archivedAt || vehicle.isPartner || vehicle.baseStatus !== "buyout" || reservation) {
+        return reply.code(409).send({error:"unavailable",message:"Скутер уже занят или выбыл. Выберите другую технику"});
+      }
       const busy = await activeRentalIds(deal.scooterId);
       if (busy.length) return reply.code(409).send(activeRentalConflict(busy));
     }
@@ -378,7 +441,12 @@ export async function buyoutRoutes(app: FastifyInstance) {
       .slice()
       .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
     const useCustom = custom.length > 0;
-    const terms = await recalc(deal);
+    // Подписываем условия, которые видел клиент. Изменение справочника
+    // наценок между печатью и выдачей не должно менять сумму.
+    const terms = { ...deal, period: deal.period as BuyoutPeriod };
+    if (!terms.financed || custom.some(r => r.paidAt && !validPaymentDate(r.paidAt))) {
+      return reply.code(409).send({error: "invalid_schedule", message: "Проверьте остаток и даты платежей"});
+    }
     if (useCustom) {
       const sum = custom.reduce((s, r) => s + r.amount, 0);
       if (sum !== terms.financed) {
@@ -392,28 +460,28 @@ export async function buyoutRoutes(app: FastifyInstance) {
       deal.startDate ??
       (useCustom
         ? custom[0]!.dueDate
-        : new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10));
+        : moscowDay(new Date(now.getTime() + 86_400_000)));
     const rows: (ScheduleRowLike & { paidAt: string | null })[] = useCustom
       ? custom.map((r, i) => ({ seq: i + 1, dueDate: r.dueDate, amount: r.amount, paidAt: r.paidAt ?? null }))
       : buildSchedule(terms, start).map((r) => ({ ...r, paidAt: null }));
 
-    await db.delete(buyoutSchedule).where(eq(buyoutSchedule.dealId, id));
+    await tx.delete(buyoutSchedule).where(eq(buyoutSchedule.dealId, id));
     if (rows.length) {
-      await db.insert(buyoutSchedule).values(
+      await tx.insert(buyoutSchedule).values(
         rows.map((r) => ({
           dealId: id,
           seq: r.seq,
           dueDate: r.dueDate,
           amount: r.amount,
           paidAmount: r.paidAt ? r.amount : 0,
-          paidAt: r.paidAt ? new Date(`${r.paidAt}T12:00:00`) : null,
+          paidAt: r.paidAt ? new Date(`${r.paidAt}T12:00:00+03:00`) : null,
         })),
       );
     }
     // Уже оплаченные строки — поступления на их даты (сделка задним числом).
     const prepaid = rows.filter((r) => r.paidAt);
     for (const r of prepaid) {
-      await db.insert(buyoutPayments).values({
+      await tx.insert(buyoutPayments).values({
         dealId: id,
         amount: r.amount,
         directReceipt: true,
@@ -421,29 +489,31 @@ export async function buyoutRoutes(app: FastifyInstance) {
         transferAmount: 0,
         method: "cash",
         kind: "regular",
-        paidAt: new Date(`${r.paidAt}T12:00:00`),
+        paidAt: new Date(`${r.paidAt}T12:00:00+03:00`),
         userId: req.user?.userId ?? null,
         note: `Оплачено ранее (${r.paidAt}) — внесено при оформлении`,
       });
     }
     if (deal.downPayment > 0) {
       // Сделка задним числом (06.09): взнос был в день первого платежа.
-      const todayIso = now.toISOString().slice(0, 10);
-      await db.insert(buyoutPayments).values({
+      const todayIso = moscowDay(now);
+      await tx.insert(buyoutPayments).values({
         dealId: id,
         amount: deal.downPayment,
         directReceipt: true,
         cashAmount: deal.downPayment,
-        paidAt: start < todayIso ? new Date(`${start}T12:00:00`) : now,
+        paidAt: start < todayIso ? new Date(`${start}T12:00:00+03:00`) : now,
         kind: "down_payment",
         userId: req.user?.userId ?? null,
         note: "Первоначальный взнос",
       });
     }
-    const [row] = await db
+    const complete = prepaid.length === rows.length && rows.length > 0;
+    const [row] = await tx
       .update(buyoutDeals)
       .set({
-        status: "active",
+        status: complete ? "closed" : "active",
+        closedAt: complete ? now : null,
         signedAt: now,
         startDate: start,
         paymentsCount: rows.length,
@@ -452,39 +522,26 @@ export async function buyoutRoutes(app: FastifyInstance) {
       .where(eq(buyoutDeals.id, id))
       .returning();
 
-    // Техника уходит в «Выкуп» — она у клиента, но ещё не его.
-    const [sc] = await db
-      .select()
-      .from(scooters)
-      .where(eq(scooters.id, deal.scooterId));
-    if (sc && sc.baseStatus !== "buyout") {
-      await db
-        .update(scooters)
-        .set({ baseStatus: "buyout" })
-        .where(eq(scooters.id, deal.scooterId));
-      await logActivity(req, {
-        entity: "scooter",
-        entityId: deal.scooterId,
-        action: "status_changed",
-        summary: `Статус ${scooterLabel(sc.name, sc.rentalSlot)}: «${sc.baseStatus}» → «Выкуп» · передан клиенту по выкупу #${String(id).padStart(4, "0")} · из парка выбыл`,
-        meta: { statusFrom: sc.baseStatus, statusTo: "buyout", buyoutId: id },
-      });
+    if (complete) {
+      await tx.update(scooters).set({baseStatus:"sold"}).where(eq(scooters.id,deal.scooterId));
+      await logActivity(req,{entity:"scooter",entityId:deal.scooterId,action:"status_changed",
+        summary: `Скутер продан · ${dealLabel(deal)} · график полностью оплачен`,meta:{buyoutId:id}},tx);
     }
-
     await logActivity(req, {
       entity: "buyout",
       entityId: id,
       action: "signed",
       summary:
-        `ВЫКУП НАЧАТ: ${dealLabel(row!)} · стоимость ${fmtMoney(row!.total)} ₽ ` +
+        `${complete ? "ВЫКУП ЗАКРЫТ" : "ВЫКУП НАЧАТ"}: ${dealLabel(row!)}${deal.customTariff ? " · произвольный тариф" : ""} · стоимость ${fmtMoney(row!.total)} ₽ ` +
         `(техника ${fmtMoney(row!.scooterPrice)} ₽ + наценка ${fmtMoney(row!.markup)} ₽) · ` +
         `взнос ${fmtMoney(row!.downPayment)} ₽ · ` +
         (useCustom
           ? `${rows.length} платежей по своему графику с ${start}${prepaid.length ? ` · ${prepaid.length} уже оплачено на ${fmtMoney(prepaid.reduce((s, r) => s + r.amount, 0))} ₽` : ""}`
-          : `${rows.length} платежей по ${fmtMoney(row!.paymentAmount)} ₽ (${row!.period === "week" ? "еженедельно" : "ежемесячно"}) с ${start}`),
+          : `${rows.length} пл. · первый ${fmtMoney(rows[0]!.amount)} ₽ · последний ${fmtMoney(rows.at(-1)!.amount)} ₽ (${row!.period === "week" ? "еженедельно" : "ежемесячно"}) с ${start}`),
       meta: { total: row!.total, payments: rows.length, custom: useCustom, prepaid: prepaid.length },
-    });
+    },tx);
     return row;
+    });
   });
 
   /* ==================== ПЛАТЕЖИ ==================== */
@@ -585,16 +642,17 @@ export async function buyoutRoutes(app: FastifyInstance) {
         error: "comment_required",
         message: "Добавьте комментарий: что случилось и о чём договорились",
       });
-    const [deal] = await db.select().from(buyoutDeals).where(eq(buyoutDeals.id, id));
+    return db.transaction(async tx=>{
+    const [deal] = await tx.select().from(buyoutDeals).where(eq(buyoutDeals.id, id)).for("update");
     if (!deal) return reply.code(404).send({ error: "not found" });
-    const [open] = await db
+    const [open] = await tx
       .select()
       .from(debtors)
       .where(
         and(eq(debtors.buyoutDealId, id), sql`${debtors.stage}::text NOT LIKE 'closed_%'`),
       );
     if (open) return { debtor: open, existed: true };
-    const rows = await db
+    const rows = await tx
       .select()
       .from(buyoutSchedule)
       .where(eq(buyoutSchedule.dealId, id))
@@ -607,14 +665,14 @@ export async function buyoutRoutes(app: FastifyInstance) {
         error: "no_debt",
         message: "По графику выкупа сейчас нет просрочки — передавать нечего",
       });
-    const [mx] = await db
+    const [mx] = await tx
       .select({
         n: sql<number>`COALESCE(MAX(CAST(SUBSTRING(case_number FROM 3) AS INTEGER)), 0)`,
       })
       .from(debtors);
     const caseNumber = `D-${String(Number(mx?.n ?? 0) + 1).padStart(3, "0")}`;
     const userId = req.user?.userId ?? null;
-    const [row] = await db
+    const [row] = await tx
       .insert(debtors)
       .values({
         caseNumber,
@@ -628,7 +686,7 @@ export async function buyoutRoutes(app: FastifyInstance) {
       })
       .returning();
     if (!row) return reply.code(500).send({ error: "insert failed" });
-    await db.insert(debtorStageEvents).values({
+    await tx.insert(debtorStageEvents).values({
       debtorId: row.id,
       fromStage: null,
       toStage: "created",
@@ -645,14 +703,15 @@ export async function buyoutRoutes(app: FastifyInstance) {
       action: "to_debtors",
       summary: `Выкуп ${dealLabel(deal)} передан в «Должники» — дело ${caseNumber}: ${what}`,
       meta: { debtorId: row.id, debt },
-    });
+    },tx);
     await logActivity(req, {
       entity: "debtor",
       entityId: row.id,
       action: "created",
-      summary: `Заведено дело ${caseNumber} · Долг по выкупу · ${fmtMoney(debt)} ₽ — из выкупа #${String(id).padStart(4, "0")}`,
-    });
+      summary: `Заведено дело ${caseNumber} · Долг по аренде с выкупом · ${fmtMoney(debt)} ₽ — из выкупа #${String(id).padStart(4, "0")}`,
+    },tx);
     return { debtor: row, existed: false };
+    });
   });
 
   app.post<{ Params: { id: string }; Body: { reason?: string; status?: string } }>(
@@ -664,13 +723,15 @@ export async function buyoutRoutes(app: FastifyInstance) {
         .from(buyoutDeals)
         .where(eq(buyoutDeals.id, id));
       if (!deal) return reply.code(404).send({ error: "not found" });
+      if (!["draft","contract","active"].includes(deal.status)) return reply.code(409).send({error:"already_finished"});
       const reason = (req.body?.reason ?? "").slice(0, 500) || null;
       const status = req.body?.status === "defaulted" ? "defaulted" : "cancelled";
       const [row] = await db
         .update(buyoutDeals)
         .set({ status, cancelReason: reason, updatedAt: new Date() })
-        .where(eq(buyoutDeals.id, id))
+        .where(and(eq(buyoutDeals.id, id), eq(buyoutDeals.status,deal.status)))
         .returning();
+      if (!row) return reply.code(409).send({error:"deal_changed"});
       // Техника возвращается в парк — она физически у нас.
       if (deal.scooterId && deal.status === "active") {
         await db
@@ -758,12 +819,12 @@ export async function buyoutRoutes(app: FastifyInstance) {
       if (!bundle) return reply.code(404).send({ error: "not found" });
       if (req.query.format === "docx") {
         const wordHtml = await renderBuyoutHtmlForWord(bundle);
-        const filename = `Договор выкупа ${String(id).padStart(4, "0")}.doc`;
+        const filename = `Договор аренды с выкупом ${String(id).padStart(4, "0")}.doc`;
         await logActivity(req, {
           entity: "buyout",
           entityId: id,
           action: "document_downloaded",
-          summary: `Скачан договор выкупа (Word) по сделке #${id}`,
+          summary: `Скачан договор аренды с выкупом (Word) по сделке #${id}`,
         });
         return reply
           .header("Content-Type", "application/msword; charset=utf-8")
@@ -793,7 +854,11 @@ async function buildValues(
   before: typeof buyoutDeals.$inferSelect | null,
 ) {
   const values: Record<string, unknown> = {};
-  if (input.clientId !== undefined) values.clientId = input.clientId;
+  if (input.clientId !== undefined) {
+    values.clientId = input.clientId;
+    if (before?.clientId !== input.clientId) values.blacklistChecked = false;
+  }
+  if (input.scooterId !== undefined && before?.scooterId !== input.scooterId) values.airtagConfirmed = false;
   if (input.managerId !== undefined) values.managerId = input.managerId;
   if (input.comment !== undefined) values.comment = input.comment;
   if (input.startDate !== undefined) values.startDate = input.startDate;
@@ -832,19 +897,21 @@ async function buildValues(
         values.frameNumber = sc.frameNumber;
         values.mileage = sc.mileage;
         // Базовая цена — из карточки: цена продажи, иначе рыночная.
-        if (input.scooterPrice === undefined) {
+        if (input.scooterPrice === undefined && before?.scooterId !== input.scooterId) {
           scooterPrice = sc.salePrice ?? sc.marketValue ?? sc.purchasePrice ?? 0;
         }
       }
     }
   }
 
+  const customTariff = input.customTariff ?? before?.customTariff ?? false;
+  values.customTariff = customTariff;
   const terms = computeTerms({
     scooterPrice,
     termMonths: input.termMonths ?? before?.termMonths ?? 1,
     downPayment: input.downPayment ?? before?.downPayment ?? 0,
     period: (input.period ?? before?.period ?? "month") as BuyoutPeriod,
-    markups: await loadMarkups(),
+    markups: customTariff ? {} : before && input.termMonths === undefined && input.scooterPrice === undefined && !before.customTariff ? { [before.termMonths]: before.markup } : await loadMarkups(),
   });
   values.scooterPrice = terms.scooterPrice;
   values.termMonths = terms.termMonths;
@@ -853,8 +920,12 @@ async function buildValues(
   values.downPayment = terms.downPayment;
   values.financed = terms.financed;
   values.period = terms.period;
-  values.paymentAmount = terms.paymentAmount;
-  values.paymentsCount = terms.paymentsCount;
+  const schedule = (input.customSchedule === undefined ? before?.customSchedule : values.customSchedule) as CustomRow[] | null;
+  values.customSchedule = schedule ?? null;
+  values.startDate = schedule?.[0]?.dueDate ?? (input.startDate === undefined ? before?.startDate : input.startDate)
+    ?? (customTariff ? moscowDay(new Date(Date.now()+86400000)) : null);
+  values.paymentAmount = schedule?.[0]?.amount ?? terms.paymentAmount;
+  values.paymentsCount = schedule?.length || terms.paymentsCount;
   return values;
 }
 
@@ -1000,6 +1071,27 @@ export async function recordBuyoutPayment(
     .orderBy(asc(buyoutSchedule.seq));
   const p2 = computeProgress({ ...deal, earlySettlement: settlement }, after);
   if (data.payoff && p2.left !== 0) throw new Error("Остаток не закрыт");
+  // Встречный путь через «Должников» закрывает дело сам. Прямой приём
+  // денег должен убрать дело сразу, даже если у договора есть будущие взносы.
+  if (data.source !== "debtors" && !p2.overdueAmount) {
+    const linked = await tx.select({id:debtors.id,stage:debtors.stage})
+      .from(debtors).where(and(eq(debtors.buyoutDealId,id),
+        sql`${debtors.stage}::text NOT LIKE 'closed_%'`))
+      .orderBy(debtors.id).for("update");
+    for (const item of linked) {
+      await tx.update(debtors).set({
+        stage:"closed_paid",clientStatus:"closed",stageEnteredAt:sql`now()`,
+        closedAt:sql`now()`,updatedAt:sql`now()`,closedReason:"Просрочка по выкупу погашена",
+      }).where(eq(debtors.id,item.id));
+      await tx.insert(debtorStageEvents).values({
+        debtorId:item.id,fromStage:item.stage,toStage:"closed_paid",userId:req.user?.userId ?? null,
+        reason:`Нет просрочки по договору №${id}. Будущие платежи — ${fmtMoney(p2.left)} ₽`,
+      });
+      await logActivity(req,{entity:"debtor",entityId:item.id,action:"closed",
+        summary:`Погашена просрочка по аренде с выкупом №${id} · дело закрыто · остаток графика ${fmtMoney(p2.left)} ₽`,
+        meta:{buyoutId:id,remaining:p2.left}},tx);
+    }
+  }
   let closed = false;
   if (p2.left <= 0) {
     closed = true;

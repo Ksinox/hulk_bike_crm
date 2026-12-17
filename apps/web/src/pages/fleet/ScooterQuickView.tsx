@@ -31,7 +31,7 @@ const STATUS_LABEL: Record<string, string> = {
   ready: "Не распределён",
   rental_pool: "Парк аренды",
   repair: "На ремонте",
-  buyout: "Передан в выкуп",
+  buyout: "Передан в аренду с выкупом",
   for_sale: "Продаётся",
   sold: "Продан",
   disassembly: "В разборке",

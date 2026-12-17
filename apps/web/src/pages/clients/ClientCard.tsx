@@ -149,7 +149,7 @@ export function ClientCard({ client }: { client: Client }) {
     // v0.4.5: лента всех событий по клиенту — аренды, продления, акты,
     // долги, оплаты, события дел-должников. Связь клиент ↔ скутеры ↔ ремонты.
     { id: "timeline", label: "Лента событий" },
-    { id: "instalments", label: "Рассрочки" },
+    { id: "instalments", label: "Аренда с выкупом" },
     { id: "incidents", label: "Инциденты" },
     { id: "docs", label: "Документы" },
   ];
@@ -577,7 +577,7 @@ export function ClientCard({ client }: { client: Client }) {
         {tab === "rentals" && <RentalsTab client={client} />}
         {tab === "debtor" && <ClientDebtorsTab cases={debtorCases} />}
         {tab === "timeline" && <ClientTimelineTab clientId={client.id} />}
-        {tab === "instalments" && <InstalmentsTab d={d} />}
+        {tab === "instalments" && <InstalmentsTab clientId={client.id} />}
         {tab === "incidents" && <IncidentsTab d={d} />}
         {tab === "docs" && <DocsTab key={client.id} client={client} d={d} />}
       </div>

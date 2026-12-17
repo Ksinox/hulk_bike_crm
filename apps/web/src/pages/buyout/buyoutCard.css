@@ -27,10 +27,24 @@
 .bo-number strong.long{font-size:clamp(21px,6.6cqw,32px)}
 .bo-number>div{font-size:13px;opacity:.86}
 .bo-total{display:flex;justify-content:space-between;font-size:13px;font-weight:600;align-items:center;gap:4px;flex-wrap:wrap}
-.bo-total:last-child{font-size:12px;opacity:.92}
+.bo-balance{font-size:12px;opacity:.92}
 .bo-progress{position:relative;z-index:2}
-.bo-track{height:6px;border-radius:10px;background:rgb(255 255 255/.25);margin:8px 0}
-.bo-track span,.bo-part i{height:100%;border-radius:inherit;display:block;background:white;transform-origin:left;animation:bo-grow .55s ease-out}
+.bo-track{position:relative;height:7px;border-radius:10px;background:rgb(255 255 255/.25);margin:8px 0}
+.bo-fill,.bo-part i{height:100%;border-radius:inherit;display:block;background:white;transform-origin:left;animation:bo-grow .55s ease-out}
+.bo-cost{display:flex;align-items:center;gap:4px;min-height:44px;margin:3px 0 -11px;font-size:13px;font-weight:600}
+.bo-cost .bx-eye{color:inherit;min-width:44px;padding-inline:8px}
+.bo-threshold{flex:1;min-width:0;min-height:44px;display:flex;align-items:center;gap:7px;text-align:left;border-radius:8px}
+.bo-threshold svg{flex:none}
+.bo-threshold svg:first-child{color:var(--threshold)}
+.bo-threshold svg:last-child{opacity:.85;transition:transform .18s ease}
+.bo-threshold[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+.bo-pin{position:absolute;inset:50% 0 auto;transform:translateY(-50%);height:44px;width:100%;cursor:pointer}
+.bo-progress .bx-point{width:17px;height:17px;box-shadow:0 0 0 2px hsl(var(--h) 76% 32%)}
+.bo-progress button:focus-visible{outline-color:white}
+.bo-pin:hover .bx-point{outline:2px solid white;outline-offset:2px}
+.bo-explanation{border-top:1px solid #ffffff36;margin-top:12px;padding-top:10px;font-size:13px;animation:bo-panel .18s ease-out}
+.bo-explanation>div{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;min-height:23px}
+.bo-explanation span{opacity:.9}
 .bo-model{width:100%;display:flex;align-items:center;gap:6px;padding:13px 3px 7px;min-height:48px;color:var(--low);text-align:left}
 .bo-model span{flex:1;font-weight:700;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bo-model small{font-size:13px}
@@ -77,8 +91,8 @@
 .bo-footer button:first-child:hover{background:hsl(var(--blue-700))}
 .bo-footer button:active,.bo-docs button:active{transform:scale(.98)}
 .bo button:focus-visible,.bo a:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
-@container(max-width:365px){.bo-inner{padding-inline:12px}.bo-hero{padding-inline:15px}.bo-number{font-size:13px}.bo-tabs{gap:15px}.bo-tabs button,.bo-footer button{font-size:13px}.bo-step{column-gap:7px;grid-template-columns:29px 24px minmax(0,1fr) auto}.bo-step strong,.bo-in strong{font-size:14px}.bo-in{grid-template-columns:32px 1fr auto;gap:7px}.bo-last{gap:4px;font-size:12px}.bo-bike{height:108px;top:10px}}
-@container(min-width:480px){.bo-head{padding:15px 16px 15px 10px}.bo-name h2{font-size:19px}.bo-inner{padding-inline:24px}.bo-hero{padding:24px}.bo-number{min-height:122px;font-size:16px}.bo-bike{top:0;height:157px}.bo-total,.bo-total:last-child{font-size:14px}.bo-step{column-gap:17px;min-height:82px}.bo-tabs{gap:30px}.bo-tabs button,.bo-caption b{font-size:15px}.bo-step strong,.bo-in strong{font-size:17px}.bo-panel small{font-size:13px}.bo-footer{padding-inline:24px}}
+@container(max-width:365px){.bo-inner{padding-inline:12px}.bo-hero{padding-inline:15px}.bo-number{font-size:13px}.bo-cost{font-size:12px}.bo-threshold{gap:5px}.bo-tabs{gap:15px}.bo-tabs button,.bo-footer button{font-size:13px}.bo-step{column-gap:7px;grid-template-columns:29px 24px minmax(0,1fr) auto}.bo-step strong,.bo-in strong{font-size:14px}.bo-in{grid-template-columns:32px 1fr auto;gap:7px}.bo-last{gap:4px;font-size:12px}.bo-bike{height:108px;top:10px}}
+@container(min-width:480px){.bo-head{padding:15px 16px 15px 10px}.bo-name h2{font-size:19px}.bo-inner{padding-inline:24px}.bo-hero{padding:24px}.bo-number{min-height:122px;font-size:16px}.bo-bike{top:0;height:157px}.bo-total,.bo-balance,.bo-cost{font-size:14px}.bo-step{column-gap:17px;min-height:82px}.bo-tabs{gap:30px}.bo-tabs button,.bo-caption b{font-size:15px}.bo-step strong,.bo-in strong{font-size:17px}.bo-panel small{font-size:13px}.bo-footer{padding-inline:24px}}
 @keyframes bo-grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 @keyframes bo-panel{from{opacity:.5;transform:translateY(4px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.bo *,.bo *::before,.bo *::after{transition:none!important;animation:none!important}}

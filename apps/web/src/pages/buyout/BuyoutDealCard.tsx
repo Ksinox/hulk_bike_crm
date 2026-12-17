@@ -9,6 +9,7 @@ import {
   Ellipsis, UserRound, Bike, History, Phone, ChevronLeft, ArrowDownLeft, Clock3, Minus,
 } from "lucide-react";
 import "./buyoutCard.css";
+import { DealProgress } from "./Recovery";
 import { useApiScooters } from "@/lib/api/scooters";
 import { useApiScooterModels } from "@/lib/api/scooter-models";
 import { fileUrl } from "@/lib/files";
@@ -70,7 +71,6 @@ export function BuyoutDealCard({
   const due = future[0]?.dueDate;
   const target = due ? future.filter(r=>r.dueDate === due).reduce((s,r)=>s+r.amount-r.paidAmount,0) : 0;
   const price = settlement?.finalTotal ?? deal.total;
-  const paid = p.paid + deal.downPayment;
   const amount = unfinished || finished ? price : !active ? p.left : late ? p.overdueAmount : target;
   const label = unfinished ? "Стоимость по договору" : finished ? "Выкуп завершён" :
     !active ? BUYOUT_STATUS_LABEL[deal.status] : late ? "Просрочено · " + p.overdueDays + " дн." :
@@ -88,7 +88,7 @@ export function BuyoutDealCard({
   const modelLabel = deal.scooterName || deal.modelName || "Скутер";
   const [failed,setFailed] = useState(false);
   const num = String(deal.id).padStart(4,"0");
-  const canCancel = deal.status !== "cancelled" && !finished;
+  const canCancel = active || unfinished;
   const showActions = canCancel || isDirector || !!deal.clientId;
   useEffect(()=>{
     if (!more) return;
@@ -192,15 +192,7 @@ export function BuyoutDealCard({
                 {unfinished && <span>{BUYOUT_STATUS_LABEL[deal.status]}</span>}
               </div>
             </div>
-            {!unfinished && <div className="bo-progress">
-              <div className="bo-total"><span>{finished ? "Выплачено полностью" : "Внесено "+cash(paid)}</span>
-                <strong>{p.percent}%</strong></div>
-              <div className="bo-track" role="progressbar" aria-label="Выплачено" aria-valuenow={p.percent} aria-valuemax={100}>
-                <span style={{width:p.percent+"%"}}/>
-              </div>
-              <div className="bo-total"><span>{finished ? "Остаток 0 ₽" : "Остаток "+cash(p.left)}</span>
-                <span>{settlement ? "Снижение "+cash(settlement.reduction) : "из "+cash(price)}</span></div>
-            </div>}
+            {!unfinished && <DealProgress deal={deal} payments={detail.data?.payments}/>}
           </section>
           <button className="bo-model" type="button" disabled={!deal.scooterId} onClick={()=>deal.scooterId && onOpenScooter(deal.scooterId)}>
             <span>{modelLabel}</span>
@@ -288,8 +280,10 @@ export function BuyoutDealCard({
                 <button onClick={()=>window.open(buyoutContractUrl(deal.id,"docx"),"_blank")} type="button"><FileText size={17}/>Word</button>
               </div>
               <dl className="bo-info">
-                <Field name="Цена техники" value={cash(deal.scooterPrice)}/>
-                <Field name={"Наценка за "+deal.termMonths+" мес."} value={cash(deal.markup)}/>
+                {deal.customTariff?<Field name="Тариф" value={"Произвольный · "+deal.termMonths+" мес."}/>:<>
+                  <Field name="Цена техники" value={cash(deal.scooterPrice)}/>
+                  <Field name={"Наценка за "+deal.termMonths+" мес."} value={cash(deal.markup)}/>
+                </>}
                 <Field name="По договору" value={cash(deal.total)}/>
                 {settlement && <>
                   <Field name={settlement.agreement ? "Скидка по договорённости" : "Перерасчёт за "+settlement.elapsed+" дн."} value={"−"+cash(settlement.reduction)}/>
