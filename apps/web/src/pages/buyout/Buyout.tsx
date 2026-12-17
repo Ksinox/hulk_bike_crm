@@ -89,6 +89,7 @@ export function Buyout() {
   >({ open: false });
 
   const { data, isPending, isError, refetch } = useBuyoutDeals();
+  const paymentsQ = useAllBuyoutPayments(tab === "overview");
   const deals = useMemo(() => data?.items ?? [], [data]);
   const FLEET = useFleetScooters();
   const rentals = useRentals();
@@ -164,7 +165,7 @@ export function Buyout() {
             </nav>
           </BottomTabs>
           {isPending?<Empty>Загружаем договоры…</Empty>:isError?<button className="bx-panel p-4" onClick={()=>void refetch()}>Не удалось загрузить. Повторить</button>:<>
-            {tab==="overview"&&<Overview deals={deals} onOpen={setOpenDealId} show={(status)=>{setFilters({q:"",status});setTab(status==="Просрочки"?"overdue":"deals")}}/>}
+            {tab==="overview"&&<Overview paymentsQ={paymentsQ} deals={deals} onOpen={setOpenDealId} show={(status)=>{setFilters({q:"",status});setTab(status==="Просрочки"?"overdue":"deals")}}/>}
             {tab==="deals"&&<DealsList selected={openDealId} deals={deals} onOpen={setOpenDealId} filters={filters} setFilters={setFilters}/>}
             {tab==="stock"&&<AvailableStock stock={stock} onOpenScooter={setOpenScooterId} onStart={id=>setWizard({open:true,scooterId:id})}/>}
             {tab==="overdue"&&<OverdueList deals={overdue} onOpen={setOpenDealId}/>}
@@ -246,7 +247,8 @@ function DealRow({d,onOpen,task=false,showCost=false,selected=false}:{d:BuyoutDe
   </div>
 }
 
-function Overview({deals,onOpen,show}:ListProps&{show:(status:string)=>void}){
+type WithPayments = ListProps & { paymentsQ: ReturnType<typeof useAllBuyoutPayments> };
+function Overview({deals,onOpen,show,paymentsQ}:WithPayments&{show:(status:string)=>void}){
   const active=deals.filter(d=>d.status==="active").sort((a,b)=>b.progress.overdueDays-a.progress.overdueDays||
     (a.progress.nextDue?.date??"").localeCompare(b.progress.nextDue?.date??""));
   const late=active.filter(d=>d.progress.overdueAmount>0);
@@ -287,18 +289,17 @@ function Overview({deals,onOpen,show}:ListProps&{show:(status:string)=>void}){
         </div>
       </details>
     </section>
-    <Dynamics deals={deals} onOpen={onOpen}/>
+    <Dynamics paymentsQ={paymentsQ} deals={deals} onOpen={onOpen}/>
   </div>
 }
 
-function Dynamics({deals,onOpen}:ListProps){
+function Dynamics({deals,onOpen,paymentsQ}:WithPayments){
   const access=useCostAccess();
   const [showHits,setShowHits]=useState(false);
   const [preset,setPreset]=useState<PeriodPreset>("month");
   const [custom,setCustom]=useState({from:"",to:""});
   const [view,setView]=useState<ChartView>(()=>viewForPreset("month",new Date(localClock())));
   const [moved,setMoved]=useState(false);
-  const paymentsQ=useAllBuyoutPayments();
   const range=useMemo(()=>{
     if(!moved && preset==="custom" && custom.from && custom.to)return {from:new Date(custom.from+"T00:00:00"),to:new Date(custom.to+"T23:59:59"),label:date(custom.from)+" — "+date(custom.to)};
     const now=new Date(localClock());

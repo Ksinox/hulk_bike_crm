@@ -403,12 +403,22 @@ function computeStats(
  * Раньше функция читала только state.photos → после reload локальный
  * Map пустой → аватарка терялась, даже когда сервер её хранил.
  */
-export function useClientPhoto(id: number): UploadedFile | null {
-  const local = useSyncExternalStore(
+function useLocalPhoto(id: number) {
+  return useSyncExternalStore(
     subscribe,
     () => state.photos.get(id) ?? null,
     () => null,
   );
+}
+
+/** В списках фото приходит с клиентами, без запроса всех документов каждой строки. */
+export function useListThumb(id: number, key?: string | null) {
+  const local = useLocalPhoto(id);
+  return local?.thumbUrl ?? (key ? fileUrl(key, { variant: "thumb" }) : null);
+}
+
+export function useClientPhoto(id: number): UploadedFile | null {
+  const local = useLocalPhoto(id);
   const docsQ = useApiClientDocs(id);
   return useMemo(() => {
     const photoDoc = (docsQ.data ?? []).find((d) => d.kind === "photo");

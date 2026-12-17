@@ -29,7 +29,7 @@ import { type Rental } from "@/lib/mock/rentals";
 import { effectiveRentalStatus } from "@/lib/rentalStatus";
 import { initialsOf } from "@/lib/mock/clients";
 import {
-  useClientPhoto,
+  useListThumb,
   useUnreachableSet,
   clientStore,
 } from "@/pages/clients/clientStore";
@@ -179,6 +179,7 @@ type Row = {
   rental: Rental;
   clientId: number;
   clientName: string;
+  photoKey?: string | null;
   scooterLabel: string;
   /** Пункт 11: электротранспорт — отметка в списке. */
   isElectric: boolean;
@@ -365,9 +366,11 @@ export function RentalsList({
   }, [viewMode, onMeasureWidth]);
 
   const rows = useMemo<Row[]>(() => {
+    const clients = new Map(apiClients?.map(c => [c.id, c]));
+    const debts = new Map(debtAgg?.map(d => [d.rentalId, d]));
     return items.map((r) => {
-      const c = apiClients?.find((x) => x.id === r.clientId);
-      const myDebt = debtAgg?.find((d) => d.rentalId === r.id);
+      const c = clients.get(r.clientId);
+      const myDebt = debts.get(r.id);
       // realDebt — для статуса (просрочка): паркинг сюда НЕ входит, он не
       // делает аренду просроченной. Но в сумму к показу паркинг включаем.
       // Партия 23.10: ущерб — не долг аренды (ведётся в «Должниках»), красные
@@ -414,6 +417,7 @@ export function RentalsList({
       return {
         rental: r,
         clientId: r.clientId,
+        photoKey: c?.photoKey,
         clientName: c?.name ?? `Клиент #${r.clientId}`,
         scooterLabel: r.scooter,
         // Пункт 11: отметка электро в общем списке аренд.
@@ -674,6 +678,7 @@ function Th({
  * w/h задаются явно; для таблицы — квадрат, для плитки — портрет.
  */
 function ClientAvatar({
+  photoKey,
   clientId,
   name,
   w,
@@ -681,12 +686,13 @@ function ClientAvatar({
   ring = false,
 }: {
   clientId: number;
+  photoKey?: string | null;
   name: string;
   w: number;
   h: number;
   ring?: boolean;
 }) {
-  const photo = useClientPhoto(clientId);
+  const thumb = useListThumb(clientId, photoKey);
   return (
     <span
       className={cn(
@@ -695,8 +701,8 @@ function ClientAvatar({
       )}
       style={{ width: w, height: h, background: clientColor(clientId) }}
     >
-      {photo?.thumbUrl ? (
-        <img src={photo.thumbUrl} alt="" className="h-full w-full object-cover" />
+      {thumb ? (
+        <img loading="lazy" decoding="async" src={thumb} alt="" className="h-full w-full object-cover" />
       ) : (
         <span
           className="font-display font-bold leading-none text-white"
@@ -761,7 +767,7 @@ function RentalTableRow({
         <div className="flex items-center gap-3 min-w-0">
           {/* На узком контейнере фото складывается — имя и чипы важнее. */}
           <span className={cn(narrowAware && "hidden @[640px]:block")}>
-            <ClientAvatar clientId={row.clientId} name={row.clientName} w={42} h={42} />
+            <ClientAvatar photoKey={row.photoKey} clientId={row.clientId} name={row.clientName} w={42} h={42} />
           </span>
           <div className="min-w-0">
             {/* Мини-стикеры цветами заметок аренды — видно сразу, что есть
@@ -968,6 +974,7 @@ function RentalTile({
         {/* Лицо клиента — крупный портрет слева, поверх скутера (налезает). */}
         <div className="absolute bottom-2 left-3 z-10">
           <ClientAvatar
+            photoKey={row.photoKey}
             clientId={row.clientId}
             name={row.clientName}
             w={110}

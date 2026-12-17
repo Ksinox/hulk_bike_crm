@@ -85,13 +85,13 @@ export function Finance({ embedded = false }: { embedded?: boolean } = {}) {
   const { data: entriesData } = flowsQuery;
   const payrollQuery = useFinancePayrollRange(range.from, range.to, true);
   const payroll = payrollQuery.data?.items ?? [];
-  const { data: prevData, isError: prevError, isPending: prevLoading } = useFinanceEntriesRange(prev.from, prev.to);
+  const { data: prevData, isError: prevError, isPending: prevLoading } = useFinanceEntriesRange(tab === "analysis" ? prev.from : undefined, prev.to);
   const entries: FinanceEntry[] = entriesData?.items ?? [];
   const prevEntries: FinanceEntry[] = prevData?.items ?? [];
 
   const payrollTotal = payroll.reduce((s, r) => s + r.salary + r.salesBonus, 0);
   const payrollByPeriod = useMemo(() => payrollFor(payroll), [payroll]);
-  const { data: previousPayroll, isError: payError, isPending: payLoading } = useFinancePayrollRange(prev.from, prev.to);
+  const { data: previousPayroll, isError: payError, isPending: payLoading } = useFinancePayrollRange(tab === "analysis" ? prev.from : undefined, prev.to);
   return (
     <main className="flex min-w-0 flex-1 flex-col gap-4">
       {!embedded && <Topbar />}

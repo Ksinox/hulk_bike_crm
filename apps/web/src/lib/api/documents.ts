@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { clientsKeys } from "./clients";
 
 /**
  * Документ скутера / клиента, как возвращается API.
@@ -190,6 +191,7 @@ export function useUploadClientDoc(clientId: number) {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: clientDocsKeys.byClient(clientId) });
+      qc.invalidateQueries({ queryKey: clientsKeys.list() });
     },
   });
 }
@@ -201,6 +203,7 @@ export function useDeleteClientDoc(clientId: number) {
       api.delete<{ ok: true }>(`/api/client-documents/${id}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: clientDocsKeys.byClient(clientId) });
+      qc.invalidateQueries({ queryKey: clientsKeys.list() });
     },
   });
 }
