@@ -17,6 +17,14 @@ async function enrich(rows: LogRow[], director:boolean) {
     select l.id, jsonb_strip_nulls(jsonb_build_object(
       'rentalId',l.rental_id,'clientId',l.client_id,'dealId',l.sale_id,'buyoutId',l.buyout_id,
       'debtorId',l.debtor_id,'caseNumber',l.case_number,'reportId',l.report_id,
+      'receipt',case when l.receipt_id is not null and l.client_id is not null then (
+        select jsonb_agg(jsonb_build_object('id',p.id,'caseNumber',d.case_number,
+          'amount',p.meta->'amount','cash',p.meta->'cash','transfer',p.meta->'transfer') order by p.id)
+        from activity_log p join debtors d on p.entity_id=d.id and d.client_id=l.client_id
+        where p.entity='debtor' and p.action='payment_received'
+          and p.meta->>'receiptId'=l.receipt_id and jsonb_typeof(p.meta->'amount')='number'
+        having count(*)>1
+      ) end,
       'approval',case when l.entity='approval' then (
         select jsonb_agg(jsonb_build_object('id',p.id,'action',p.action,'userName',p.user_name,
           'userRole',p.user_role,'createdAt',p.created_at) order by p.created_at,p.id)

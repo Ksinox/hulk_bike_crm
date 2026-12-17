@@ -65,7 +65,8 @@ export function journalLinks(where: SQL) {
         case when a.meta->>'clientId' ~ '^[1-9][0-9]{0,14}$' then (a.meta->>'clientId')::bigint end
       ) client_id,
       r.id rental_id, d.id debtor_id, d.case_number, b.id buyout_id, s.id sale_id,
-      dr.id report_id, a.meta->'applied' applied, a.entity, a.action, a.entity_id
+      dr.id report_id, a.meta->'applied' applied, a.entity, a.action, a.entity_id,
+      case when a.entity='debtor' and a.action='payment_received' then a.meta->>'receiptId' end receipt_id
     from activity_log a
     left join (select id,payload_json->>'u' path from approval_requests) ar
       on a.entity='approval' and ar.id=a.entity_id
