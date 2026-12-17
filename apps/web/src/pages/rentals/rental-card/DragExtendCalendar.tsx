@@ -141,7 +141,9 @@ export function DragExtendCalendar({
   editMinReturnIso,
   editDimFromIso,
   paymentDateIso,
+  todayIso,
 }: {
+  todayIso?: string;
   startIso: string;
   plannedEndIso: string;
   isOverdue: boolean;
@@ -215,9 +217,11 @@ export function DragExtendCalendar({
   const startKey = isoToKey(startIso);
   const plannedEndKey = isoToKey(plannedEndIso);
   const todayKey = useMemo<DateKey>(() => {
+    const override = todayIso && isoToKey(todayIso);
+    if (override) return override;
     const d = new Date();
     return { y: d.getFullYear(), m: d.getMonth(), d: d.getDate() };
-  }, []);
+  }, [todayIso]);
 
   // Точка отсчёта продления (v0.6.44 — фикс рассинхронизации с
   // PaymentAcceptDialog):

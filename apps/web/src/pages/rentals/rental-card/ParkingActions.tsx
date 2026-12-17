@@ -46,6 +46,16 @@ export function ParkingActions({ rental, session: s, banner = false }: Props & {
     </>
   );
   if (banner) return actions;
+  return <ParkingSessionLine session={s} today={todayMsk()}
+    actions={canResume || canForgive || due > 0 ? actions : null} />;
+}
+
+export function ParkingSessionLine({ session: s, today, actions }: {
+  session: ParkingSession; today: string; actions?: React.ReactNode;
+}) {
+  const active = s.status === "active";
+  const future = s.startDate > today;
+  const due = Math.max(0, s.amount - s.paidAmount);
   return (
     <section className="space-y-2 py-3 text-[13px]" data-parking-start={s.startDate}>
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
@@ -54,7 +64,7 @@ export function ParkingActions({ rental, session: s, banner = false }: Props & {
             <SquareParking size={16} className={active ? "text-yellow-700" : "text-muted"}/>
             {active ? future ? "Паркинг запланирован" : "На паркинге" : "Паркинг завершён"}
           </div>
-          <p className="mt-1 text-muted">{active && !s.prepaid ? "С " + dayLabel(s.startDate) + " · до снятия" : rangeLabel(s.startDate, s.endDate) + (s.endDate.slice(0, 4) !== todayMsk().slice(0, 4) && s.startDate.slice(0, 4) === s.endDate.slice(0, 4) ? " " + s.endDate.slice(0, 4) : "") + " · " + dayCount(s.days)}</p>
+          <p className="mt-1 text-muted">{active && !s.prepaid ? "С " + dayLabel(s.startDate) + " · до снятия" : rangeLabel(s.startDate, s.endDate) + (s.endDate.slice(0, 4) !== today.slice(0, 4) && s.startDate.slice(0, 4) === s.endDate.slice(0, 4) ? " " + s.endDate.slice(0, 4) : "") + " · " + dayCount(s.days)}</p>
         </div>
         <div className="text-right">
           <div className={cn("font-bold tabular-nums", due > 0 ? "text-red-ink" : "text-green-ink")}>
@@ -64,13 +74,12 @@ export function ParkingActions({ rental, session: s, banner = false }: Props & {
           {s.paidAmount > 0 && (due > 0 || s.waiver) && <p className="mt-1 text-muted">Внесено {money(s.paidAmount)}</p>}
         </div>
       </div>
-      {(canResume || canForgive || due > 0) && <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">{actions}</div>}
     </section>
   );
 }
 
-function ResumeDates({ session: s, value, onChange }: { session: ParkingSession; value: string; onChange: (date: string) => void }) {
-  const today = todayMsk();
+function ResumeDates({ session: s, value, onChange, today }: { session: ParkingSession; value: string; onChange: (date: string) => void; today: string }) {
   const last = s.prepaid ? s.endDate : plus(s.startDate, PARKING_MAX_DAYS - 1);
   const latest = plus(last < today ? last : today, 1);
   const showUntil = s.prepaid && last > latest ? last : latest;
@@ -153,13 +162,9 @@ function ParkingChange({ rental, session: s, action, onClose, atReturn }: Props 
   const forgive = useForgiveParking();
   const busy = end.isPending || cancel.isPending || forgive.isPending;
   const [error, setError] = useState("");
-  const title = action === "resume" ? "Возобновить аренду" : action === "cancel" ? "Отменить паркинг"
-    : "Сделать паркинг бесплатным";
-  const { days, amount } = action === "resume" ? resumeQuote(s, resume) :
-    { days: action === "cancel" ? 0 : s.days, amount: action === "forgive" && mode === "balance" ? s.paidAmount : 0 };
-  const refund = Math.max(0, s.paidAmount - amount);
   const plan = planDate(rental.endPlanned);
-  const newPlan = plus(plan, days - s.days);
+  const quote = parkingChangeQuote(s, action, resume, mode, plan);
+  const { refund, newPlan } = quote;
   const submit = async () => {
     if (busy) return;
     setError("");
@@ -179,15 +184,43 @@ function ParkingChange({ rental, session: s, action, onClose, atReturn }: Props 
     }
   };
 
+  return <ParkingChangeForm {...{ rental, session: s, action, onClose, atReturn, today, resume, setResume, reason,
+    setReason, mode, setMode, busy, error, plan, submit }} />;
+}
+
+type ChangeAction = Exclude<Operation, "pay">;
+type Waiver = "balance" | "full";
+
+export function parkingChangeQuote(s: ParkingSession, action: ChangeAction, resume: string, mode: Waiver, plan: string) {
+  const title = action === "resume" ? "Возобновить аренду" : action === "cancel" ? "Отменить паркинг"
+    : "Сделать паркинг бесплатным";
+  const { days, amount } = action === "resume" ? resumeQuote(s, resume) :
+    { days: action === "cancel" ? 0 : s.days, amount: action === "forgive" && mode === "balance" ? s.paidAmount : 0 };
+  const refund = Math.max(0, s.paidAmount - amount);
+  const newPlan = plus(plan, days - s.days);
+  return { title, days, amount, refund, newPlan };
+}
+
+export function ParkingChangeForm({
+  rental, session: s, action, onClose, atReturn, today, resume, setResume, reason, setReason, mode, setMode,
+  busy, error, plan, submit, inline,
+}: {
+  rental: Pick<Rental, "id" | "scooter">; session: ParkingSession; action: ChangeAction; onClose: () => void;
+  atReturn?: boolean; today: string; resume: string; setResume: (v: string) => void; reason: string;
+  setReason: (v: string) => void; mode: Waiver; setMode: (v: Waiver) => void;
+  busy: boolean; error: string; plan: string; submit: () => void; inline?: boolean;
+}) {
+  const due = Math.max(0, s.amount - s.paidAmount);
+  const { title, days, amount, refund, newPlan } = parkingChangeQuote(s, action, resume, mode, plan);
   const left = Math.max(0, amount - s.paidAmount);
   const cta = action === "resume" ? "Возобновить с " + dayLabel(resume)
     : action === "cancel" ? title
     : refund && due ? "Списать долг и вернуть " + money(refund) + " на депозит"
     : refund ? "Вернуть " + money(refund) + " на депозит" : "Списать долг " + money(due);
   return (
-    <ParkingPanel rental={rental} title={title} busy={busy} onClose={onClose} error={error}
+    <ParkingPanel inline={inline} rental={rental} title={title} busy={busy} onClose={onClose} error={error}
       footer={<ParkingSubmit label={cta} busy={busy} onClick={submit} />}>
-      {action === "resume" ? <ResumeDates session={s} value={resume} onChange={setResume} /> : (
+      {action === "resume" ? <ResumeDates today={today} session={s} value={resume} onChange={setResume} /> : (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-display text-lg">{rangeLabel(s.startDate, s.endDate)}</h3>
