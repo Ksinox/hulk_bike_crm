@@ -3428,19 +3428,7 @@ export function PaymentAcceptDialog({
       </div>
       {quoteIssue && <p className="font-semibold text-orange-ink">{quoteIssue}</p>}
       {quote && quote.days > 0 && (
-        <div className="space-y-2 border-b border-border pb-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-bold">Досрочный возврат</h3>
-            <span>План {quote.planned.split("-").reverse().join(".")}</span>
-          </div>
-          <div className="flex justify-between gap-2">
-            <span>Оплачено за прокат</span><b className="tabular-nums">{money(quote.paid)}</b>
-          </div>
-          <div className="flex justify-between gap-2">
-            <span>Осталось {quote.days} дн.{earlyCredit > 0 && earlyCredit % quote.days === 0 && quote.paid === rental.sum ? ` × ${money(earlyCredit / quote.days)}` : ""}</span>
-            <b className="tabular-nums">{money(earlyCredit)}</b>
-          </div>
-        </div>
+        <EarlyReturnQuote quote={quote} earlyCredit={earlyCredit} sum={rental.sum}/>
       )}
       {parkingSessionsList.filter(p => p.waiver || (parkingDue > 0 && p.amount > p.paidAmount)).map(p =>
         <ParkingAtSettlement key={p.id} rental={rental} session={p} />
@@ -5885,6 +5873,27 @@ function EquipmentStep({
             />
           )}
         </div>
+      </div>
+    </div>
+  );
+}
+
+export function EarlyReturnQuote({quote,earlyCredit,sum}: {
+  quote:{planned:string; paid:number; days:number}; earlyCredit:number; sum:number;
+}) {
+  const money=(n:number)=>n.toLocaleString("ru-RU")+" ₽";
+  return (
+    <div className="space-y-2 border-b border-border pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-bold">Досрочный возврат</h3>
+        <span>План {quote.planned.split("-").reverse().join(".")}</span>
+      </div>
+      <div className="flex justify-between gap-2">
+        <span>Оплачено за прокат</span><b className="tabular-nums">{money(quote.paid)}</b>
+      </div>
+      <div className="flex justify-between gap-2">
+        <span>Осталось {quote.days} дн.{earlyCredit > 0 && earlyCredit % quote.days === 0 && quote.paid === sum ? ` × ${money(earlyCredit / quote.days)}` : ""}</span>
+        <b className="tabular-nums">{money(earlyCredit)}</b>
       </div>
     </div>
   );

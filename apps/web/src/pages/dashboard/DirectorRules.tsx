@@ -36,14 +36,8 @@ export function DirectorRules() {
     {Array.from(new Set(data.map(r => r.group))).map(group => <fieldset key={group} className="my-4 min-w-0">
       <legend className="mb-1 text-[13px] font-bold text-muted">{group}</legend>
       {data.filter(r => r.group === group).map(rule => <div key={rule.id} className="border-b border-border last:border-0">
-        <button type="button" role="switch" aria-checked={rule.required} disabled={change.isPending}
-          className="flex min-h-12 w-full items-center justify-between gap-4 py-2 text-left text-sm disabled:opacity-60"
-          onClick={() => { change.reset(); if (rule.required) setConfirm(confirm === rule.id ? undefined : rule.id); else change.mutate(rule); }}>
-          {rule.label}
-          <span className={"flex h-6 w-11 shrink-0 rounded-full p-0.5 " + (rule.required ? "justify-end bg-blue" : "bg-muted-2")}>
-            <span className="size-5 rounded-full bg-white" />
-          </span>
-        </button>
+        <RuleSwitch rule={rule} pending={change.isPending}
+          onClick={() => { change.reset(); if (rule.required) setConfirm(confirm === rule.id ? undefined : rule.id); else change.mutate(rule); }}/>
         {confirm === rule.id && <div className="pb-2 text-[13px]">
           <p>Разрешить это действие без ключа всем сотрудникам с доступом?</p>
           <div className="flex items-center justify-between">
@@ -55,4 +49,19 @@ export function DirectorRules() {
       </div>)}
     </fieldset>)}
   </details></>;
+}
+
+export function RuleSwitch({rule,pending,onClick}:{
+  rule:Pick<Rule,"label"|"required">; pending:boolean; onClick:()=>void;
+}) {
+  return (
+    <button type="button" role="switch" aria-checked={rule.required} disabled={pending}
+      className="flex min-h-12 w-full items-center justify-between gap-4 py-2 text-left text-sm disabled:opacity-60"
+      onClick={onClick}>
+      {rule.label}
+      <span className={"flex h-6 w-11 shrink-0 rounded-full p-0.5 " + (rule.required ? "justify-end bg-blue" : "bg-muted-2")}>
+        <span className="size-5 rounded-full bg-white" />
+      </span>
+    </button>
+  );
 }

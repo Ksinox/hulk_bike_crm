@@ -622,15 +622,12 @@ export function NewBuyoutWizard({
 
           {step === 3 && <div className="bw-terms">
             <section>
-              <div className="bw-toggle">
-                {["По тарифу","Произвольный"].map((label,i)=><button type="button" key={label} aria-pressed={customTariff===!!i}
-                  onClick={()=>{
-                    if(customTariff===!!i)return;
-                    setCustomTariff(!!i);
-                    if(!i){setTermMonths(t=>t>6||!t?3:t);setPrice(String(scooter?.salePrice??scooter?.marketValue??""))}
-                    else setPrice("");
-                  }}>{!!i&&<KeyRound size={15}/>}{label}</button>)}
-              </div>
+              <TariffSwitch customTariff={customTariff} pick={i=>{
+                if(customTariff===!!i)return;
+                setCustomTariff(!!i);
+                if(!i){setTermMonths(t=>t>6||!t?3:t);setPrice(String(scooter?.salePrice??scooter?.marketValue??""))}
+                else setPrice("");
+              }}/>
               <div className="bw-pair">
                 <label className="bw-input">{customTariff?"Сумма договора":"Стоимость техники"}
                   <span><input aria-label={customTariff?"Сумма договора":"Стоимость техники"} inputMode="numeric" placeholder="0"
@@ -862,6 +859,15 @@ function Row({
       >
         {value}
       </span>
+    </div>
+  );
+}
+
+export function TariffSwitch({customTariff,pick}:{customTariff:boolean;pick:(i:number)=>void}) {
+  return (
+    <div className="bw-toggle">
+      {["По тарифу","Произвольный"].map((label,i)=><button type="button" key={label} aria-pressed={customTariff===!!i}
+        onClick={()=>pick(i)}>{!!i&&<KeyRound size={15}/>}{label}</button>)}
     </div>
   );
 }

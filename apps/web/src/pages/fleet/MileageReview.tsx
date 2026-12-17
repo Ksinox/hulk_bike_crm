@@ -16,6 +16,17 @@ export function MileageReview({ scooter }: {
           update.mutate({ id: scooter.id, patch: { mileage: Number(value) } });
         }
       }}>
+      <MileageFields scooter={scooter} value={value} setValue={setValue} valid={valid} pending={update.isPending}/>
+      {update.isError && <p role="alert">Не удалось сохранить пробег. Обновите карточку и повторите.</p>}
+    </form>
+  );
+}
+
+export function MileageFields({scooter,value,setValue,valid,pending}:{
+  scooter:{id:number; mileage:number; uid?:string|null}; value:string;
+  setValue:(s:string)=>void; valid:boolean; pending:boolean;
+}) {
+  return <>
       <label className="block font-bold" htmlFor={`km-${scooter.id}`}>
         {scooter.mileage ? "Сверьте пробег с одометром" : "Пробег не указан"}
       </label>
@@ -27,11 +38,9 @@ export function MileageReview({ scooter }: {
           onChange={e => setValue(e.target.value.replace(/\s/g, ""))}
           aria-invalid={!!value && !valid}
           className="h-11 min-w-0 flex-1 rounded-xl border border-border bg-surface px-3 tabular-nums focus:border-blue-600" />
-        <button type="submit" disabled={!valid || update.isPending}
+        <button type="submit" disabled={!valid || pending}
           className="rounded-xl bg-blue-600 px-4 font-bold text-white disabled:opacity-50">Сохранить</button>
       </div>
       {value && !valid && <p role="alert">Введите целое число от 0 до 1 000 000 км.</p>}
-      {update.isError && <p role="alert">Не удалось сохранить пробег. Обновите карточку и повторите.</p>}
-    </form>
-  );
+  </>;
 }

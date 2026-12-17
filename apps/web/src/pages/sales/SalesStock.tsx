@@ -96,17 +96,8 @@ export function SalesStock({
         </div>
         <button className="rs-action" onClick={()=>setAddOpen(true)}><Plus size={18}/>Добавить</button>
       </header>}
-      <div className="rs-tools">
-        <label className="rs-find"><Search size={18}/><input aria-label="Найти технику" type="search" value={q} placeholder="VIN или номер" onChange={e=>setQ(e.target.value)}/></label>
-        <select aria-label="Модель" value={model} onChange={e=>setModel(e.target.value)}>
-          <option value="">Все модели</option>
-          {modelOptions.map(([id,label])=><option key={id} value={id}>{label}</option>)}
-        </select>
-        <div className="rs-toggle" aria-label="История аренды" role="group">
-          {[["","Все"],["yes","Был в аренде"],["no","Без аренды"]].map(([value,label])=>
-            <button key={value} aria-pressed={rented===value} onClick={()=>setRented(value!)}>{label}</button>)}
-        </div>
-      </div>
+      <StockFilters q={q} setQ={setQ} model={model} setModel={setModel}
+        modelOptions={modelOptions} rented={rented} setRented={setRented}/>
       {filtered && <div className="rs-found">Найдено {list.length}<button onClick={reset}>Сбросить фильтры</button></div>}
       {isLoading ? <SectionLoader label="Загружаем технику…"/> : !list.length ?
         <p>{filtered?"По этим условиям техники нет":"В продаже пока нет техники"}</p> : list.map(s=>{
@@ -324,5 +315,24 @@ function Field({
         )}
       </span>
     </label>
+  );
+}
+
+export function StockFilters({q,setQ,model,setModel,modelOptions,rented,setRented}:{
+  q:string; setQ:(value:string)=>void; model:string; setModel:(value:string)=>void;
+  modelOptions:[string,string][]; rented:string; setRented:(value:string)=>void;
+}) {
+  return (
+    <div className="rs-tools">
+      <label className="rs-find"><Search size={18}/><input aria-label="Найти технику" type="search" value={q} placeholder="VIN или номер" onChange={e=>setQ(e.target.value)}/></label>
+      <select aria-label="Модель" value={model} onChange={e=>setModel(e.target.value)}>
+        <option value="">Все модели</option>
+        {modelOptions.map(([id,label])=><option key={id} value={id}>{label}</option>)}
+      </select>
+      <div className="rs-toggle" aria-label="История аренды" role="group">
+        {[["","Все"],["yes","Был в аренде"],["no","Без аренды"]].map(([value,label])=>
+          <button key={value} aria-pressed={rented===value} onClick={()=>setRented(value!)}>{label}</button>)}
+      </div>
+    </div>
   );
 }
