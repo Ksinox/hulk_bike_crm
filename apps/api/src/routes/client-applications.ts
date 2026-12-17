@@ -432,6 +432,28 @@ export async function clientApplicationsRoutes(app: FastifyInstance) {
         return reply.code(409).send({ error: "wrong_status", status: appRow.status });
       }
 
+      // В анкете продажи нет файлов. Захватываем заявку до создания
+      // карточки, чтобы два открытых окна не создали двух покупателей.
+      if (appRow.purpose === "sale") {
+        const buyer = await db.transaction(async tx => {
+          const [current] = await tx.select({status:clientApplications.status}).from(clientApplications)
+            .where(eq(clientApplications.id,id)).for("update");
+          if (!current || !["new","viewed"].includes(current.status)) return null;
+          const [created] = await tx.insert(clients).values({
+            ...clientFields, source:clientFields.source ?? "other", rating:clientFields.rating ?? 80,
+            fromApplication:true,
+          }).returning();
+          if (!created) throw new Error("client_insert_failed");
+          await tx.update(clientApplications).set({status:"accepted",clientId:created.id,
+            acceptedAt:sql`now()`,updatedAt:sql`now()`}).where(eq(clientApplications.id,id));
+          return created;
+        });
+        if (!buyer) return reply.code(409).send({error:"wrong_status"});
+        await logActivity(req,{entity:"client",entityId:buyer.id,action:"created_from_application",
+          summary:`Покупатель «${buyer.name}» зарегистрирован по анкете #${id}`});
+        return reply.code(201).send(buyer);
+      }
+
       const appFiles = await db
         .select()
         .from(clientApplicationFiles)

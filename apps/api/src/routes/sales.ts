@@ -1,3 +1,4 @@
+import { contractChanged, salePaymentError } from "../services/retailSale.js";
 import { program, rewards, saleMonth } from "../services/saleMotivation.js";
 import { hidden, salesAccess, visibilityKey, visibility } from "../services/salesVisibility.js";
 import { appSettings } from "../db/schema.js";
@@ -10,6 +11,7 @@ import { activeRentalIds, activeRentalConflict } from "../services/rentalGuard.j
 import {
   clients,
   financePayroll,
+  rentals,
   saleDealDocuments,
   saleDeals,
   saleManagers,
@@ -150,6 +152,24 @@ async function recalc(tx: Tx, manager: number|null, date: Date|null) {
 
 async function changeDeal(before: Deal, patch: Partial<Deal>) {
   return updateSales(async tx => {
+    // Два менеджера могут оформить договоры на одну единицу. Списание
+    // техники и подпись должны пройти или откатиться вместе.
+    if (!before.urgent && before.scooterId && before.status !== "signed" &&
+        (patch.status === "signed" || patch.status === "contract")) {
+      const id = before.scooterId;
+      const [vehicle] = await tx.select().from(scooters).where(eq(scooters.id, id)).for("update");
+      const [busy] = await tx.select({id: rentals.id}).from(rentals)
+        .where(and(eq(rentals.scooterId,id),eq(rentals.status,"active"))).limit(1);
+      const [sold] = await tx.select({id: saleDeals.id}).from(saleDeals)
+        .where(and(eq(saleDeals.scooterId,id),eq(saleDeals.status,"signed"))).limit(1);
+      if (!vehicle || vehicle.archivedAt || vehicle.baseStatus !== "for_sale" || busy || sold)
+        throw Object.assign(new Error("Техника уже недоступна для продажи. Выберите другую."), {statusCode:409});
+      if (patch.status === "signed") await tx.update(scooters).set({baseStatus:"sold"}).where(eq(scooters.id,id));
+    }
+    if (before.scooterId && before.status === "signed" && patch.status === "cancelled") {
+      await tx.update(scooters).set({baseStatus:"for_sale"})
+        .where(and(eq(scooters.id,before.scooterId),eq(scooters.baseStatus,"sold")));
+    }
     const [changed] = await tx.update(saleDeals).set(patch)
       .where(sql`${saleDeals.id}=${before.id} AND ${saleDeals.status}=${before.status} AND
         date_trunc('milliseconds', ${saleDeals.updatedAt})=${before.updatedAt.toISOString()}::timestamptz`).returning();
@@ -590,9 +610,9 @@ export async function salesRoutes(app: FastifyInstance) {
       }
       const version = (req.body as { expectedUpdatedAt?: string } | null)?.expectedUpdatedAt;
       if (version && version !== deal.updatedAt.toISOString()) return reply.code(409).send({error:"stale_deal"});
-      if (deal.urgent && deal.status === "contract") return deal;
+      if (deal.status === "contract" || deal.status === "signed") return deal;
       const row = await changeDeal(deal, {
-          status: deal.status === "draft" ? "contract" : deal.status,
+          status: "contract",
           contractAt: deal.contractAt ?? new Date(),
           updatedAt: new Date(),
         });
@@ -637,11 +657,9 @@ export async function salesRoutes(app: FastifyInstance) {
     if ((!deal.clientId && !deal.manualBuyer) || (deal.urgent ? !deal.managerId : !deal.scooterId) || !deal.price || deal.status === "cancelled") {
       return reply.code(409).send({ error: "deal_incomplete" });
     }
-    if (deal.urgent) {
-      if (deal.status !== "contract") return reply.code(409).send({error:"contract_required"});
-      const {expectedUpdatedAt, payCash, payMethod} = signParsed.data;
-      if (expectedUpdatedAt && expectedUpdatedAt !== deal.updatedAt.toISOString()) return reply.code(409).send({error:"stale_deal"});
-      if (payMethod === "mixed" && (!payCash || payCash >= deal.price)) return reply.code(400).send({error:"invalid_split"});
+    const paymentError = salePaymentError(deal, signParsed.data);
+    if (paymentError) return reply.code(paymentError === "invalid_split" ? 400 : 409).send({error:paymentError});
+    if (deal.managerId) {
       const [manager] = await db.select().from(saleManagers).where(eq(saleManagers.id, deal.managerId!));
       if (!manager?.active || manager.archivedAt) return reply.code(409).send({error:"inactive_manager"});
     }
@@ -678,17 +696,13 @@ export async function salesRoutes(app: FastifyInstance) {
         .select()
         .from(scooters)
         .where(eq(scooters.id, deal.scooterId));
-      if (sc && sc.baseStatus !== "sold") {
-        await db
-          .update(scooters)
-          .set({ baseStatus: "sold" })
-          .where(eq(scooters.id, deal.scooterId));
+      if (sc) {
         await logActivity(req, {
           entity: "scooter",
           entityId: deal.scooterId,
           action: "status_changed",
           summary: `Статус ${scooterLabel(sc.name, sc.rentalSlot)}: «Продаётся» → «Продан» · продан по сделке #${id} за ${fmtMoney(row!.price)} ₽ · техника выбыла из оборота`,
-          meta: { statusFrom: sc.baseStatus, statusTo: "sold", dealId: id },
+          meta: { statusFrom: "for_sale", statusTo: "sold", dealId: id },
         });
       }
     }
@@ -698,6 +712,7 @@ export async function salesRoutes(app: FastifyInstance) {
       action: "signed",
       summary:
         `ПРОДАНО: ${dealLabel(row!)} · в приходе ${fmtMoney(row!.price)} ₽` +
+        (deal.urgent ? "" : deal.manualBuyer ? " · договор от руки" : ` · карточка покупателя №${deal.clientId}`) +
         (row!.purchasePrice != null
           ? (row!.urgent ? ` · закуп ${fmtMoney(row!.urgentCost!)} ₽ · вложения ${fmtMoney(row!.purchasePrice - row!.urgentCost!)} ₽ · себестоимость ${fmtMoney(row!.purchasePrice)} ₽` : ` · закуп ${fmtMoney(row!.purchasePrice)} ₽`) + ` · прибыль ${fmtMoney(profit)} ₽`
           : "") +
@@ -732,13 +747,6 @@ export async function salesRoutes(app: FastifyInstance) {
         facts: [{ label: deal.scooterName || "Сумма", value: fmtMoney(deal.price) + " ₽" }],
       }))) return reply;
       const row = await changeDeal(deal, { status: "cancelled", cancelReason: reason, updatedAt: new Date() });
-      // Техника возвращается в продажу, если была помечена проданной.
-      if (deal.scooterId && deal.status === "signed") {
-        await db
-          .update(scooters)
-          .set({ baseStatus: "for_sale" })
-          .where(eq(scooters.id, deal.scooterId));
-      }
       await logActivity(req, {
         entity: "sale_deal",
         entityId: id,
@@ -972,6 +980,7 @@ async function buildDealValues(
   before: typeof saleDeals.$inferSelect | null,
 ) {
   const values: Record<string, unknown> = {};
+  if (input.manualBuyer && input.clientId) return null;
   if (input.clientId !== undefined) values.clientId = input.clientId;
   if (input.manualBuyer != null) values.manualBuyer = input.manualBuyer;
   if (input.manualBuyer) values.clientId = null;
@@ -1002,7 +1011,7 @@ async function buildDealValues(
         values.mileage = sc.mileage;
         values.purchasePrice = sc.purchasePrice;
         // Цена по умолчанию — из карточки техники, пока оператор не задал свою.
-        if (input.price === undefined && !before?.price) {
+        if (input.price === undefined && (!before?.price || before.scooterId !== sc.id)) {
           values.price = sc.salePrice ?? 0;
         }
       }
@@ -1050,5 +1059,8 @@ async function buildDealValues(
           before.price === (input.price ?? before.price) && before.clientId === (values.clientId === undefined ? before.clientId : values.clientId) &&
           before.managerId === managerId ? {} : {status:"draft",contractAt:null})});
   } else if (input.urgentCost != null || input.investments || input.modelName) return null;
+  if (before && !before.urgent && before.status === "contract" && contractChanged(before, values)) {
+    Object.assign(values,{status:"draft",contractAt:null});
+  }
   return values;
 }
