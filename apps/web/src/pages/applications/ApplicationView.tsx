@@ -272,7 +272,7 @@ export function ApplicationView({
 
   const heroBlock = (
     <section className="flex items-stretch gap-3.5 rounded-3xl bg-surface p-3.5 shadow-card ring-1 ring-inset ring-border sm:gap-4 sm:p-4">
-      <button
+      {(app.purpose!=="sale" || selfie) && <button
         type="button"
         disabled={!selfie}
         onClick={() => selfie && setZoom("selfie")}
@@ -300,7 +300,7 @@ export function ApplicationView({
             <span className="text-[10px] font-semibold">нет селфи</span>
           </span>
         )}
-      </button>
+      </button>}
 
       <div className="flex min-w-0 flex-1 flex-col justify-center">
         <h2 className="font-display text-[22px] font-extrabold leading-tight text-ink sm:text-[25px]">
@@ -544,6 +544,7 @@ export function ApplicationView({
             <Field label="Код подразделения" value={app.passportDivisionCode} />
             <Field label="Дата рождения" value={ruDate(app.birthDate)} />
             <Field label="Гражданство" value="РФ" />
+            {app.purpose==="sale" && <Field wide label="Регистрация" value={app.passportRegistration}/>}
           </div>
         )
       ) : (
@@ -665,11 +666,11 @@ export function ApplicationView({
           {whatChosenBlock}
         </div>
         <div className="flex min-w-0 flex-col gap-2.5">
-          <SectionLabel>Проверка клиента</SectionLabel>
+          <SectionLabel>{app.purpose==="sale"?"Проверка покупателя":"Проверка клиента"}</SectionLabel>
           {docsAccordion}
           {passportAccordion}
-          {addressAccordion}
-          {sourceAccordion}
+          {app.purpose!=="sale" && addressAccordion}
+          {(app.purpose!=="sale" || app.source) && sourceAccordion}
           {keyDatesBlock}
           {rejectionBlock}
           {/* Кнопки — ПОД ключевыми датами. На компе «Позвонить» нет. */}
@@ -710,11 +711,11 @@ export function ApplicationView({
         {keyDatesBlock}
         {whatChosenBlock}
         <div className="flex flex-col gap-2.5">
-          <SectionLabel>Проверка клиента</SectionLabel>
+          <SectionLabel>{app.purpose==="sale"?"Проверка покупателя":"Проверка клиента"}</SectionLabel>
           {docsAccordion}
           {passportAccordion}
-          {addressAccordion}
-          {sourceAccordion}
+          {app.purpose!=="sale" && addressAccordion}
+          {(app.purpose!=="sale" || app.source) && sourceAccordion}
         </div>
         {rejectionBlock}
         {/* Вторичные действия — в конце прокрутки, над sticky-панелью. */}

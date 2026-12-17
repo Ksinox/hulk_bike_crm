@@ -78,13 +78,13 @@ export function NewApplicationModal({
   // принята и возобновить нечем — «Уже оформлено» (disabled).
   const accepted = application.status === "accepted";
   const canResume =
-    accepted && application.clientId != null && !!onCreateRental;
+    application.purpose !== "sale" && accepted && application.clientId != null && !!onCreateRental;
   const onAccept = canResume ? onCreateRental : onConvertNow;
   const acceptLabel = canResume
     ? "Оформить аренду"
     : accepted
       ? "Уже оформлено"
-      : "Принять";
+      : application.purpose==="sale" ? "Оформить продажу" : "Принять";
 
   return (
     <div className="fixed inset-0 z-[100] flex items-stretch justify-center overflow-y-auto bg-ink/60 p-0 backdrop-blur-sm sm:items-start sm:p-8">
@@ -94,9 +94,9 @@ export function NewApplicationModal({
             <Bell size={19} />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-[16px] font-bold text-ink">Новая заявка</div>
+            <div className="text-[16px] font-bold text-ink">{application.purpose==="sale" ? "Анкета покупателя" : "Новая заявка"}</div>
             <div className="truncate text-[12px] text-muted">
-              Заполнена клиентом по публичной ссылке
+              {application.purpose==="sale" ? "Для договора купли-продажи" : "Заполнена клиентом по публичной ссылке"}
             </div>
           </div>
           <button

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Bike, Check, ChevronRight, Download, Printer, X } from "lucide-react";
 import { PayMethodPicker, type PayMethod } from "@/components/PayMethodPicker";
 import { ApiError } from "@/lib/api";
-import { useConvertApplication } from "@/lib/api/clientApplications";
+import { useConvertApplication, type ApiApplication } from "@/lib/api/clientApplications";
 import { useApiScooters } from "@/lib/api/scooters";
 import { useApiScooterModels } from "@/lib/api/scooter-models";
 import { fileUrl } from "@/lib/files";
@@ -19,7 +19,7 @@ import { Copies } from "./UrgentCard";
 import { useSaleAccess, useSaleMasked } from "./SalesAccess";
 import { fmt, nextCommissionPct } from "./salesUtils";
 
-type Props={dealId?:number|null;presetScooterId?:number|null;presetClientId?:number|null;onClose:()=>void};
+type Props={application?:ApiApplication;dealId?:number|null;presetScooterId?:number|null;presetClientId?:number|null;onClose:()=>void};
 const steps=["Техника","Покупатель","Условия","Оплата"];
 const rub=(price:number)=>fmt(price)+" ₽";
 
@@ -30,7 +30,7 @@ export function NewSaleWizard(props:Props){
     <button className="rounded-2xl bg-white p-5" onClick={props.onClose}>{deals.isLoading?"Загрузка…":"Сделка недоступна · Закрыть"}</button></div>;
   return <Wizard {...props} initial={deal}/>;
 }
-function Wizard({initial,presetScooterId,presetClientId,onClose}:Props & {initial?:SaleDeal}) {
+function Wizard({initial,application,presetScooterId,presetClientId,onClose}:Props & {initial?:SaleDeal}) {
   const {data:deals,refetch}=useSaleDeals();
   const {data:scooters=[]}=useApiScooters();
   const {data:models=[]}=useApiScooterModels();
@@ -41,7 +41,7 @@ function Wizard({initial,presetScooterId,presetClientId,onClose}:Props & {initia
   const [deal,setDeal]=useState(initial);
   const [scooterId,setScooter]=useState(initial?.scooterId??presetScooterId);
   const [buyer,choose]=useState<Buyer>(initial?.manualBuyer?{mode:"paper"}:initial?.clientId||presetClientId?
-    {mode:"client",id:initial?.clientId??presetClientId!}:{mode:"application"});
+    {mode:"client",id:initial?.clientId??presetClientId!}:{mode:"application",form:application});
   const [manager,setManager]=useState(initial?.managerId?.toString()??(initial?.contractAt?"none":""));
   const [customPrice,setPrice]=useState(initial?.price?String(initial.price):null);
   const [comment,setComment]=useState(initial?.comment??"");
@@ -104,6 +104,13 @@ function Wizard({initial,presetScooterId,presetClientId,onClose}:Props & {initia
       }
       let id=clientId??null;
       if (buyer.mode==="application" && buyer.form){
+        const a=buyer.form;
+        const existing=a.passportNumber && a.passportSeries && clients.find(c=>c.passportNumber===a.passportNumber && c.passportSeries===a.passportSeries);
+        if(existing){
+          choose({mode:"client",id:existing.id});
+          setError("Такой паспорт уже есть в базе. Сверьте покупателя перед продолжением.");
+          return;
+        }
         const created=await convert.mutateAsync({id:buyer.form.id,input:buyerFields(buyer.form)});
         id=created.id;choose({mode:"client",id});
       }
@@ -125,7 +132,7 @@ function Wizard({initial,presetScooterId,presetClientId,onClose}:Props & {initia
   }
   return <dialog className="rs-dialog" ref={dialog} onCancel={e=>{e.preventDefault();leave()}} aria-label="Продажа техники">
     <header>
-      <strong>Продажа {deal?"№"+String(deal.id).padStart(4,"0"):"техники"}</strong>
+      <strong>{step===0&&application?"Анкета №"+application.id+" · Выберите технику":<>Продажа {deal?"№"+String(deal.id).padStart(4,"0"):"техники"}</>}</strong>
       <button className="rs-icon" aria-label="Закрыть" disabled={busy} onClick={leave}><X size={21}/></button>
     </header>
     <ol className="rs-steps">{steps.map((s,i)=><li key={s} aria-current={i===step?"step":undefined} data-done={step>i}>

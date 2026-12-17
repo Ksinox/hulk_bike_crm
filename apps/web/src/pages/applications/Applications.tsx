@@ -112,7 +112,7 @@ export function Applications({
 
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          {embedded ? (
+          {embedded && isSale ? null : embedded ? (
             <div className="text-[13px] text-muted-2">
               {isSale
                 ? "Анкеты покупателей: паспортные данные, чтобы завести клиента в CRM. Технику покупатель выбирает вживую, поэтому в анкете её нет."
@@ -131,17 +131,18 @@ export function Applications({
             </>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className={cn("flex items-center gap-2",isSale && "mt-2 w-full min-w-0 flex-col sm:flex-row")}>
           {isSale ? (
             <SendApplicationButton
-              label="Анкета покупателя"
+              label="Отправить анкету"
+              className="min-h-12 w-full justify-center rounded-2xl sm:w-auto"
               text="Здравствуйте! Для оформления покупки скутера в Халк Байк заполните, пожалуйста, короткую анкету с паспортными данными: "
               formUrl={saleFormUrl()}
             />
           ) : (
             <SendApplicationButton />
           )}
-          <div className="relative w-[280px]">
+          <div className={isSale?"relative w-full min-w-0 sm:order-first sm:flex-1":"relative w-[280px]"}>
             <Search
               size={14}
               className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-2"
@@ -149,14 +150,17 @@ export function Applications({
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Поиск: ФИО, телефон, паспорт…"
+              placeholder={isSale?"ФИО, телефон или паспорт":"Поиск: ФИО, телефон, паспорт…"}
               className="h-10 w-full rounded-[12px] border border-border bg-surface pl-9 pr-3 text-[13px] outline-none focus:border-blue-600"
             />
           </div>
         </div>
       </header>
 
-      <div className="flex flex-wrap gap-1.5">
+      {isSale&&<select aria-label="Статус заявки" className="h-12 w-full rounded-2xl border border-border bg-white px-3 font-semibold sm:hidden" value={tab} onChange={e=>setTab(e.target.value as Tab)}>
+        {TABS.map(t=><option value={t.id} key={t.id}>{t.label}{t.id===tab?" · "+items.length:""}</option>)}
+      </select>}
+      <div className={cn("flex flex-wrap gap-1.5",isSale&&"hidden sm:flex")}>
         {TABS.map((t) => (
           <button
             key={t.id}
@@ -177,7 +181,7 @@ export function Applications({
         ))}
       </div>
 
-      <ApplicationsList
+      <ApplicationsList sale={isSale}
         items={items}
         loading={listQ.isLoading}
         onOpen={(id) => setOpenId(id)}
