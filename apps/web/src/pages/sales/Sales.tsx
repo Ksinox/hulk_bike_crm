@@ -69,8 +69,13 @@ export function Sales(_props:{onMobileSale?:()=>void}={}) {
    */
   useEffect(() => {
     const p = consumePending("sales");
+    if (p?.saleDealId) setOpenDealId(p.saleDealId);
     if (p?.newSale) setWizard({ open: true, clientId: p.clientId ?? null });
     return onNavigate((req) => {
+      if (req.route === "sales" && req.saleDealId) {
+        consumePending("sales");
+        setOpenDealId(req.saleDealId);
+      }
       if (req.route === "sales" && req.newSale) {
         consumePending("sales");
         setWizard({ open: true, clientId: req.clientId ?? null });

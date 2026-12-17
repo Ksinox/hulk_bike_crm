@@ -12,6 +12,28 @@ export type ApiActivityItem = {
   summary: string;
   meta: unknown;
   createdAt: string;
+  links?: {
+    clientId?: number;
+    rentalId?: number;
+    debtorId?: number;
+    caseNumber?: string;
+    reportId?: number;
+    dealId?: number;
+    buyoutId?: number;
+    receipt?: Array<{
+      id: number;
+      caseNumber: string;
+      amount: number;
+      cash: number;
+      transfer: number;
+    }>;
+    approval?: Array<
+      Pick<
+        ApiActivityItem,
+        "id" | "userName" | "userRole" | "createdAt" | "action"
+      >
+    >;
+  };
 };
 
 /** Фильтры модалки «Весь журнал» (серверная фильтрация). */
@@ -19,6 +41,9 @@ export type ActivityFilters = {
   from?: string; // YYYY-MM-DD
   to?: string; // YYYY-MM-DD
   category?: string;
+  order?: "asc" | "desc";
+  through?: number;
+  actor?: number;
   subject?: "client" | "rental";
   subjectId?: number;
   role?: string; // фильтр по исполнителю (роли): director / admin / ...
@@ -37,7 +62,11 @@ export const activityKeys = {
       filters?.to ?? "",
       filters?.category ?? "",
       filters?.role ?? "",
-      filters?.subject ?? "", filters?.subjectId ?? 0,
+      filters?.subject ?? "",
+      filters?.subjectId ?? 0,
+      filters?.order,
+      filters?.through,
+      filters?.actor,
     ] as const,
 };
 
@@ -68,11 +97,18 @@ export function useActivityPage(
   });
 }
 
-export function fetchActivityPage(limit: number, offset: number, filters?: ActivityFilters) {
+export function fetchActivityPage(
+  limit: number,
+  offset: number,
+  filters?: ActivityFilters,
+) {
   const qs = new URLSearchParams({
     limit: String(limit),
     offset: String(offset),
   });
+  if (filters?.order) qs.set("order", filters.order);
+  if (filters?.actor) qs.set("actor", String(filters.actor));
+  if (filters?.through) qs.set("through", String(filters.through));
   if (filters?.from) qs.set("from", filters.from);
   if (filters?.to) qs.set("to", filters.to);
   if (filters?.category) qs.set("category", filters.category);
@@ -81,7 +117,7 @@ export function fetchActivityPage(limit: number, offset: number, filters?: Activ
     qs.set("subjectId", String(filters.subjectId));
   }
   if (filters?.role) qs.set("role", filters.role);
-  return api.get<{ items: ApiActivityItem[]; total: number }>(
+  return api.get<{ items: ApiActivityItem[]; total: number; through?: number }>(
     `/api/activity?${qs.toString()}`,
   );
 }
@@ -99,9 +135,11 @@ export function useActivityTimeline(
   return useQuery({
     queryKey: [...activityKeys.all, "timeline", entity, id, limit] as const,
     queryFn: () =>
-      api.get<{ items: ApiActivityItem[]; rentalIds?: number[]; damageReportIds?: number[] }>(
-        `/api/activity/timeline?entity=${entity}&id=${id}&limit=${limit}`,
-      ),
+      api.get<{
+        items: ApiActivityItem[];
+        rentalIds?: number[];
+        damageReportIds?: number[];
+      }>(`/api/activity/timeline?entity=${entity}&id=${id}&limit=${limit}`),
     enabled: entity != null && id != null && id > 0,
     staleTime: 15_000,
   });

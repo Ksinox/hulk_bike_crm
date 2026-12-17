@@ -14,6 +14,9 @@ describe("Поиск по журналу", () => {
   it("разделяет номер аренды и клиента, не подмешивает другие номера", () => {
     expect(search("№0014").people).toEqual([]);
     expect(search("#14").contracts).toEqual([contracts[0]]);
+    expect(search("Клиент №0014").people).toEqual([clients[1]]);
+    expect(search("Клиент №0014").contracts).toEqual([]);
+    expect(search("0014").contracts).toEqual([contracts[0]]);
     expect(search("14").people).toEqual([clients[1]]);
     expect(search("14").rentalFirst).toBe(true);
     expect(search("аренда 0014").contracts).toEqual([contracts[0]]);
