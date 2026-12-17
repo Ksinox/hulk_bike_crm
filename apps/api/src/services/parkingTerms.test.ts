@@ -1,18 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { day, finish, running, price, withinReturnDate } from "./parkingTerms.js";
+import { day, distance, plus, finish, running, price, withinReturnDate } from "./parkingTerms.js";
 
 const p = { startDate: "2026-12-10", days: 7, prepaid: true, ratePerDay: 250,
   freeFirstDay: true, paidAmount: 0, waiver: null };
 
 describe("паркинг", () => {
-  it("не даёт планировать паузу после возврата или захватить лишний день", () => {
+  it("проверяет начало по старому сроку, но не обрезает период, сдвигающий возврат", () => {
     const planned = day(new Date("2026-12-17T22:00:00Z"));
     expect(withinReturnDate(planned, planned, planned, "2026-12-14")).toBe(true);
-    expect(withinReturnDate("2026-12-16", "2026-12-19", planned, "2026-12-14")).toBe(false);
+    expect(withinReturnDate("2026-12-16", "2026-12-19", planned, "2026-12-14")).toBe(true);
     expect(withinReturnDate("2026-12-19", "2026-12-20", planned, "2026-12-14")).toBe(false);
     expect(withinReturnDate("2026-12-19", undefined, planned, "2026-12-14")).toBe(false);
     expect(withinReturnDate(planned, undefined, planned, "2026-12-19")).toBe(false);
     expect(withinReturnDate(planned, undefined, planned, planned)).toBe(true);
+  });
+  it("задним числом оформляет паузу с дня возврата, сам возврат сдвигается на пять дней", () => {
+    const planned = "2026-12-15", today = "2026-12-17", end = "2026-12-19";
+    expect(withinReturnDate(planned, end, planned, today)).toBe(true);
+    expect(withinReturnDate("2026-12-16", end, planned, today)).toBe(false);
+    const days = distance(planned, end) + 1;
+    expect(plus(planned, days)).toBe("2026-12-20");
+    expect(price({ ...p, startDate: planned }, days).due).toBe(1000);
   });
   it("дата выезда — первый день аренды, исключаем из паузы", () => {
     expect(finish(p, "2026-12-13")).toMatchObject({ days: 3, endDate: "2026-12-12", delta: -4, amount: 500 });

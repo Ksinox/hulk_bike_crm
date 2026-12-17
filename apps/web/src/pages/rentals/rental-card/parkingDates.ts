@@ -27,11 +27,18 @@ export function rangeLabel(from: string, to: string) {
 }
 
 // Нельзя перескочить через занятый день, даже если обе границы свободны.
-export function latestEnd(start: string, occupied: { startIso: string }[], planned: string | null) {
+export function latestEnd(start: string, occupied: { startIso: string }[]) {
   const limit = plus(start, PARKING_MAX_DAYS - 1);
   return occupied.reduce((last, s) =>
     s.startIso > start && s.startIso <= last ? plus(s.startIso, -1) : last,
-  planned && planned < limit ? planned : limit);
+  limit);
+}
+
+/** Возможные вторые нажатия. Первый день тоже можно выбрать последним. */
+export function parkingEnds(start: string, occupied: { startIso: string; endIso: string }[], planned: string) {
+  if (start > planned || occupied.some(s => s.startIso <= start && start <= s.endIso)) return [];
+  const last = latestEnd(start, occupied);
+  return Array.from({ length: distance(start, last) + 1 }, (_, index) => plus(start, index));
 }
 
 // Первый день поездок уже относится к аренде. Как и на сервере,

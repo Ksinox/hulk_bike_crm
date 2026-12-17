@@ -134,7 +134,7 @@ export function ParkingDrawer({
     if (payNow || method === "mixed") paymentFields.current?.scrollIntoView({ block: "nearest" });
   }, [payNow, method]);
   const invalidSplit = collectNow && method === "mixed" && (cashPart <= 0 || cashPart >= amount);
-  const outsidePlan = !isSettle && (openEnded ? startIso : endIso) > planned;
+  const outsidePlan = !isSettle && startIso > planned;
   const title = isSettle ? "Оплата паркинга" : openEnded ? "Паркинг до снятия" : "Паркинг на период";
   const label = collectNow ? "Принять " + money(amount) : amount ? "Поставить с оплатой позже"
     : free ? "Поставить бесплатно" : "Поставить на паркинг";
@@ -153,7 +153,7 @@ export function ParkingDrawer({
 
   return (
     <ParkingPanel rental={rental} title={title} inline={inline} busy={busy} onClose={onClose}
-      error={outsidePlan ? "Период выходит за срок аренды. Выберите другие даты." : error}
+      error={outsidePlan ? "Начало паркинга позже плановой сдачи. Измените даты." : error}
       footer={<div className="flex flex-col gap-1">
         <ParkingSubmit label={label} busy={busy} disabled={invalidSplit || outsidePlan} onClick={() => submit(collectNow)} />
         {isSettle && amount > 0 && (
