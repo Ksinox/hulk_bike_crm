@@ -85,6 +85,11 @@ export async function run(page, ctx) {
   await page.waitForSelector('.dev-detail[open]', { hidden: true });
   assert(await page.$(loaded), "Закрытие описания должно вернуть к показу");
   assert.deepEqual(await measure(), [true, "running"]);
+  assert(await page.$eval(".demo-caption", el => {
+    const r = el.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    return [r.top + 2, r.bottom - 2].every(y => el.contains(document.elementFromPoint(x, y)));
+  }), "Подпись не должна уходить под нижнюю навигацию");
   await screen("demo");
   if (phase === "phone") await toggle('[aria-label="К списку задач"]');
 

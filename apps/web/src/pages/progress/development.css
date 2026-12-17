@@ -78,6 +78,17 @@ body:has(.dev-studio :modal) { overflow: hidden; }
 @media (hover: hover) {
   .dev-browser li button:not([aria-current]):hover, .dev-cases button[aria-pressed=false]:hover { background: var(--soft); }
 }
+/* В планшетной оболочке обе панели навигации находятся под рабочей областью.
+   Берём высоту доступной колонки с учётом их реального размера и safe area. */
+@media (min-width: 980px) {
+  main > div:has(> .mobile-development > .dev-studio),
+  .mobile-development:has(> .dev-studio),
+  .mobile-development > .dev-studio { height: 100%; min-height: 0; padding-bottom: 0; }
+  .mobile-development .dev-title { padding-block: 10px; }
+  .mobile-development .dev-cases button { min-height: 44px; }
+  .mobile-development .demo-caption { font-size: 15px; min-height: 56px; padding: 8px 0 0; }
+  .mobile-development .demo-film { padding-bottom: 8px; }
+}
 @media (max-width: 979px) {
   .dev-studio { display: block; height: auto; }
   .dev-browser { border: none; }
