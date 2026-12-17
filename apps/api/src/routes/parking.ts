@@ -211,7 +211,7 @@ export async function parkingRoutes(app: FastifyInstance) {
       if (startDate < day(r.startAt)) throw new ParkingError("before_issue", "Паркинг не может начаться до выдачи.", 400);
       const planned = day(r.endPlannedAt);
       if (!withinReturnDate(startDate, endDate, planned, today))
-        throw new ParkingError("after_return", `Выберите даты по ${ru(planned)} включительно или сначала продлите аренду.`, 400);
+        throw new ParkingError("after_return", `Выберите паркинг на период с началом не позднее ${ru(planned)} или сначала продлите аренду.`, 400);
       const last = plus(startDate, MAX_DAYS - 1);
       if (endDate && (endDate < startDate || endDate > last))
         throw new ParkingError("bad_range", "Укажите от 1 до 7 дней.", 400);

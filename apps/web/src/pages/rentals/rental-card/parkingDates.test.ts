@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayCount, distance, lastParkingDay, latestEnd, parkingConflict, plus, rangeLabel, resumeQuote } from "./parkingDates";
+import { dayCount, distance, lastParkingDay, latestEnd, parkingEnds, parkingConflict, plus, rangeLabel, resumeQuote } from "./parkingDates";
 import { parkingAmount } from "@/lib/api/parking";
 
 const session = { startDate: "2026-12-10", ratePerDay: 250, freeFirstDay: true, paidAmount: 1500, waiver: null };
@@ -22,15 +22,34 @@ describe("Периоды паркинга в карточке аренды", () 
     expect(parkingConflict([{ ...ended, status: "active" }], "2026-12-15")).toContain("Завершите");
   });
   it("выбирает до семи дней с переходом между годами", () => {
-    expect(latestEnd("2026-12-30", [], "2027-01-12")).toBe("2027-01-05");
+    expect(latestEnd("2026-12-30", [])).toBe("2027-01-05");
     expect(rangeLabel("2026-12-30", "2027-01-05")).toBe("30.12.2026 – 05.01.2027");
   });
   it("останавливает выбор перед ближайшим занятым днём", () => {
-    expect(latestEnd("2026-12-10", ["09", "14", "12"].map(d => ({ startIso: "2026-12-" + d })), "2026-12-16")).toBe("2026-12-11");
+    expect(latestEnd("2026-12-10", ["09", "14", "12"].map(d => ({ startIso: "2026-12-" + d })))).toBe("2026-12-11");
   });
-  it("обрезает выбор по плановой дате, включая последний день", () => {
-    expect(latestEnd("2026-12-30", [], "2027-01-01")).toBe("2027-01-01");
-    expect(latestEnd("2026-12-18", [], "2026-12-18")).toBe("2026-12-18");
+  it("разрешает поставить на паркинг 15–19 декабря, когда сдача планировалась 15-го", () => {
+    const planned = "2026-12-15";
+    expect(parkingEnds(planned, [], planned)).toEqual([
+      planned, "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20", "2026-12-21",
+    ]);
+    expect(parkingEnds("2026-12-16", [], planned)).toEqual([]);
+  });
+  it("предлагает последний день включительно, в том числе однодневную стоянку", () => {
+    const end = "2026-12-19";
+    expect(parkingEnds("2026-12-17", [], end).at(-1)).toBe("2026-12-23");
+    expect(parkingEnds(end, [{ startIso: "2026-12-20", endIso: "2026-12-21" }], end)).toEqual([end]);
+    expect(parkingEnds("2026-12-20", [], end)).toEqual([]);
+  });
+  it("сохраняет границы при переходе между месяцами и при обновлении занятых дат", () => {
+    const end = "2027-01-15";
+    const occupied = [{ startIso: "2027-01-01", endIso: "2027-01-02" }];
+    expect(parkingEnds("2026-12-30", [], end)).toEqual([
+      "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04", "2027-01-05",
+    ]);
+    expect(parkingEnds("2026-12-30", occupied, end)).toEqual(["2026-12-30", "2026-12-31"]);
+    expect(parkingEnds("2027-01-02", occupied, end)).toEqual([]);
+    expect(parkingEnds("2027-01-03", occupied, end)).toHaveLength(7);
   });
   it("считает оба края отрезка и первый бесплатный день", () => {
     const days = distance("2026-12-11", "2026-12-14") + 1;
