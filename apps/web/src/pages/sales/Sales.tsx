@@ -138,11 +138,11 @@ export function Sales({onMobileSale}:{onMobileSale?:()=>void}={}) {
         {!isMobile && <h1 className="font-display text-[34px] font-extrabold leading-none text-ink">
           Продажи
         </h1>}
-        {tab!=="urgent" && <span className="rounded-full bg-emerald-100 px-3 py-1 text-[11.5px] font-bold text-emerald-700">
+        {tab!=="urgent" && tab!=="stock" && <span className="rounded-full bg-emerald-100 px-3 py-1 text-[11.5px] font-bold text-emerald-700">
           {stockCount} в продаже
         </span>}
         <SensitiveToggle />
-        {tab!=="urgent" && inWork > 0 && (
+        {tab!=="urgent" && !(tab==="stock" && isMobile) && inWork > 0 && (
           <button
             type="button"
             onClick={() => setTab("deals")}

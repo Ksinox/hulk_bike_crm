@@ -247,6 +247,7 @@ export function usePatchScooter() {
       api.patch<ApiScooter>(`/api/scooters/${args.id}`, args.patch),
     onSuccess: (row) => {
       qc.invalidateQueries({ queryKey: scootersKeys.all });
+      qc.invalidateQueries({queryKey:["sales","stock-metrics"]});
       qc.setQueryData(scootersKeys.byId(row.id), row);
     },
   });
