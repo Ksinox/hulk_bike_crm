@@ -2,30 +2,11 @@
 export const frames = {
   clientPay: "progress/demos/clientPay.webp",
   negotiated: "progress/demos/negotiated.webp",
-  rental: "progress/demos/rental.webp",
-  period: "progress/demos/period.webp",
-  retro: "progress/demos/retro.webp",
-  retroChoice: "progress/demos/retroChoice.webp",
-  retroTotal: "progress/demos/retroTotal.webp",
-  dates: "progress/demos/dates.webp",
-  first: "progress/demos/first.webp",
-  later: "progress/demos/later.webp",
-  now: "progress/demos/now.webp",
-  free: "progress/demos/free.webp",
-  resume: "progress/demos/resume.webp",
-  confirm: "progress/demos/confirm.webp",
-  paid: "progress/demos/paid.webp",
-  partial: "progress/demos/partial.webp",
-  back: "progress/demos/back.webp",
-  active: "progress/demos/active.webp",
-  finish: "progress/demos/finish.webp",
   returned: "progress/demos/returned.webp",
   inspect: "progress/demos/inspect.webp",
   summary: "progress/demos/summary.webp",
   credit: "progress/demos/credit.webp",
   waive: "progress/demos/waive.webp",
-  log: "progress/demos/log.webp",
-  approval: "progress/demos/approval.webp",
   fleet: "progress/demos/fleet.webp",
   missing: "progress/demos/missing.webp",
   km: "release/2.1.1/km.png",
@@ -132,7 +113,16 @@ export interface Cue {
   pointOnly?: boolean;
 }
 
-export type Scenario = { label: string; steps: Cue[] };
+export type ParkingStory = "later" | "now" | "retro" | "free" | "partial" | "paid" | "resume" | "finish" | "approval" | "log";
+export type MotionCue = {
+  panel: string;
+  area: string;
+  target?: string;
+  caption: string;
+  ms: number;
+};
+export type MotionScenario = { label: string; story: ParkingStory; steps: MotionCue[] };
+export type Scenario = MotionScenario | { label: string; steps: Cue[] };
 export interface Demonstration {
   requests: number[];
   area: string;
@@ -158,11 +148,12 @@ export function camera(focus: Focus, width: number, height: number, stageWidth: 
   return { scale, left: position(stageWidth, width * scale, x), top: position(stageHeight, height * scale, y) };
 }
 
-export function duration(step: Cue) {
+export function duration(step: Cue | MotionCue) {
+  if ("ms" in step) return step.ms;
   return Math.max(step.typing ? 4300 : 3200, Math.min(5800, step.caption.length * 62));
 }
 
-export function locate(steps: Cue[], elapsed: number) {
+export function locate(steps: (Cue | MotionCue)[], elapsed: number) {
   let start = 0;
   for (const [index, step] of steps.entries()) {
     const ms = duration(step);

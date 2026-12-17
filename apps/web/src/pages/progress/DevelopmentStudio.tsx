@@ -3,7 +3,7 @@ import { ArrowLeft, ChevronLeft, ChevronRight, CircleHelp, Search, X } from "luc
 import { currentProgressItems as items, type ProgressItem } from "@/data/progress";
 import { useProgressSeen } from "./useProgressSeen";
 import { demos } from "./demos";
-import { DemoPlayer } from "./DemoPlayer";
+import { DemoLoop } from "./DemoLoop";
 import "./development.css";
 
 const compactSize = "(max-width: 979px)";
@@ -20,7 +20,7 @@ export function DevelopmentStudio({ period, status }: { period: string; status: 
   const [query, setQuery] = useState("");
   const [compact, setCompact] = useState(() => matchMedia(compactSize).matches);
   const [show, setShow] = useState(!compact);
-  const [expanded, setExpanded] = useState(false);
+  const [replay, restart] = useState(0);
   const [details, setDetails] = useState(false);
   const [current, setCurrent] = useState<string | undefined>(compact ? undefined : items[0]?.id);
   const [variants, setVariants] = useState<Record<string, number>>({});
@@ -35,7 +35,7 @@ export function DevelopmentStudio({ period, status }: { period: string; status: 
   const selected = (item && variants[item.id]) ?? 0;
   const scenario = demo?.variants[selected];
   const visible = show && !!item;
-  const full = visible && (compact || expanded);
+  const full = visible && compact;
   useEffect(() => {
     const media = matchMedia(compactSize);
     const resize = () => { setCompact(media.matches); setShow(true); };
@@ -60,13 +60,12 @@ export function DevelopmentStudio({ period, status }: { period: string; status: 
     }
   }, [visible, item, markSeen]);
   const leave = () => {
-    if (expanded) setExpanded(false);
-    else if (compact) {
+    if (compact) {
       setShow(false);
       requestAnimationFrame(() => list.current?.querySelector<HTMLElement>('[aria-current="true"]')?.focus());
     }
   };
-  const pick = (target: ProgressItem) => { setCurrent(target.id); setShow(true); };
+  const pick = (target: ProgressItem) => { setCurrent(target.id); setShow(true); restart(n => n + 1); };
   return (
     <div className="dev-studio">
       <section className="dev-browser" aria-label="Задачи текущего периода">
@@ -109,9 +108,9 @@ export function DevelopmentStudio({ period, status }: { period: string; status: 
           if (e.target !== e.currentTarget) return;
           e.preventDefault();
           leave();
-        }} data-expanded={expanded || undefined}>
+        }}>
         <header className="dev-title">
-          {full && <button aria-label={expanded ? "Назад к задаче" : "К списку задач"} onClick={leave}><ArrowLeft size={21}/></button>}
+          {full && <button aria-label="К списку задач" onClick={leave}><ArrowLeft size={21}/></button>}
           <div className="min-w-0 flex-1">
             <div className="text-xs font-medium text-muted">{demo?.area ?? "Задача"} · №{item.num ?? item.id}</div>
             <h2>{item.title}</h2>
@@ -121,15 +120,15 @@ export function DevelopmentStudio({ period, status }: { period: string; status: 
         {demo && demo.variants.length > 1 && <div role="group" aria-label="Сценарии" className="dev-cases">
           {demo.variants.map((v, i) => <button key={v.label} aria-pressed={i === selected} onClick={e => {
             e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+            if (i === selected) restart(n => n + 1);
             setVariants(prev => ({ ...prev, [item.id]: i }));
           }}>{v.label}</button>)}
         </div>}
-        {scenario ? <DemoPlayer key={item.id + ":" + selected} scenario={scenario} covered={details}
-          expanded={expanded} onExpand={() => setExpanded(!expanded)}/> : <div className="dev-empty">{item.note ?? status(item)}</div>}
-        {compact && !expanded && <footer>
-          <button disabled={index <= 0} onClick={() => pick(results[index - 1]!)}><ChevronLeft size={17}/>Назад</button>
+        {scenario ? <DemoLoop key={item.id + ":" + selected + ":" + replay} scenario={scenario} covered={details}/> : <div className="dev-empty">{item.note ?? status(item)}</div>}
+        {compact && <footer>
+          <button aria-label="Предыдущая задача" disabled={index <= 0} onClick={() => pick(results[index - 1]!)}><ChevronLeft size={17}/>Назад</button>
           <span>{index + 1} из {results.length}</span>
-          <button disabled={index + 1 >= results.length} onClick={() => pick(results[index + 1]!)}>Дальше<ChevronRight size={17}/></button>
+          <button aria-label="Следующая задача" disabled={index + 1 >= results.length} onClick={() => pick(results[index + 1]!)}>Дальше<ChevronRight size={17}/></button>
         </footer>}
         <dialog ref={info} className="dev-detail" aria-label="О задаче" onClose={() => setDetails(false)}>
           <div className="flex justify-between items-center text-muted text-sm">

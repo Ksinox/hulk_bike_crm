@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { currentProgressItems } from "../../data/progress";
 import { camera, duration, frames, locate } from "./demoModel";
 import { demos } from "./demos";
+import { order, parkingStories } from "./parkingStories";
 
 describe("Развитие · презентация", () => {
   it("охватывает все выпущенные пункты текущего этапа и задания заказчика", () => {
@@ -16,9 +17,15 @@ describe("Развитие · презентация", () => {
     for (const { variants } of Object.values(demos)) {
       expect(new Set(variants.map(v => v.label)).size).toBe(variants.length);
       expect(variants.length).toBeGreaterThan(0);
-      for (const { steps } of variants) {
+      for (const scenario of variants) {
+        const { steps } = scenario;
         expect(steps.length).toBeGreaterThanOrEqual(2);
-        for (const { frame, x, y, focus: [cx, cy, w, h] } of steps) {
+        if ("story" in scenario) {
+          expect(scenario.steps.at(-1)?.target).toBeUndefined();
+          expect(scenario.steps.every(s => s.ms >= 2200 && s.caption.length > 10 && s.area)).toBe(true);
+          continue;
+        }
+        for (const { frame, x, y, focus: [cx, cy, w, h] } of scenario.steps) {
           expect(frames[frame]).toBeTruthy();
           used.add(frame);
           expect(Math.abs(cx - x), frame).toBeLessThan(w / 2);
@@ -34,6 +41,21 @@ describe("Развитие · презентация", () => {
     expect(locate(steps, -1)).toMatchObject({index: 0, fraction: 0});
     expect(locate(steps, duration(steps[0]))).toMatchObject({index: 1, fraction: 0});
     expect(locate(steps, end)).toMatchObject({index: steps.length - 1, fraction: 1});
+  });
+  it("не смешивает начисления, фактическую оплату и новый срок в учебных примерах", () => {
+    expect(order("later")).toMatchObject({ days: 3, amount: 500, paid: 0, next: "2026-12-22" });
+    expect(order("now")).toMatchObject({ days: 3, amount: 500, paid: 500, next: "2026-12-22" });
+    expect(order("free")).toMatchObject({ days: 3, amount: 0, paid: 0, next: "2026-12-22" });
+    expect(order("retro")).toMatchObject({ days: 5, amount: 1000, paid: 0, next: "2026-12-20" });
+  });
+  it("показывает календарь, расчёт, решение директора и итог до повторного запуска", () => {
+    for (const { steps } of parkingStories.payment) {
+      expect(steps.slice(0, 5).map(s => s.panel)).toEqual(["home", "menu", "dates", "range", "order"]);
+      expect(steps.slice(-2).map(s => s.panel)).toEqual(["director", "result"]);
+      const length = steps.reduce((sum, s) => sum + duration(s), 0);
+      expect(locate(steps, (length - 1) % length).index).toBe(steps.length - 1);
+      expect(locate(steps, (length + 1) % length).index).toBe(0);
+    }
   });
   it("оставляет область у края кадра видимой и центрирует узкую картинку", () => {
     expect(camera([95, 10, 10, 20], 1000, 1000, 100, 200)).toEqual({ scale: 1, left: -900, top: 0 });

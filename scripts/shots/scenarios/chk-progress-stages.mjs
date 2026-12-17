@@ -68,13 +68,23 @@ export async function run(page, ctx) {
   await page.waitForSelector(loaded);
   await toggle('.dev-cases button:nth-child(2)');
   await page.waitForSelector(loaded);
-  await toggle('[aria-label="Следующий шаг"]', "Space");
-  assert.match(await page.$eval(".demo-caption", el => el.innerText), /2 \/ /);
+  assert.equal(await page.$(".demo-toolbar, .demo-slider, .demo-viewport img"), null);
+  const scene = ".motion-studio[inert]";
+  await page.waitForSelector(scene);
+  await page.waitForSelector(scene + '[data-step="menu"]', { timeout: 8000 });
+  assert.match(await page.$eval(".demo-caption", el => el.innerText), /На период/);
+  const measure = () => page.$eval(".demo-viewport", el => {
+    const clock = el.getAnimations().find(a => a.id === "crm-demo");
+    return [clock.effect.getTiming().iterations === Infinity, clock.playState];
+  });
+  assert.deepEqual(await measure(), [true, "running"]);
   await toggle('[aria-label="Описание задачи"]');
   await page.waitForSelector('.dev-detail[open]');
+  assert.deepEqual(await measure(), [true, "paused"]);
   await page.keyboard.press("Escape");
   await page.waitForSelector('.dev-detail[open]', { hidden: true });
   assert(await page.$(loaded), "Закрытие описания должно вернуть к показу");
+  assert.deepEqual(await measure(), [true, "running"]);
   await screen("demo");
   if (phase === "phone") await toggle('[aria-label="К списку задач"]');
 
