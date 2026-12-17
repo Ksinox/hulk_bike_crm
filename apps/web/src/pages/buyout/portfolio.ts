@@ -11,16 +11,23 @@ export const refNo = (id:number) => "№"+String(id).padStart(4,"0");
 
 // Порог определяем по поступлениям за всю жизнь договора. Ни начисления,
 // ни скидки не являются поступлением. Фильтр периода применяется к найденной дате.
-export function coverage(cost:number|null|undefined, payments:Receipt[]) {
+export function coverage<T extends Receipt>(cost:number|null|undefined, payments:T[]) {
   if(!cost || cost<=0) return null;
   let received=0;
-  let hit:Receipt|null=null;
+  let hit:T|null=null;
   const unique = new Map(payments.map(p=>[p.id,p]));
   for(const p of [...unique.values()].sort((a,b)=>Date.parse(a.paidAt)-Date.parse(b.paidAt)||a.id-b.id)){
     received+=p.amount;
     if(received>=cost && !hit)hit=p;
   }
   return {cost, received, left:Math.max(cost-received,0), excess:Math.max(0,received-cost),hit};
+}
+
+// Заполнение и отметка привязаны к одной сумме в рублях. Округление только для подписи.
+export function paymentScale(paid:number, total:number, cost?:number|null) {
+  const fill = total > 0 ? Math.min(100, Math.max(0, paid / total * 100)) : 0;
+  if (!cost || cost <= 0 || cost > total) return { fill, point:null, covered:false };
+  return { fill, point:cost / total * 100, covered:paid >= cost };
 }
 
 export function clientRating(deals:BuyoutDeal[],today=localDay()){
