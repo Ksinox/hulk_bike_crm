@@ -10,9 +10,11 @@ export const day = (date: Date) => new Date(date.getTime() + 3 * 3600000).toISOS
 export const ru = (iso: string) => iso.split("-").reverse().join(".");
 export const rub = (n: number) => n.toLocaleString("ru-RU") + " ₽";
 
-// Сверяемся со сроком ДО сдвига. Открытая пауза учитывается по факту, по дням.
+// Со старым сроком сверяем только начало. Согласованный период сам сдвигает
+// возврат на все дни паркинга, включая последний. Пауза без даты окончания
+// по-прежнему оформляется до истечения срока аренды.
 export function withinReturnDate(start: string, end: string | undefined, planned: string, today: string) {
-  return start <= planned && (end ?? today) <= planned;
+  return start <= planned && (end !== undefined || today <= planned);
 }
 
 type Terms = {

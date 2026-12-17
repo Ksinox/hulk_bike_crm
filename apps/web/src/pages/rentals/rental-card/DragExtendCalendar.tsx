@@ -667,15 +667,18 @@ export function DragExtendCalendar({
         if (!e.repeat) el.click();
       }}
       onFocusCapture={e => {
-        if (!parkingMode || disabled) return;
+        if (!parkingMode || disabled || !e.target.matches(":focus-visible")) return;
         const iso = (e.target as HTMLElement).closest<HTMLElement>("[data-date]")?.dataset.date;
         const key = iso && isoToKey(iso);
         const t = key && keyToTime(key);
         if (t && !isOutsideParkingWindow(t) && !isOccupiedParkingDay(t)) onParkingHover?.(iso ?? null);
         else onParkingHover?.(null);
       }}
-      onClick={onClickGrid}
-      onMouseOver={onHoverGrid}
+      // В режиме паркинга забираем клик до обработки ячейкой react-aria.
+      // На сенсорном экране не меняем содержимое при эмуляции наведения перед тапом.
+      onClickCapture={parkingMode ? onClickGrid : undefined}
+      onClick={parkingMode ? undefined : onClickGrid}
+      onPointerOver={e => { if (e.pointerType === "mouse") onHoverGrid(e); }}
       onMouseLeave={() => {
         setEditHoverK(null);
         onParkingHover?.(null);
