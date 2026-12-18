@@ -13,7 +13,7 @@ import { CreateDealMenu } from "./CreateDealMenu";
 import { ClientPhoto } from "./ClientPhoto";
 import { clientStore, useClientUnreachable, useClientExtraPhone } from "./clientStore";
 import { RentalFocus } from "./ClientRentalFocus";
-import { EntityNotes } from "@/components/EntityNotes";
+import { ClientStickerBoard } from "./ClientStickerBoard";
 import "./clientOverview.css";
 
 const rub = (n:number) => n.toLocaleString("ru-RU")+" ₽";
@@ -60,12 +60,14 @@ async function copyText(text: string): Promise<boolean> {
 
 function PhoneLine({phone,extra=false}:{phone:string;extra?:boolean}) {
   const [copied,setCopied] = useState(false);
-  const number=phone.replace(/^\+?7(\d{3})(\d{3})(\d{2})(\d{2})$/, "+7 $1 $2-$3-$4");
+  const digits=phone.replace(/[^\d+]/g,"");
+  const number=/^\+?7\d{10}$/.test(digits)?digits.replace(/^\+?7(\d{3})(\d{3})(\d{2})(\d{2})$/, "+7 $1 $2-$3-$4"):phone;
   return <div className="cp-phone">
-    <a href={"tel:"+phone.replace(/\s/g,"")} aria-label={"Позвонить "+phone} title="Позвонить">
-      <Phone size={16}/>{number}{extra && <small>доп.</small>}
+    {extra&&<small>Дополнительный номер</small>}
+    <a href={"tel:"+digits} aria-label={"Позвонить "+phone} title="Позвонить">
+      <Phone size={16}/><span>{number}</span>
     </a>
-    <button type="button" className="cp-copy" title="Скопировать номер" onClick={async()=>{
+    <button type="button" className="cp-copy" aria-label={"Скопировать номер "+number} title="Скопировать номер" onClick={async()=>{
       if (!await copyText(phone)) {toast.error("Не удалось скопировать номер");return}
       setCopied(true);window.setTimeout(()=>setCopied(false),1600);
     }}>
@@ -103,8 +105,8 @@ export function ClientOverview({client,now,active,history,rentals,application,op
       </div>
 
       <div className="cp-contacts">
-        {number?<PhoneLine phone={number}/>:!extra&&<span className="text-sm text-muted">Телефон не указан</span>}
-        {extra && extra!==number && <PhoneLine phone={extra} extra={!!number}/>}
+        {number?<PhoneLine key={number} phone={number}/>:!extra&&<span className="text-sm text-muted">Телефон не указан</span>}
+        {extra && extra.replace(/\D/g,"")!==number?.replace(/\D/g,"") && <PhoneLine key={extra} phone={extra} extra={!!number}/>}
       </div>
       <div className="cp-tools">
         {edit&&<><button type="button" aria-label="Изменить" onClick={edit}><Pencil size={15}/>Изменить</button><ClientStatement id={client.id}/></>}
@@ -118,35 +120,35 @@ export function ClientOverview({client,now,active,history,rentals,application,op
         {unreachable&&<span><PhoneOff size={14}/>Не выходит на связь</span>}
         {debtor?.problem&&<button type="button" onClick={()=>navigate({route:"debtors",debtorId:debtor.id})}>Проблемный должник<ChevronRight size={14}/></button>}
       </div>}
-      <div className="cp-notes"><EntityNotes entity="client" entityId={client.id}/></div>
     </div>
     <div className="cp-main">
       <div className="cp-summary">
         <RentalFocus now={now} active={active} rentals={rentals} history={history}/>
         <dl className="cp-funds">
-          <div className={stats.totalPaid>0?"bg-blue-50":"bg-surface-soft"}>
+          <div>
             <dt><ChartNoAxesColumn/>Оборот</dt><dd>{stats.ready?rub(stats.totalPaid):stats.pendingLabel}</dd><small>За всё время</small>
           </div>
-          <div className="bg-surface-soft">
+          <div>
             <dt><Clock3/>{active?.rateUnit==="week"?"За неделю":"За сутки"}</dt><dd>{active?rub(active.rate):"—"}</dd>
             <small>{active?"Текущий тариф":"Нет активной аренды"}</small>
           </div>
-          <div className={debt>0?"bg-red-soft cp-minus":"bg-surface-soft"}>
+          <div className={debt>0?"cp-minus":undefined}>
             <dt><CircleDollarSign/>Долг</dt>
             <dd>{debtor?<button type="button" title="Открыть дело" onClick={()=>navigate({route:"debtors",debtorId:debtor.id})}>
               {rub(debt)}<ChevronRight size={16}/>
             </button>:rub(debt)}</dd>
             <small>{debt>0?"Состав долга ниже":"Долгов нет"}</small>
           </div>
-          <div className="bg-surface-soft">
+          <div>
             <dt><CalendarDays/>Дней в аренде</dt><dd>{stats.ready?stats.totalDays:stats.pendingLabel}</dd><small>За все аренды</small>
           </div>
-          <div className={deposit>0?"bg-green-soft cp-plus":"bg-surface-soft"}>
+          <div className={deposit>0?"cp-plus":undefined}>
             <dt><Wallet/>Депозит</dt><dd>{rub(deposit)}</dd><small>{deposit>0?"На балансе клиента":"Нет остатка"}</small>
           </div>
         </dl>
         <ClientTurnoverDetails stats={stats}/>
       </div>
+      <ClientStickerBoard key={client.id} clientId={client.id}/>
       {children}
     </div>
   </div></section>;

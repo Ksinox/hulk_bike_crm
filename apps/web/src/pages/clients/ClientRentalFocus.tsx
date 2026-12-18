@@ -87,13 +87,15 @@ export function RentalFocus({active,history,rentals,now}:Props) {
         <GearStrip rental={r}/>
       </span>
     </span>
-    {timing && raw ? <>
-      <span className="cp-clock"><span>С {date.format(Date.parse(raw.startAt))}</span><b>{timing.label}</b></span>
-      <span className="cp-track" aria-hidden="true">
-        {Array.from({length:timing.segments},(_,i)=><span key={i}><i style={{width:100*Math.min(1,Math.max(0,timing.elapsed*timing.segments-i))+"%"}}/></span>)}
-      </span>
-      <span className="cp-clock"><small>{timing.due.overdue?"Срок возврата":"Возврат"}</small><b>{timing.state==="soon"?date.format(Date.parse(raw.endPlannedAt)):timing.due.when} · {timing.due.at}</b></span>
-    </> : <span className="cp-clock"><small>{r.endActual?"Дата сдачи":"План возврата"}</small><b>{r.endActual||r.endPlanned}</b></span>}
-    {count>1&&<small>Активных аренд {count}</small>}
+    <span className="cp-dates">
+      {timing && raw ? <>
+        <span className="cp-clock"><span>С {date.format(Date.parse(raw.startAt))}</span><b>{timing.label}</b></span>
+        <span className="cp-track" aria-hidden="true">
+          {Array.from({length:timing.segments},(_,i)=><span key={i}><i style={{width:100*Math.min(1,Math.max(0,timing.elapsed*timing.segments-i))+"%"}}/></span>)}
+        </span>
+        <span className="cp-clock"><small>{timing.due.overdue?"Срок возврата":"Возврат"}</small><b>{timing.state==="soon"?date.format(Date.parse(raw.endPlannedAt)):timing.due.when} · {timing.due.at}</b></span>
+      </> : <span className="cp-clock"><small>{r.endActual?"Дата сдачи":"План возврата"}</small><b>{r.endActual||r.endPlanned}</b></span>}
+      {count>1&&<small>Активных аренд {count}</small>}
+    </span>
   </button>;
 }

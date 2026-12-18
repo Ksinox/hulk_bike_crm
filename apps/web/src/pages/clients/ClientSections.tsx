@@ -55,13 +55,23 @@ function ClientEvent({item}:{item:ApiActivityItem}) {
   const date = new Date(item.createdAt);
   const rentalId = item.links?.rentalId ?? (item.entity==="rental"?item.entityId:null);
   const ref = rentalId ? "Аренда №"+String(rentalId).padStart(4,"0") : item.links?.caseNumber;
-  const [lead,...context] = title.split(" · ");
-  const detail = context.join(" · ") || ref || item.userName;
+  const [action,...context] = title.split(" · ");
+  const lead = item.action === "note_pinned" ? "Заметка снова на доске" : action;
+  const isNote = item.action.startsWith("note_");
+  const meta = isNote && item.meta && typeof item.meta === "object" ? item.meta : null;
+  const note = meta && "text" in meta && typeof meta.text === "string" ? meta.text
+    : isNote ? item.summary.match(/«([\s\S]*)»/)?.[1] : undefined;
+  // CRM отдельно регистрирует заметку в аренде и её копию у клиента.
+  const source = meta && "rentalId" in meta && typeof meta.rentalId === "number" ? meta.rentalId : null;
+  const heading = item.action === "note_added" && item.entity === "client" && source
+    ? "Копия из аренды №" + String(source).padStart(4,"0")
+    : isNote && item.entity === "rental" && ref ? lead + " · " + ref : lead;
+  const detail = note || context.join(" · ") || ref || item.userName;
   return <li className="cp-event">
     <button type="button" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
       <time dateTime={item.createdAt}>{shortDay.format(date)}<small>{clock.format(date)}</small></time>
       <span className={"cp-symbol "+EVENT_TONE_CLASS[tone]}><Icon size={17}/></span>
-      <span className="cp-description"><strong>{lead}</strong><span>{detail}</span></span>
+      <span className="cp-description"><strong>{heading}</strong><span>{detail}</span></span>
       {headline&&<b data-tone={headline.tone}>{headline.text}</b>}
       <ChevronRight className="cp-more" size={16}/>
     </button>
