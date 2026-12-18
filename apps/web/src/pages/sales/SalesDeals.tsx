@@ -1,3 +1,6 @@
+import { SegmentPicker } from "./SegmentPicker";
+import { segmentCounts, segmentIndex, type SegmentProps } from "./saleSegments";
+import { useApiScootersWithArchive } from "@/lib/api/scooters";
 import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useState } from "react";
 import { FileText, Handshake, Paperclip, Search, X } from "lucide-react";
@@ -35,9 +38,10 @@ const STATUS_TABS: { id: StatusFilter; label: string }[] = [
 ];
 
 export function SalesDeals({
+  segment, onSegment,
   onOpenDeal,
   onNewDeal,
-}: {
+}: SegmentProps & {
   onOpenDeal: (id: number) => void;
   onNewDeal: () => void;
 }) {
@@ -62,7 +66,7 @@ export function SalesDeals({
     return presetRange(preset === "custom" ? "year" : preset);
   }, [preset, custom]);
 
-  const filtered = useMemo(() => {
+  const matching = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return deals.filter((d) => {
       // Незавершённые сделки показываем всегда — иначе черновик, начатый в
@@ -97,6 +101,9 @@ export function SalesDeals({
     });
   }, [deals, range, status, q]);
 
+  const { data:fleet=[], isPending:loadingFleet, isError:fleetError, refetch } = useApiScootersWithArchive();
+  const category = useMemo(()=>segmentIndex(fleet),[fleet]);
+  const filtered = useMemo(()=>segment==="all"?matching:matching.filter(d=>category(d)===segment),[matching,category,segment]);
   const sum = useMemo(() => {
     const signed = filtered.filter((d) => d.status === "signed");
     return {
@@ -106,8 +113,11 @@ export function SalesDeals({
     };
   }, [filtered]);
 
+  if (loadingFleet) return <SectionLoader label="Загружаем технику…"/>;
+  if (fleetError) return <button onClick={()=>refetch()}>Не удалось загрузить технику. Повторить</button>;
   return (
     <div className="flex min-w-0 flex-col gap-3">
+      <SegmentPicker segment={segment} onSegment={onSegment} sold={segmentCounts(matching.map(category))}/>
       <div className="flex flex-wrap items-center gap-2">
         <PeriodPicker
           preset={preset}

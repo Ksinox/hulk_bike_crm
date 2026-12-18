@@ -31,8 +31,9 @@ import {
 export function SalesStock({
   onOpenScooter,
   onSell,
-  picker=false,
+  picker=false, initialRented="",
 }: {
+  initialRented?:string;
   picker?: boolean;
   onOpenScooter: (id: number) => void;
   onSell: (scooterId: number) => void;
@@ -48,7 +49,7 @@ export function SalesStock({
   const { data: models = [] } = useApiScooterModels();
   const [q, setQ] = useState("");
   const [model, setModel] = useState("");
-  const [rented, setRented] = useState("");
+  const [rented, setRented] = useState(initialRented);
   const [editing, setEditing] = useState<ApiScooter | null>(null);
   // 2.0.1: технику на продажу заводят прямо отсюда — категория уже выбрана.
   const [addOpen, setAddOpen] = useState(false);

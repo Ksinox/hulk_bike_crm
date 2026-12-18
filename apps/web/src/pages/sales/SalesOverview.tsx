@@ -1,3 +1,6 @@
+import { SegmentPicker } from "./SegmentPicker";
+import { stockList, segmentCounts, segmentIndex, type SegmentProps } from "./saleSegments";
+import { SectionLoader } from "@/components/SectionLoader";
 import { useIsMobile } from "@/lib/useIsMobile";
 import { MobileSalesHome } from "./MobileSales";
 import { useMemo, useState } from "react";
@@ -20,7 +23,7 @@ import {
   useSetSalePlan,
   type SaleDeal,
 } from "@/lib/api/sales";
-import { useApiScooters } from "@/lib/api/scooters";
+import { useApiScootersWithArchive } from "@/lib/api/scooters";
 import { DateRangePicker } from "@/components/ui/date-picker";
 import {
   ManagerAvatar,
@@ -64,10 +67,11 @@ import { Sensitive, useSaleAccess } from "./SalesAccess";
  */
 
 export function SalesOverview({
+  segment, onSegment,
   resume,more,
   onOpenStock,
   onOpenDeal,
-}: {
+}: SegmentProps & {
   resume:(d:SaleDeal)=>void;
   more:()=>void;
   onOpenStock: () => void;
@@ -77,14 +81,16 @@ export function SalesOverview({
   const [report,setReport]=useState(false);
   const canProfit = useSaleAccess();
   const canCommission=useSaleAccess("showCommission");
-  const { data: dealsData } = useSaleDeals();
+  const { data: dealsData, isPending: loadingDeals } = useSaleDeals();
   const { data: managersData } = useSaleManagers();
   const { data: plansData } = useSalePlans();
-  const { data: scooters = [] } = useApiScooters();
+  const { data: scooters = [], isPending: loadingFleet, isError: fleetError, refetch } = useApiScootersWithArchive();
   const { data: me } = useMe();
   const isDirector = me?.role === "director" || me?.role === "creator";
 
-  const deals = dealsData?.items ?? [];
+  const allDeals = dealsData?.items ?? [];
+  const category = useMemo(()=>segmentIndex(scooters),[scooters]);
+  const deals = useMemo(()=>segment==="all"?allDeals:allDeals.filter(d=>category(d)===segment),[allDeals,category,segment]);
   const managers = managersData?.items ?? [];
 
   const [preset, setPreset] = useState<PeriodPreset>("month");
@@ -115,12 +121,11 @@ export function SalesOverview({
   const before = totals(prev);
 
   // Техника, стоящая в продаже (не зависит от периода).
+  const inventory = useMemo(()=>stockList(scooters,allDeals),[scooters,allDeals]);
   const stock = useMemo(() => {
-    const list = scooters.filter((s) => s.baseStatus === "for_sale" && !s.archivedAt);
-    const price = list.reduce((s, x) => s + (x.salePrice ?? 0), 0);
-    const cost = list.reduce((s, x) => s + (x.purchasePrice ?? 0), 0);
-    return { units: list.length, price, expectedProfit: price - cost };
-  }, [scooters]);
+    const list = inventory.filter(x=>segment==="all" || x.segment===segment);
+    return { units: list.length, price:list.reduce((s,x)=>s+x.price,0), noPrice:list.filter(x=>!x.price).length };
+  },[inventory,segment]);
 
   /** Левая стенка графика: раньше первой продажи смотреть не на что. */
   const earliestSale = useMemo(() => {
@@ -199,15 +204,21 @@ export function SalesOverview({
                   }
                 }}
               />);
+  if (loadingDeals || loadingFleet) return <SectionLoader label="Загружаем продажи…"/>;
+  if (fleetError) return <button onClick={()=>refetch()}>Не удалось загрузить технику. Повторить</button>;
+  const picker = <SegmentPicker segment={segment} onSegment={onSegment}
+    sold={segmentCounts(soldIn(allDeals,range,managerId).map(category))}
+    stock={segmentCounts(inventory.map(x=>x.segment))}/>;
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      {mobile?<MobileSalesHome data={now} points={dyn.points} range={range} managers={managers} managerId={managerId}
+      {mobile?<MobileSalesHome picker={picker} data={now} points={dyn.points} range={range} managers={managers} managerId={managerId}
         onManager={setManagerId} period={period} deals={deals} resume={resume} open={onOpenDeal} more={more} report={report}
         toggle={()=>setReport(!report)} stock={onOpenStock} units={stock.units}/>:<>
       {/* Фильтр по менеджеру. Период живёт в шапке «Динамики продаж»
           (правка 31.08): рядом с табами раздела получался частокол
           одинаковых переключателей. */}
       <div className="flex flex-wrap items-center gap-2">
+        {picker}
         <div className="flex-1" />
         {managers.length > 0 && (
           <div className="flex max-w-full flex-wrap items-center gap-1 rounded-full bg-surface p-1 shadow-card-sm">
@@ -248,7 +259,7 @@ export function SalesOverview({
             suffix="ед."
             hint={
               stock.units
-                ? `сейчас на ${fmtCompact(stock.price)} ₽`
+                ? stock.noPrice ? `без цены · ${stock.noPrice} ед.` : `сейчас на ${fmtCompact(stock.price)} ₽`
                 : "техники в продаже нет"
             }
             icon={<Package size={13} />}
@@ -351,10 +362,10 @@ export function SalesOverview({
 
         {/* План */}
         <SectionCard
-          title="План продаж"
+          title={segment==="all"?"План продаж":"Вклад в общий план"}
           hint={planRange ? planRange.label : "период не задан"}
           action={
-            isDirector && (
+            isDirector && segment==="all" && (
               <button
                 type="button"
                 onClick={() => setPlanOpen(true)}

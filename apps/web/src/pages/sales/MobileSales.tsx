@@ -41,11 +41,12 @@ export function MobileSalesNav({tab,change,stock,sell,hidden}:NavProps) {
 }
 
 type HomeProps={
+  picker:ReactNode;
   data:Totals;points:Point[];range:Range;managers:SaleManager[];managerId:number|null;onManager:(id:number|null)=>void;
   period:ReactNode;deals:SaleDeal[];resume:(d:SaleDeal)=>void;open:(id:number)=>void;more:()=>void;
   report:boolean;toggle:()=>void;stock:()=>void;units:number;
 }
-export function MobileSalesHome({data,points,range,managers,managerId,onManager,period,deals,resume,open,more,report,toggle,stock,units}:HomeProps){
+export function MobileSalesHome({picker,data,points,range,managers,managerId,onManager,period,deals,resume,open,more,report,toggle,stock,units}:HomeProps){
   const [filter,setFilter]=useState(false);
   const allow=useSaleAccess(),masked=useSaleMasked("showProfit");
   const pending=deals.filter(d=>(d.status==="draft"||d.status==="contract")&&(!managerId||d.managerId===managerId))
@@ -87,6 +88,7 @@ export function MobileSalesHome({data,points,range,managers,managerId,onManager,
         <button onClick={toggle} aria-expanded={report}><BarChart3 size={16}/>{report?"Свернуть":"Аналитика"}</button>
       </div>
     </section>
+    {picker}
     {filter&&<section className="ms-filter">
       <div className="ms-row"><h3>Период и менеджер</h3><button onClick={()=>setFilter(false)}>Готово</button></div>
       {period}
