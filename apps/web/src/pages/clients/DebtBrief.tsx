@@ -12,7 +12,7 @@ export function DebtBrief({ cases }: { cases: DebtorCaseSummary[] }) {
     >
       <span className="flex flex-wrap items-center justify-between gap-2">
         <strong className="text-base text-red-800">
-          Долг {money(active.reduce((sum, c) => sum + c.totalAmount - c.paid, 0))}
+          В делах {money(active.reduce((sum, c) => sum + c.totalAmount - c.paid, 0))}
         </strong>
         <b className="text-blue-700">Открыть в «Должниках» →</b>
       </span>

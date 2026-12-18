@@ -25,7 +25,6 @@ import {
 } from "@/lib/api/documents";
 import { toast } from "@/lib/toast";
 import {
-  PAYMENT_LABEL,
   rentalPaymentLabel,
   STATUS_LABEL as RENTAL_STATUS_LABEL,
   type Rental,
@@ -100,7 +99,7 @@ function periodText(r: Rental): { main: string; hint: string | null } {
 export function RentalsTab({ client }: { client: Client }) {
   const { rentals, ready, failed } = useClientRentalList(client.id);
   // Модель + круглый бейдж арендного номера вместо «Jog #03».
-  const naming = useScooterNaming();
+  const [filter,setFilter]=useState("all");
   if (rentals.length === 0) {
     if (failed) return <Empty text="Не удалось загрузить историю аренды" />;
     if (!ready) return <SectionLoader compact label="Загружаем историю аренды…"/>;
@@ -126,106 +125,37 @@ export function RentalsTab({ client }: { client: Client }) {
     return b.id - a.id;
   });
 
-  return (
-    <>
-      {/* Мобайл (<sm): раскрывающиеся карточки-строки вместо тесной таблицы. */}
-      <div className="flex flex-col gap-2 sm:hidden">
-        {sorted.map((r) => (
-          <MobileRentalRow key={r.id} r={r} />
-        ))}
-      </div>
-
-      {/* Десктоп (sm+): прежняя таблица — без изменений. */}
-      <div className="hidden overflow-hidden rounded-[14px] border border-border sm:block">
-      <table className="w-full text-[13px]">
-        <thead className="bg-surface-soft text-left text-[11px] font-semibold uppercase tracking-wider text-muted-2">
-          <tr>
-            <th className="px-3 py-2">Скутер</th>
-            <th className="px-3 py-2">Период</th>
-            <th className="px-3 py-2">Статус</th>
-            <th className="px-3 py-2 text-right">По договору</th>
-            <th className="px-3 py-2 text-right">Залог</th>
-            <th className="px-3 py-2">Оплата</th>
-          </tr>
-        </thead>
-        <tbody>
-          {sorted.map((r) => {
-            const p = periodText(r);
-            // v0.4.34: effectiveStatus — просроченный 'active' показывается
-            // как «Просрочка» (красный), не «Активна» (зелёный).
-            const eff = effectiveRentalStatus(r.status, r.endPlanned);
-            return (
-              <tr
-                key={r.id}
-                onClick={() =>
-                  navigate({ route: "rentals", rentalId: r.id })
-                }
-                className="cursor-pointer border-t border-border/60 hover:bg-surface-soft/60"
-                title="Открыть аренду"
-              >
-                <td className="px-3 py-2 font-semibold text-ink">
-                  {naming.render(r.scooter, { size: "sm" })}
-                </td>
-                <td className="px-3 py-2 text-muted">
-                  <div>{p.main}</div>
-                  {p.hint && (
-                    <div className="mt-0.5 text-[11px] text-muted-2">
-                      ({p.hint})
-                    </div>
-                  )}
-                </td>
-                <td className="px-3 py-2">
-                  <span
-                    className={cn(
-                      "inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold",
-                      RENTAL_STATUS_TONE[eff] ??
-                        "bg-surface-soft text-muted",
-                    )}
-                  >
-                    {RENTAL_STATUS_LABEL[eff] ?? RENTAL_STATUS_LABEL[r.status]}
-                  </span>
-                  {r.note && (
-                    <div className="mt-0.5 text-[11px] text-muted-2">
-                      {r.note}
-                    </div>
-                  )}
-                </td>
-                <td className="px-3 py-2 text-right font-semibold tabular-nums text-ink">
-                  {r.sum > 0 ? `${fmt(r.sum)} ₽` : "—"}
-                </td>
-                <td className="px-3 py-2 text-right tabular-nums text-muted">
-                  {r.deposit > 0 ? `${fmt(r.deposit)} ₽` : "—"}
-                </td>
-                <td className="px-3 py-2 text-muted">
-                  {r.paymentSplit ? "смешанно" : PAYMENT_LABEL[r.paymentMethod]}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      </div>
-    </>
-  );
+  const visible=sorted.filter(r=>filter==="all"||(filter==="completed")===(r.status==="completed"));
+  return <div className="cp-periods">
+    {rentals.length>1&&<div className="cp-status" role="group" aria-label="Статус аренды">
+      {(["all","current","completed"] as const).map(kind=>{
+        const count=sorted.filter(r=>kind==="all"||(kind==="completed")===(r.status==="completed")).length;
+        if(!count || (kind!=="all"&&count===sorted.length))return null;
+        return <button key={kind} aria-pressed={kind===filter} onClick={()=>setFilter(kind)}>
+          {{all:"Все",current:"Активные",completed:"Завершены"}[kind]} {count}
+        </button>
+      })}
+    </div>}
+    {visible.map(r=><RentalRow key={r.id} r={r}/>)}
+    {!visible.length&&<button className="py-3 text-blue-600" onClick={()=>setFilter("all")}>Показать все аренды</button>}
+  </div>;
 }
 
-// Мобильная раскрывающаяся карточка одной аренды (клиентский таб «Аренды»).
-// Свёрнуто: скутер + статус + период + сумма. Раскрыто: залог, оплата,
-// заметка и переход в аренду. Вся инфа из таблицы сохранена.
-function MobileRentalRow({ r }: { r: Rental }) {
+function RentalRow({ r }: { r: Rental }) {
   const [open, setOpen] = useState(false);
   const naming = useScooterNaming();
   const p = periodText(r);
   const eff = effectiveRentalStatus(r.status, r.endPlanned);
   return (
-    <div className="overflow-hidden rounded-2xl border border-border bg-surface">
+    <div className="cp-period overflow-hidden rounded-2xl border border-border bg-surface">
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open} onClick={() => setOpen((o) => !o)}
         className="flex w-full items-start gap-2 p-3 text-left active:bg-surface-soft/60"
       >
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[13px] font-medium text-muted">№{String(r.id).padStart(4,"0")}</span>
             {naming.render(r.scooter, { className: "font-bold text-ink" })}
             <span
               className={cn(
@@ -241,7 +171,8 @@ function MobileRentalRow({ r }: { r: Rental }) {
             {p.hint && <span className="text-muted-2"> · {p.hint}</span>}
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="cp-row-total flex shrink-0 items-center gap-1.5">
+          <small className="text-muted">По договору</small>
           <span className="font-bold tabular-nums text-ink">
             {r.sum > 0 ? `${fmt(r.sum)} ₽` : "—"}
           </span>
@@ -255,15 +186,16 @@ function MobileRentalRow({ r }: { r: Rental }) {
         </div>
       </button>
       {open && (
-        <div className="space-y-2 border-t border-border px-3 py-2.5">
-          <DetailLine label="По договору" value={fmt(r.sum) + " ₽"} />
-          <DetailLine label="Залог" value={r.deposit > 0 ? `${fmt(r.deposit)} ₽` : "—"} />
+        <div className="cp-rent-detail space-y-2 border-t border-border bg-surface-soft px-3 py-2.5">
+          <DetailLine label={r.rateUnit==="week"?"За неделю":"За сутки"} value={fmt(r.rate) + " ₽"} />
+          {r.equipment.length>0&&<DetailLine label="Экипировка" value={r.equipment.join(", ")}/>}
+          <DetailLine label="Залог" value={r.depositItem || (r.deposit > 0 ? `${fmt(r.deposit)} ₽` : "—")} />
           <DetailLine label="Оплата" value={rentalPaymentLabel(r)} />
           {r.note && <DetailLine label="Заметка" value={r.note} />}
           <button
             type="button"
             onClick={() => navigate({ route: "rentals", rentalId: r.id })}
-            className="mt-1 inline-flex items-center gap-1 text-[13px] font-semibold text-blue-600 active:opacity-70"
+            className="mt-1 inline-flex min-h-11 items-center gap-1 text-[14px] font-semibold text-blue-600 active:opacity-70"
           >
             Открыть аренду <ArrowRight size={14} />
           </button>
@@ -299,7 +231,7 @@ export function InstalmentsTab({clientId}: {clientId:number}) {
           onClick={()=>navigate({route:"rassrochki",buyoutDealId:row.id})}>
           <div className="flex items-center justify-between gap-2"><b>№{String(row.id).padStart(4,"0")} · {row.scooterName||"Договор"}</b>
             <span className={late?"text-red-ink":"text-muted"}>{late?"Просрочено "+fmt(row.progress.overdueAmount)+" ₽":BUYOUT_STATUS_LABEL[row.status]}</span></div>
-          {!draft&&<><div className="mt-3 h-1.5 rounded-full bg-surface-soft"><div className="h-full rounded-full bg-blue-600" style={{width:row.progress.percent+"%"}}/></div>
+          {!draft&&<><div className="mt-3 flex items-center gap-3"><div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-soft"><div className={cn("h-full rounded-full",late?"bg-red":"bg-blue-600")} style={{width:row.progress.percent+"%"}}/></div><b>{Math.round(row.progress.percent)}%</b></div>
           <div className="mt-2 flex flex-wrap justify-between text-xs"><span>Внесено {fmt(row.downPayment+row.progress.paid)} ₽</span><b>Остаток {fmt(row.progress.left)} ₽</b></div></>}
           <div className="mt-3 font-semibold text-blue-600">Открыть договор →</div>
         </button>
@@ -315,6 +247,9 @@ export function IncidentsTab({ d }: { d: ClientDetails }) {
     return <Empty text="Инцидентов не зафиксировано" />;
   return (
     <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap justify-between gap-2 px-2 py-1 text-sm">
+        <strong>Инциденты · {d.incidents.length}</strong><span>Осталось погасить <b>{fmt(d.incidents.reduce((n,x)=>n+x.left,0))} ₽</b></span>
+      </div>
       {d.incidents.map((inc, i) => (
         <div
           key={i}
@@ -537,7 +472,15 @@ export function DocsTab({ client, d }: { client: Client; d: ClientDetails }) {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+      <details className="rounded-2xl border border-border px-4">
+        <summary className="cursor-pointer py-3.5 text-sm font-bold text-ink">Паспортные данные и адрес</summary>
+        <PassportBlock d={d} client={client} />
+      </details>
+      <div className="flex items-center justify-between gap-2">
+        <strong className="text-sm">Документы клиента</strong>
+        <button type="button" className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-blue-600" onClick={()=>addInputRef.current?.click()}><Plus size={16}/>Добавить файл</button>
+      </div>
+      <div className="cp-docs grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr))]">
         {slots.map((slot) => (
           <DocMiniCard
             key={slot.key}
@@ -615,7 +558,7 @@ export function DocsTab({ client, d }: { client: Client; d: ClientDetails }) {
         />
       </div>
 
-      <PassportBlock d={d} client={client} />
+
 
       {preview && (
         <FilePreviewModal file={preview} onClose={() => setPreview(null)} />
@@ -660,7 +603,7 @@ function DocMiniCard({
 
   if (!uploaded) {
     return (
-      <label className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-[14px] border border-dashed border-border py-5 text-center transition-colors hover:border-blue-600 hover:bg-blue-50/40">
+      <label tabIndex={0} role="button" onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();inputRef.current?.click()}}} className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-[14px] border border-dashed border-border py-5 text-center transition-colors hover:border-blue-600 hover:bg-blue-50/40">
         <input
           ref={inputRef}
           type="file"

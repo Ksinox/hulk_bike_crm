@@ -1,4 +1,5 @@
-import { ClientTurnoverDetails } from "@/pages/clients/ClientTurnoverDetails";
+import { clientStore } from "./clientStore";
+import { ClientOverview } from "@/pages/clients/ClientOverview";
 import { DebtBrief } from "@/pages/clients/DebtBrief";
 import { useMemo, useState } from "react";
 import {
@@ -6,25 +7,14 @@ import {
   ArrowUpRight,
   Ban,
   Bike,
-  Check,
-  Copy,
-  FileText,
-  Pencil,
-  Phone,
-  PhoneOff,
-  Scale,
   Trash2,
   UploadCloud,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { MessengerButtons } from "@/components/MessengerButtons";
 import {
   getClientDetails,
-  SOURCE_LABEL,
   type Client,
 } from "@/lib/mock/clients";
 import { MODEL_LABEL } from "@/lib/mock/rentals";
-import { scooterModelName } from "@/components/ScooterName";
 import { NewRentalModal } from "@/pages/rentals/NewRentalModal";
 import { toast, confirmDialog } from "@/lib/toast";
 import {
@@ -35,20 +25,11 @@ import {
 } from "./ClientCardTabs";
 import { AddClientModal } from "./AddClientModal";
 import { SequentialNamingModal } from "./SequentialNamingModal";
-import {
-  clientStore,
-  useClientExtraPhone,
-  useClientUnreachable,
-} from "./clientStore";
 import type { UploadedFile } from "./DocUpload";
-import { ClientPhoto } from "./ClientPhoto";
 import { EntityNotes } from "@/components/EntityNotes";
-import { CreateDealMenu } from "./CreateDealMenu";
-import { useActivityTimeline } from "@/lib/api/activity";
+import { ClientTimelineTab, ClientSections } from "@/pages/clients/ClientSections";
 import { pendingRentalDraft } from "@/lib/clientRentalHistory";
 import { useClientRentalHistory } from "@/lib/api/rentals";
-import { useClientStats } from "@/lib/useClientStats";
-import { ActivityTimelineSection } from "@/pages/rentals/ActivityTimelineSection";
 import { useDashboardDrawer } from "@/pages/dashboard/DashboardDrawer";
 import {
   useApplicationsByClient,
@@ -89,9 +70,6 @@ export function ClientCard({ client }: { client: Client }) {
   const [dragging, setDragging] = useState(false);
   const [pendingFiles, setPendingFiles] = useState<UploadedFile[] | null>(null);
   const d = useMemo(() => getClientDetails(client), [client]);
-  const phone2 = useClientExtraPhone(client.id);
-  const unreachable = useClientUnreachable(client.id);
-  // Заявки этого клиента (если оформлен через convert — будет одна).
   const applicationsQ = useApplicationsByClient(client.id);
   const sourceApplication = applicationsQ.data?.[0] ?? null;
   const [appPreviewOpen, setAppPreviewOpen] = useState(false);
@@ -120,26 +98,6 @@ export function ClientCard({ client }: { client: Client }) {
     () => getActiveRentalByClient(client.id, rentalsForClient),
     [client.id, rentalsForClient],
   );
-  // Единый источник статистики клиента (тот же, что в карточке аренды
-  // и быстром просмотре): фактические дни в аренде (с учётом просрочки)
-  // и реально оплаченное за всё время.
-  const stats = useClientStats(client.id);
-  const { totalPaid: totalTurnover, totalDays: totalRentedDays } = stats;
-
-  /**
-   * Остаток по клиенту — сумма накопленных штрафов за просрочки.
-   * v0.4.20: используем client.debt из clientStore.computeStats —
-   * единая точка правды для долга по клиенту. Раньше здесь была
-   * собственная формула (rate+250), статус только 'overdue', что
-   * расходилось с банном «Есть непогашенный долг: 4500 ₽» снизу
-   * (тот считается через client.debt = 1.5 × rate, active+past-due).
-   * Из-за этого KpiBox «Остаток» писал «нет просрочек» при ненулевом
-   * debt в банне.
-   */
-  const overdueBalance = client.debt ?? 0;
-
-  // v0.6: дела-должники клиента (модуль «Должники»). Активное дело даёт
-  // метку «Должник» и вкладку. Закрытые видны там же в истории дел.
   const debtorCases = client.debtorCases ?? [];
   const activeDebtor = debtorCases.find((c) => c.active) ?? null;
   const tabs: { id: CardTab; label: string }[] = [
@@ -203,218 +161,8 @@ export function ClientCard({ client }: { client: Client }) {
         </div>
       )}
 
-      {/* Top row: photo (tall) + right column.
-          Мобайл (<sm): стек — фото сверху, инфо ниже на всю ширину (иначе
-          в узкой колонке ФИО/телефон/кнопки разваливаются). */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-4">
-        <ClientPhoto client={client} size="xl" />
-
-        <div className="flex min-w-0 flex-1 flex-col gap-3">
-          {/* v0.4.9: ФИО — на собственной строке, кнопки действий ниже.
-              Раньше всё умещалось в одну строку и в drawer-режиме длинные
-              ФИО («Абдулазизов Нурулло Салижанович») разваливались на 4
-              строки в узкую колонку рядом с кнопками. */}
-          <header className="flex flex-col gap-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2
-                  className={cn(
-                    "font-display text-[24px] font-extrabold leading-tight text-ink",
-                    client.blacklisted && "line-through decoration-red/60",
-                  )}
-                >
-                  {client.name}
-                </h2>
-                {client.blacklisted && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-red-soft px-2 py-0.5 text-[11px] font-bold text-red-ink">
-                    <Ban size={12} /> Чёрный список
-                  </span>
-                )}
-                {unreachable && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-orange-soft px-2 py-0.5 text-[11px] font-bold text-orange-ink">
-                    <PhoneOff size={12} /> Не выходит на связь
-                  </span>
-                )}
-                {activeRental && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      navigate({ route: "rentals", rentalId: activeRental.id })
-                    }
-                    className="inline-flex items-center rounded-full bg-green-soft px-2 py-0.5 text-[11px] font-bold text-green-ink transition-colors hover:bg-green/20"
-                    title="Открыть аренду"
-                  >
-                    аренда {scooterModelName(activeRental.scooter)}
-                  </button>
-                )}
-                {activeDebtor && (
-                  <button
-                    type="button"
-                    onClick={() => navigate({route:"debtors",debtorId:activeDebtor.id})}
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold transition-colors",
-                      activeDebtor.problem
-                        ? "bg-red-soft text-red-ink hover:bg-red/20"
-                        : "bg-orange-soft text-orange-ink hover:bg-orange/20",
-                    )}
-                    title="Открыть «Долговую историю» клиента"
-                  >
-                    {activeDebtor.problem ? (
-                      <>
-                        <AlertTriangle size={12} /> Проблемный
-                      </>
-                    ) : (
-                      <>
-                        <Scale size={12} /> Должник
-                      </>
-                    )}
-                  </button>
-                )}
-              </div>
-              <div className="mt-1 text-[12px] text-muted-2">
-                id #{String(client.id).padStart(4, "0")} · добавлен{" "}
-                {client.added} · источник: {SOURCE_LABEL[client.source]}
-              </div>
-              {sourceApplication && (
-                <button
-                  type="button"
-                  onClick={() => setAppPreviewOpen(true)}
-                  className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 transition-colors hover:bg-blue-100"
-                  title="Открыть исходную заявку клиента"
-                >
-                  <Inbox size={12} />
-                  Через заявку #{sourceApplication.id}
-                  {sourceApplication.submittedAt && (
-                    <span className="text-blue-700/70">
-                      · {formatShortDate(sourceApplication.submittedAt)}
-                    </span>
-                  )}
-                </button>
-              )}
-              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
-                <PhoneDisplay phone={client.phone} primary />
-                {phone2 && <PhoneDisplay phone={phone2} extra />}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  clientStore.setUnreachable(client.id, !unreachable)
-                }
-                title={
-                  unreachable
-                    ? "Снять метку «Не выходит на связь»"
-                    : "Отметить, что клиент не выходит на связь"
-                }
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[12px] font-semibold transition-colors",
-                  unreachable
-                    ? "bg-orange-soft text-orange-ink hover:bg-orange/20"
-                    : "bg-surface-soft text-ink hover:bg-border",
-                )}
-              >
-                <PhoneOff size={13} />
-                {unreachable ? "Снять: не на связи" : "Не на связи"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setEditOpen(true)}
-                className="inline-flex items-center gap-1 rounded-full bg-surface-soft px-3 py-1.5 text-[12px] font-semibold text-ink transition-colors hover:bg-border"
-              >
-                <Pencil size={13} /> Редактировать
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const base =
-                    import.meta.env.VITE_API_URL?.replace(/\/$/, "") ??
-                    "http://localhost:4000";
-                  window.open(
-                    `${base}/api/clients/${client.id}/statement?format=html`,
-                    "_blank",
-                    "noopener",
-                  );
-                }}
-                className="inline-flex items-center gap-1 rounded-full bg-surface-soft px-3 py-1.5 text-[12px] font-semibold text-ink transition-colors hover:bg-border"
-                title="Финансовая выписка по клиенту — для суда / претензий"
-              >
-                <FileText size={13} /> Выписка
-              </button>
-              <CreateDealMenu client={client} />
-            </div>
-          </header>
-
-          {/* KPIs — 2x2 слева + общий долг справа во всю высоту.
-              Мобайл (<sm): в одну колонку (внутренняя сетка 2-кол на всю
-              ширину читаема), иначе на 390px цифры наезжают. */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-            <div className="grid grid-cols-2 gap-3">
-              <KpiBox
-                label="Оборот"
-                value={
-                  stats.ready ? `${fmt(totalTurnover)} ₽` : stats.pendingLabel
-                }
-                hint="за всё время"
-                tone={totalTurnover > 0 ? "green" : "gray"}
-              />
-              <KpiBox
-                label="Оплата в день"
-                value={activeRental ? `${fmt(activeRental.rate)} ₽` : "—"}
-                hint={
-                  activeRental ? "действует сейчас" : "нет активной аренды"
-                }
-                tone={activeRental ? "neutral" : "gray"}
-              />
-              {/* Третья плитка занимает весь ряд: иначе рядом с ней
-                  оставалась пустая ячейка (фидбэк 01.09). */}
-              <div className="col-span-2">
-                <KpiBox
-                  label="Дней в аренде"
-                  value={
-                    !stats.ready ? stats.pendingLabel : totalRentedDays > 0
-                      ? `${totalRentedDays} ${daysWord(totalRentedDays)}`
-                      : "—"
-                  }
-                  hint="суммарно по истории"
-                  tone={totalRentedDays > 0 ? "neutral" : "gray"}
-                />
-              </div>
-            </div>
-            <div className="flex h-full flex-col gap-2">
-              <KpiBox
-                label="Остаток"
-                value={overdueBalance > 0 ? `${fmt(overdueBalance)} ₽` : ""}
-                hint={
-                  overdueBalance > 0
-                    ? "просрочка: 1.5 × тариф/день"
-                    : "нет просрочек"
-                }
-                tone={overdueBalance > 0 ? "red" : "gray"}
-                fill
-              />
-              {/* v0.3.9: депозит — неиспользованные средства клиента */}
-              <KpiBox
-                label="Депозит"
-                value={
-                  (client.depositBalance ?? 0) > 0
-                    ? `${fmt(client.depositBalance ?? 0)} ₽`
-                    : "0 ₽"
-                }
-                hint={
-                  (client.depositBalance ?? 0) > 0
-                    ? "пойдёт в счёт следующей оплаты"
-                    : "переплат пока нет"
-                }
-                tone={(client.depositBalance ?? 0) > 0 ? "green" : "gray"}
-                fill
-              />
-            </div>
-          </div>
-          <ClientTurnoverDetails stats={stats}/>
-        </div>
-      </div>
+      <ClientOverview client={client} active={activeRental} history={history} rentals={rentalsForClient}
+        application={sourceApplication} openApplication={()=>setAppPreviewOpen(true)} edit={()=>setEditOpen(true)}/>
 
       {/* Banners */}
       {/* Предзаполненную заявку показываем только если у клиента НЕТ активной
@@ -513,27 +261,8 @@ export function ClientCard({ client }: { client: Client }) {
         <EntityNotes entity="client" entityId={client.id} />
       </div>
 
-      {/* Tabs. В узкой колонке (карточка быстрого просмотра) вкладки
-          переносятся на вторую строку, а не обрезаются краем (01.09). */}
-      <div className="mt-1 flex flex-wrap gap-x-1 border-b border-border">
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id)}
-            className={cn(
-              "relative -mb-px px-3 py-2 text-[13px] font-semibold transition-colors",
-              tab === t.id
-                ? "border-b-2 border-blue-600 text-blue-600"
-                : "border-b-2 border-transparent text-muted hover:text-ink",
-            )}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="flex-1 pt-3">
+      <ClientSections tab={tab} tabs={tabs} select={setTab}/>
+      <div className="min-w-0 flex-1">
         {tab === "rentals" && <RentalsTab client={client} />}
         {tab === "debtor" && <ClientDebtorsTab cases={debtorCases} />}
         {tab === "timeline" && <ClientTimelineTab clientId={client.id} />}
@@ -586,170 +315,6 @@ export function ClientCard({ client }: { client: Client }) {
         />
       )}
     </div>
-  );
-}
-
-function formatShortDate(iso: string): string {
-  const d = new Date(iso);
-  const dd = String(d.getDate()).padStart(2, "0");
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  return `${dd}.${mm}`;
-}
-
-async function copyText(text: string): Promise<boolean> {
-  if (navigator.clipboard && window.isSecureContext) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      /* fallthrough */
-    }
-  }
-  try {
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.setAttribute("readonly", "");
-    ta.style.position = "fixed";
-    ta.style.left = "-9999px";
-    ta.style.top = "0";
-    document.body.appendChild(ta);
-    ta.select();
-    ta.setSelectionRange(0, text.length);
-    const ok = document.execCommand("copy");
-    document.body.removeChild(ta);
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
-function PhoneDisplay({
-  phone,
-  primary,
-  extra,
-}: {
-  phone: string;
-  primary?: boolean;
-  extra?: boolean;
-}) {
-  const [copied, setCopied] = useState(false);
-
-  const handleCopy = async (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const ok = await copyText(phone);
-    if (!ok) console.warn("clipboard copy failed (sandbox?)");
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1600);
-  };
-
-  return (
-    <div className="relative inline-flex items-center gap-1.5">
-      <a
-        href={`tel:${phone.replace(/\s/g, "")}`}
-        className={cn(
-          "inline-flex items-center gap-1.5 tabular-nums transition-colors hover:text-blue-600",
-          primary && "text-[16px] font-bold text-ink",
-          extra && "text-[14px] font-semibold text-ink-2",
-        )}
-        title={extra ? "Дополнительный контакт" : "Позвонить"}
-      >
-        <Phone
-          size={primary ? 14 : 12}
-          className={primary ? "text-blue-600" : "text-muted-2"}
-        />
-        {phone}
-      </a>
-      {extra && (
-        <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-2">
-          доп
-        </span>
-      )}
-      {/* Пункт 3: прямой чат по номеру — WhatsApp · Telegram · MAX. */}
-      <MessengerButtons phone={phone} />
-      <span className="relative inline-block">
-        <button
-          type="button"
-          onClick={handleCopy}
-          title="Скопировать номер"
-          className={cn(
-            "flex h-6 w-6 items-center justify-center rounded-full transition-colors",
-            copied
-              ? "bg-green-soft text-green-ink"
-              : "text-muted-2 hover:bg-surface-soft hover:text-ink",
-          )}
-        >
-          {copied ? <Check size={12} /> : <Copy size={12} />}
-        </button>
-
-        {copied && (
-          <span
-            className="pointer-events-none absolute -top-8 left-1/2 z-50 -translate-x-1/2"
-            aria-live="polite"
-          >
-            <span className="inline-flex animate-toast-in items-center gap-1 whitespace-nowrap rounded-full bg-ink px-2.5 py-1 text-[11px] font-semibold text-white shadow-card">
-              <Check size={11} className="text-green-soft" />
-              Скопировано
-            </span>
-          </span>
-        )}
-      </span>
-    </div>
-  );
-}
-
-function KpiBox({
-  label,
-  value,
-  hint,
-  tone,
-  fill,
-}: {
-  label: string;
-  value: string;
-  hint: string;
-  tone: "neutral" | "green" | "gray" | "red";
-  fill?: boolean;
-}) {
-  return (
-    <div
-      className={cn(
-        "flex min-w-0 flex-col rounded-[14px] px-3 py-2.5",
-        fill && "h-full justify-between",
-        tone === "green"
-          ? "bg-green-soft/60"
-          : tone === "red"
-            ? "bg-red-soft/60"
-            : tone === "gray"
-              ? "bg-surface-soft"
-              : "bg-blue-50",
-      )}
-    >
-      <div className="text-[11px] font-semibold text-muted-2">{label}</div>
-      {value && (
-        <div className="mt-0.5 font-display text-[20px] font-extrabold leading-none text-ink">
-          {value}
-        </div>
-      )}
-      <div className={cn("text-[11px] text-muted-2", value ? "mt-1" : "mt-0.5")}>
-        {hint}
-      </div>
-    </div>
-  );
-}
-
-/**
- * v0.4.5: «Лента событий» в карточке клиента. Показывает все события
- * связанные с клиентом — аренды (со скутерами), продления, акты ущерба,
- * долги, оплаты. Источник — /api/activity/timeline?entity=client.
- */
-function ClientTimelineTab({ clientId }: { clientId: number }) {
-  const q = useActivityTimeline("client", clientId);
-  return (
-    <ActivityTimelineSection
-      items={q.data?.items ?? []}
-      loading={q.isLoading}
-    />
   );
 }
 
