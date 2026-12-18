@@ -12,10 +12,33 @@ export const journalQuery = z.object({
   category: z.enum(["created","payment","parking","extend","swap","equipment","damage",
     "complete","rollback","scooter","approved","documents","buyout","sales","finance","notes","changes","service","deposit"]).optional(),
   from: day.optional(), to: day.optional(),
-  subject: z.enum(["rental","client"]).optional(), subjectId: number.optional(),
+  section: z.enum(["sales","buyout"]).optional(),
+  subject: z.enum(["rental","client","deal"]).optional(), subjectId: number.optional(),
   role: z.enum(["admin","creator","director","mechanic","accountant","system"]).optional(),
   actor: number.optional(),
-}).refine(q => !!q.subject === !!q.subjectId && !(q.from && q.to && q.from > q.to));
+}).refine(q => (q.subject !== "deal" || !!q.section) && !!q.subject === !!q.subjectId && !(q.from && q.to && q.from > q.to));
+
+// Ограничение раздела независимо от смены фильтра, номера страницы и поиска.
+// Удалённую сделку можно найти по её номеру даже после удаления самой строки.
+export function dealSection(section: "sales" | "buyout", id?: number): SQL {
+  const sales = section === "sales";
+  const direct = sales ? "sale_deal" : "buyout";
+  const extra = sales ? sql`${log.entity}='sale_manager' or (${log.entity}='user' and ${log.action}='settings_changed' and ${log.summary} like 'Продажи · %')`
+    : sql`${log.action}='buyout_markups_changed'`;
+  const metaId = sales ? sql`${log.meta}->>'dealId'` : sql`${log.meta}->>'buyoutId'`;
+  const prefix = "/api/" + section + "/";
+  return sql`(
+    (${log.entity}=${direct} ${id ? sql`and ${log.entityId}=${id}` : sql``})
+    or (${log.entity}='scooter' and ${metaId} ${id ? sql`= ${String(id)}` : sql`is not null`})
+    or (${log.entity}='approval' and exists (
+      select 1 from approval_requests ar where ar.id=${log.entityId}
+        and ar.payload_json->>'u' like ${prefix + "%"}
+        ${id ? sql`and split_part(ar.payload_json->>'u','/',4)='deals'
+          and split_part(ar.payload_json->>'u','/',5)=${String(id)}` : sql``}
+    ))
+    ${id ? sql`` : sql`or (${extra})`}
+  )`;
+}
 
 export function categoryCondition(key: NonNullable<z.infer<typeof journalQuery>["category"]>): SQL {
   const a=log.action, e=log.entity, m=log.meta;

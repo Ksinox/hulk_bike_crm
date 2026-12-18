@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, or, sql, 
 import { z } from "zod";
 import { db } from "../db/index.js";
 import { activityLog, saleDeals, rentals, damageReports, debtors } from "../db/schema.js";
-import { categoryCondition, journalLinks, journalQuery, journalSubject } from "../services/journal.js";
+import { categoryCondition, dealSection, journalLinks, journalQuery, journalSubject } from "../services/journal.js";
 import { saleInJournal } from "../services/journalSale.js";
 import { isDirectorSession } from "./approvals.js";
 
@@ -49,7 +49,8 @@ export async function activityRoutes(app: FastifyInstance) {
     if(!parsed.success) return reply.code(400).send({error:"invalid_activity_filters"});
     const q=parsed.data;
     const conds:SQL[]=[];
-    if(q.subject && q.subjectId) conds.push(journalSubject(q.subject,q.subjectId));
+    if (q.section) conds.push(dealSection(q.section, q.subject === "deal" ? q.subjectId : undefined));
+    if(q.subject && q.subject !== "deal" && q.subjectId) conds.push(journalSubject(q.subject,q.subjectId));
     if(q.from) conds.push(gte(activityLog.createdAt,new Date(q.from+"T00:00:00+03:00")));
     if(q.to) conds.push(lt(activityLog.createdAt,new Date(Date.parse(q.to+"T00:00:00+03:00")+86400000)));
     if(q.category) conds.push(categoryCondition(q.category));
