@@ -1,0 +1,54 @@
+import { useState } from "react";
+import { Check, Wallet } from "lucide-react";
+import { cn } from "@/lib/utils";
+
+const rub = (v: number) => v.toLocaleString("ru-RU") + " ₽";
+
+// Выбор привязан к конкретному клиенту, чтобы не списать деньги другого человека при смене анкеты.
+export function useDepositChoice(clientId: number | null, balance: number, total: number) {
+  const [choice, set] = useState<{ id: number | null; value: string } | null>(null);
+  const max = Math.min(balance, Math.max(total, 0));
+  const enabled = !!choice && choice.id === clientId && max > 0;
+  const raw = enabled ? choice.value : "";
+  const amount = enabled ? (raw ? Math.min(Number(raw), max) : max) : 0;
+  const invalid = enabled && (amount <= 0 || Number(raw) > max);
+  return { max, enabled, amount, invalid, balance, raw, due: Math.max(0, total - amount),
+    change(value: string | null) { set(value == null ? null : { id: clientId, value }); },
+  };
+}
+
+export function DepositChoice({ value: v, onChange, disabled }: {
+  value: ReturnType<typeof useDepositChoice>; onChange?: () => void; disabled?: boolean;
+}) {
+  if (v.max <= 0) return null;
+  const change = (raw: string | null) => { v.change(raw); onChange?.(); };
+  return <div data-deposit-choice className={cn("rounded-2xl border transition-colors motion-reduce:transition-none",
+    v.enabled ? "border-blue-600 bg-blue-50" : "border-border bg-surface hover:border-blue-300")}>
+    <button type="button" disabled={disabled} aria-pressed={v.enabled} onClick={() => change(v.enabled ? null : "")}
+      className="flex min-h-14 w-full items-center gap-3 rounded-2xl px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-blue-600">
+      <Wallet className="shrink-0 text-blue-700" size={21}/>
+      <span className="flex-1 text-[14px] font-semibold text-ink">С депозита
+        <span className="block text-xs font-normal tabular-nums text-ink-2">Доступно {rub(v.balance)}</span>
+      </span>
+      <span className={cn("grid size-6 shrink-0 place-items-center rounded-lg border",
+        v.enabled ? "border-blue-600 bg-blue-600 text-white" : "border-muted-2 bg-surface")}>
+        {v.enabled && <Check size={16} strokeWidth={3}/>}
+      </span>
+    </button>
+    {v.enabled && <div className="px-3 pb-3">
+      <label className="flex items-center justify-between gap-2 text-sm text-ink">
+        Списать
+        <span className="flex min-h-11 items-center gap-1 rounded-xl border border-border bg-surface px-3 focus-within:ring-2 focus-within:ring-blue-600">
+          <input type="text" inputMode="numeric" disabled={disabled} aria-label="Сумма с депозита" aria-invalid={v.invalid}
+            value={v.raw} placeholder={String(v.max)} onFocus={e => e.currentTarget.select()}
+            onChange={e => change(e.target.value.replace(/\D/g, "").slice(0, 9))}
+            className="w-24 bg-transparent text-right text-base font-bold tabular-nums outline-none placeholder:text-ink"/>
+          ₽
+        </span>
+      </label>
+      <div aria-live="polite" className={cn("mt-1.5 text-xs tabular-nums",v.invalid ? "text-red-700" : "text-blue-800")}>
+        {v.invalid ? `Введите от 1 до ${rub(v.max)}` : `Останется на депозите ${rub(v.balance - v.amount)}`}
+      </div>
+    </div>}
+  </div>;
+}

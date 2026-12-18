@@ -55,7 +55,8 @@ export function adaptRental(
     // у аренды экипировки нет: «Изменить экипировку» показывало
     // «Без экипировки», окно «Завершить аренду» не рисовало карточки,
     // расчёт delta в EquipmentChangeDialog всегда шёл от oldDaily=0.
-    equipmentJson: r.equipmentJson ?? [],
+    equipmentJson: r.equipmentJson?.length ? r.equipmentJson
+      : (r.equipment ?? []).map(name => ({ itemId: null, name, price: 0, free: true })),
     paymentMethod: r.paymentMethod,
     paymentSplit: r.paymentSplit ?? null,
     note: r.note ?? undefined,

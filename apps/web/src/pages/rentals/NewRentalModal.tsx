@@ -1,3 +1,4 @@
+import { DepositChoice, useDepositChoice } from "./DepositChoice";
 import { unavailable } from "@/lib/api/equipment";
 import {
   useCallback,
@@ -23,7 +24,7 @@ import {
   type Rental,
   type ScooterModel,
 } from "@/lib/mock/rentals";
-import { addRental, addRentalAsync, useRentals } from "./rentalsStore";
+import { addRentalAsync, useRentals } from "./rentalsStore";
 import { RentalContractPreview } from "./RentalContractPreview";
 import { toast } from "@/lib/toast";
 import { ApiError } from "@/lib/api";
@@ -352,9 +353,12 @@ export function NewRentalModal({
     : rate * days + equipmentExtra;
   const endPlanned = addDays(start, days);
 
-  const splitCash = Math.min(sum, Number(splitCashStr || 0));
-  const splitTransfer = sum - splitCash;
-  const splitValid = splitMode && sum > 0 && splitCash >= 1 && splitTransfer >= 1;
+  const wallet = useDepositChoice(clientId, client?.depositBalance ?? 0, sum);
+  const due = wallet.due;
+  const fullDeposit = wallet.amount > 0 && !due;
+  const splitCash = Math.min(due, Number(splitCashStr || 0));
+  const splitTransfer = due - splitCash;
+  const splitValid = splitMode && due > 0 && splitCash >= 1 && splitTransfer >= 1;
   const payChoice: "cash" | "transfer" | "split" | null = splitMode
     ? "split"
     : paymentMethod === "cash"
@@ -362,7 +366,13 @@ export function NewRentalModal({
       : paymentMethod === "transfer"
         ? "transfer"
         : null;
-  const paymentOk = splitMode ? splitValid : paymentMethod != null;
+  const paymentOk = !wallet.invalid && (fullDeposit || (splitMode ? splitValid : paymentMethod != null));
+  const cashLabel = splitValid
+    ? `Наличные ${splitCash.toLocaleString("ru-RU")} ₽ + перевод ${splitTransfer.toLocaleString("ru-RU")} ₽`
+    : paymentMethod === "cash" ? "Наличные" : paymentMethod === "transfer" ? "Перевод" : null;
+  const paymentLabel = wallet.amount
+    ? [`Депозит ${wallet.amount.toLocaleString("ru-RU")} ₽`, !fullDeposit && cashLabel].filter(Boolean).join(" + ")
+    : cashLabel;
 
   const blacklistedClient = !!client?.blacklisted;
   const shortages = equipmentSelected.filter(unavailable);
@@ -607,7 +617,9 @@ export function NewRentalModal({
         equipmentJson,
         // Смешанная оплата: способ аренды — по большей доле (его берут
         // продления), сами доли уходят отдельно и пишутся двумя платежами.
-        paymentMethod: splitValid
+        clientDeposit: wallet.amount || undefined,
+        expectedBalance: wallet.amount ? wallet.balance : undefined,
+        paymentMethod: fullDeposit ? "deposit" : splitValid
           ? splitCash >= splitTransfer
             ? "cash"
             : "transfer"
@@ -617,7 +629,7 @@ export function NewRentalModal({
         contractUploaded: false,
         paymentConfirmed: null,
         allowSecondForClient,
-      } as Parameters<typeof addRental>[0]);
+      });
       // НЕ закрываем сразу: показываем превью договора поверх (z-120).
       // onCreated(created) + requestClose() вызовем при закрытии превью.
       setCreatedRental(created);
@@ -694,7 +706,7 @@ export function NewRentalModal({
               },
               {
                 title: "Оплата",
-                value: splitValid ? "Разделить" : paymentMethod === "cash" ? "Наличные" : paymentMethod === "transfer" ? "Перевод" : null,
+                value: paymentLabel,
               },
             ]}
             canOpen={(n) => {
@@ -1409,6 +1421,14 @@ export function NewRentalModal({
           {/* 6 Оплата */}
           <Section num={5} title="Оплата" mobile={stepMode} current={step} className={sectionCls} big={stepMode} bigTablet={tabletLayout} headless={!stepMode}>
             <div className={cn(!stepMode && "mt-3")} data-rental-pay>
+              {wallet.max > 0 && <div className="mb-3 space-y-3">
+                <DepositChoice value={wallet} disabled={saving} onChange={() => setSplitCashStr("")}/>
+                {wallet.enabled && !wallet.invalid && <div aria-live="polite" className="flex items-center justify-between gap-2 text-sm font-medium">
+                  {due ? "Доплата за аренду" : "Аренда покрыта депозитом"}
+                  <strong className="text-xl tabular-nums text-blue-700">{due.toLocaleString("ru-RU")} ₽</strong>
+                </div>}
+              </div>}
+              {!fullDeposit && <>
               <div className={cn("mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-2", stepMode && "hidden")}>
                 Способ оплаты
                 {payChoice === null && (
@@ -1434,7 +1454,7 @@ export function NewRentalModal({
                         if (o.id === "split") {
                           setSplitMode(true);
                           setPaymentMethod(null);
-                          if (!splitCashStr && sum > 1) setSplitCashStr(String(Math.floor(sum / 2)));
+                          if (!splitCashStr && due > 1) setSplitCashStr(String(Math.floor(due / 2)));
                         } else {
                           setSplitMode(false);
                           setPaymentMethod(o.id);
@@ -1496,16 +1516,17 @@ export function NewRentalModal({
                   <div className="col-span-2 text-[11px] font-semibold">
                     {splitValid ? (
                       <span className="text-muted">
-                        Всего {sum.toLocaleString("ru-RU")} ₽ — пройдут двумя платежами: наличные и перевод.
+                        Всего {due.toLocaleString("ru-RU")} ₽ — пройдут двумя платежами: наличные и перевод.
                       </span>
                     ) : (
                       <span className="text-orange-ink">
-                        Обе части больше нуля, вместе — {sum.toLocaleString("ru-RU")} ₽.
+                        Обе части больше нуля, вместе — {due.toLocaleString("ru-RU")} ₽.
                       </span>
                     )}
                   </div>
                 </div>
               )}
+              </>}
             </div>
             <div className="mt-3">
               <label className="text-[12px] font-semibold text-ink">
@@ -1548,16 +1569,8 @@ export function NewRentalModal({
                     ? `${depositSum.toLocaleString("ru-RU")} ₽`
                     : depositItemText.trim() || "предмет не указан"
                 }
-                payment={
-                  splitValid
-                    ? `Наличные ${splitCash.toLocaleString("ru-RU")} ₽ + перевод ${splitTransfer.toLocaleString("ru-RU")} ₽`
-                    : paymentMethod === "cash"
-                      ? "Наличные"
-                      : paymentMethod === "transfer"
-                        ? "Перевод"
-                        : "—"
-                }
-                total={sum}
+                payment={paymentLabel ?? "—"}
+                total={due}
               />
               </div>
             )}
@@ -1597,16 +1610,10 @@ export function NewRentalModal({
               {
                 step: 5,
                 label: "Оплата",
-                value: splitValid
-                  ? `нал ${splitCash.toLocaleString("ru-RU")} + перевод ${splitTransfer.toLocaleString("ru-RU")}`
-                  : paymentMethod === "cash"
-                    ? "Наличные"
-                    : paymentMethod === "transfer"
-                      ? "Перевод"
-                      : null,
+                value: paymentLabel,
               },
             ]}
-            total={scooterName ? sum : null}
+            total={scooterName ? due : null}
           />
         )}
         </div>
@@ -1624,9 +1631,9 @@ export function NewRentalModal({
             {tabletLayout && scooterName && (
               // Стоя сводки справа нет — итог держим перед глазами внизу.
               <div className="mr-auto hidden flex-col portrait:flex">
-                <span className="text-[14px] font-semibold text-muted-2">Итого</span>
+                <span className="text-[14px] font-semibold text-muted-2">Принять за аренду</span>
                 <span className="font-display text-[28px] font-extrabold leading-none tabular-nums text-ink">
-                  {sum.toLocaleString("ru-RU")} ₽
+                  {due.toLocaleString("ru-RU")} ₽
                 </span>
               </div>
             )}
@@ -1978,7 +1985,7 @@ function TabletOrderAside({
         </div>
       </div>
       <div className="shrink-0 border-t border-border bg-surface px-7 py-5">
-        <div className="text-[14px] font-semibold text-muted-2">Итого к оплате</div>
+        <div className="text-[14px] font-semibold text-muted-2">Принять за аренду</div>
         <div className="mt-0.5 font-display text-[38px] font-extrabold leading-none tabular-nums text-ink">
           {total != null ? `${total.toLocaleString("ru-RU")} ₽` : "—"}
         </div>
@@ -2392,7 +2399,7 @@ function OrderSummary({
         <SummaryRow label="Оплата" value={payment} />
       </dl>
       <div className="mt-3 flex items-center justify-between border-t border-blue-200 pt-3">
-        <span className="text-[13px] font-semibold text-ink">Итого</span>
+        <span className="text-[13px] font-semibold text-ink">Принять за аренду</span>
         <span className="font-display text-[22px] font-extrabold tabular-nums text-blue-700">
           {total.toLocaleString("ru-RU")} ₽
         </span>

@@ -140,6 +140,9 @@ function invAll() {
   // список сразу, а не через 30 секунд фонового обновления.
   queryClient.invalidateQueries({ queryKey: ["scooters"] });
   queryClient.invalidateQueries({ queryKey: ["clients"] });
+  queryClient.invalidateQueries({ queryKey: ["equipment"] });
+  queryClient.invalidateQueries({ queryKey: ["finance"] });
+  queryClient.invalidateQueries({ queryKey: ["debtors"] });
   queryClient.invalidateQueries({ queryKey: ["return-quote"] });
 }
 function logErr(op: string) {
@@ -417,6 +420,8 @@ export function addRental(
 
 export async function addRentalAsync(
   r: Omit<Rental, "id"> & {
+    clientDeposit?: number;
+    expectedBalance?: number;
     depositItem?: string | null;
     equipmentJson?: { itemId?: number | null; name: string; price: number; free: boolean }[];
     /** Оператор подтвердил вторую открытую аренду этому же клиенту. */
@@ -431,6 +436,8 @@ export async function addRentalAsync(
 
 function buildRentalBody(
   r: Omit<Rental, "id"> & {
+    clientDeposit?: number;
+    expectedBalance?: number;
     depositItem?: string | null;
     equipmentJson?: { itemId?: number | null; name: string; price: number; free: boolean }[];
     allowSecondForClient?: boolean;
@@ -454,6 +461,8 @@ function buildRentalBody(
     days: r.days,
     sum: r.sum,
     paymentMethod: r.paymentMethod,
+    clientDeposit: r.clientDeposit,
+    expectedBalance: r.expectedBalance,
     ...(r.paymentSplit ? { paymentSplit: r.paymentSplit } : {}),
     equipment: r.equipment,
     equipmentJson: r.equipmentJson ?? [],
@@ -560,6 +569,11 @@ export async function topupSecurityAsync(
  *  payNow=false → debt_entry(manual_charge) при доплате,
  *                 или возврат на clients.deposit_balance при удешевлении. */
 export async function equipmentChangeAsync(args: {
+  previous?: Rental["equipmentJson"];
+  addOnly?: boolean;
+  expectedDelta?: number;
+  clientDeposit?: number;
+  expectedBalance?: number;
   rentalId: number;
   newEquipmentJson: Array<{
     itemId?: number | null;
@@ -577,6 +591,8 @@ export async function equipmentChangeAsync(args: {
 }): Promise<void> {
   await api.post(`/api/rentals/${args.rentalId}/equipment-change`, {
     newEquipmentJson: args.newEquipmentJson,
+    previous: args.previous, addOnly: args.addOnly, expectedDelta: args.expectedDelta,
+    clientDeposit: args.clientDeposit, expectedBalance: args.expectedBalance,
     payNow: args.payNow,
     method: args.method,
     cashAmount: args.method === "mixed" ? args.cashAmount : undefined,
