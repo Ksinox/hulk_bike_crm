@@ -14,3 +14,10 @@ it("не позволяет отрицательную сумму, перепл�
   expect(()=>walletPart(4149,payment,42)).toThrow();
   expect(()=>walletPart(8800,{...payment,expectedBalance:4149},42)).toThrow();
 });
+
+it("допускает частичное списание", () => {
+  expect(walletPart(52000, { ...payment, amount: 2000 }, 42)).toBe(2000);
+});
+it.each([0, 0.1])("отклоняет сумму %s", amount => {
+  expect(walletSchema.safeParse({ ...payment, amount }).success).toBe(false);
+});

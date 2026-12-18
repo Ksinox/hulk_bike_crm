@@ -624,52 +624,11 @@ export async function clientsRoutes(app: FastifyInstance) {
     return row;
   });
 
-  /** Списать средства с депозита (использование в счёт оплаты). */
-  app.post<{
-    Params: { id: string };
-    Body: { amount: number; comment?: string; rentalId?: number };
-  }>("/:id/deposit/spend", async (req, reply) => {
-    const id = Number(req.params.id);
-    if (!Number.isFinite(id)) return reply.code(400).send({ error: "bad id" });
-    const Body = z.object({
-      amount: z.number().int().positive(),
-      comment: z.string().max(500).optional(),
-      rentalId: z.number().int().positive().optional(),
-    });
-    const parsed = Body.safeParse(req.body);
-    if (!parsed.success) {
-      return reply
-        .code(400)
-        .send({ error: "validation", issues: parsed.error.issues });
-    }
-    const [before] = await db
-      .select({ balance: clients.depositBalance, name: clients.name })
-      .from(clients)
-      .where(eq(clients.id, id));
-    if (!before) return reply.code(404).send({ error: "not found" });
-    const spend = parsed.data.amount;
-    if (spend <= 0) {
-      return reply.code(400).send({ error: "no_balance" });
-    }
-    const [row] = await db
-      .update(clients)
-      .set({
-        depositBalance: sql`${clients.depositBalance} - ${spend}`,
-      })
-      .where(and(eq(clients.id, id), sql`${clients.depositBalance} >= ${spend}`))
-      .returning({ id: clients.id, balance: clients.depositBalance, name: clients.name });
-    if (!row) return reply.code(409).send({ error: "no_balance", message: "Недостаточно средств на депозите. Обновите карточку." });
-    await logActivity(req, {
-      entity: "client",
-      entityId: id,
-      action: "deposit_spent",
-      summary: `Депозит −${spend} ₽: ${before.name}${parsed.data.comment ? ` (${parsed.data.comment})` : ""}`,
-      meta: parsed.data.rentalId
-        ? { rentalId: parsed.data.rentalId }
-        : undefined,
-    });
-    return row;
-  });
+  // Отдельное списание без платежа обходило правила директора и не позволяло отменить операцию целиком.
+  app.post("/:id/deposit/spend", async (_req, reply) => reply.code(409).send({
+    error: "payment_required",
+    message: "Выберите депозит в форме оплаты. Сумма спишется вместе с платежом.",
+  }));
 
   /**
    * Выдать депозит клиенту (вернуть наличными). v0.6.51: депозит — это

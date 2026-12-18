@@ -299,8 +299,8 @@ export async function rentalsRoutes(app: FastifyInstance) {
         { type: "rent", amount: extra, note: `Продление на ${ext?.days} дн.` },
       ];
       const parts = allocateFunds({ deposit: d.deposit, cash: d.cash, transfer: d.transfer }, charges);
-      await assertAllowed(tx,"rentPayment");
-        const balance = await spendBalance(tx, old.clientId, d.deposit, d.expectedBalance);
+      if (d.deposit) await assertAllowed(tx, "rentPayment");
+      const balance = await spendBalance(tx, old.clientId, d.deposit, d.expectedBalance);
       const pending = [];
       for (const [type, due] of [["rent", d.rent], ["swap_fee", d.swap]] as const) {
         if (!due) continue;
@@ -3598,7 +3598,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           // Доплата
           if (clientDeposit) {
             await assertAllowed(tx,"equipment");
-        await spendBalance(tx, rental.clientId, clientDeposit, expectedBalance);
+            await spendBalance(tx, rental.clientId, clientDeposit, expectedBalance);
             const cash = parsed.data.method === "mixed" ? parsed.data.cashAmount! : parsed.data.method === "cash" ? collect : 0;
             const parts = allocateFunds({ deposit: clientDeposit, cash, transfer: collect - cash },
               [{ type: "equipment_fee", amount: totalDelta, note: "Доплата за экипировку" }]);
