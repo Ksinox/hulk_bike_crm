@@ -57,8 +57,8 @@
 .cp-rental b{font-weight:650}
 .cp-vehicle{display:flex;align-items:center;gap:14px;padding-block:2px}
 .cp-bike,.cp-item,.cp-bike>span,.cp-item>span{display:grid;place-items:center;flex:none}
-.cp-bike{width:92px;height:85px;overflow:hidden;border-radius:14px;background:white;color:#314663}
-.cp-bike img,.cp-item img{display:block;width:100%;height:100%;object-fit:contain;min-height:0;min-width:0}
+.cp-bike{width:92px;height:85px;overflow:hidden;border-radius:14px;color:inherit}
+.cp-bike img,.cp-item img{display:block;width:100%;height:100%;object-fit:contain;min-height:0;min-width:0;background:transparent;filter:drop-shadow(0 0 .85px #ffffffad)}
 .cp-bike,.cp-item{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
 .cp-bike-info{min-width:0;display:grid;gap:8px}
 .cp-bike-info strong{display:flex;align-items:center;gap:8px;font:800 21px/1.25 Manrope,Inter,sans-serif;letter-spacing:-.025em;overflow-wrap:anywhere}
@@ -67,7 +67,6 @@
 .cp-item{height:36px;width:36px;border-radius:10px;color:#fff;overflow:hidden}
 .cp-item>span{width:100%;height:100%;background:#ffffff1a;border-radius:inherit}
 .cp-item svg{width:19px;height:19px}
-.cp-item img{background:transparent}
 .cp-track{display:flex;gap:4px}
 .cp-track>span{background:#ffffff38;height:6px;flex:1;overflow:hidden;border-radius:6px}
 .cp-track i{height:100%;display:block;background:white}
