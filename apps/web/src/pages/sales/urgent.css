@@ -315,3 +315,8 @@
   .ur-owner {margin-top:10px;padding-top:10px}
   .ur-dialog[data-checkout] .ur-method {padding-block:14px}
 }
+
+.ur-method .ur-ticket {margin:0;display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.ur-method .ur-ticket>div {min-width:0;overflow-wrap:anywhere}
+.ur-method .ur-ticket b {display:block;font-size:18px;font-variant-numeric:tabular-nums}
+.ur-dialog[data-checkout] .ur-cta small {font-variant-numeric:tabular-nums}

@@ -195,10 +195,10 @@ function Wizard({initial,application,presetScooterId,presetClientId,onClose}:Pro
             </details>
           </>}
           {step===3 && deal && <>
-            <h3>Способ оплаты</h3>
-            <WalletMethods wallet={wallet} method={method} cash={cash} onMethod={setMethod} onCash={setCash} busy={busy}/>
+            <div className="flex flex-wrap items-baseline justify-between gap-1"><h3>Способ оплаты</h3>{wallet.enabled&&<b>Цена {rub(deal.price)}</b>}</div>
+            <WalletMethods showSummary={false} wallet={wallet} method={method} cash={cash} onMethod={setMethod} onCash={setCash} busy={busy}/>
               {splitError&&!wallet.invalid && <p role="alert">Укажите обе части доплаты или выберите один способ.</p>}
-            <div className="rs-total"><small>{wallet.enabled?"Цена продажи":"К оплате"}</small><h2>{rub(deal.price)}</h2></div>
+            <div className="rs-total"><small>{wallet.enabled?"К доплате":"К оплате"}</small><h2>{rub(wallet.due)}</h2></div>
           </>}
         </section>
       </>}

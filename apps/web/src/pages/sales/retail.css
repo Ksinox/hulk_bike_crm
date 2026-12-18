@@ -176,3 +176,5 @@ textarea.rs-input{padding:12px}
 .rs-scroll[data-checkout] .rs-docs .ur-link {font-size:13px;border:1px dashed var(--line);width:100%}
 @media(min-width:701px){.rs-scroll[data-checkout]>aside {width:42%}.rs-scroll[data-checkout]>section {width:58%}}
 @media(max-width:700px){.rs-scroll[data-checkout]>section {flex:1 0 auto}.rs-scroll[data-checkout] .rs-docs {margin:8px 0;gap:6px}}
+
+@media(min-width:701px){.rs-dialog>footer .rs-action[data-pay=true]{width:calc(58% - 24px)}}

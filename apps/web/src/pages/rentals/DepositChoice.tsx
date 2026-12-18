@@ -82,13 +82,13 @@ export type WalletChoice = ReturnType<typeof useDepositChoice>;
 export function walletError(v:WalletChoice,method:PayMethod,cash:number){
   return v.invalid || (v.due>0 && method==="mixed" && (cash<=0||cash>=v.due));
 }
-export function WalletMethods({wallet,method,onMethod,cash,onCash,busy}:{
-  wallet:WalletChoice;method:PayMethod;onMethod:(m:PayMethod)=>void;cash:number;onCash:(n:number)=>void;busy?:boolean;
+export function WalletMethods({wallet,method,onMethod,cash,onCash,busy,showSummary=true}:{
+  showSummary?: boolean;wallet:WalletChoice;method:PayMethod;onMethod:(m:PayMethod)=>void;cash:number;onCash:(n:number)=>void;busy?:boolean;
 }){
   return <div className="grid min-w-0 gap-3" data-wallet-methods="">
     <DepositChoice value={wallet} disabled={busy}/>
     {wallet.due>0&&<PayMethodPicker total={wallet.due} method={method} onMethod={onMethod} cash={cash} onCash={onCash} touch/>}
-    {wallet.enabled&&!wallet.invalid&&<div className="flex flex-wrap justify-between gap-1 text-[13px] text-muted" aria-live="polite">
+    {showSummary&&wallet.enabled&&!wallet.invalid&&<div className="flex flex-wrap justify-between gap-1 text-[13px] text-muted" aria-live="polite">
       <span>С депозита {rub(wallet.amount)}</span><b className="text-ink">{wallet.due?"Доплата "+rub(wallet.due):"Без доплаты"}</b>
     </div>}
   </div>;

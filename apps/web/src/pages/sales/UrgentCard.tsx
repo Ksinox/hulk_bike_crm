@@ -314,11 +314,13 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
               </details>}
             </section>
             <section className="ur-method" aria-label="Оплата">
-              <h3>{model}</h3>
-              {vin && <small>{vin}</small>}
-              <WalletMethods wallet={wallet} method={method} cash={cash} onMethod={setMethod} onCash={setCash} busy={busy}/>
+              <div className="ur-ticket">
+                <div><h3>{model}</h3>{vin && <small>{vin}</small>}</div>
+                {wallet.enabled&&<div className="text-right"><small>Цена продажи</small><b>{money(deal.price)}</b></div>}
+              </div>
+              <WalletMethods showSummary={false} wallet={wallet} method={method} cash={cash} onMethod={setMethod} onCash={setCash} busy={busy}/>
               {splitError&&!wallet.invalid && <p role="alert">Укажите обе части доплаты или выберите один способ.</p>}
-              <div className="ur-final"><small>{wallet.enabled?"Цена продажи":"К оплате"}</small><strong>{money(deal.price)}</strong></div>
+              <div className="ur-final"><small>{wallet.enabled?"К доплате":"К оплате"}</small><strong>{money(wallet.due)}</strong></div>
             </section>
           </>}
           {!paying && deal?.status==="contract" && <div className="ur-reopen">
@@ -355,7 +357,7 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
         </div>:<>
           {error && <p role="alert">{error}</p>}
           <div className="ur-cta">
-            {paying && <>{reopenButton}<small>{wallet.enabled?"Проверьте договор и сумму списания":"Подтвердите после подписания и получения денег"}</small></>}
+            {paying && <>{reopenButton}<small>{wallet.enabled ? wallet.invalid?"Проверьте сумму списания":money(wallet.due+wallet.amount)+" − "+money(wallet.amount)+" с депозита":"Подтвердите после подписания и получения денег"}</small></>}
             {purchase && <button disabled={busy} className="ur-action" value="save" type="submit">{busy?"Сохраняем…":"Сохранить"}</button>}
             <button key={step} type="submit" disabled={busy||(paying && splitError)} value={paying?"sign":sale?"contract":"sell"}
               className={"ur-action "+(purchase?"ur-alt":paying?"ur-pay":"")}>
