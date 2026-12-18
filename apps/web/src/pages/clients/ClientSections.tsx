@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
-import { Bike, FileText, History, Search, ShieldAlert, Wallet, Scale, X } from "lucide-react";
-import { useActivityTimeline } from "@/lib/api/activity";
+import { Bike, ChevronRight, FileText, History, Search, ShieldAlert, Wallet, Scale, X } from "lucide-react";
+import { useActivityTimeline, type ApiActivityItem } from "@/lib/api/activity";
+import { eventVisual, EVENT_TONE_CLASS, formatActivitySummary } from "@/components/ActivityEventRow";
 import { ActivityTimelineSection } from "@/pages/rentals/ActivityTimelineSection";
 import type { CardTab } from "./ClientCard";
 import type { Client } from "@/lib/mock/clients";
@@ -44,6 +45,30 @@ export function ClientSections({tabs,tab,select,client,rentals,children}:{
   </section>;
 }
 
+const shortDay = new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"short",timeZone:"Europe/Moscow"});
+const clock = new Intl.DateTimeFormat("ru-RU",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Moscow"});
+
+function ClientEvent({item}:{item:ApiActivityItem}) {
+  const [expanded,setExpanded] = useState(false);
+  const {icon:Icon,tone} = eventVisual(item.action,item.entity);
+  const {title,headline} = formatActivitySummary(item);
+  const date = new Date(item.createdAt);
+  const rentalId = item.links?.rentalId ?? (item.entity==="rental"?item.entityId:null);
+  const ref = rentalId ? "Аренда №"+String(rentalId).padStart(4,"0") : item.links?.caseNumber;
+  const [lead,...context] = title.split(" · ");
+  const detail = context.join(" · ") || ref || item.userName;
+  return <li className="cp-event">
+    <button type="button" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
+      <time dateTime={item.createdAt}>{shortDay.format(date)}<small>{clock.format(date)}</small></time>
+      <span className={"cp-symbol "+EVENT_TONE_CLASS[tone]}><Icon size={17}/></span>
+      <span className="cp-description"><strong>{lead}</strong><span>{detail}</span></span>
+      {headline&&<b data-tone={headline.tone}>{headline.text}</b>}
+      <ChevronRight className="cp-more" size={16}/>
+    </button>
+    {expanded&&<div className="cp-expanded"><ActivityTimelineSection items={[item]}/></div>}
+  </li>;
+}
+
 export function ClientTimelineTab({ clientId }: { clientId: number }) {
   const q = useActivityTimeline("client", clientId);
   const [query, setQuery] = useState("");
@@ -61,7 +86,8 @@ export function ClientTimelineTab({ clientId }: { clientId: number }) {
       {query&&<button type="button" aria-label="Сбросить поиск" onClick={()=>setQuery("")}><X size={18}/></button>}
     </div>}
     {!result.length&&term?<p className="p-3 text-sm text-muted">По запросу ничего не найдено</p>:<div className="cp-events">
-      <ActivityTimelineSection items={result.slice(0,limit)} loading={q.isLoading}/>
+      {!result.length ? <ActivityTimelineSection items={[]} loading={q.isLoading}/> :
+        <ol>{result.slice(0,limit).map(item=><ClientEvent key={item.id} item={item}/>)}</ol>}
       {result.length>limit&&<button type="button" className="min-h-11 w-full text-sm font-semibold text-blue-600" onClick={()=>setLimit(n=>n+12)}>Показать ещё {Math.min(result.length-limit,12)}</button>}
     </div>}
   </div>;

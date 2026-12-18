@@ -157,108 +157,109 @@ export function ClientCard({ client }: { client: Client }) {
       )}
 
       <ClientOverview client={client} active={activeRental} history={history} rentals={rentalsForClient}
-        application={sourceApplication} openApplication={()=>setAppPreviewOpen(true)} edit={()=>setEditOpen(true)}/>
+        application={sourceApplication} openApplication={()=>setAppPreviewOpen(true)} edit={()=>setEditOpen(true)}>
 
-      {/* Banners */}
-      {/* Предзаполненную заявку показываем только если у клиента НЕТ активной
-          аренды — иначе она не нужна (клиент уже катается). */}
-      {rentalDraftApp && !activeRental && (
-        <RentalDraftNotice rentalDraftApp={rentalDraftApp} resume={() => setOpenedDraftId(rentalDraftApp.id)}
-          removeRentalDraft={removeRentalDraft} pending={clearDraftMut.isPending}/>
-      )}
-      {client.blacklisted && (
-        <div className="flex items-start gap-2 rounded-[14px] bg-red-soft/70 p-3 text-[13px] text-red-ink">
-          <Ban size={16} className="mt-0.5 shrink-0" />
-          <div className="min-w-0 flex-1">
-            <b>Клиент в чёрном списке.</b>{" "}
-            <span>Причина: {d.blReason || "—"}</span>
-            <span className="ml-2 text-[11px] text-red-ink/70">
-              {d.blDate} · {d.blBy}
-            </span>
+        {/* Banners */}
+        {/* Предзаполненную заявку показываем только если у клиента НЕТ активной
+            аренды — иначе она не нужна (клиент уже катается). */}
+        {rentalDraftApp && !activeRental && (
+          <RentalDraftNotice rentalDraftApp={rentalDraftApp} resume={() => setOpenedDraftId(rentalDraftApp.id)}
+            removeRentalDraft={removeRentalDraft} pending={clearDraftMut.isPending}/>
+        )}
+        {client.blacklisted && (
+          <div className="flex items-start gap-2 rounded-[14px] bg-red-soft/70 p-3 text-[13px] text-red-ink">
+            <Ban size={16} className="mt-0.5 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <b>Клиент в чёрном списке.</b>{" "}
+              <span>Причина: {d.blReason || "—"}</span>
+              <span className="ml-2 text-[11px] text-red-ink/70">
+                {d.blDate} · {d.blBy}
+              </span>
+            </div>
           </div>
-        </div>
-      )}
-      {/* v0.5.6: отдельная плашка по долгу за УЩЕРБ — агрегат по всем
-          арендам клиента (включая завершённые). Это «висит на клиенте»
-          поведение, которое заказчик просил: после завершения аренды с
-          ущербом долг не теряется, а отображается на профиле клиента. */}
-      <DebtBrief cases={debtorCases}/>
-        {!activeDebtor && (client.unpaidDamageDebt ?? 0) > 0 && (
-        // 23.10: ущерб ведётся делом в «Должниках» — плашка ведёт в дело.
-        <button
-          type="button"
-          data-client-damage
-          onClick={() => {
-            const c = debtorCases.find((x) => x.type === "damage" && x.active);
-            navigate(c ? { route: "debtors", debtorId: c.id } : { route: "debtors" });
-          }}
-          className="group flex w-full items-center gap-2 rounded-[14px] bg-red-soft/70 p-3 text-left text-[13px] text-red-ink transition-colors hover:bg-red-soft"
-        >
-          <AlertTriangle size={16} className="shrink-0" />
-          <div className="min-w-0 flex-1">
-            <b>
-              Долг по ущербу: {fmt(client.unpaidDamageDebt ?? 0)} ₽
-            </b>
-            <span className="ml-2 text-[12px] text-red-ink/80">
-              {(() => {
-                const ds = debtorCases.filter((x) => x.type === "damage" && x.active);
-                return ds.length > 0
-                  ? `в «Должниках» · ${ds.map((x) => `дело ${x.caseNumber}`).join(", ")}`
-                  : "по всем актам клиента (включая завершённые аренды)";
-              })()}
-            </span>
-          </div>
-          <ArrowUpRight size={15} className="shrink-0 opacity-60 group-hover:opacity-100" />
-        </button>
-      )}
-      {client.debt > 0 && (
-        <div className="flex items-center gap-2 rounded-[14px] bg-orange-soft/70 p-3 text-[13px] text-orange-ink">
-          <AlertTriangle size={16} className="shrink-0" />
-          <div className="min-w-0 flex-1">
-            <b>Долг за аренду: {fmt(client.debt)} ₽</b>
-            <span className="ml-2 text-[12px] text-orange-ink/80">
-              {client.comment || "по последней аренде"}
-            </span>
-          </div>
-          {/* v0.4.9: кнопка теперь активна — открывает аренду на табе
-              «История долгов», где оператор может принять платёж. Если
-              у клиента есть активная аренда — её, иначе самую свежую. */}
+        )}
+        {/* v0.5.6: отдельная плашка по долгу за УЩЕРБ — агрегат по всем
+            арендам клиента (включая завершённые). Это «висит на клиенте»
+            поведение, которое заказчик просил: после завершения аренды с
+            ущербом долг не теряется, а отображается на профиле клиента. */}
+        <DebtBrief cases={debtorCases}/>
+          {!activeDebtor && (client.unpaidDamageDebt ?? 0) > 0 && (
+          // 23.10: ущерб ведётся делом в «Должниках» — плашка ведёт в дело.
           <button
             type="button"
+            data-client-damage
             onClick={() => {
-              const target =
-                activeRental ??
-                rentals
-                  .slice()
-                  .sort((a, b) => b.id - a.id)
-                  .find((r) => (r.sum ?? 0) > 0);
-              if (!target) return;
-              if (drawer.inDrawer) {
-                drawer.openRentalChain(target.id);
-              } else {
-                navigate({
-                  route: "rentals",
-                  rentalId: target.id,
-                  openTab: "debt",
-                });
-              }
+              const c = debtorCases.find((x) => x.type === "damage" && x.active);
+              navigate(c ? { route: "debtors", debtorId: c.id } : { route: "debtors" });
             }}
-            disabled={!activeRental && rentals.length === 0}
-            className="shrink-0 rounded-full bg-white px-3 py-1 text-[12px] font-semibold text-orange-ink shadow-card-sm transition-colors hover:bg-surface-soft disabled:opacity-50"
+            className="group flex w-full items-center gap-2 rounded-[14px] bg-red-soft/70 p-3 text-left text-[13px] text-red-ink transition-colors hover:bg-red-soft"
           >
-            Записать оплату
+            <AlertTriangle size={16} className="shrink-0" />
+            <div className="min-w-0 flex-1">
+              <b>
+                Долг по ущербу: {fmt(client.unpaidDamageDebt ?? 0)} ₽
+              </b>
+              <span className="ml-2 text-[12px] text-red-ink/80">
+                {(() => {
+                  const ds = debtorCases.filter((x) => x.type === "damage" && x.active);
+                  return ds.length > 0
+                    ? `в «Должниках» · ${ds.map((x) => `дело ${x.caseNumber}`).join(", ")}`
+                    : "по всем актам клиента (включая завершённые аренды)";
+                })()}
+              </span>
+            </div>
+            <ArrowUpRight size={15} className="shrink-0 opacity-60 group-hover:opacity-100" />
           </button>
-        </div>
-      )}
+        )}
+        {client.debt > 0 && (
+          <div className="flex items-center gap-2 rounded-[14px] bg-orange-soft/70 p-3 text-[13px] text-orange-ink">
+            <AlertTriangle size={16} className="shrink-0" />
+            <div className="min-w-0 flex-1">
+              <b>Долг за аренду: {fmt(client.debt)} ₽</b>
+              <span className="ml-2 text-[12px] text-orange-ink/80">
+                {client.comment || "по последней аренде"}
+              </span>
+            </div>
+            {/* v0.4.9: кнопка теперь активна — открывает аренду на табе
+                «История долгов», где оператор может принять платёж. Если
+                у клиента есть активная аренда — её, иначе самую свежую. */}
+            <button
+              type="button"
+              onClick={() => {
+                const target =
+                  activeRental ??
+                  rentals
+                    .slice()
+                    .sort((a, b) => b.id - a.id)
+                    .find((r) => (r.sum ?? 0) > 0);
+                if (!target) return;
+                if (drawer.inDrawer) {
+                  drawer.openRentalChain(target.id);
+                } else {
+                  navigate({
+                    route: "rentals",
+                    rentalId: target.id,
+                    openTab: "debt",
+                  });
+                }
+              }}
+              disabled={!activeRental && rentals.length === 0}
+              className="shrink-0 rounded-full bg-white px-3 py-1 text-[12px] font-semibold text-orange-ink shadow-card-sm transition-colors hover:bg-surface-soft disabled:opacity-50"
+            >
+              Записать оплату
+            </button>
+          </div>
+        )}
 
-      <ClientSections tab={tab} tabs={tabs} select={setTab} client={client} rentals={history.rows.length}>
-        {tab === "rentals" && <RentalsTab client={client} />}
-        {tab === "debtor" && <ClientDebtorsTab cases={debtorCases} />}
-        {tab === "timeline" && <ClientTimelineTab clientId={client.id} />}
-        {tab === "instalments" && <InstalmentsTab clientId={client.id} />}
-        {tab === "incidents" && <IncidentsTab client={client} />}
-        {tab === "docs" && <DocsTab key={client.id} client={client} d={d} />}
-      </ClientSections>
+        <ClientSections tab={tab} tabs={tabs} select={setTab} client={client} rentals={history.rows.length}>
+          {tab === "rentals" && <RentalsTab client={client} />}
+          {tab === "debtor" && <ClientDebtorsTab cases={debtorCases} />}
+          {tab === "timeline" && <ClientTimelineTab clientId={client.id} />}
+          {tab === "instalments" && <InstalmentsTab clientId={client.id} />}
+          {tab === "incidents" && <IncidentsTab client={client} />}
+          {tab === "docs" && <DocsTab key={client.id} client={client} d={d} />}
+        </ClientSections>
+      </ClientOverview>
 
       {editOpen && (
         <AddClientModal editing={client} onClose={() => setEditOpen(false)} />

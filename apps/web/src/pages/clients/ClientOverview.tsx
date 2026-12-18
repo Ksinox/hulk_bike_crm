@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Ban, Check, ChevronRight, Copy, FileText, Pencil, Phone, PhoneOff } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Ban, CalendarDays, ChartNoAxesColumn, CircleDollarSign, Clock3, Wallet, Check, ChevronRight, Copy, FileText, Pencil, Phone, PhoneOff } from "lucide-react";
 import { navigate } from "@/app/navigationStore";
 import { MessengerButtons } from "@/components/MessengerButtons";
 import type { ApiApplication } from "@/lib/api/clientApplications";
@@ -27,6 +27,7 @@ type Props = {
   application: ApiApplication | null;
   openApplication: ()=>void;
   edit?: ()=>void;
+  children?: ReactNode;
 };
 
 async function copyText(text: string): Promise<boolean> {
@@ -58,9 +59,10 @@ async function copyText(text: string): Promise<boolean> {
 
 function PhoneLine({phone,extra=false}:{phone:string;extra?:boolean}) {
   const [copied,setCopied] = useState(false);
+  const number=phone.replace(/^\+?7(\d{3})(\d{3})(\d{2})(\d{2})$/, "+7 $1 $2-$3-$4");
   return <div className="cp-phone">
     <a href={"tel:"+phone.replace(/\s/g,"")} aria-label={"Позвонить "+phone} title="Позвонить">
-      <Phone size={16}/>{phone}{extra && <small>доп.</small>}
+      <Phone size={16}/>{number}{extra && <small>доп.</small>}
     </a>
     <button type="button" className="cp-copy" title="Скопировать номер" onClick={async()=>{
       if (!await copyText(phone)) {toast.error("Не удалось скопировать номер");return}
@@ -68,7 +70,7 @@ function PhoneLine({phone,extra=false}:{phone:string;extra?:boolean}) {
     }}>
       {copied ? <><Check size={18}/><span role="status" className="sr-only">Скопировано</span></> : <Copy size={16}/>}
     </button>
-    <MessengerButtons size="lg" phone={phone} className="cp-messengers"/>
+    <MessengerButtons named size="lg" phone={phone} className="cp-messengers"/>
   </div>;
 }
 
@@ -80,7 +82,7 @@ export function ClientStatement({id,compact=false}:{id:number;compact?:boolean})
   </a>;
 }
 
-export function ClientOverview({client,active,history,rentals,application,openApplication,edit}:Props) {
+export function ClientOverview({client,active,history,rentals,application,openApplication,edit,children}:Props) {
   const unreachable=useClientUnreachable(client.id);
   const extra=useClientExtraPhone(client.id) || client.extraPhone;
   const number=client.phone?.replace(/\D/g,"").length>=5?client.phone:null;
@@ -88,13 +90,13 @@ export function ClientOverview({client,active,history,rentals,application,openAp
   const debtor=client.debtorCases?.find(c=>c.active);
   const debt=client.allDebt??((client.debt??0)+(client.unpaidDamageDebt??0));
   const deposit=client.depositBalance??0;
-  return <section className="cp" aria-label="Обзор клиента"><div className="cp-grid">
+  return <section className={edit?"cp cp-desktop":"cp"} aria-label="Карточка клиента"><div className="cp-grid">
     <div className="cp-profile">
       <div className="cp-photo"><ClientPhoto client={client} size={edit?"xl":"lg"}/></div>
       <div className="cp-name">
         <h2>{client.name}</h2>
         <div className="cp-meta">
-          <span>{num(client.id)}</span><span>с {client.added}</span><span>{SOURCE_LABEL[client.source]}</span>
+          <span>{num(client.id)}</span><span>с {client.added}</span><span className="cp-source">{SOURCE_LABEL[client.source]}</span>
           {application && <button type="button" onClick={openApplication} title="Открыть исходную заявку клиента">Заявка №{application.id}</button>}
         </div>
       </div>
@@ -104,7 +106,7 @@ export function ClientOverview({client,active,history,rentals,application,openAp
         {extra && extra!==number && <PhoneLine phone={extra} extra={!!number}/>}
       </div>
       <div className="cp-tools">
-        {edit&&<><button type="button" onClick={edit}><Pencil size={15}/>Изменить</button><ClientStatement id={client.id}/></>}
+        {edit&&<><button type="button" aria-label="Изменить" onClick={edit}><Pencil size={15}/>Изменить</button><ClientStatement id={client.id}/></>}
         <button type="button" aria-pressed={unreachable} className="cp-unreachable"
           title={unreachable?"Снять отметку":"Отметить, что клиент не выходит на связь"}
           onClick={()=>clientStore.setUnreachable(client.id,!unreachable)}><PhoneOff size={16}/>{unreachable?"Снять отметку":"Не на связи"}</button>
@@ -117,31 +119,34 @@ export function ClientOverview({client,active,history,rentals,application,openAp
       </div>}
       <div className="cp-notes"><EntityNotes entity="client" entityId={client.id}/></div>
     </div>
-    <div className="cp-summary">
-      <RentalFocus active={active} rentals={rentals} history={history}/>
-      <dl className="cp-funds">
-        <div className={stats.totalPaid>0?"bg-blue-50":"bg-surface-soft"}>
-          <dt>Оборот</dt><dd>{stats.ready?rub(stats.totalPaid):stats.pendingLabel}</dd><small>За всё время</small>
-        </div>
-        <div className="bg-surface-soft">
-          <dt>{active?.rateUnit==="week"?"Оплата в неделю":"Оплата в день"}</dt><dd>{active?rub(active.rate):"—"}</dd>
-          <small>{active?"Текущий тариф":"Нет активной аренды"}</small>
-        </div>
-        <div className={debt>0?"bg-red-soft cp-minus":"bg-surface-soft"}>
-          <dt>Общий долг</dt>
-          <dd>{debtor?<button type="button" title="Открыть дело" onClick={()=>navigate({route:"debtors",debtorId:debtor.id})}>
-            {rub(debt)}<ChevronRight size={16}/>
-          </button>:rub(debt)}</dd>
-          <small>{debt>0?"Состав долга ниже":"Долгов нет"}</small>
-        </div>
-        <div className="bg-surface-soft">
-          <dt>Дней в аренде</dt><dd>{stats.ready?stats.totalDays:stats.pendingLabel}</dd><small>За все аренды</small>
-        </div>
-        <div className={deposit>0?"bg-green-soft":"bg-surface-soft"}>
-          <dt>Депозит</dt><dd>{rub(deposit)}</dd><small>{deposit>0?"На балансе клиента":"Нет остатка"}</small>
-        </div>
-      </dl>
-      <ClientTurnoverDetails stats={stats}/>
+    <div className="cp-main">
+      <div className="cp-summary">
+        <RentalFocus active={active} rentals={rentals} history={history}/>
+        <dl className="cp-funds">
+          <div className={stats.totalPaid>0?"bg-blue-50":"bg-surface-soft"}>
+            <dt><ChartNoAxesColumn/>Оборот</dt><dd>{stats.ready?rub(stats.totalPaid):stats.pendingLabel}</dd><small>За всё время</small>
+          </div>
+          <div className="bg-surface-soft">
+            <dt><Clock3/>{active?.rateUnit==="week"?"За неделю":"За сутки"}</dt><dd>{active?rub(active.rate):"—"}</dd>
+            <small>{active?"Текущий тариф":"Нет активной аренды"}</small>
+          </div>
+          <div className={debt>0?"bg-red-soft cp-minus":"bg-surface-soft"}>
+            <dt><CircleDollarSign/>Долг</dt>
+            <dd>{debtor?<button type="button" title="Открыть дело" onClick={()=>navigate({route:"debtors",debtorId:debtor.id})}>
+              {rub(debt)}<ChevronRight size={16}/>
+            </button>:rub(debt)}</dd>
+            <small>{debt>0?"Состав долга ниже":"Долгов нет"}</small>
+          </div>
+          <div className="bg-surface-soft">
+            <dt><CalendarDays/>Дней в аренде</dt><dd>{stats.ready?stats.totalDays:stats.pendingLabel}</dd><small>За все аренды</small>
+          </div>
+          <div className={deposit>0?"bg-green-soft cp-plus":"bg-surface-soft"}>
+            <dt><Wallet/>Депозит</dt><dd>{rub(deposit)}</dd><small>{deposit>0?"На балансе клиента":"Нет остатка"}</small>
+          </div>
+        </dl>
+        <ClientTurnoverDetails stats={stats}/>
+      </div>
+      {children}
     </div>
   </div></section>;
 }
