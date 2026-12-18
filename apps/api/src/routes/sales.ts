@@ -580,7 +580,7 @@ export async function salesRoutes(app: FastifyInstance) {
       }
       if (parts.length === 0 && pct === (before.managerCommissionPct ?? 0)) return before;
       if (price !== before.price && !await requireDirectorApproval(app, req, reply, "finance_edit", () => ({
-        summary: "Изменить приход от продажи №" + id,
+        summary: "Изменить сумму продажи №" + id,
         facts: [
           { label: "Было", value: fmtMoney(before.price) + " ₽" },
           { label: "Станет", value: fmtMoney(price) + " ₽" },
@@ -758,7 +758,7 @@ export async function salesRoutes(app: FastifyInstance) {
       entityId: id,
       action: "signed",
       summary:
-        `ПРОДАНО: ${dealLabel(row!)} · в приходе ${fmtMoney(row!.price)} ₽` +
+        `ПРОДАНО: ${dealLabel(row!)} · цена продажи ${fmtMoney(row!.price)} ₽` +
         (deal.urgent ? "" : deal.manualBuyer ? " · договор от руки" : ` · карточка покупателя №${deal.clientId}`) +
         (row!.purchasePrice != null
           ? (row!.urgent ? ` · закуп ${fmtMoney(row!.urgentCost!)} ₽ · вложения ${fmtMoney(row!.purchasePrice - row!.urgentCost!)} ₽ · себестоимость ${fmtMoney(row!.purchasePrice)} ₽` : ` · закуп ${fmtMoney(row!.purchasePrice)} ₽`) + ` · прибыль ${fmtMoney(profit)} ₽`
@@ -790,7 +790,7 @@ export async function salesRoutes(app: FastifyInstance) {
       if (deal.status === "cancelled") return reply.code(409).send({ error: "already_cancelled" });
       const reason = (req.body?.reason ?? "").slice(0, 500) || null;
       if (deal.status === "signed" && !await requireDirectorApproval(app, req, reply, "finance_delete", () => ({
-        summary: "Отменить продажу №" + id + " и убрать приход",
+        summary: "Отменить продажу №" + id + " и исключить из отчёта продаж",
         facts: [{ label: deal.scooterName || "Сумма", value: fmtMoney(deal.price) + " ₽" }],
       }))) return reply;
       const row = await changeDeal(deal, { status: "cancelled", cancelReason: reason, updatedAt: new Date() });
@@ -799,7 +799,7 @@ export async function salesRoutes(app: FastifyInstance) {
         entityId: id,
         action: "cancelled",
         summary: `Отменена ${dealLabel(row!)}${reason ? ` · причина: ${reason}` : ""}` +
-          (deal.status === "signed" ? ` · из прихода исключено ${fmtMoney(deal.price)} ₽` : ""),
+          (deal.status === "signed" ? ` · из выручки по продажам исключено ${fmtMoney(deal.price)} ₽` : ""),
       });
       return row;
     },
@@ -816,7 +816,7 @@ export async function salesRoutes(app: FastifyInstance) {
         .where(eq(saleDeals.id, id));
       if (!deal) return reply.code(404).send({ error: "not found" });
       if (deal.status === "signed" && !await requireDirectorApproval(app, req, reply, "finance_delete", () => ({
-        summary: "Удалить продажу №" + id + " вместе с документами и приходом",
+        summary: "Удалить продажу №" + id + " вместе с документами",
         facts: [{ label: deal.scooterName || "Сумма", value: fmtMoney(deal.price) + " ₽" }],
       }))) return reply;
       const docs = await db

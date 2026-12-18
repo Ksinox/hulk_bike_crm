@@ -70,7 +70,7 @@ export function saleInJournal(item: Entry, allowDetails: boolean) {
   let summary = target + " · " + what;
   if (item.entity === "sale_deal") {
     if (item.action === "signed") {
-      const deal = item.summary.match(/^ПРОДАНО: (.+?) · в приходе /u)?.[1];
+      const deal = item.summary.match(/^ПРОДАНО: (.+?) · (?:в приходе|цена продажи) /u)?.[1];
       summary = deal ?? target;
       if (item.summary.includes(" · договор от руки"))
         summary += " · договор от руки";

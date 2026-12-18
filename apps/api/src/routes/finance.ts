@@ -1,4 +1,4 @@
-import { reservedIncomeName, saleIncome } from "../services/saleIncome.js";
+import { reservedIncomeName, includeMovement } from "../services/financeMovements.js";
 import { isDirectorSession, requireDirectorApproval } from "./approvals.js";
 import { lockBonuses, payrollResult, publicPayroll, registerBonus } from "./payrollBonus.js";
 import type { FastifyInstance } from "fastify";
@@ -6,14 +6,12 @@ import { z } from "zod";
 import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
 import {
-  debtorPayments, debtors, payments, buyoutDeals, buyoutPayments,
   billingPeriodAnchors,
   financeCategories,
   financeEntries,
   financePayroll,
   financePeople,
   financeRecurring,
-  saleDeals,
 } from "../db/schema.js";
 import { logActivity, type DiffPayload } from "../services/activityLog.js";
 import { requirePermission } from "../auth/plugin.js";
@@ -31,8 +29,8 @@ import {
  *
  * Три договорённости, на которых стоит блок:
  *
- * 1. Продажи учитываем при чтении по дате подписания. Второй записи
- *    в finance_entries нет. Аренда и ремонт пока вносятся вручную.
+ * 1. Приход вносят только вручную. Платежи других разделов остаются
+ *    в своих журналах и расчётах. Для расходов сохраняем расписание и ФОТ.
  * 2. **Период — общий.** Берём расчётный период CRM (у заказчика с 15-го по
  *    15-е). Своего календаря у блока нет, иначе в системе будет два разных
  *    «месяца». Ключ периода (`periodKey`) — дата первого дня, YYYY-MM-DD.
@@ -117,7 +115,7 @@ async function materialize(periodKey: string, a: BillingAnchorRow[]): Promise<vo
   const templates = await db
     .select()
     .from(financeRecurring)
-    .where(and(eq(financeRecurring.active, true), isNull(financeRecurring.archivedAt)));
+    .where(and(eq(financeRecurring.kind,"expense"), eq(financeRecurring.active, true), isNull(financeRecurring.archivedAt)));
   // Удалённая вручную строка не должна воскресать после обновления экрана.
   const existing = new Set((await db.select({ id: financeEntries.recurringId })
     .from(financeEntries).where(eq(financeEntries.periodKey, periodKey))).map(r => r.id));
@@ -165,101 +163,18 @@ async function actualPayroll(items: (typeof financePayroll.$inferSelect)[], a: B
     row.createdAt.getTime() !== row.updatedAt.getTime() || row.salesBase || row.salesBonus || row.note);
 }
 
-const automaticSale = {
-  error: "sale_income",
-  message: "Продажи, выкуп и погашения долгов учитываются автоматически. Откройте исходную операцию.",
+const protectedCategory = {
+  error: "system_category",
+  message: "Это встроенная категория. Выберите её при добавлении прихода.",
 };
 
-// Единый список для дат, расчётных периодов, детализации, графиков и сравнений.
-// Выборка без соединений с платежами, файлами, менеджерами или комплектацией.
-async function entriesBetween(from: string, to: string, a: BillingAnchorRow[]) {
-  const [category] = await db.select({ id: financeCategories.id }).from(financeCategories)
-    .where(eq(financeCategories.systemKey, "sale"));
-  if (!category) throw new Error("Не настроена категория продаж техники");
-  const [manual, sales] = await Promise.all([
-    db.select().from(financeEntries).where(and(
-      isNull(financeEntries.deletedAt), gte(financeEntries.at, from), lte(financeEntries.at, to),
-    )),
-    db.select({
-      id: saleDeals.id, price: saleDeals.price, urgent: saleDeals.urgent,
-      scooterName: saleDeals.scooterName, modelName: saleDeals.modelName,
-      payCash: saleDeals.payCash, payTransfer: saleDeals.payTransfer,
-      at: sql<string>`to_char(${saleDeals.soldAt} at time zone 'Europe/Moscow', 'YYYY-MM-DD')`,
-      createdAt: saleDeals.soldAt,
-    }).from(saleDeals).where(and(
-      eq(saleDeals.status, "signed"),
-      sql`${saleDeals.soldAt} >= (${from}::date::timestamp at time zone 'Europe/Moscow')`,
-      sql`${saleDeals.soldAt} < ((${to}::date + 1)::timestamp at time zone 'Europe/Moscow')`,
-    )),
-  ]);
-  const [debtCategory] = await db.select({id:financeCategories.id}).from(financeCategories).where(eq(financeCategories.systemKey,"debtor"));
-  if (!debtCategory) throw new Error("Не настроена категория погашения долгов");
-  // Кассовый приход отображаем один раз на всю операцию, независимо от числа оснований.
-  const receipts = await db.select({
-    id:sql<number>`min(${debtorPayments.id})`.mapWith(Number),
-    debtorId:sql<number>`min(${debtors.id})`.mapWith(Number),
-    name:sql<string>`string_agg(${debtors.caseNumber}, ', ' ORDER BY ${debtors.id})`,
-    at:sql<string>`to_char(min(${debtorPayments.paidAt}) at time zone 'Europe/Moscow','YYYY-MM-DD')`,
-    createdAt:sql<string>`min(${debtorPayments.paidAt})`,
-    amount:sql<number>`sum(${debtorPayments.paidAmount})`.mapWith(Number),
-    cash:sql<number>`sum(case when ${debtorPayments.paidMethod}='cash' then ${debtorPayments.paidAmount} else coalesce(${debtorPayments.cashAmount},0) end)`.mapWith(Number),
-  }).from(debtorPayments).innerJoin(debtors,eq(debtors.id,debtorPayments.debtorId)).where(and(
-    sql`${debtorPayments.receiptId} is not null`,
-    sql`${debtorPayments.paidAt} >= (${from}::date::timestamp at time zone 'Europe/Moscow')`,
-    sql`${debtorPayments.paidAt} < ((${to}::date + 1)::timestamp at time zone 'Europe/Moscow')`,
-  )).groupBy(debtorPayments.receiptId);
-  // Деньги по открытому делу могут принять и в карточке аренды. Учитываем их
-  // по id исходного платежа один раз. Обратные строки от /debtors/receipt
-  // уже вошли в receipts. Старые операции без распределения не переклассифицируем.
-  const rentalReceipts = await db.selectDistinctOn([payments.id], {
-    id: debtorPayments.id,
-    debtorId: debtors.id,
-    name: debtors.caseNumber,
-    at: sql<string>`to_char(${payments.paidAt} at time zone 'Europe/Moscow','YYYY-MM-DD')`,
-    createdAt: sql<string>`${payments.paidAt}::text`,
-    amount: payments.amount,
-    cash: sql<number>`case when ${payments.method}='cash' then ${payments.amount} else 0 end`.mapWith(Number),
-  }).from(debtorPayments)
-    .innerJoin(debtors, eq(debtors.id, debtorPayments.debtorId))
-    .innerJoin(payments, eq(payments.id, debtorPayments.sourcePaymentId))
-    .where(and(
-      isNull(debtorPayments.receiptId), isNull(payments.debtorReceiptId),
-      sql`${debtorPayments.scheduleAllocations} is not null`,
-      eq(payments.paid,true), eq(payments.excludedFromRevenue,false),
-      sql`${payments.amount} > 0 and ${payments.method} <> 'deposit'`,
-      sql`${payments.paidAt} >= ${debtors.createdAt}`,
-      sql`${payments.paidAt} >= (${from}::date::timestamp at time zone 'Europe/Moscow')`,
-      sql`${payments.paidAt} < ((${to}::date + 1)::timestamp at time zone 'Europe/Moscow')`,
-    )).orderBy(payments.id,desc(debtors.createdAt),desc(debtorPayments.id));
-  const income = [...receipts,...rentalReceipts].map(r=>({
-    ...r, id: -10_000_000_000-r.id, kind:"income" as const, categoryId:debtCategory.id,source:"debtor" as const,
-    name:"Погашение долга · "+r.name, periodKey:toISODate(periodFor(new Date(r.at+"T12:00:00"),a).start),
-    recurringId:null,note:null,transfer:r.amount-r.cash,
-  }));
-  const direct = await db.select({id:buyoutPayments.id, buyoutDealId:buyoutPayments.dealId,
-    categoryId:financeCategories.id, name:buyoutDeals.scooterName,
-    at:sql<string>`to_char(${buyoutPayments.paidAt} at time zone 'Europe/Moscow','YYYY-MM-DD')`,
-    createdAt:buyoutPayments.paidAt, amount:buyoutPayments.amount, cash:buyoutPayments.cashAmount,
-    transfer:buyoutPayments.transferAmount,
-  }).from(buyoutPayments).innerJoin(buyoutDeals,eq(buyoutDeals.id,buyoutPayments.dealId))
-    .innerJoin(financeCategories,eq(financeCategories.systemKey,"buyout")).where(and(
-      eq(buyoutPayments.directReceipt,true),
-      sql`${buyoutPayments.paidAt} >= (${from}::date::timestamp at time zone 'Europe/Moscow')`,
-      sql`${buyoutPayments.paidAt} < ((${to}::date + 1)::timestamp at time zone 'Europe/Moscow')`,
-    ));
-  const buyouts = direct.map(r=>({...r, id:-20_000_000_000-r.id,kind:"income" as const,
-    source:"buyout" as const, name:"Выкуп №"+r.buyoutDealId+" · "+(r.name ?? "Платёж"),
-    periodKey:toISODate(periodFor(new Date(r.at+"T12:00:00"),a).start), recurringId:null,note:null,
-  }));
-  return [...manual, ...income, ...buyouts, ...sales.map(d => ({ ...saleIncome(d, category.id, a), createdAt: d.createdAt }))]
-    .sort((x, y) => y.at.localeCompare(x.at) || Math.abs(y.id) - Math.abs(x.id));
-}
-
-async function automaticCategory(id: number | null | undefined) {
-  if (!id) return false;
-  const [c] = await db.select({ systemKey: financeCategories.systemKey }).from(financeCategories)
-    .where(eq(financeCategories.id, id));
-  return c?.systemKey != null;
+// Одинаковая выборка для произвольных дат, расчётных периодов и сравнения.
+// Раньше здесь подмешивались виртуальные операции из продаж, выкупов и долгов.
+async function entriesBetween(from: string, to: string) {
+  const rows = await db.select().from(financeEntries).where(and(
+    isNull(financeEntries.deletedAt), gte(financeEntries.at, from), lte(financeEntries.at, to),
+  )).orderBy(desc(financeEntries.at), desc(financeEntries.id));
+  return rows.filter(includeMovement);
 }
 
 async function validCategories(rows: { kind: string; categoryId?: number | null }[]) {
@@ -279,7 +194,6 @@ const CategoryBody = z
 
 const EntryBody = z
   .object({
-    separateFromSale: z.number().int().positive().optional(),
     kind: z.enum(["income", "expense"]),
     categoryId: z.number().int().positive().nullable().optional(),
     name: z.string().trim().min(1).max(200),
@@ -289,32 +203,9 @@ const EntryBody = z
   })
   .strict();
 
-// Разные поступления могут совпасть по дате и сумме. Требуем явного подтверждения
-// для конкретной продажи, но не удаляем и не объединяем операции по совпадению.
-async function saleConflict(rows: {
-  kind: string; at: string; amount: number; separateFromSale?: number;
-}[]) {
-  const dates = [...new Set(rows.filter(r => r.kind === "income").map(r => r.at))];
-  if (!dates.length) return null;
-  const day = sql<string>`to_char(${saleDeals.soldAt} at time zone 'Europe/Moscow', 'YYYY-MM-DD')`;
-  const signed = await db.select({
-    id: saleDeals.id, price: saleDeals.price, cash: saleDeals.payCash, transfer: saleDeals.payTransfer, day,
-  }).from(saleDeals).where(and(eq(saleDeals.status, "signed"), inArray(day, dates)))
-    .orderBy(desc(saleDeals.id));
-  const conflicts = rows.flatMap((r, index) => {
-    if (r.kind !== "income" || r.amount <= 0) return [];
-    const found = signed.find(d => d.day === r.at && (r.amount === d.price ||
-      (d.cash + d.transfer === d.price && (r.amount === d.cash || r.amount === d.transfer))));
-    return !found || r.separateFromSale === found.id ? [] : [{ index, id: found.id, at: r.at, amount: r.amount }];
-  });
-  return conflicts.length ? {
-    error: "sale_overlap", conflicts, message: "Такая сумма уже учтена в продажах. Проверьте поступление.",
-  } : null;
-}
-
 const RecurringBody = z
   .object({
-    kind: z.enum(["income", "expense"]).optional(),
+    kind: z.literal("expense").optional(),
     categoryId: z.number().int().positive().nullable().optional(),
     name: z.string().trim().min(1).max(200),
     amount: z.number().int().min(0).max(1_000_000_000),
@@ -368,7 +259,7 @@ export async function financeRoutes(app: FastifyInstance) {
   app.post("/categories", async (req, reply) => {
     const parsed = CategoryBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "bad_request" });
-    if (parsed.data.kind === "income" && reservedIncomeName(parsed.data.name)) return reply.code(409).send(automaticSale);
+    if (parsed.data.kind === "income" && reservedIncomeName(parsed.data.name)) return reply.code(409).send(protectedCategory);
     const [row] = await db.insert(financeCategories).values(parsed.data).returning();
     await logActivity(req, {
       entity: "finance",
@@ -386,7 +277,7 @@ export async function financeRoutes(app: FastifyInstance) {
     const [before] = await db.select().from(financeCategories).where(eq(financeCategories.id, id));
     if (!before) return reply.code(404).send({ error: "not_found" });
     if (before.systemKey != null || ((parsed.data.kind ?? before.kind) === "income" &&
-        reservedIncomeName(parsed.data.name ?? before.name))) return reply.code(409).send(automaticSale);
+        reservedIncomeName(parsed.data.name ?? before.name))) return reply.code(409).send(protectedCategory);
     const [row] = await db
       .update(financeCategories)
       .set(parsed.data)
@@ -422,7 +313,7 @@ export async function financeRoutes(app: FastifyInstance) {
     const id = Number(req.params.id);
     const [before] = await db.select().from(financeCategories).where(eq(financeCategories.id, id));
     if (!before) return reply.code(404).send({ error: "not_found" });
-    if (before.systemKey != null) return reply.code(409).send(automaticSale);
+    if (before.systemKey != null) return reply.code(409).send(protectedCategory);
     const [linked] = await db.select({name:financeRecurring.name}).from(financeRecurring)
       .where(and(eq(financeRecurring.categoryId,id),isNull(financeRecurring.archivedAt))).limit(1);
     if (linked) return reply.code(409).send({error:"category_in_use",
@@ -468,14 +359,14 @@ export async function financeRoutes(app: FastifyInstance) {
         cur = periodFor(new Date(cur.end.getTime() + 1), a);
         if (keys.length > 60) break;
       }
-      const items = await entriesBetween(from, to, a);
+      const items = await entriesBetween(from, to);
       return { items, periodKey: keys[0] ?? periodKey, periods: [...keys].reverse(), bounds: { from, to } };
     }
     await materialize(periodKey, a);
     const keys = keysBack(parseISO(periodKey), back, a);
     const oldest = keys[keys.length - 1]!;
     const { to } = boundsOf(periodKey, a);
-    const items = await entriesBetween(boundsOf(oldest, a).from, to, a);
+    const items = await entriesBetween(boundsOf(oldest, a).from, to);
     return { items, periodKey, periods: keys, bounds: boundsOf(periodKey, a) };
   },
   );
@@ -483,11 +374,8 @@ export async function financeRoutes(app: FastifyInstance) {
   app.post("/entries", async (req, reply) => {
     const parsed = EntryBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "bad_request" });
-    if (await automaticCategory(parsed.data.categoryId)) return reply.code(409).send(automaticSale);
     if (!await validCategories([parsed.data])) return reply.code(400).send({ error: "category", message: "Выберите категорию операции" });
-    const conflict = await saleConflict([parsed.data]);
-    if (conflict) return reply.code(409).send(conflict);
-    const { separateFromSale: _sale, ...entry } = parsed.data;
+    const entry = parsed.data;
     const a = await anchors();
     const periodKey = keyOf(parseISO(parsed.data.at), a);
     const [row] = await db
@@ -518,17 +406,12 @@ export async function financeRoutes(app: FastifyInstance) {
       .strict()
       .safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "bad_request" });
-    const auto = await db.select({ id: financeCategories.id }).from(financeCategories)
-      .where(inArray(financeCategories.systemKey, ["sale","debtor","buyout"]));
-    if (parsed.data.items.some(r => auto.some(c=>c.id === r.categoryId))) return reply.code(409).send(automaticSale);
     if (!await validCategories(parsed.data.items)) return reply.code(400).send({ error: "category", message: "Выберите категорию операции" });
-    const conflict = await saleConflict(parsed.data.items);
-    if (conflict) return reply.code(409).send(conflict);
     const a = await anchors();
     const rows = await db
       .insert(financeEntries)
       .values(
-        parsed.data.items.map(({ separateFromSale: _sale, ...it }) => ({
+        parsed.data.items.map(it => ({
           ...it,
           periodKey: keyOf(parseISO(it.at), a),
           createdBy: req.user?.userId ?? null,
@@ -583,22 +466,16 @@ export async function financeRoutes(app: FastifyInstance) {
 
   app.patch<{ Params: { id: string } }>("/entries/:id", async (req, reply) => {
     const id = Number(req.params.id);
-    if (id < 0) return reply.code(409).send(automaticSale);
+    if (!Number.isSafeInteger(id) || id < 1) return reply.code(404).send({error:"not_found"});
     const parsed = EntryBody.partial().safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "bad_request" });
     const [before] = await db.select().from(financeEntries).where(eq(financeEntries.id, id));
     if (!before || before.deletedAt) return reply.code(404).send({ error: "not_found" });
-    // Старый ручной приход остаётся доступен для исправления, перенести сюда другую строку нельзя.
-    if (parsed.data.categoryId !== before.categoryId && await automaticCategory(parsed.data.categoryId))
-      return reply.code(409).send(automaticSale);
+    if (before.source !== "manual" && parsed.data.kind === "income")
+      return reply.code(400).send({error:"manual_income_only"});
     if ((parsed.data.categoryId !== undefined || parsed.data.kind) && !await validCategories([{ ...before, ...parsed.data }]))
       return reply.code(400).send({ error: "category", message: "Выберите категорию операции" });
-    const { separateFromSale, ...patch } = parsed.data;
-    const updated = { ...before, ...patch };
-    if (updated.amount !== before.amount || updated.at !== before.at || updated.kind !== before.kind) {
-      const conflict = await saleConflict([{ ...updated, separateFromSale }]);
-      if (conflict) return reply.code(409).send(conflict);
-    }
+    const patch = parsed.data;
     const a = await anchors();
     const next: Record<string, unknown> = { ...patch, updatedAt: new Date() };
     if (parsed.data.at) next.periodKey = keyOf(parseISO(parsed.data.at), a);
@@ -660,7 +537,7 @@ export async function financeRoutes(app: FastifyInstance) {
   /** Мягкое удаление: строка возвращается кнопкой «Отменить». */
   app.delete<{ Params: { id: string } }>("/entries/:id", async (req, reply) => {
     const id = Number(req.params.id);
-    if (id < 0) return reply.code(409).send(automaticSale);
+    if (!Number.isSafeInteger(id) || id < 1) return reply.code(404).send({error:"not_found"});
     const [before] = await db.select().from(financeEntries).where(eq(financeEntries.id, id));
     if (!before || before.deletedAt) return reply.code(404).send({ error: "not_found" });
     if (!await requireDirectorApproval(app, req, reply, "finance_delete", () => ({
@@ -682,7 +559,7 @@ export async function financeRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { id: string } }>("/entries/:id/restore", async (req, reply) => {
     const id = Number(req.params.id);
-    if (id < 0) return reply.code(409).send(automaticSale);
+    if (!Number.isSafeInteger(id) || id < 1) return reply.code(404).send({error:"not_found"});
     const [before] = await db.select().from(financeEntries).where(eq(financeEntries.id, id));
     if (!before) return reply.code(404).send({ error: "not_found" });
     await db
@@ -712,8 +589,9 @@ export async function financeRoutes(app: FastifyInstance) {
   app.post("/recurring", async (req, reply) => {
     const parsed = RecurringBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: "bad_request" });
-    if (await automaticCategory(parsed.data.categoryId)) return reply.code(409).send(automaticSale);
-    const [row] = await db.insert(financeRecurring).values(parsed.data).returning();
+    if (parsed.data.categoryId && !await validCategories([{kind:"expense",categoryId:parsed.data.categoryId}]))
+      return reply.code(400).send({error:"category"});
+    const [row] = await db.insert(financeRecurring).values({...parsed.data,kind:"expense"}).returning();
     const a = await anchors();
     await materialize(keyOf(businessDate(), a), a);
     await logActivity(req, {
@@ -735,7 +613,8 @@ export async function financeRoutes(app: FastifyInstance) {
     if (!parsed.success) return reply.code(400).send({ error: "bad_request" });
     const [before] = await db.select().from(financeRecurring).where(eq(financeRecurring.id, id));
     if (!before) return reply.code(404).send({ error: "not_found" });
-    if (await automaticCategory(parsed.data.categoryId ?? before.categoryId)) return reply.code(409).send(automaticSale);
+    if (parsed.data.categoryId && !await validCategories([{kind:"expense",categoryId:parsed.data.categoryId}]))
+      return reply.code(400).send({error:"category"});
     if (!await requireDirectorApproval(app, req, reply, "finance_edit", () => ({
       summary: "Изменить постоянный расход · " + before.name,
       facts: [
