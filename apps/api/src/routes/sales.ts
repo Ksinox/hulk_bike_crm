@@ -1,3 +1,4 @@
+import { debit, walletSchema, restore, depositNote, type Wallet } from "../services/clientWallet.js";
 import { removedInvestments } from "../services/urgentInvestment.js";
 import { contractChanged, salePaymentError } from "../services/retailSale.js";
 import { program, rewards, saleMonth } from "../services/saleMotivation.js";
@@ -152,7 +153,7 @@ async function recalc(tx: Tx, manager: number|null, date: Date|null) {
   }
 }
 
-async function changeDeal(before: Deal, patch: Partial<Deal>) {
+async function changeDeal(before: Deal, patch: Partial<Deal>, wallet?:Wallet) {
   return updateSales(async tx => {
     // Два менеджера могут оформить договоры на одну единицу. Списание
     // техники и подпись должны пройти или откатиться вместе.
@@ -176,6 +177,11 @@ async function changeDeal(before: Deal, patch: Partial<Deal>) {
       .where(sql`${saleDeals.id}=${before.id} AND ${saleDeals.status}=${before.status} AND
         date_trunc('milliseconds', ${saleDeals.updatedAt})=${before.updatedAt.toISOString()}::timestamptz`).returning();
     if (!changed) throw Object.assign(new Error("Сделка изменилась. Откройте её заново."),{statusCode:409});
+    if(before.status!=="signed" && changed.status==="signed" && changed.depositSpent){
+      if(changed.manualBuyer || wallet?.amount!==changed.depositSpent)throw Object.assign(new Error("Выберите покупателя из базы"),{statusCode:409});
+      await debit(tx,before.urgent?"urgent":"sale",changed.clientId,changed.price,wallet);
+    }
+    if(before.status==="signed" && changed.status==="cancelled")await restore(tx,before.clientId,before.depositSpent);
     if (before.urgent && before.status === "contract" && changed.status === "draft") {
       const [copy] = await tx.select({id:saleDealDocuments.id}).from(saleDealDocuments)
         .where(eq(saleDealDocuments.dealId,before.id)).limit(1);
@@ -553,13 +559,15 @@ export async function salesRoutes(app: FastifyInstance) {
       const commission = pct > 0 ? Math.max(0, Math.round((profit * pct) / 100)) : 0;
       // Расчёт за технику следует за ценой: смешанный — наличные те же
       // (не больше цены), остальное переводом.
+      if (before.depositSpent && price!==before.price) return reply.code(409).send({error:"wallet_price",message:"У продажи была оплата с депозита. Для изменения цены отмените продажу и оформите заново."});
+      const rest=price-before.depositSpent;
       const payCash =
         before.payMethod === "cash"
-          ? price
+          ? rest
           : before.payMethod === "transfer"
             ? 0
-            : Math.min(price, before.payCash ?? 0);
-      const payTransfer = price - payCash;
+            : Math.min(rest, before.payCash ?? 0);
+      const payTransfer = rest - payCash;
 
       const diff: DiffPayload = {};
       const parts: string[] = [];
@@ -685,6 +693,7 @@ export async function salesRoutes(app: FastifyInstance) {
       .object({
         payMethod: z.enum(["cash", "transfer", "mixed"]).optional(),
         payCash: z.number().int().min(0).optional(),
+        wallet: walletSchema.optional(),
         expectedUpdatedAt: z.string().datetime().optional(),
       })
       .strict();
@@ -704,7 +713,12 @@ export async function salesRoutes(app: FastifyInstance) {
     if ((!deal.clientId && !deal.manualBuyer) || (deal.urgent ? !deal.managerId : !deal.scooterId) || !deal.price || deal.status === "cancelled") {
       return reply.code(409).send({ error: "deal_incomplete" });
     }
-    const paymentError = salePaymentError(deal, signParsed.data);
+    const wallet=signParsed.data.wallet;
+    if (wallet && (deal.manualBuyer || !deal.clientId || wallet.clientId!==deal.clientId || wallet.amount>deal.price ||
+        signParsed.data.expectedUpdatedAt==null)) return reply.code(409).send({error:"wallet_changed"});
+    const depositSpent=wallet?.amount??0;
+    const due=deal.price-depositSpent;
+    const paymentError = salePaymentError({...deal,price:due}, signParsed.data);
     if (paymentError) return reply.code(paymentError === "invalid_split" ? 400 : 409).send({error:paymentError});
     if (deal.managerId) {
       const [manager] = await db.select().from(saleManagers).where(eq(saleManagers.id, deal.managerId!));
@@ -717,17 +731,13 @@ export async function salesRoutes(app: FastifyInstance) {
     const now = new Date();
     const profit = deal.price - (deal.purchasePrice ?? 0);
     const pct = deal.managerCommissionPct ?? 0;
-    const payMethod = signParsed.data.payMethod ?? "cash";
-    const payCash =
-      payMethod === "cash"
-        ? deal.price
-        : payMethod === "transfer"
-          ? 0
-          : Math.min(deal.price, Math.max(0, signParsed.data.payCash ?? 0));
-    const payTransfer = deal.price - payCash;
+    const payMethod = due===0?"deposit":signParsed.data.payMethod ?? "cash";
+    const payCash = payMethod==="cash"?due:payMethod==="mixed"?signParsed.data.payCash!:0;
+    const payTransfer = due - payCash;
     const row = await changeDeal(deal, {
         status: "signed",
         signedAt: now,
+        depositSpent,
         soldAt: now,
         payMethod,
         payCash,
@@ -735,7 +745,7 @@ export async function salesRoutes(app: FastifyInstance) {
         managerCommission:
           pct > 0 ? Math.max(0, Math.round((profit * pct) / 100)) : 0,
         updatedAt: now,
-      });
+      },wallet);
 
     // Техника уходит из продажи в «Продан».
     if (deal.scooterId) {
@@ -766,14 +776,8 @@ export async function salesRoutes(app: FastifyInstance) {
         (row!.managerCommission
           ? ` · менеджеру ${fmtMoney(row!.managerCommission)} ₽` + (row!.urgent ? ` (${row!.managerCommissionPct}% от прибыли)` : "")
           : "") +
-        ` · расчёт ${
-          payMethod === "mixed"
-            ? `смешанный: ${fmtMoney(payCash)} ₽ наличными и ${fmtMoney(payTransfer)} ₽ переводом`
-            : payMethod === "transfer"
-              ? "переводом"
-              : "наличными"
-        }`,
-      meta: { price: row!.price, profit, dealId: id, method: payMethod, cash: payCash, transfer: payTransfer },
+        (payCash ? " · наличными "+fmtMoney(payCash)+" ₽":"")+(payTransfer?" · переводом "+fmtMoney(payTransfer)+" ₽":"")+depositNote(depositSpent),
+      meta: { price: row!.price, profit, dealId: id, method: payMethod, cash: payCash, transfer: payTransfer, depositSpent,clientId:deal.clientId },
     });
     return row;
   });
@@ -798,7 +802,7 @@ export async function salesRoutes(app: FastifyInstance) {
         entity: "sale_deal",
         entityId: id,
         action: "cancelled",
-        summary: `Отменена ${dealLabel(row!)}${reason ? ` · причина: ${reason}` : ""}` +
+        summary: (deal.status==="signed"&&deal.depositSpent?"Возвращено на депозит "+fmtMoney(deal.depositSpent)+" ₽ · ":"")+`Отменена ${dealLabel(row!)}${reason ? ` · причина: ${reason}` : ""}` +
           (deal.status === "signed" ? ` · из выручки по продажам исключено ${fmtMoney(deal.price)} ₽` : ""),
       });
       return row;
@@ -829,6 +833,7 @@ export async function salesRoutes(app: FastifyInstance) {
           sql`date_trunc('milliseconds', ${saleDeals.updatedAt})=${deal.updatedAt.toISOString()}::timestamptz`,
         )).returning();
         if (!deleted) throw Object.assign(new Error("Сделка изменилась. Откройте её заново."), { statusCode: 409 });
+        if (deleted.status === "signed") await restore(tx,deleted.clientId,deleted.depositSpent);
         if (deleted.status === "signed") await recalc(tx, deleted.managerId, deleted.soldAt);
       });
       for (const d of docs) {
@@ -840,7 +845,7 @@ export async function salesRoutes(app: FastifyInstance) {
         entity: "sale_deal",
         entityId: id,
         action: "deleted",
-        summary: `Удалена ${dealLabel(deal)} · статус на момент удаления «${deal.status}» · цена ${fmtMoney(deal.price)} ₽ · восстановить нельзя`,
+        summary: (deal.status==="signed"&&deal.depositSpent?"Возвращено на депозит "+fmtMoney(deal.depositSpent)+" ₽ · ":"")+`Удалена ${dealLabel(deal)} · статус на момент удаления «${deal.status}» · цена ${fmtMoney(deal.price)} ₽ · восстановить нельзя`,
         meta: { snapshot: deal },
       });
       return { ok: true };

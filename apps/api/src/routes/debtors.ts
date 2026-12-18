@@ -1,3 +1,4 @@
+import { debit, walletSchema, assertAllowed } from "../services/clientWallet.js";
 import { rentalDebtDocument } from "../documents/rental-debt.js";
 /**
  * v0.8 — API модуля «Должники».
@@ -146,6 +147,7 @@ const PatchBody = z.object({
 
 /** Ответ на «Пришла ли оплата?» после срока из акта. */
 const PaymentCheckBody = z.object({
+  wallet:walletSchema.optional(),
   requestId: z.string().uuid().optional(),
   expectedRemaining: z.number().int().positive().optional(),
   expectedSchedule: z.string().max(8000).optional(),
@@ -180,6 +182,7 @@ const ScheduleBody = z
   );
 
 const PaymentBody = z.object({
+  wallet:walletSchema.optional(),
   paymentN: z.number().int().min(1).optional(), // если фиксируем конкретный платёж графика
   requestId: z.string().uuid().optional(),
   expectedRemaining: z.number().int().positive().optional(),
@@ -363,7 +366,7 @@ async function applyToDamageReport(
   req: FastifyRequest,
   d: typeof debtors.$inferSelect,
   amount: number,
-  method: "transfer" | "cash",
+  method: "transfer" | "cash" | "deposit",
   paidAt: Date, tx: Tx, debtorReceiptId: string,
 ): Promise<{ damagePart: number; penaltyPart: number }> {
   if (d.damageReportId == null) return { damagePart: 0, penaltyPart: 0 };
@@ -449,7 +452,7 @@ async function applyToRentDebt(
   req: FastifyRequest,
   d: typeof debtors.$inferSelect,
   amount: number,
-  method: "transfer" | "cash",
+  method: "transfer" | "cash" | "deposit",
   paidAt: Date,
   parkingApproved: boolean, tx: Tx, debtorReceiptId: string,
 ): Promise<number> {
@@ -565,7 +568,7 @@ async function applyToRentDebt(
           note: `Оплата паркинга · ${note}`,
         });
         await logActivity(req, { entity: "rental", entityId: rid, action: "parking_paid",
-          summary: `Паркинг по делу ${d.caseNumber} · ${method === "cash" ? "наличными" : "переводом"} · ${periods.join(", ")} · подтверждено директором`,
+          summary: `Паркинг по делу ${d.caseNumber} · ${method === "deposit" ? "с депозита":method === "cash" ? "наличными" : "переводом"} · ${periods.join(", ")} · подтверждено директором`,
           meta: { directorApproved: true, debtorId: d.id, receiptId: debtorReceiptId, method, parking: { amount: parkTaken }, parkingTitle: "Оплата паркинга в «Должниках»",
             parkingFacts: periods.map(value => ({ label: d.caseNumber, value })), confirmed: "Подтверждено директором" },
         }, tx);
@@ -597,15 +600,15 @@ async function applyToBuyout(
   amount: number,
   method: "transfer" | "cash" | "mixed",
   paidAt: Date,
-  cashAmount: number, tx: Tx,
+  cashAmount: number, tx: Tx, appliedDeposit:number,
 ): Promise<{ ok: boolean; error?: string }> {
   if (d.buyoutDealId == null) return { ok: true };
   const r = await recordBuyoutPayment(req, d.buyoutDealId, {
-    source: "debtors",
+    source: "debtors", appliedDeposit,
     amount,
     method,
     cashAmount: method === "mixed" ? cashAmount : undefined,
-    transferAmount: method === "mixed" ? amount - (cashAmount ?? 0) : undefined,
+    transferAmount: method === "mixed" ? amount - appliedDeposit - (cashAmount ?? 0) : undefined,
     paidAt: paidAt.toISOString(),
     note: `Принято в «Должниках» · ${d.caseNumber}`,
   },tx);
@@ -621,17 +624,17 @@ async function applyMoney(
   amount: number,
   method: "transfer" | "cash" | "mixed",
   paidAt: Date,
-  cashInput: number, tx: Tx, receiptId: string,
+  cashInput: number, tx: Tx, receiptId: string, appliedDeposit:number,
 ): Promise<{ ok: boolean; error?: string; penaltyPart: number; cash: number; transfer: number }> {
-  const cash =
-    method === "cash" ? amount : method === "transfer" ? 0 : Math.max(0, Math.min(amount, cashInput ?? 0));
-  const transfer = amount - cash;
+  const cash=cashInput;
+  const transfer=amount-cash-appliedDeposit;
   if (d.buyoutDealId != null) {
-    const bo = await applyToBuyout(req, d, amount, method, paidAt, cash, tx);
+    const bo = await applyToBuyout(req, d, amount, method, paidAt, cash, tx,appliedDeposit);
     return { ok: bo.ok, error: bo.error, penaltyPart: 0, cash, transfer };
   }
   let penaltyPart = 0;
   for (const [part, m] of [
+    [appliedDeposit, "deposit"],
     [cash, "cash"],
     [transfer, "transfer"],
   ] as const) {
@@ -707,6 +710,7 @@ function clientDisplayName(d: {
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 class AccountConflict extends Error {}
 const receiptBody = z.object({
+  wallet:walletSchema.optional(),
   requestId: z.string().uuid(),
   cash: z.number().int().min(0),
   transfer: z.number().int().min(0),
@@ -724,7 +728,7 @@ async function postReceipt(app: FastifyInstance, req: FastifyRequest, reply: imp
   const { requestId, parts, cash, transfer } = input;
   if(opts.paidAt && +opts.paidAt>Date.now()+60000)return reply.code(400).send({error:"date",message:"Платёж не может быть из будущего"});
   const ids = parts.map(p => p.id);
-  if (new Set(ids).size !== ids.length || cash + transfer !== parts.reduce((s,p) => s + p.amount, 0)
+  if (new Set(ids).size !== ids.length || cash + transfer + (input.wallet?.amount??0) !== parts.reduce((s,p) => s + p.amount, 0)
     || cash < 0 || transfer < 0 || !Number.isInteger(cash + transfer) || (opts.paidAt && isNaN(+opts.paidAt))) {
     return reply.code(400).send({ error: "invalid_split", message: "Проверьте сумму, способ оплаты и распределение по делам" });
   }
@@ -744,7 +748,7 @@ async function postReceipt(app: FastifyInstance, req: FastifyRequest, reply: imp
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${requestId}, 0))`);
       const previous = await tx.select().from(debtorPayments).where(eq(debtorPayments.receiptId, requestId));
       if (previous.length) {
-        if (previous.length !== parts.length || previous.some(r => r.paidByUserId !== userId ||
+        if (previous.reduce((s,r)=>s+r.depositSpent,0)!==(input.wallet?.amount??0)||previous.length !== parts.length || previous.some(r => r.paidByUserId !== userId ||
           parts.find(p => p.id === r.debtorId)?.amount !== r.paidAmount) ||
           previous.reduce((s,r)=>s+(r.paidMethod === "cash" ? r.paidAmount! : r.cashAmount ?? 0),0) !== cash)
           throw new AccountConflict("Этот номер операции уже использован");
@@ -758,6 +762,7 @@ async function postReceipt(app: FastifyInstance, req: FastifyRequest, reply: imp
       if (buyoutIds.length) await tx.select({id: buyoutDeals.id}).from(buyoutDeals).where(inArray(buyoutDeals.id,buyoutIds)).orderBy(buyoutDeals.id).for("update");
       const locked = await tx.select().from(debtors).where(inArray(debtors.id,ids)).orderBy(debtors.id).for("update");
       const now = opts.paidAt ?? new Date();
+      let balance=await debit(tx,"debt",cases[0]?.clientId,cash+transfer+(input.wallet?.amount??0),input.wallet);
       let available = cash;
       for (const p of parts) {
         const d = locked.find(r=>r.id===p.id);
@@ -773,29 +778,35 @@ async function postReceipt(app: FastifyInstance, req: FastifyRequest, reply: imp
           throw new AccountConflict("График изменился. Обновите дело и проверьте сроки");
         const scheduleAllocations = allocateReceipt(plan, p.amount, d.paymentDueDate, opts);
         if (!scheduleAllocations) throw new AccountConflict("Взнос уже оплачен или график изменился");
-        const take = Math.min(available,p.amount);
-        available -= take;
-        const method = take === 0 ? "transfer" : take === p.amount ? "cash" : "mixed";
-        const result = await applyMoney(req,approved.has(d.id),d,p.amount,method,now,take,tx,requestId);
+        const depositSpent=Math.min(balance,p.amount);
+        balance-=depositSpent;
+        const due=p.amount-depositSpent;
+        const take=Math.min(available,due);
+        available-=take;
+        const method=take===0?"transfer":take===due?"cash":"mixed";
+        const text=[depositSpent&&"с депозита "+depositSpent+" ₽",due&&methodText(method,take,due-take)].filter(Boolean).join(" + ");
+        if(depositSpent && approved.has(d.id))await assertAllowed(tx,"parking");
+        if(depositSpent && d.buyoutDealId!=null)await assertAllowed(tx,"buyout");
+        const result = await applyMoney(req,approved.has(d.id),d,p.amount,method,now,take,tx,requestId,depositSpent);
         if (!result.ok) throw new AccountConflict("Проверьте состояние сделки выкупа");
         await tx.insert(debtorPayments).values({
           debtorId:d.id, receiptId:requestId, n: Math.max(0,...rawPlan.map(r=>r.n))+1, scheduleAllocations,
           scheduledDate: scheduleAllocations[0]?.dueDate ?? mskTodayYmd(now), scheduledAmount:p.amount,
           paidAt:now, paidAmount:p.amount, paidByUserId:userId, penaltyAmount: result.penaltyPart,
-          ...methodCols(method,take,p.amount-take), note:opts.note ?? null,
+          ...methodCols(depositSpent?"mixed":method,take,due-take),depositSpent, note:opts.note ?? null,
         });
         const after = await caseFinance(d,tx);
         if (after.remaining !== f.remaining-p.amount) throw new AccountConflict("Сумма в основании изменилась. Платёж не проведён");
         await logActivity(req,{entity:"debtor",entityId:d.id,action:"payment_received",
-          summary:`${d.caseNumber} · принято ${p.amount} ₽ (${methodText(method,take,p.amount-take)}) · остаток ${after.remaining} ₽`,
-          meta:{receiptId:requestId,scheduleAllocations,amount:p.amount,cash:take,transfer:p.amount-take,remaining:after.remaining}},tx);
+          summary:`${d.caseNumber} · принято ${p.amount} ₽ (${text}) · остаток ${after.remaining} ₽`,
+          meta:{receiptId:requestId,scheduleAllocations,amount:p.amount,depositSpent,cash:take,transfer:due-take,remaining:after.remaining}},tx);
         if (opts.checkDueDate !== undefined) {
           const due = opts.checkDueDate;
           await tx.update(debtors).set({paymentDueDate:due,updatedAt:now}).where(eq(debtors.id,d.id));
           const ru = (v:string) => v.split("-").reverse().join(".");
           await logActivity(req, {
             entity:"debtor",entityId:d.id,action:"payment_check",
-            summary:`${d.caseNumber} · ${due?"Частичная оплата":"Оплата полностью"} · ${p.amount} ₽ (${methodText(method,take,p.amount-take)})${due?` · остаток ${after.remaining} ₽ ждём до ${ru(due)}`:""}`,
+            summary:`${d.caseNumber} · ${due?"Частичная оплата":"Оплата полностью"} · ${p.amount} ₽ (${text})${due?` · остаток ${after.remaining} ₽ ждём до ${ru(due)}`:""}`,
             diff:{due:{label:"Ждём оплату до",from:d.paymentDueDate?ru(d.paymentDueDate):"—",to:due?ru(due):"—",kind:"text"}},
             meta:{receiptId:requestId},
           },tx);
@@ -1342,12 +1353,13 @@ export async function debtorsRoutes(app: FastifyInstance) {
         const amount = answer === "yes" ? expectedRemaining : parsed.data.amount ?? 0;
         if (amount <= 0 || (answer === "partial" && amount >= expectedRemaining))
           return reply.code(400).send({error:"bad_amount",message:"Проверьте сумму оплаты и остаток долга"});
-        const cash = method === "cash" ? amount : method === "mixed" ? cashAmount ?? -1 : 0;
-        if (method === "mixed" && (cash <= 0 || cash >= amount))
+        const rest=amount-(parsed.data.wallet?.amount??0);
+        const cash = method === "cash" ? rest : method === "mixed" ? cashAmount ?? -1 : 0;
+        if (method === "mixed" && (cash <= 0 || cash >= rest))
           return reply.code(400).send({error:"invalid_split",message:"Укажите обе части смешанной оплаты"});
         const due = answer === "partial" ? addDaysYmd(mskTodayYmd(),days) : null;
         const result = await postReceipt(app, req, reply, {
-          requestId:requestId ?? randomUUID(),parts:[{id,amount,expectedRemaining,expectedSchedule}],cash,transfer:amount-cash,
+          requestId:requestId ?? randomUUID(),parts:[{id,amount,expectedRemaining,expectedSchedule}],cash,transfer:rest-cash,wallet:parsed.data.wallet,
         },{note:due?"Частичная оплата по акту":"Оплата по акту",checkDueDate:due});
         if(reply.sent || !result) return;
         return {...result, paymentDueDate:due};
@@ -1625,12 +1637,13 @@ export async function debtorsRoutes(app: FastifyInstance) {
     const d = await getDebtor(id);
     if (!d) return reply.code(404).send({ error: "not found" });
     const p = parsed.data;
-    if (p.method === "mixed" && (p.cashAmount == null || p.cashAmount <= 0 || p.cashAmount >= p.amount))
+    const rest=p.amount-(p.wallet?.amount??0);
+    if (p.method === "mixed" && (p.cashAmount == null || p.cashAmount <= 0 || p.cashAmount >= rest))
       return reply.code(400).send({error:"invalid_split",message:"Укажите обе части смешанной оплаты"});
     const f = await caseFinance(d);
-    const cash = p.method === "cash" ? p.amount : p.method === "mixed" ? p.cashAmount ?? -1 : 0;
+    const cash = p.method === "cash" ? rest : p.method === "mixed" ? p.cashAmount ?? -1 : 0;
     return postReceipt(app,req,reply,{requestId: p.requestId ?? randomUUID(),
-      parts:[{id,amount:p.amount,expectedRemaining:p.expectedRemaining ?? f.remaining,expectedSchedule:p.expectedSchedule}],cash,transfer:p.amount-cash},
+      parts:[{id,amount:p.amount,expectedRemaining:p.expectedRemaining ?? f.remaining,expectedSchedule:p.expectedSchedule}],cash,wallet:p.wallet,transfer:rest-cash},
       {note:p.note,paymentN:p.paymentN,allocate:p.allocate,paidAt:p.paidAt ? new Date(p.paidAt) : undefined});
   });
 

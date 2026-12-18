@@ -1,3 +1,4 @@
+import { operations, walletKey } from "../services/clientWallet.js";
 /**
  * v0.4.1 — глобальные настройки приложения.
  *
@@ -51,6 +52,23 @@ export async function appSettingsRoutes(app: FastifyInstance) {
   });
 
   // Общий PUT допускает администратора. Контакты меняет только директор или создатель.
+  app.put("/client-wallet", { preHandler:requireRole("director") }, async(req,reply)=>{
+    const body=z.object({operation:z.string(),enabled:z.boolean()}).safeParse(req.body);
+    if(!body.success || !Object.hasOwn(operations,body.data.operation)) return reply.code(400).send({error:"validation"});
+    const {operation,enabled}=body.data;
+    const value=await db.transaction(async tx=>{
+      await tx.insert(appSettings).values({key:walletKey,value:"{}"}).onConflictDoNothing();
+      const [old]=await tx.select().from(appSettings).where(eq(appSettings.key,walletKey)).for("update");
+      const value=JSON.stringify({...JSON.parse(old!.value),[operation]:enabled});
+      await tx.update(appSettings).set({value,updatedByUserId:req.user.userId,updatedAt:new Date()}).where(eq(appSettings.key,walletKey));
+      await logActivity(req,{entity:"user",action:"settings_changed",
+        summary:"Оплата с депозита · "+operations[operation as keyof typeof operations]+(enabled?" разрешена":" отключена"),
+        meta:{operation,enabled}},tx);
+      return value;
+    });
+    return {value};
+  });
+
   app.put("/rental-contacts", { preHandler: requireRole("director") }, async (req, reply) => {
     const parsed = RentalContactsSchema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({

@@ -1,3 +1,4 @@
+import { assertAllowed } from "../services/clientWallet.js";
 import { allocateFunds, spendBalance, paymentConflict, extensionCost, type Charge } from "../services/rentalDeposit.js";
 import { repairJobs } from "../db/schema.js";
 import { ru as parkingDate, rub as parkingMoney } from "../services/parkingTerms.js";
@@ -298,7 +299,8 @@ export async function rentalsRoutes(app: FastifyInstance) {
         { type: "rent", amount: extra, note: `Продление на ${ext?.days} дн.` },
       ];
       const parts = allocateFunds({ deposit: d.deposit, cash: d.cash, transfer: d.transfer }, charges);
-      const balance = await spendBalance(tx, old.clientId, d.deposit, d.expectedBalance);
+      await assertAllowed(tx,"rentPayment");
+        const balance = await spendBalance(tx, old.clientId, d.deposit, d.expectedBalance);
       const pending = [];
       for (const [type, due] of [["rent", d.rent], ["swap_fee", d.swap]] as const) {
         if (!due) continue;
@@ -525,6 +527,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
     }
     const row = await db.transaction(async tx => {
       if (fromBalance) {
+        await assertAllowed(tx,"rental");
         await spendBalance(tx, d.clientId, fromBalance, d.expectedBalance);
         const [busy] = await tx.select({ id: rentals.id }).from(rentals)
           .where(and(eq(rentals.scooterId, d.scooterId!), eq(rentals.status, "active"), isNull(rentals.archivedAt)));
@@ -3594,7 +3597,8 @@ export async function rentalsRoutes(app: FastifyInstance) {
         if (totalDelta > 0) {
           // Доплата
           if (clientDeposit) {
-            await spendBalance(tx, rental.clientId, clientDeposit, expectedBalance);
+            await assertAllowed(tx,"equipment");
+        await spendBalance(tx, rental.clientId, clientDeposit, expectedBalance);
             const cash = parsed.data.method === "mixed" ? parsed.data.cashAmount! : parsed.data.method === "cash" ? collect : 0;
             const parts = allocateFunds({ deposit: clientDeposit, cash, transfer: collect - cash },
               [{ type: "equipment_fee", amount: totalDelta, note: "Доплата за экипировку" }]);
