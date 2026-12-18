@@ -130,6 +130,8 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
   const purchase = step==="purchase";
   const sale = step==="sale";
   const paying = step==="payment";
+  const canCost = useSaleAccess("showCost");
+  const maskedCost = useSaleMasked("showCost");
   const splitError = method==="mixed" && (cash<=0 || cash>=Number(price));
   const dirty = vin!==(deal?.vin??"") || !!delivery || model!==(deal?.modelName??"") || cost!==String(deal?.urgentCost??"") || price!==String(deal?.price||"") ||
     buyer!==(deal?.clientId??null) || manager!==String(deal?.managerId??"") ||
@@ -164,6 +166,10 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
       body.current?.querySelector<HTMLInputElement>(purchase?'input[name="model"]':'input[name="price"]')?.focus();
     }
   },[step,purchase]);
+  useEffect(()=>{
+    // Пока открыт вопрос о возврате, переходы по ссылкам договора тоже недоступны.
+    if (body.current) body.current.inert = confirmReturn;
+  }, [confirmReturn]);
   function go(next:Step) {
     setConfirmReturn(false);setError("");setStep(next);setDiscard(false);
   }
@@ -220,8 +226,12 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
     } finally {setBusy(false)}
   }
 
+  const reopenButton = <button type="button" disabled={busy||hasCopy} className="ur-link" onClick={()=>{setError("");setConfirmReturn(true)}}>
+    <Undo2 size={17}/>Вернуть в продажу
+  </button>;
+
   return <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(discard)setDiscard(false);else leave()}}
-    aria-labelledby="ur-title" className="ur ur-dialog">
+    aria-labelledby="ur-title" className="ur ur-dialog" data-checkout={paying||undefined}>
     <form onSubmit={submit} onKeyDown={e=>{
       if(e.key==="Enter" && (e.target as HTMLElement).tagName==="INPUT") {
         if(paying || (e.target as HTMLInputElement).type==="search") e.preventDefault();
@@ -282,26 +292,39 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
             <Rubles label="Цена продажи" value={price} onChange={setPrice} name="price"/>
             <Buyer buyer={buyer} setBuyer={setBuyer}/>
           </> : deal && <>
-            <div className="ur-print">
-              <div><h3>Договор купли-продажи</h3><small>{buyer?(live?.clientName ?? "Клиент №"+buyer):"Покупатель заполнит от руки"}</small></div>
-              <a href={saleContractUrl(deal.id)} target="_blank" rel="noopener"><Printer size={18}/>Печать</a>
-              <a href={saleContractUrl(deal.id,"docx")}><FileText size={17}/>Word</a>
-            </div>
-            <div className="ur-method">
-              <h3>Как оплачивает клиент</h3>
+            <section className="ur-method" aria-label="Оплата">
+              <small>К оплате</small>
+              <strong>{money(deal.price)}</strong>
+              <h3>{model}</h3>
+              {vin && <small>{vin}</small>}
               <PayMethodPicker total={deal.price} cash={cash} onCash={setCash} method={method} onMethod={setMethod} touch/>
               {splitError && <p role="alert">Укажите обе части оплаты или выберите один способ.</p>}
-            </div>
-            <Copies id={deal.id} busy={busy} setBusy={setBusy} docs={live?.documents??[]}/>
+            </section>
+            <section className="ur-paper" aria-label="Документы">
+              <div className="ur-print">
+                <div><h3>Договор купли-продажи</h3><small>{buyer?(live?.clientName ?? "Клиент №"+buyer):"Покупатель заполнит от руки"}</small></div>
+                <a href={saleContractUrl(deal.id)} target="_blank" rel="noopener"><Printer size={18}/>Печать</a>
+                <a href={saleContractUrl(deal.id,"docx")}><FileText size={17}/>Word</a>
+              </div>
+              <Copies id={deal.id} busy={busy} setBusy={setBusy} docs={live?.documents??[]}/>
+              {hasCopy && <small>Для возврата в продажу сначала уберите копию договора.</small>}
+              <div className="ur-owner"><small>Менеджер</small><b>{seller?.name??"Проверьте менеджера"}</b></div>
+              {(canCost&&!maskedCost || profitVisible) && <details className="ur-costs">
+                <summary>Расчёт сделки</summary>
+                <dl>
+                  {canCost&&!maskedCost && <><dt>Себестоимость</dt><dd>{money(costPrice)}</dd></>}
+                  {profitVisible && <><dt>Прибыль до премии</dt><dd className={profit<0?"ur-loss":"ur-gain"}>{signedMoney(profit)}</dd></>}
+                  {rate!=null && <><dt>Премия · {rate}% от прибыли</dt><dd>{money(Math.round(Math.max(0,profit)*rate/100))}</dd></>}
+                </dl>
+              </details>}
+            </section>
           </>}
-          {deal?.status==="contract" && <div className="ur-reopen">
-            <button type="button" disabled={hasCopy} className="ur-link" onClick={()=>{setError("");setConfirmReturn(true)}}>
-              <Undo2 size={17}/>Вернуть в продажу
-            </button>
+          {!paying && deal?.status==="contract" && <div className="ur-reopen">
+            {reopenButton}
             {hasCopy && <small>Проверьте прикреплённую копию договора на шаге оплаты. Для возврата её нужно убрать.</small>}
           </div>}
         </fieldset>
-        <aside className="ur-check" aria-live="polite">
+        {!paying && <aside className="ur-check" aria-live="polite">
           <h3>{purchase?"Себестоимость":model}</h3>
           <strong>{money(purchase?costPrice:Number(price))}</strong>
           <dl>
@@ -309,11 +332,10 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
               <dt>Себестоимость</dt><dd>{money(costPrice)}</dd>
               {profitVisible && !!Number(price) && <><dt>Прибыль до премии</dt><dd className={profit<0?"ur-loss":"ur-gain"}>{signedMoney(profit)}</dd></>}
               {rate!=null && !!Number(price) && <><dt>Премия · {rate}% от прибыли</dt><dd>{money(Math.round(Math.max(0,profit)*rate/100))}</dd></>}
-              {paying && <><dt>Менеджер</dt><dd>{seller?.name??"Проверьте менеджера"}</dd></>}
             </>}
           </dl>
           {purchase && <small>Закупку и вложения вносите в расходы вручную в разделе «Финансы».</small>}
-        </aside>
+        </aside>}
       </div>
       <footer>
         {confirmReturn?<div className="ur-return" role="group" aria-labelledby="ur-question">
@@ -330,8 +352,8 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
           <button type="button" className="ur-action" onClick={()=>setDiscard(false)}>Остаться</button>
         </div>:<>
           {error && <p role="alert">{error}</p>}
-          {paying && <small>Завершайте сделку после подписания договора и получения денег.</small>}
           <div className="ur-cta">
+            {paying && <>{reopenButton}<small>Подтвердите, когда договор подписан и деньги получены</small></>}
             {purchase && <button disabled={busy} className="ur-action" value="save" type="submit">{busy?"Сохраняем…":"Сохранить"}</button>}
             <button key={step} type="submit" disabled={busy||(paying && splitError)} value={paying?"sign":sale?"contract":"sell"}
               className={"ur-action "+(purchase?"ur-alt":paying?"ur-pay":"")}>
