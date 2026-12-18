@@ -1,3 +1,4 @@
+import { DealJournalButton } from "@/pages/dashboard/DealJournalButton";
 import { SectionLoader } from "@/components/SectionLoader";
 import { bucketKey } from "@/pages/sales/salesUtils";
 import { useEffect, useMemo, useState } from "react";
@@ -152,7 +153,10 @@ export function Buyout() {
       {!isMobile && <Topbar />}
       {!isMobile && <div className="bx-between">
         <h1 className="font-display text-[32px] font-extrabold leading-tight tracking-tight">Аренда с выкупом</h1>
-        <button className="bx-primary" onClick={()=>setWizard({open:true})}><Plus size={19}/>Новый договор</button>
+        <div className="flex items-center gap-3">
+          <DealJournalButton section="buyout"/>
+          <button className="bx-primary" onClick={()=>setWizard({open:true})}><Plus size={19}/>Новый договор</button>
+        </div>
       </div>}
       <div className="flex min-w-0 items-start gap-4">
         <div className="bx min-w-0 flex-1">

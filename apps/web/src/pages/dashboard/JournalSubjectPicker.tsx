@@ -11,9 +11,11 @@ import {
 import { journalDay } from "./journalModel";
 
 export function SubjectPicker({
+  section,
   choose,
   close,
 }: {
+  section?: "sales" | "buyout";
   choose: (value: JournalSubject) => void;
   close: () => void;
 }) {
@@ -75,7 +77,14 @@ export function SubjectPicker({
         .join(" · "),
     };
   });
-  const groups = rentalFirst ? [rentals, clients] : [clients, rentals];
+  const dealNumber = /^\s*[№#]?\s*0*([1-9]\d{0,8})\s*$/.exec(term)?.[1];
+  const dealTitle = (section === "sales" ? "Продажа " : "Выкуп ") + journalNumber(Number(dealNumber));
+  const options = section ? dealNumber ? [{
+    kind: "deal" as const, id: Number(dealNumber), label: dealTitle, title: dealTitle,
+    hint: "Показать действия по номеру сделки",
+  }] : [] : rentals;
+  const groups = rentalFirst || (section && dealNumber) ? [options, clients] : [clients, options];
+  const prompt = section ? "Имя, телефон или № сделки" : "Имя, телефон или № аренды";
 
   return createPortal(
     <dialog
@@ -139,8 +148,8 @@ export function SubjectPicker({
             autoComplete="off"
             maxLength={100}
             className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-sm max-[359px]:placeholder:text-xs"
-            aria-label="Имя, телефон или номер аренды"
-            placeholder="Имя, телефон или № аренды"
+            aria-label={section ? prompt : "Имя, телефон или номер аренды"}
+            placeholder={prompt}
             value={term}
             onChange={(e) => setTerm(e.target.value)}
           />
@@ -164,8 +173,8 @@ export function SubjectPicker({
         >
           {!term.trim() ? (
             <p className="mt-3 text-sm text-muted">
-              Ищем и в архиве. Введите фамилию, от четырёх цифр телефона или
-              номер аренды, например №0063.
+              {section ? "Введите номер сделки, фамилию или от четырёх цифр телефона клиента." :
+                "Ищем и в архиве. Введите фамилию, от четырёх цифр телефона или номер аренды, например №0063."}
             </p>
           ) : (
             groups.map(
@@ -173,7 +182,7 @@ export function SubjectPicker({
                 group.length > 0 && (
                   <section key={group[0].kind} className="mt-4">
                     <h3 className="mb-1 text-[13px] font-semibold text-muted">
-                      {group[0].kind === "client" ? "Клиенты" : "Аренды"} ·{" "}
+                      {group[0].kind === "client" ? "Клиенты" : section ? "Сделки" : "Аренды"} ·{" "}
                       {group.length}
                     </h3>
                     {group.map((option) => (
@@ -197,7 +206,7 @@ export function SubjectPicker({
           ) : (
             term.trim() &&
             !people.length &&
-            !contracts.length && (
+            !options.length && (
               <p role="status" className="mt-6 text-center text-sm text-muted">
                 {pending ? "Ищем…" : "Совпадений нет"}
               </p>

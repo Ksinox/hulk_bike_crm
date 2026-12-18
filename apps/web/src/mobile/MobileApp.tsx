@@ -1,3 +1,4 @@
+import { DealJournalButton } from "@/pages/dashboard/DealJournalButton";
 import { EquipmentCatalog } from "@/pages/fleet/EquipmentCatalog";
 import { useEffect, useRef, useState } from "react";
 import { BrandLogo } from "@/components/BrandLogo";
@@ -133,7 +134,7 @@ export function MobileApp({
     <FabProvider set={setFab}>
       <BottomTabsSlotProvider slot={tabsSlot}>
       <div className="relative flex h-[100dvh] flex-col overflow-hidden bg-bg">
-        <MobileTopBar title={routeTitle(route)} finance={route === "finance"} />
+        <MobileTopBar route={route} title={routeTitle(route)} finance={route === "finance"} />
 
         <main
           ref={mainRef}
@@ -286,7 +287,7 @@ function MobilePage({
 
 /* ───────────────────────── верхняя панель ───────────────────────── */
 
-function MobileTopBar({ title, finance }: { title: string; finance: boolean }) {
+function MobileTopBar({ title, finance, route }: { title: string; finance: boolean; route: RouteId }) {
   // Пункт 7: сводка дня (Z-отчёт) — доступна в любой момент с телефона.
   const [dayReportOpen, setDayReportOpen] = useState(false);
   // 22.10: на планшете шапка крупнее — экран держат на расстоянии руки.
@@ -299,6 +300,7 @@ function MobileTopBar({ title, finance }: { title: string; finance: boolean }) {
         {title}
       </h1>}
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
+        {(route === "sales" || route === "rassrochki") && <DealJournalButton compact key={route} section={route === "sales" ? "sales" : "buyout"}/>}
         <button
           type="button"
           aria-label="Сводка дня"

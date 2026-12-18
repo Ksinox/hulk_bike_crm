@@ -40,7 +40,7 @@ import {
   displayDate,
   recentDays,
 } from "./journalModel";
-import { journalLine, categories, roleOptions, actorName } from "./journalLine";
+import { journalLine, categories as allCategories, roleOptions, actorName } from "./journalLine";
 import { useJournalAccess, visibleAction } from "./journalPrivacy";
 import "./journal.css";
 
@@ -110,17 +110,27 @@ function Modal({
     document.body,
   );
 }
+function sectionCategories(section: ActivityFilters["section"]) {
+  if (!section) return allCategories;
+  const keys = ["", "created", "payment", "documents", "changes", "approved", "rollback", "scooter"];
+  if (section === "buyout") keys.push("complete", "damage");
+  return keys.map(k => allCategories.find(c => c[0] === k)!);
+}
+
 function EditFilters({
+  section,
   panel,
   value,
   apply,
   close,
 }: {
+  section?: ActivityFilters["section"];
   panel: "dates" | "filters";
   value: Filters;
   apply: (f: Filters) => void;
   close: () => void;
 }) {
+  const categories = sectionCategories(section);
   const [draft, set] = useState(value);
   const dates = panel === "dates",
     title = dates ? "Период журнала" : "Фильтры";
@@ -304,12 +314,16 @@ export function Row({
   );
 }
 export function Journal({
+  section,
   resolveContext,
   onClose,
 }: {
   resolveContext: Format;
+  section?: ActivityFilters["section"];
   onClose: () => void;
 }) {
+  const title = section === "sales" ? "Журнал продаж" : section === "buyout" ? "Журнал выкупов" : "Журнал действий";
+  const categories = sectionCategories(section);
   const [state, setState] = useState<Scope>({ filters: {} });
   const { filters: f, subject } = state;
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -346,11 +360,11 @@ export function Journal({
     requestAnimationFrame(() => last.current?.focus({ preventScroll: true }));
   };
   const data = useInfiniteQuery({
-    queryKey: [...activityKeys.all, "journal-v2", f, version],
+    queryKey: [...activityKeys.all, "journal-v2", section, f, version],
     initialPageParam: { offset: 0, through: undefined as number | undefined },
     queryFn: ({ pageParam }) =>
       fetchActivityPage(pageSize, pageParam.offset, {
-        ...f,
+        ...f, section,
         through: pageParam.through,
       }),
     getNextPageParam: (p, _all, last) =>
@@ -419,7 +433,7 @@ export function Journal({
         >
           <ChevronLeft size={24} />
         </button>
-        <h1>Журнал действий</h1>
+        <h1>{title}</h1>
         <span className="jr-total" aria-live="polite">
           {listName}
         </span>
@@ -440,11 +454,11 @@ export function Journal({
       <div className="jr-searchbar">
         <button
           className="jr-search"
-          aria-label="Найти клиента или аренду"
+          aria-label={section ? "Найти клиента или сделку" : "Найти клиента или аренду"}
           onClick={() => setPanel("search")}
         >
           <Search size={19} />
-          <span>Имя, телефон или № аренды</span>
+          <span>{section ? "Имя, телефон или № сделки" : "Имя, телефон или № аренды"}</span>
         </button>
         <button
           className="jr-filter"
@@ -478,7 +492,7 @@ export function Journal({
   );
   return (
     <Modal
-      name="Журнал действий"
+      name={title}
       style={"jr-log" + (expanded ? " jr-full" : "")}
       close={() => {
         if (panel) setPanel(null);
@@ -760,10 +774,11 @@ export function Journal({
           </aside>
         </div>
         {panel === "search" ? (
-          <SubjectPicker close={() => setPanel(null)} choose={(s) => pick(s)} />
+          <SubjectPicker section={section} close={() => setPanel(null)} choose={(s) => pick(s)} />
         ) : (
           panel && (
             <EditFilters
+              section={section}
               panel={panel}
               value={f}
               close={() => setPanel(null)}

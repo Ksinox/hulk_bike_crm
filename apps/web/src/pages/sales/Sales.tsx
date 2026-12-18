@@ -1,3 +1,4 @@
+import { DealJournalButton } from "@/pages/dashboard/DealJournalButton";
 import { MobileSalesNav } from "./MobileSales";
 import { Zap } from "lucide-react";
 import { UrgentSales, UrgentSummary } from "./UrgentSales";
@@ -165,6 +166,7 @@ export function Sales(_props:{onMobileSale?:()=>void}={}) {
         {/* Заявки на покупку (правка 31.08). Отдельной кнопки «Новая
             продажа» здесь нет: сделка заводится из «Новой сделки» в шапке,
             где выбирается её тип — иначе две кнопки об одном и том же. */}
+        <DealJournalButton section="sales" />
         <ApplicationsButton purpose="sale" />
       </header>}
 
