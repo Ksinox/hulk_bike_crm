@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { useState } from "react";
 import {
   HardDrive,
@@ -236,9 +237,7 @@ export function StoragePage({ embedded = false }: { embedded?: boolean } = {}) {
         )}
 
         {listing.isLoading ? (
-          <div className="flex items-center gap-2 py-6 text-[13px] text-muted">
-            <Loader2 size={15} className="animate-spin" /> Загрузка…
-          </div>
+          <SectionLoader compact label="Загружаем файлы"/>
         ) : (
           <div className="flex flex-col divide-y divide-border">
             {listing.data?.folders.map((f) => (
