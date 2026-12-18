@@ -13,6 +13,7 @@ import {
   RentalsFilters,
   type FiltersState,
 } from "./RentalsFilters";
+import { ListWait } from "@/components/SectionLoader";
 import { RentalsList } from "./RentalsList";
 import { RentalsKpi, type Kpi } from "./RentalsKpi";
 import { RentalCard, ActTransferPreview, RentalHistoryColumn } from "./RentalCard";
@@ -23,8 +24,8 @@ import { DocumentPreviewModal } from "./DocumentPreviewModal";
 import { consumePending, onNavigate } from "@/app/navigationStore";
 import {
   getRentalChainIds,
-  useRentals,
-  useArchivedRentals,
+  useRentalList,
+  useRentalArchive,
 } from "./rentalsStore";
 import { useUnreachableSet } from "@/pages/clients/clientStore";
 import { NewRentalModal } from "./NewRentalModal";
@@ -179,8 +180,8 @@ function statusRank(s: RentalStatus): number {
 }
 
 export function Rentals() {
-  const activeRentals = useRentals();
-  const archivedList = useArchivedRentals();
+  const { items: activeRentals, request: live } = useRentalList();
+  const { items: archivedList, request: archive } = useRentalArchive();
   const unreachable = useUnreachableSet();
   const { data: apiClients } = useApiClients();
   const { data: apiScooters = [] } = useApiScooters();
@@ -376,6 +377,7 @@ export function Rentals() {
   // Если выбрана вкладка «Архив» — берём архивный список, иначе обычный.
   // «Возвраты» (06.09): завершённые есть и в живом списке, и в архиве —
   // берём оба, иначе счётчик и список расходятся.
+  const request = filters.status === "archived" || (filters.status === "returned" && live.data) ? archive : live;
   const rentals =
     filters.status === "archived"
       ? archivedList
@@ -916,6 +918,7 @@ export function Rentals() {
               v0.8.24: view-transition-name на контейнере → при смене режима
               область плавно «перетекает» cross-fade'ом (а не морфингом строк). */}
           <div className="flex-1 min-h-0" style={{ viewTransitionName: "rentals-area" }}>
+            {!request.data ? <ListWait request={request} label="Загружаем аренды"/> :
             <RentalsList
               items={filtered}
               selectedId={selectedId}
@@ -923,7 +926,7 @@ export function Rentals() {
               viewMode={viewMode}
               onNew={() => setNewOpen(true)}
               onMeasureWidth={handleMeasureWidth}
-            />
+            />}
           </div>
         </div>
 

@@ -612,13 +612,13 @@ export function RentalCard({
 
   // v0.8.12+: стикеры-заметки карточки (заметки аренды + комментарии по связи
   // клиента). Добавление/открепление/удаление пишется в журнал действий.
-  const { stickers } = useRentalCardStickers(rental.id, rental.clientId);
   // Все заметки (включая откреплённые) — для раздела «Заметки».
   const { stickers: allStickers } = useRentalCardStickers(
     rental.id,
     rental.clientId,
     true,
   );
+  const stickers = useMemo(() => allStickers.filter(s => s.dismissedAt == null), [allStickers]);
   const createStickerMut = useCreateSticker();
   const unpinStickerMut = useUnpinSticker();
   const deleteStickerMut = useDeleteSticker();

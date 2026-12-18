@@ -180,7 +180,7 @@ export type DebtorNoRentalItem = {
   clientPhotoKey: string | null;
 };
 
-export function useDashboardMetrics(): DashboardMetrics {
+export function useDashboardMetrics({ withActivity = false } = {}): DashboardMetrics {
   const clientsQ = useApiClients();
   const rentalsQ = useApiRentals();
   const scootersQ = useApiScooters();
@@ -191,7 +191,8 @@ export function useDashboardMetrics(): DashboardMetrics {
   const debtAggQ = useDebtAggregate();
   // Партия 23.10: долги по ущербу и закрытым арендам — делами «Должников»
   // (одна точка правды: закрыл там — пропало и здесь).
-  const debtorsQ = useDebtorsList();
+  // Лента и показатели главной используют один список. Обе метрики ниже исключают закрытые дела.
+  const debtorsQ = useDebtorsList({ closed: withActivity });
   // v0.4.10: общая выручка за период — единый источник правды (используется
   // и здесь, и на вкладке «Аренды»). Скоуп='all' включает все источники
   // (в будущем продажи/ремонты/рассрочки тоже подтянутся сюда).

@@ -1,4 +1,4 @@
-import { LoaderCircle } from "lucide-react";
+import { SectionLoader } from "@/components/SectionLoader";
 import { useEffect, useRef, useState } from "react";
 import { duration, locate, type Scenario } from "./demoModel";
 import { makeMotion } from "./motionRenderer";
@@ -109,7 +109,7 @@ export function DemoLoop({ scenario, covered }: { scenario: Scenario; covered: b
         </div>
         {!ready && <div className="demo-loading">{failed ?
           <button onClick={() => { setFailed(false); setAttempt(n => n + 1); }}>Не удалось загрузить показ. Повторить</button>
-          : <span role="status" aria-label="Загружаем показ" className="text-muted"><LoaderCircle aria-hidden size={32} className="motion-safe:animate-spin"/></span>}</div>}
+          : <SectionLoader compact label="Загружаем показ"/>}</div>}
       </div>
       <div className="demo-caption" aria-hidden="true"><p key={index}>{caption}</p></div>
       <ol className="sr-only" aria-label="Как это работает">{steps.map((s, i) => <li key={i}>{s.caption}</li>)}</ol>

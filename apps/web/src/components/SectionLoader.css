@@ -1,0 +1,106 @@
+.hb-loading {
+  /* Цвет фона фирменного знака в hulk-logo.png. */
+  --hb-lime: #6cad2f;
+  --hb-steel: #293444;
+  --hb-turn: 2.45s;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: clamp(250px, 52dvh, 500px);
+  pointer-events: none;
+}
+@media (max-width: 979px) and (orientation: portrait) {
+  .hb-loading { min-height: clamp(210px, 100dvh - 284px, 630px); }
+}
+.hb-loading.hb-short { min-height: 108px; }
+.hb-orbit {
+  display: block;
+  position: relative;
+  width: min(94%, clamp(148px, 13vw, 182px));
+  aspect-ratio: 1;
+  perspective: 540px;
+  isolation: isolate;
+}
+.hb-short .hb-orbit { width: min(94%, 92px); }
+.hb-orbit > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hb-track { stroke: hsl(var(--ink) / .095); }
+.hb-arc { stroke: var(--hb-lime); }
+.hb-orbit::after {
+  content: "";
+  position: absolute;
+  inset: 96% 12% -12%;
+  background: radial-gradient(ellipse, hsl(var(--ink) / .17), transparent 68%);
+  z-index: -1;
+}
+.hb-coin {
+  position: absolute;
+  inset: 10%;
+  transform-style: preserve-3d;
+}
+.hb-edge, .hb-face, .hb-enamel {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+}
+.hb-edge {
+  background: linear-gradient(175deg, #586779 3%, #ebf1fa 19%, #647286 31%, #212b3b 52%, #8d99a7 73%, #384453 89%);
+}
+.hb-face {
+  /* Точёный обод и тонкая фаска вокруг эмали. */
+  background: conic-gradient(from 25deg, #526279, #e1e9f2 11%, #788597 18%, #263241 28%,
+    #919db1 37%, #fafcff 44%, #536379 52%, #223040 64%, #aeb9ca 75%, #f8fbff 84%, #536276);
+  box-shadow: inset 0 0 0 1px hsl(var(--ink) / .55), inset 0 0 0 2px #ffffff80;
+  backface-visibility: hidden;
+  transform: translateZ(4.5px);
+}
+.hb-face.hb-back { transform: rotateY(180deg) translateZ(4.5px); }
+.hb-enamel {
+  inset: 5.2%;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--hb-lime);
+  box-shadow: 0 0 0 1px #eff7ff99, 0 0 0 2px var(--hb-steel);
+}
+.hb-enamel img { width: 83%; height: auto; }
+.hb-enamel::before, .hb-enamel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.hb-enamel::before {
+  border-radius: inherit;
+  background: linear-gradient(150deg, #fff4, transparent 43%, #14280724);
+  box-shadow: inset 0 2px 6px #0e270e55, inset 0 -2px 1px #c6ff8c99;
+}
+.hb-enamel::after {
+  background: linear-gradient(116deg, transparent 31%, #ffffff60 46%, #ffffff18 53%, transparent 64%);
+  transform: translateX(-100%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hb-orbit { animation: hb-arrive .16s ease-out .16s backwards; }
+  .hb-coin { animation: hb-turn var(--hb-turn) cubic-bezier(.44,.02,.22,1) infinite; }
+  .hb-orbit > svg { animation: hb-orbit 1.65s linear infinite; }
+  .hb-arc { animation: hb-trace 1.65s ease-in-out infinite; }
+  .hb-enamel::after { animation: hb-polish var(--hb-turn) ease-in-out infinite; }
+  .hb-orbit::after { animation: hb-ground var(--hb-turn) ease-in-out infinite; }
+}
+@keyframes hb-arrive { from { opacity: 0; } to { opacity: 1; } }
+@keyframes hb-turn {
+  0%, 38% { transform: rotateY(0deg); }
+  78%, 100% { transform: rotateY(180deg); }
+}
+@keyframes hb-orbit { to { transform: rotate(360deg); } }
+@keyframes hb-trace {
+  0%, 100% { stroke-dasharray: 12 88; }
+  50% { stroke-dasharray: 62 38; }
+}
+@keyframes hb-polish {
+  0%, 53% { transform: translateX(-105%); }
+  87%, 100% { transform: translateX(105%); }
+}
+@keyframes hb-ground {
+  0%, 38%, 75%, 100% { transform: scaleX(1); }
+  52% { transform: scaleX(.48); }
+}

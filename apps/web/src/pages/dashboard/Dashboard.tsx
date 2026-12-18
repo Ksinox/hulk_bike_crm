@@ -20,7 +20,7 @@ import {
 } from "./useDashboardMetrics";
 
 export function Dashboard() {
-  const metrics = useDashboardMetrics();
+  const metrics = useDashboardMetrics({ withActivity: true });
 
   return (
     // v0.4.8: DrawerProvider поднят в App.tsx, теперь стек работает на

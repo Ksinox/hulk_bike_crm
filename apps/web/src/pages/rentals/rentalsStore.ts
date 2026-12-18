@@ -610,15 +610,21 @@ function toIsoDay(ru: string): string {
  * Когда будут мутации через API — локальный state уйдёт.
  */
 export function useRentals(): Rental[] {
-  const { data } = useApiRentals();
+  return useRentalList().items;
+}
+
+export function useRentalList() {
+  const request = useApiRentals();
+  const data = request.data;
   const { data: scooters } = useApiScooters();
   useSyncExternalStore(subscribe, () => state.rentals, () => state.rentals);
 
-  return useMemo(() => {
+  const items = useMemo(() => {
     if (!data) return [];
     const byId = new Map((scooters ?? []).map((s) => [s.id, s] as const));
     return data.map((r) => adaptRental(r, byId));
   }, [data, scooters]);
+  return { items, request };
 }
 
 /**
@@ -628,10 +634,15 @@ export function useRentals(): Rental[] {
  * легаси-данных, где у живой аренды по ошибке проставлен archivedAt.
  */
 export function useArchivedRentals(): Rental[] {
-  const { data } = useApiRentalsArchived();
+  return useRentalArchive().items;
+}
+
+export function useRentalArchive() {
+  const request = useApiRentalsArchived();
+  const data = request.data;
   const { data: scooters } = useApiScooters();
 
-  return useMemo(() => {
+  const items = useMemo(() => {
     if (!data) return [];
     const byId = new Map((scooters ?? []).map((s) => [s.id, s] as const));
     const ALLOWED = new Set([
@@ -644,6 +655,7 @@ export function useArchivedRentals(): Rental[] {
       .filter((r) => ALLOWED.has(r.status))
       .map((r) => adaptRental(r, byId));
   }, [data, scooters]);
+  return { items, request };
 }
 
 /**

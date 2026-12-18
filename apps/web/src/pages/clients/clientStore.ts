@@ -287,7 +287,12 @@ export function useUnreachableSet(): Set<number> {
  * они не используются.
  */
 export function useAllClients(): Client[] {
-  const { data: apiClients } = useApiClients();
+  return useClientDirectory().items;
+}
+
+export function useClientDirectory() {
+  const request = useApiClients();
+  const apiClients = request.data;
   const { data: apiRentals } = useApiRentals();
   // v0.4.51: подмешиваем РЕАЛЬНЫЙ долг из агрегата (учитывая
   // forgive/payment в debt_entries и оплаты в payments). До этого
@@ -296,7 +301,7 @@ export function useAllClients(): Client[] {
   const { data: debtAgg } = useDebtAggregate();
   useSyncExternalStore(subscribe, () => rev, () => 0);
 
-  return useMemo(() => {
+  const items = useMemo(() => {
     if (!apiClients) return state.addedClients;
     const { rentsByClient, debtByClient } = computeStats(
       apiRentals ?? [],
@@ -320,6 +325,7 @@ export function useAllClients(): Client[] {
     });
     return [...mapped, ...state.addedClients];
   }, [apiClients, apiRentals, debtAgg]);
+  return { items, request };
 }
 
 /**
@@ -403,12 +409,22 @@ function computeStats(
  * Раньше функция читала только state.photos → после reload локальный
  * Map пустой → аватарка терялась, даже когда сервер её хранил.
  */
-export function useClientPhoto(id: number): UploadedFile | null {
-  const local = useSyncExternalStore(
+function useLocalPhoto(id: number) {
+  return useSyncExternalStore(
     subscribe,
     () => state.photos.get(id) ?? null,
     () => null,
   );
+}
+
+/** В списках фото приходит с клиентами, без запроса всех документов каждой строки. */
+export function useListThumb(id: number, key?: string | null) {
+  const local = useLocalPhoto(id);
+  return local?.thumbUrl ?? (key ? fileUrl(key, { variant: "thumb" }) : null);
+}
+
+export function useClientPhoto(id: number): UploadedFile | null {
+  const local = useLocalPhoto(id);
   const docsQ = useApiClientDocs(id);
   return useMemo(() => {
     const photoDoc = (docsQ.data ?? []).find((d) => d.kind === "photo");

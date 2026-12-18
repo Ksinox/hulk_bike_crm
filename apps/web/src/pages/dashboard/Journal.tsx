@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -657,7 +658,7 @@ export function Journal({
                 );
               })}
               {data.isLoading ? (
-                <p className="jr-empty">Загружаем действия…</p>
+                <SectionLoader label="Загружаем действия…"/>
               ) : data.isError ? (
                 <button
                   className="jr-next"

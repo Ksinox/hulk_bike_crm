@@ -1,6 +1,7 @@
 export type ClientSource = "avito" | "repeat" | "ref" | "maps" | "other";
 
 export type Client = {
+  photoKey?: string | null;
   id: number;
   name: string;
   phone: string;

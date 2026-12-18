@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useState } from "react";
 import { useTabletLayout } from "@/lib/useIsMobile";
 import { usePageFab } from "@/mobile/fab";
@@ -197,9 +198,7 @@ export function InvestorsTab({
         </div>
 
         {isLoading ? (
-          <div className="px-4 py-10 text-center text-[13px] text-muted">
-            Загружаем…
-          </div>
+          <SectionLoader label="Загружаем данные…"/>
         ) : investors.length === 0 ? (
           <div className="flex flex-col items-center gap-2.5 px-6 py-14 text-center">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-violet-100 text-violet-600">

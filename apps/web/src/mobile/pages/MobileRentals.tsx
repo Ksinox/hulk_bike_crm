@@ -4,8 +4,8 @@ import { useScooterNaming } from "@/lib/scooterNaming";
 import { Bike, ChevronRight, Maximize2 } from "lucide-react";
 import { consumePending, onNavigate } from "@/app/navigationStore";
 import {
-  useRentals,
-  useArchivedRentals,
+  useRentalList,
+  useRentalArchive,
   useCurrentPeriodSums,
 } from "@/pages/rentals/rentalsStore";
 import { RentalCard } from "@/pages/rentals/RentalCard";
@@ -18,6 +18,7 @@ import { RowCallButton, useCallClient } from "../call";
 import { useRentalStickers } from "@/lib/api/stickers";
 import { MiniStickers } from "@/components/StickerStack";
 import type { Rental } from "@/lib/mock/rentals";
+import { ListWait } from "@/components/SectionLoader";
 import { useApiClients } from "@/lib/api/clients";
 import { useApiScooters } from "@/lib/api/scooters";
 import { ElectricMark, PetrolMark } from "@/components/PowerTypeBadge";
@@ -103,8 +104,8 @@ function rub(n: number): string {
 }
 
 export function MobileRentals() {
-  const active = useRentals();
-  const archived = useArchivedRentals();
+  const { items: active, request: live } = useRentalList();
+  const { items: archived, request: archive } = useRentalArchive();
   const { data: clients } = useApiClients();
   const clientById = useMemo(
     () => new Map((clients ?? []).map((c) => [c.id, c] as const)),
@@ -166,6 +167,7 @@ export function MobileRentals() {
 
   /** Период чипса «Возвраты»: сегодня по умолчанию, можно неделю (06.09). */
   const [returnedPeriod, setReturnedPeriod] = useState<"today" | "week">("today");
+  const request = filter === "completed" || (filter === "returned" && live.data) ? archive : live;
   const source =
     filter === "completed"
       ? archived
@@ -352,7 +354,7 @@ export function MobileRentals() {
         </div>
       )}
 
-      {filtered.length === 0 ? (
+      {!request.data ? <ListWait request={request} label="Загружаем аренды"/> : filtered.length === 0 ? (
         <MobileEmpty
           icon={<Bike size={26} />}
           title="Аренд нет"

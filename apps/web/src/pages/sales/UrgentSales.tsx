@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { useState } from "react";
 import { ArrowRight, ChevronRight, CircleCheck, FileCheck2, Plus, Search, X } from "lucide-react";
 import { useSaleDeals, type SaleDeal } from "@/lib/api/sales";
@@ -74,7 +75,7 @@ export function UrgentSales({deals,start,onReset,onView}:Props) {
   const visible = g[filter].filter(d => matchesDeal(d,query));
   const sold = filter === "sold";
   const reset = () => {setQuery(""); setSearch(false)};
-  if (isPending) return <div className="h-52 rounded-2xl bg-surface motion-safe:animate-pulse" aria-label="Загружаем выкупы"/>;
+  if (isPending) return <SectionLoader label="Загружаем выкупы…"/>;
   if (isError) return <div className="ur ur-overview" role="alert">Не удалось загрузить сделки
     <button className="ur-action" onClick={()=>void refetch()}>Повторить</button></div>;
   return <div className="ur ur-workspace">

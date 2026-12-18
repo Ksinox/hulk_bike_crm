@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useRef, useState } from "react";
 import { ScooterName, scooterModelName } from "@/components/ScooterName";
 import {
@@ -64,7 +65,7 @@ export function Service() {
   const ordersQ = useServiceOrders();
 
   const activeQ = useRepairJobs({ status: "active" });
-  const completedQ = useRepairJobs({ status: "completed" });
+  const completedQ = useRepairJobs({ status: "completed", enabled: scope === "own" });
 
   const activeJobs = activeQ.data ?? [];
   const completedJobs = completedQ.data ?? [];
@@ -79,7 +80,7 @@ export function Service() {
     });
   }, [tab, activeJobs, completedJobs, search]);
 
-  const isLoading = activeQ.isLoading || completedQ.isLoading;
+  const visibleJobs = tab === "active" ? activeQ : completedQ;
 
   return (
     <div className="flex w-full flex-col gap-3">
@@ -114,8 +115,8 @@ export function Service() {
       <div className="flex w-fit gap-1 rounded-full bg-surface p-1 shadow-card-sm">
         {(
           [
-            { id: "outside" as const, label: "Сторонний ремонт", n: ordersQ.data?.length ?? 0 },
-            { id: "own" as const, label: "Наша техника", n: activeJobs.length },
+            { id: "outside" as const, label: "Сторонний ремонт", n: ordersQ.data?.length ?? "—" },
+            { id: "own" as const, label: "Наша техника", n: activeQ.data?.length ?? "—" },
           ]
         ).map((s) => (
           <button
@@ -145,22 +146,22 @@ export function Service() {
           onClick={() => setTab("active")}
           icon={Wrench}
           label="В работе"
-          count={activeJobs.length}
+          count={activeQ.data?.length}
         />
         <TabButton
           active={tab === "completed"}
           onClick={() => setTab("completed")}
           icon={HistoryIcon}
           label="Журнал"
-          count={completedJobs.length}
+          count={completedQ.data?.length}
         />
       </div>
       )}
 
-      {scope === "own" && (isLoading ? (
-        <div className="flex items-center gap-2 rounded-2xl bg-surface px-6 py-12 text-muted-2 shadow-card-sm">
-          <Loader2 size={16} className="animate-spin" /> Загружаем ремонты…
-        </div>
+      {scope === "own" && (visibleJobs.isError && !visibleJobs.data ? (
+        <button className="min-h-11 text-blue-600" onClick={() => void visibleJobs.refetch()}>Не удалось загрузить ремонты. Повторить</button>
+      ) : visibleJobs.isLoading ? (
+        <SectionLoader label="Загружаем ремонты…"/>
       ) : filtered.length === 0 ? (
         <EmptyState tab={tab} search={search} />
       ) : tab === "active" ? (
@@ -191,7 +192,7 @@ function TabButton({
   onClick: () => void;
   icon: React.ComponentType<{ size?: number | string; className?: string }>;
   label: string;
-  count: number;
+  count?: number;
 }) {
   return (
     <button
@@ -213,7 +214,7 @@ function TabButton({
             : "bg-surface-soft text-muted-2",
         )}
       >
-        {count}
+        {count ?? "—"}
       </span>
     </button>
   );

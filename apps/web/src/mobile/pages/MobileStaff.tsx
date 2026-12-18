@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import {
   Crown,
   ShieldCheck,
@@ -79,7 +80,7 @@ export function MobileStaff() {
   );
 
   if (isLoading) {
-    return <div className="py-10 text-center text-[13px] text-muted-2">Загрузка…</div>;
+    return <SectionLoader label="Загружаем данные…"/>;
   }
 
   if (sorted.length === 0) {

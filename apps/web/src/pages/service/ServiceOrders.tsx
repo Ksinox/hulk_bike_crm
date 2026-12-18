@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { SectionLoader } from "@/components/SectionLoader";
 import { useTabletLayout } from "@/lib/useIsMobile";
 import { usePageFab } from "@/mobile/fab";
 import { useCan } from "@/lib/permissions";
@@ -123,6 +124,10 @@ export function ServiceOrders() {
   }, [orders, filter, search, bounds.from]);
 
   const open = orders.find((o) => o.id === openId) ?? null;
+  if (!creating && !ordersQ.data) {
+    if (ordersQ.isError) return <button className="min-h-11 text-blue-600" onClick={() => void ordersQ.refetch()}>Не удалось загрузить заказы. Повторить</button>;
+    return <SectionLoader label="Загружаем заказы на ремонт"/>;
+  }
 
   return (
     <div className="flex min-w-0 flex-col gap-4">

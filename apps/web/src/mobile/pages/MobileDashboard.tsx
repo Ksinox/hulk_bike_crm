@@ -68,7 +68,7 @@ export function MobileDashboard({
   const { data: me } = useMe();
   /** Планшет: верхние плашки — одним рядом, а не колонкой во всю ширину. */
   const tabletLayout = useTabletLayout();
-  const m = useDashboardMetrics();
+  const m = useDashboardMetrics({ withActivity: true });
   // Есть ли электротранспорт — от этого зависит раскладка верхних плиток.
   const hasElectro = m.rentableElectro > 0 || m.activeElectroCount > 0;
   const rev = useBillingPeriodRevenue("all");

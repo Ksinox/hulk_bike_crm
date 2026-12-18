@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useRef, useState } from "react";
 import { BottomTabs } from "../BottomTabs";
 import { useReloadRestoredState } from "@/lib/usePersistedState";
@@ -60,12 +61,12 @@ export function MobileService() {
 
   const ordersQ = useServiceOrders();
   const activeQ = useRepairJobs({ status: "active" });
-  const completedQ = useRepairJobs({ status: "completed" });
+  const completedQ = useRepairJobs({ status: "completed", enabled: scope === "own" && filter === "completed" });
   const active = activeQ.data ?? [];
   const completed = completedQ.data ?? [];
 
   const source = filter === "active" ? active : completed;
-  const isLoading = activeQ.isLoading || completedQ.isLoading;
+  const visibleJobs = filter === "active" ? activeQ : completedQ;
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -77,15 +78,15 @@ export function MobileService() {
   }, [source, search]);
 
   const chips: ChipOption<Filter>[] = [
-    { id: "active", label: "В работе", count: active.length },
+    { id: "active", label: "В работе", count: activeQ.data?.length },
     { id: "completed", label: "Завершённые" },
   ];
 
   const openJob = source.find((j) => j.id === openId) ?? null;
 
   const scopeChips: ChipOption<Scope>[] = [
-    { id: "outside", label: "Сторонний ремонт", count: ordersQ.data?.length ?? 0 },
-    { id: "own", label: "Наша техника", count: active.length },
+    { id: "outside", label: "Сторонний ремонт", count: ordersQ.data?.length },
+    { id: "own", label: "Наша техника", count: activeQ.data?.length },
   ];
 
   return (
@@ -101,8 +102,10 @@ export function MobileService() {
       <MobileSearch value={search} onChange={setSearch} placeholder="Скутер, модель, клиент…" />
       <MobileChips options={chips} value={filter} onChange={setFilter} />
 
-      {isLoading ? (
-        <div className="py-10 text-center text-[13px] text-muted-2">Загрузка…</div>
+      {visibleJobs.isError && !visibleJobs.data ? (
+        <button className="min-h-11 text-blue-600" onClick={() => void visibleJobs.refetch()}>Не удалось загрузить ремонты. Повторить</button>
+      ) : visibleJobs.isLoading ? (
+        <SectionLoader label="Загружаем данные…"/>
       ) : filtered.length === 0 ? (
         <MobileEmpty
           icon={<Wrench size={26} />}

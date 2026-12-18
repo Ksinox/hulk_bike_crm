@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useState } from "react";
 import { Archive, Pencil, Plus, RotateCcw, Wrench, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -141,7 +142,7 @@ export function MechanicsSheet({ touch, onClose }: { touch: boolean; onClose: ()
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4" data-mechanics-sheet>
         {isLoading ? (
-          <div className="py-10 text-center text-[13px] text-muted-2">Загрузка…</div>
+          <SectionLoader label="Загружаем данные…"/>
         ) : (
           <div className="flex flex-col gap-2">
             {active.length === 0 && editId !== "new" && (

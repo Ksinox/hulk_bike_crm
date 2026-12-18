@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -195,9 +196,7 @@ export function DebtorWorkspace({
   };
   if (q.isLoading)
     return (
-      <div role="status" className="p-6">
-        Загружаю дела…
-      </div>
+      <SectionLoader label="Загружаю дела…"/>
     );
   if (q.isError && !q.data)
     return (

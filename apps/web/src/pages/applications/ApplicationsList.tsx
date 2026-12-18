@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { Bike, ChevronRight, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -54,9 +55,7 @@ export function ApplicationsList({
 }) {
   if (loading) {
     return (
-      <div className="rounded-2xl border border-border bg-surface p-8 text-center text-[13px] text-muted-2">
-        Загрузка…
-      </div>
+      <SectionLoader label="Загружаем данные…"/>
     );
   }
 

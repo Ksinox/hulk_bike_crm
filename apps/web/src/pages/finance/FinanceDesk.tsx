@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import type { Wages } from "./financeReport";
 import type { PayrollPeriod } from "@/lib/api/finance";
 import { PeriodBar, type PeriodChoice } from "./PeriodBar";
@@ -111,7 +112,7 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
     {!embedded&&<header className="fd-title"><div><h1>Финансы</h1>{dates}</div>{more}{actions}</header>}
     {embedded&&<BottomTabs phone>{actions}</BottomTabs>}
     {failed ? <p role="alert" className="fd-empty">Не удалось загрузить отчёт. <button onClick={()=>window.location.reload()}>Повторить</button></p> :
-    loading ? <p className="fd-empty" role="status">Загружаем операции…</p> :
+    loading ? <SectionLoader label="Загружаем операции…"/> :
     tool ? <>
       <div className="fw-title"><button className="fw-link" aria-label="Назад" onClick={()=>change(back)}><ChevronLeft size={20}/></button><h2>{tool[1]}</h2></div>
       {tab==="categories"?<FinanceCategories categories={categories} rows={rows} onOpen={open} periods={periods}

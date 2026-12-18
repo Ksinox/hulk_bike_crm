@@ -9,6 +9,7 @@
 export type ClientSource = "avito" | "repeat" | "ref" | "maps" | "other";
 
 export type ApiClient = {
+  photoKey?: string | null;
   id: number;
   name: string;
   phone: string;

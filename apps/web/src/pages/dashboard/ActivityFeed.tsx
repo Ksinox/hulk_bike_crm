@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { Fragment, useMemo, useState } from "react";
 import { Activity, Maximize2 } from "lucide-react";
 import { Card } from "./KpiCard";
@@ -27,15 +28,14 @@ function useActivityContext() {
   const archived = useArchivedRentals();
   const { data: clients = [] } = useApiClients();
   // Должники (открытые + закрытые) — чтобы события дел резолвили клиента «с кем».
-  const { data: debtorsOpen } = useDebtorsList();
-  const { data: debtorsClosed } = useDebtorsList({ closed: true });
+  const { data: cases } = useDebtorsList({ closed: true });
   return useMemo(() => {
     const rentalById = new Map(
       [...active, ...archived].map((r) => [r.id, r] as const),
     );
     const clientById = new Map(clients.map((c) => [c.id, c] as const));
     const debtorById = new Map(
-      [...(debtorsOpen?.items ?? []), ...(debtorsClosed?.items ?? [])].map(
+      (cases?.items ?? []).map(
         (d) => [d.id, d] as const,
       ),
     );
@@ -81,7 +81,7 @@ function useActivityContext() {
         return forClient(item.entityId);
       return undefined;
     };
-  }, [active, archived, clients, debtorsOpen, debtorsClosed]);
+  }, [active, archived, clients, cases]);
 }
 
 /** #20: плоская строка контекста для compact-ленты (мобила/классика). */
@@ -202,7 +202,7 @@ export function ActivityFeed({
       </div>
 
       {isLoading && items.length === 0 ? (
-        <div className="py-8 text-center text-muted text-[13px]">Загрузка…</div>
+        <SectionLoader compact label="Загружаем данные…"/>
       ) : items.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-2.5 py-8 text-center">
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-surface-soft text-muted-2">

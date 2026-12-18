@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { ManagerMotivation } from "./ManagerMotivation";
 import { useMemo, useState } from "react";
 import { ChevronLeft, Pencil, Trash2, UserPlus, Users, X } from "lucide-react";
@@ -204,7 +205,7 @@ export function SalesManagers({ onOpenDeal }: { onOpenDeal: (id: number) => void
         }
       >
         {isLoading ? (
-          <div className="px-4 py-10 text-center text-[13px] text-muted">Загружаем…</div>
+          <SectionLoader label="Загружаем данные…"/>
         ) : managers.length === 0 ? (
           <EmptyState
             icon={<Users size={22} />}

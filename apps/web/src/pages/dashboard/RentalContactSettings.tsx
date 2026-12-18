@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Check } from "lucide-react";
@@ -58,7 +59,7 @@ export function RentalContactSettings() {
           <button type="button" className="font-semibold text-blue" onClick={() => void refetch()}>Повторить</button>
         </div>
       ) : !values ? (
-        <div className="pb-4 text-sm text-muted" role="status">Загружаем контакты…</div>
+        <SectionLoader compact label="Загружаем контакты…"/>
       ) : (
         <form className="space-y-4 pb-4 text-[13px] font-semibold text-ink"
           onSubmit={event => {

@@ -1,3 +1,4 @@
+import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useState } from "react";
 import { Check, Loader2, Package, Pencil, Plus, Star, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -41,9 +42,11 @@ export function EquipmentCatalog({ embedded = false }: { embedded?: boolean }) {
       </div>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         {!embedded && <h2 className="text-base font-bold">Экипировка</h2>}
-        <span className="text-sm text-muted" role="status">{isLoading ? "Считаем остатки…" :
-          "Моделей " + items.length + " · Выдано " + items.reduce((a, v) => a + v.issued, 0) + " шт."}</span>
+        {!isLoading && !isError && <span className="text-sm text-muted" role="status">
+          Моделей {items.length} · Выдано {items.reduce((a, v) => a + v.issued, 0)} шт.
+        </span>}
       </div>
+      {isLoading && <SectionLoader label="Считаем остатки"/>}
       {isError && <button className="min-h-11 text-blue" onClick={() => refetch()}>Не удалось получить остатки. Обновить</button>}
       <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
         {sorted.map((it) => (
