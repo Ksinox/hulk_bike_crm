@@ -129,3 +129,11 @@
  .cp-period>button>div:first-child>div:first-child {gap:5px}
  .cp-period>button>div:first-child>div:first-child>span:last-child {margin-left:auto}
 }
+
+.cp-case-balance {container:case-balance / inline-size}
+@container case-balance (max-width:510px) {
+  .cp-case-balance>div:last-child {display:flex;flex-direction:column;gap:6px}
+  .cp-case-balance>div:last-child>div {display:flex;align-items:baseline;justify-content:space-between;gap:4px;flex-wrap:wrap}
+  .cp-case-balance>div:last-child>div>div:first-child {text-transform:none;letter-spacing:0;font-size:12px}
+  .cp-case-balance>div:last-child>div>div:last-child {font-size:14px}
+}

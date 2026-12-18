@@ -108,6 +108,7 @@ export function ruDate(ymd: string | null | undefined): string {
 }
 
 export type DebtorPayment = {
+  depositSpent?: number;
   scheduleAllocations?: { planId:number|null; dueDate:string|null; amount:number; remainingAfter?:number }[] | null;
   id: number;
   debtorId: number;

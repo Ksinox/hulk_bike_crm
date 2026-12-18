@@ -5,7 +5,7 @@ import { useDebtor } from "@/lib/api/debtors";
 import {
   STAGE_LABEL,
   TYPE_LABEL,
-  formatRub,
+  formatRub, ruDate,
   type DebtType,
   type DebtorCaseSummary,
 } from "@/lib/debtors/types";
@@ -73,13 +73,12 @@ function ClientDebtorCaseCard({ summary }: { summary: DebtorCaseSummary }) {
   // Подробности (график платежей, звонки) подтягиваем по требованию.
   const q = useDebtor(summary.id);
   const d = q.data;
-  const remaining = Math.max(0, summary.totalAmount - summary.paid);
+  const remaining = d?.remaining ?? Math.max(0, summary.totalAmount - summary.paid);
+  const today = new Date().toLocaleDateString("sv-SE", {timeZone:"Europe/Moscow"});
 
   return (
     <div
-      className={`rounded-[16px] border bg-white p-5 shadow-card-sm ${
-        summary.active ? "border-border" : "border-border opacity-75"
-      }`}
+      className="rounded-2xl border border-border bg-white p-4"
     >
       {/* Шапка дела */}
       <div className="flex flex-wrap items-center gap-2">
@@ -118,10 +117,10 @@ function ClientDebtorCaseCard({ summary }: { summary: DebtorCaseSummary }) {
       </div>
 
       {/* Диаграмма + разбивка сумм */}
-      <div className="mt-4 flex flex-wrap items-center gap-5">
-        <DonutProgress paid={summary.paid} total={summary.totalAmount} size={116} />
-        <div className="grid min-w-[220px] flex-1 grid-cols-3 gap-x-4 gap-y-2">
-          <Stat label="Всего долг" value={formatRub(summary.totalAmount)} />
+      <div className="cp-case-balance mt-4 flex items-center gap-5">
+        <DonutProgress paid={summary.paid} total={summary.totalAmount} size={100} />
+        <div className="grid min-w-0 flex-1 grid-cols-3 gap-x-4 gap-y-2">
+          <Stat label="Начислено" value={formatRub(summary.totalAmount)} />
           <Stat label="Оплачено" value={formatRub(summary.paid)} tone="green" />
           <Stat label="Осталось" value={formatRub(remaining)} tone="ink" />
         </div>
@@ -130,40 +129,32 @@ function ClientDebtorCaseCard({ summary }: { summary: DebtorCaseSummary }) {
       {/* График платежей по строкам */}
       {d && d.payments.length > 0 && (
         <div className="mt-4 border-t border-border pt-3">
-          <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-2">
-            График платежей
+          <div className="mb-2 text-sm font-semibold">
+            Платежи
           </div>
           <div className="space-y-1">
             {d.payments.map((p) => {
               const paid = p.paidAt != null;
-              const overdue = !paid && new Date(p.scheduledDate) < new Date();
+              const overdue = !paid && summary.active && p.scheduledDate < today;
+              const credited = !paid && d.payments.some(x=>x.paidAt && x.scheduleAllocations?.some(a=>a.planId===p.id));
+              const parts = [
+                p.depositSpent ? formatRub(p.depositSpent)+" с депозита" : "",
+                p.cashAmount ? formatRub(p.cashAmount)+" наличными" : "",
+                p.transferAmount ? formatRub(p.transferAmount)+" переводом" : "",
+              ].filter(Boolean);
+              const method = parts.join(" · ") || (p.paidMethod==="cash"?"Наличными":p.paidMethod==="transfer"?"Переводом":"Оплачено");
               return (
                 <div
                   key={p.id}
-                  className={`grid grid-cols-[22px_1fr_auto_14px] items-center gap-3 rounded-[8px] px-2.5 py-1.5 text-[12.5px] ${
-                    paid ? "bg-emerald-50" : overdue ? "bg-red-50" : ""
+                  className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-[13px] ${
+                    paid ? "bg-green-soft" : overdue ? "bg-red-soft" : "bg-surface-soft"
                   }`}
                 >
-                  <span className="font-mono text-[10.5px] text-muted-2">
-                    {p.n}
-                  </span>
                   <div className="min-w-0">
-                    <div
-                      className={
-                        paid
-                          ? "text-emerald-700"
-                          : overdue
-                            ? "font-semibold text-red-700"
-                            : "text-ink"
-                      }
-                    >
-                      {p.scheduledDate}
-                      <span className="ml-2 font-mono text-[10.5px] text-muted">
-                        {paid
-                          ? `оплачен · ${p.paidMethod === "transfer" ? "перевод" : "наличные"}`
-                          : overdue
-                            ? "просрочка"
-                            : "плановый"}
+                    <div className={paid?"text-green-ink":overdue?"text-red-ink":"text-ink"}>
+                      <b>{ruDate(p.paidAt ?? p.scheduledDate)}</b>
+                      <span className="block text-xs">
+                        {paid ? method : [credited && "Остаток",overdue ? "Просрочено" : !summary.active?"Дело закрыто":p.scheduledDate===today?"Сегодня":"По графику"].filter(Boolean).join(" · ")}
                       </span>
                     </div>
                     {p.note && (
@@ -172,18 +163,9 @@ function ClientDebtorCaseCard({ summary }: { summary: DebtorCaseSummary }) {
                       </div>
                     )}
                   </div>
-                  <span className="font-mono text-[12px] font-semibold text-ink tabular-nums">
-                    {(p.paidAmount ?? p.scheduledAmount).toLocaleString("ru-RU")} ₽
-                  </span>
-                  <span
-                    className={`h-3 w-3 rounded-full border-2 ${
-                      paid
-                        ? "border-emerald-600 bg-emerald-600"
-                        : overdue
-                          ? "border-red-600 bg-red-600"
-                          : "border-border-strong"
-                    }`}
-                  />
+                  <b className="shrink-0 text-right text-sm tabular-nums">
+                    {formatRub(p.paidAmount ?? p.scheduledAmount)}
+                  </b>
                 </div>
               );
             })}
@@ -236,7 +218,7 @@ function ClientDebtorCaseCard({ summary }: { summary: DebtorCaseSummary }) {
                     )}
                     <div className="min-w-0">
                       <span className="font-mono text-[10.5px] uppercase tracking-[0.04em] text-muted-2">
-                        {ev.ts.slice(0, 10)}
+                        {ruDate(ev.ts)}
                       </span>{" "}
                       {ev.text}
                     </div>

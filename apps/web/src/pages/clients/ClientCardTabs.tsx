@@ -240,8 +240,8 @@ export function InstalmentsTab({clientId}: {clientId:number}) {
         const late=row.status==="active"&&row.progress.overdueAmount>0;
         return <button key={"buyout"+row.id} type="button" className="rounded-2xl border border-border p-4 text-left text-sm hover:bg-surface-soft"
           onClick={()=>navigate({route:"rassrochki",buyoutDealId:row.id})}>
-          <div className="flex items-center justify-between gap-2"><b>№{String(row.id).padStart(4,"0")} · {row.scooterName||"Договор"}</b>
-            <span className={late?"text-red-ink":"text-muted"}>{late?"Просрочено "+fmt(row.progress.overdueAmount)+" ₽":BUYOUT_STATUS_LABEL[row.status]}</span></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><b className="min-w-0 [overflow-wrap:anywhere]">№{String(row.id).padStart(4,"0")} · {row.scooterName||"Договор"}</b>
+            <span className={late?"text-red-ink font-semibold":"text-muted"}>{late?"Просрочено "+fmt(row.progress.overdueAmount)+" ₽":BUYOUT_STATUS_LABEL[row.status]}</span></div>
           {!draft&&<><div className="mt-3 flex items-center gap-3"><div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-soft"><div className={cn("h-full rounded-full",late?"bg-red":"bg-blue-600")} style={{width:row.progress.percent+"%"}}/></div><b>{Math.round(row.progress.percent)}%</b></div>
           <div className="mt-2 flex flex-wrap justify-between text-xs"><span>Внесено {fmt(row.downPayment+row.progress.paid)} ₽</span><b>Остаток {fmt(row.progress.left)} ₽</b></div></>}
           <div className="mt-3 font-semibold text-blue-600">Открыть договор →</div>
