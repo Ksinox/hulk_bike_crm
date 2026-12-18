@@ -41,3 +41,12 @@ it("для старой выдачи использует только одно�
   const gear=[{id:1,name:"Шлем"},{id:4,name:"Цепь"},{id:7,name:"Цепь"}] as ApiEquipmentItem[];
   expect(rentalGear({equipment:["шлем ","цепь","зонт"]},gear).map(g=>g.item?.id)).toEqual([1,undefined,undefined]);
 });
+it("показывает календарные дни до возврата в полдень, независимо от часа просмотра",()=>{
+  const due="2026-12-25T12:00:00+03:00";
+  const progress=(stamp:string)=>rentalProgress("2026-12-18T12:00:00+03:00",due,Date.parse(stamp));
+  expect(progress("2026-12-18T20:59Z")?.label).toBe("Осталось 7 дней");
+  expect(progress("2026-12-18T21:00Z")?.label).toBe("Осталось 6 дней");
+  expect(progress("2026-12-19T20:59Z")?.label).toBe("Осталось 6 дней");
+  expect(progress("2026-12-25T08:59Z")?.label).toBe("Возврат сегодня");
+  expect(progress("2026-12-25T09:00:01Z")?.state).toBe("late");
+});

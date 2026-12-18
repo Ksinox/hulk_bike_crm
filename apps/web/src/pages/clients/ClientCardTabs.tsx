@@ -1,3 +1,4 @@
+import { rentalProgress } from "./clientRentalView";
 import { useChainDamageReports } from "@/lib/api/damage-reports";
 import { useClientRentalHistory } from "@/lib/api/rentals";
 import { TYPE_LABEL, ruDate } from "@/lib/debtors/types";
@@ -57,25 +58,6 @@ function kitItems(items: string[]) {
   return Array.from(count, ([name,n]) => n > 1 ? name + " × " + n : name).join(", ");
 }
 
-function parseDate(s: string): Date | null {
-  const m = s.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
-  if (!m) return null;
-  return new Date(+m[3], +m[2] - 1, +m[1]);
-}
-
-function daysBetween(a: Date, b: Date): number {
-  return Math.round((b.getTime() - a.getTime()) / 86400000);
-}
-
-function daysWord(n: number): string {
-  const abs = Math.abs(n);
-  const n10 = abs % 10;
-  const n100 = abs % 100;
-  if (n10 === 1 && n100 !== 11) return "день";
-  if (n10 >= 2 && n10 <= 4 && (n100 < 10 || n100 >= 20)) return "дня";
-  return "дней";
-}
-
 const RENTAL_STATUS_TONE: Record<string, string> = {
   active: "bg-green-soft text-green-ink",
   overdue: "bg-red-soft text-red-ink",
@@ -89,28 +71,11 @@ const RENTAL_STATUS_TONE: Record<string, string> = {
   cancelled: "bg-surface-soft text-muted",
 };
 
-function periodText(r: Rental): { main: string; hint: string | null } {
-  const main = `с ${r.start} до ${r.endPlanned}`;
-  const end = parseDate(r.endPlanned);
-  if (!end) return { main, hint: null };
-  if (r.status === "active") {
-    const left = daysBetween(new Date(), end);
-    if (left > 0)
-      return { main, hint: `осталось ${left} ${daysWord(left)}` };
-    if (left === 0) return { main, hint: "возврат сегодня" };
-    return { main, hint: `просрочка ${Math.abs(left)} ${daysWord(left)}` };
-  }
-  if (r.status === "overdue" && end) {
-    const over = daysBetween(end, new Date());
-    return { main, hint: `просрочка ${over} ${daysWord(over)}` };
-  }
-  if (r.endActual) {
-    return { main: `с ${r.start} до ${r.endActual}`, hint: "фактически" };
-  }
-  return { main, hint: null };
-}
+type HistoryRows = ReturnType<typeof useClientRentalHistory>["rows"];
+type Timing = ReturnType<typeof rentalProgress>;
 
-export function RentalsTab({ client }: { client: Client }) {
+export function RentalsTab({ client,history,now }: { client: Client; history:HistoryRows; now:number }) {
+  const byId = useMemo(()=>new Map(history.map(row=>[row.id,row])),[history]);
   const { rentals, ready, failed } = useClientRentalList(client.id);
   // Модель + круглый бейдж арендного номера вместо «Jog #03».
   const [filter,setFilter]=useState("all");
@@ -150,16 +115,23 @@ export function RentalsTab({ client }: { client: Client }) {
         </button>
       })}
     </div>}
-    {visible.map(r=><RentalRow key={r.id} r={r}/>)}
+    {visible.map(r=>{
+      const row=byId.get(r.id);
+      const timing=row?.status==="active"?rentalProgress(row.startAt,row.endPlannedAt,now):null;
+      return <RentalRow key={r.id} r={r} timing={timing}/>;
+    })}
     {!visible.length&&<button className="py-3 text-blue-600" onClick={()=>setFilter("all")}>Показать все аренды</button>}
   </div>;
 }
 
-function RentalRow({ r }: { r: Rental }) {
+function RentalRow({ r,timing }: { r: Rental; timing:Timing }) {
   const [open, setOpen] = useState(false);
   const naming = useScooterNaming();
-  const p = periodText(r);
-  const eff = effectiveRentalStatus(r.status, r.endPlanned);
+  const periodEnd=r.endActual||r.endPlanned;
+  const hint=r.endActual?"фактически":timing?.label.toLowerCase();
+  const eff = timing && (r.status==="active" || r.status==="overdue")
+    ? (timing.due.overdue?"overdue":"active")
+    : effectiveRentalStatus(r.status, r.endPlanned);
   return (
     <div className="cp-period min-w-0 overflow-hidden rounded-2xl border border-border bg-surface">
       <button
@@ -181,8 +153,8 @@ function RentalRow({ r }: { r: Rental }) {
             </span>
           </div>
           <div className="mt-1 text-[12px] text-muted">
-            {p.main}
-            {p.hint && <span className="text-muted-2"> · {p.hint}</span>}
+            с {r.start} до {periodEnd}
+            {hint && <span className="text-muted-2"> · {hint}</span>}
           </div>
         </div>
         <div className="cp-row-total shrink-0 items-center">

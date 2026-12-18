@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Bike, BriefcaseBusiness, ChevronRight, Hand, Link, Package, Shield, Smartphone, Umbrella, Warehouse } from "lucide-react";
 import { navigate } from "@/app/navigationStore";
 import { ScooterNumberBadge, scooterModelName } from "@/components/ScooterName";
@@ -16,6 +16,7 @@ import { rentalGear, rentalModel, rentalProgress } from "./clientRentalView";
 
 const date = new Intl.DateTimeFormat("ru-RU", { day:"numeric", month:"short", timeZone:"Europe/Moscow" });
 type Props = {
+  now: number;
   active: Rental | null;
   history: ReturnType<typeof useClientRentalHistory>;
   rentals: Rental[];
@@ -54,17 +55,11 @@ function GearStrip({rental}:{rental:Rental}) {
   </span>;
 }
 
-export function RentalFocus({active,history,rentals}:Props) {
+export function RentalFocus({active,history,rentals,now}:Props) {
   const drawer = useDashboardDrawer();
   const {data:fleet} = useApiScootersWithArchive();
   const {data:models=[]} = useApiScooterModels();
   const {sessions} = useRentalParking(active?.id);
-  const [now,setNow] = useState(Date.now);
-  useEffect(()=>{
-    if (!active) return;
-    const t = window.setInterval(()=>setNow(Date.now()),30000);
-    return ()=>window.clearInterval(t);
-  },[active?.id]);
   const latest = active ? null : lastReturn(history.rows);
   const r = active ?? rentals.find(x=>x.id===latest?.id);
   if (!active&&!history.ready) return <p role="status" className="cp-empty">{history.failed?"История аренд недоступна":"Загружаем аренды…"}</p>;

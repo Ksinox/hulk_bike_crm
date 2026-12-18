@@ -1,3 +1,4 @@
+import { useClientRentalClock } from "@/pages/clients/clientRentalView";
 import { ClientOverview, ClientStatement } from "@/pages/clients/ClientOverview";
 import { DebtBrief } from "@/pages/clients/DebtBrief";
 import { useMemo, useState } from "react";
@@ -96,6 +97,7 @@ export function MobileClientCard({
     () => getActiveRentalByClient(client.id, rentalsForClient),
     [client.id, rentalsForClient],
   );
+  const rentalNow = useClientRentalClock(!!activeRental);
   const debtorCases = client.debtorCases ?? [];
   const activeDebtor = debtorCases.find((c) => c.active) ?? null;
 
@@ -140,7 +142,7 @@ export function MobileClientCard({
           TABLET_PAD_X,
         )}
       >
-        <ClientOverview client={client} active={activeRental} history={history} rentals={rentalsForClient}
+        <ClientOverview now={rentalNow} client={client} active={activeRental} history={history} rentals={rentalsForClient}
         application={sourceApplication} openApplication={()=>setAppPreviewOpen(true)}/>
 
         {/* ===== Плашки ===== */}
@@ -267,7 +269,7 @@ export function MobileClientCard({
         )}
 
         <ClientSections tab={tab} tabs={tabs} select={setTab} client={client} rentals={history.rows.length}>
-          {tab === "rentals" && <RentalsTab client={client} />}
+          {tab === "rentals" && <RentalsTab client={client} history={history.rows} now={rentalNow} />}
           {tab === "debtor" && <ClientDebtorsTab cases={debtorCases} />}
           {tab === "timeline" && <ClientTimelineTab clientId={client.id} />}
           {tab === "instalments" && <InstalmentsTab clientId={client.id} />}

@@ -21,6 +21,7 @@ const num = (id:number) => "№"+String(id).padStart(4,"0");
 
 type Props = {
   client: Client;
+  now: number;
   active: Rental | null;
   rentals: Rental[];
   history: ReturnType<typeof useClientRentalHistory>;
@@ -82,7 +83,7 @@ export function ClientStatement({id,compact=false}:{id:number;compact?:boolean})
   </a>;
 }
 
-export function ClientOverview({client,active,history,rentals,application,openApplication,edit,children}:Props) {
+export function ClientOverview({client,now,active,history,rentals,application,openApplication,edit,children}:Props) {
   const unreachable=useClientUnreachable(client.id);
   const extra=useClientExtraPhone(client.id) || client.extraPhone;
   const number=client.phone?.replace(/\D/g,"").length>=5?client.phone:null;
@@ -121,7 +122,7 @@ export function ClientOverview({client,active,history,rentals,application,openAp
     </div>
     <div className="cp-main">
       <div className="cp-summary">
-        <RentalFocus active={active} rentals={rentals} history={history}/>
+        <RentalFocus now={now} active={active} rentals={rentals} history={history}/>
         <dl className="cp-funds">
           <div className={stats.totalPaid>0?"bg-blue-50":"bg-surface-soft"}>
             <dt><ChartNoAxesColumn/>Оборот</dt><dd>{stats.ready?rub(stats.totalPaid):stats.pendingLabel}</dd><small>За всё время</small>
