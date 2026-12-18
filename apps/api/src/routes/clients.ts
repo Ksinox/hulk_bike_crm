@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.js";
 import { loadCaseFinance } from "../services/debtorFinance.js";
@@ -647,7 +647,7 @@ export async function clientsRoutes(app: FastifyInstance) {
       .from(clients)
       .where(eq(clients.id, id));
     if (!before) return reply.code(404).send({ error: "not found" });
-    const spend = Math.min(parsed.data.amount, before.balance);
+    const spend = parsed.data.amount;
     if (spend <= 0) {
       return reply.code(400).send({ error: "no_balance" });
     }
@@ -656,8 +656,9 @@ export async function clientsRoutes(app: FastifyInstance) {
       .set({
         depositBalance: sql`${clients.depositBalance} - ${spend}`,
       })
-      .where(eq(clients.id, id))
+      .where(and(eq(clients.id, id), sql`${clients.depositBalance} >= ${spend}`))
       .returning({ id: clients.id, balance: clients.depositBalance, name: clients.name });
+    if (!row) return reply.code(409).send({ error: "no_balance", message: "Недостаточно средств на депозите. Обновите карточку." });
     await logActivity(req, {
       entity: "client",
       entityId: id,
@@ -697,7 +698,7 @@ export async function clientsRoutes(app: FastifyInstance) {
       .from(clients)
       .where(eq(clients.id, id));
     if (!before) return reply.code(404).send({ error: "not found" });
-    const payout = Math.min(parsed.data.amount, before.balance);
+    const payout = parsed.data.amount;
     if (payout <= 0) {
       return reply.code(400).send({ error: "no_balance" });
     }
@@ -706,8 +707,9 @@ export async function clientsRoutes(app: FastifyInstance) {
       .set({
         depositBalance: sql`${clients.depositBalance} - ${payout}`,
       })
-      .where(eq(clients.id, id))
+      .where(and(eq(clients.id, id), sql`${clients.depositBalance} >= ${payout}`))
       .returning({ id: clients.id, balance: clients.depositBalance, name: clients.name });
+    if (!row) return reply.code(409).send({ error: "no_balance", message: "Недостаточно средств на депозите. Обновите карточку." });
     await logActivity(req, {
       entity: "client",
       entityId: id,
