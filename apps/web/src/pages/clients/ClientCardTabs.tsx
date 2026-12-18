@@ -143,7 +143,7 @@ export function RentalsTab({ client }: { client: Client }) {
             <th className="px-3 py-2">Скутер</th>
             <th className="px-3 py-2">Период</th>
             <th className="px-3 py-2">Статус</th>
-            <th className="px-3 py-2 text-right">Сумма</th>
+            <th className="px-3 py-2 text-right">По договору</th>
             <th className="px-3 py-2 text-right">Залог</th>
             <th className="px-3 py-2">Оплата</th>
           </tr>
@@ -256,6 +256,7 @@ function MobileRentalRow({ r }: { r: Rental }) {
       </button>
       {open && (
         <div className="space-y-2 border-t border-border px-3 py-2.5">
+          <DetailLine label="По договору" value={fmt(r.sum) + " ₽"} />
           <DetailLine label="Залог" value={r.deposit > 0 ? `${fmt(r.deposit)} ₽` : "—"} />
           <DetailLine label="Оплата" value={rentalPaymentLabel(r)} />
           {r.note && <DetailLine label="Заметка" value={r.note} />}

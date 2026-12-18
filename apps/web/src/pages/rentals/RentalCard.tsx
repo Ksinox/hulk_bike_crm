@@ -1,3 +1,4 @@
+import { isRentalIncome } from "@/lib/clientTurnover";
 import { RentalDebtDocuments } from "@/pages/debtors/RentalDebtDocuments";
 import { useMemo, useRef, useState, useEffect } from "react";
 import { createPortal } from "react-dom";
@@ -913,15 +914,7 @@ export function RentalCard({
   //   • deposit — приём залога (возвратный, не доход)
   //   • method='deposit' — оплата за счёт залога/депозита клиента (уже учли)
   const paidIn = chainPayments
-    .filter(
-      (p) =>
-        p.paid &&
-        p.type !== "refund" &&
-        p.type !== "deposit" &&
-        // method='deposit' исключаем (оплата с депозита уже учтена), КРОМЕ
-        // deposit_forfeit — удержанный в счёт ущерба залог это доход.
-        (p.method !== "deposit" || p.type === "deposit_forfeit"),
-    )
+    .filter(isRentalIncome)
     .reduce((s, p) => s + p.amount, 0);
   // v0.8.8: список финопераций для ховера «За всё время» (оплаченные,
   // кроме залога/возврата). Сверху — свежие.
@@ -957,13 +950,7 @@ export function RentalCard({
     return null;
   };
   const financeOps = chainPayments
-    .filter(
-      (p) =>
-        p.paid &&
-        p.type !== "refund" &&
-        p.type !== "deposit" &&
-        (p.method !== "deposit" || p.type === "deposit_forfeit"),
-    )
+    .filter(isRentalIncome)
     .slice()
     .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""))
     .map((p) => ({

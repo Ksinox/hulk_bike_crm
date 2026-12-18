@@ -1,3 +1,4 @@
+import { ClientTurnoverDetails } from "@/pages/clients/ClientTurnoverDetails";
 import { DebtBrief } from "@/pages/clients/DebtBrief";
 import { useMemo, useState } from "react";
 import {
@@ -122,8 +123,8 @@ export function ClientCard({ client }: { client: Client }) {
   // Единый источник статистики клиента (тот же, что в карточке аренды
   // и быстром просмотре): фактические дни в аренде (с учётом просрочки)
   // и реально оплаченное за всё время.
-  const { totalPaid: totalTurnover, totalDays: totalRentedDays } =
-    useClientStats(client.id);
+  const stats = useClientStats(client.id);
+  const { totalPaid: totalTurnover, totalDays: totalRentedDays } = stats;
 
   /**
    * Остаток по клиенту — сумма накопленных штрафов за просрочки.
@@ -353,7 +354,7 @@ export function ClientCard({ client }: { client: Client }) {
               <KpiBox
                 label="Оборот"
                 value={
-                  totalTurnover > 0 ? `${fmt(totalTurnover)} ₽` : "—"
+                  stats.ready ? `${fmt(totalTurnover)} ₽` : stats.pendingLabel
                 }
                 hint="за всё время"
                 tone={totalTurnover > 0 ? "green" : "gray"}
@@ -372,7 +373,7 @@ export function ClientCard({ client }: { client: Client }) {
                 <KpiBox
                   label="Дней в аренде"
                   value={
-                    totalRentedDays > 0
+                    !stats.ready ? stats.pendingLabel : totalRentedDays > 0
                       ? `${totalRentedDays} ${daysWord(totalRentedDays)}`
                       : "—"
                   }
@@ -411,6 +412,7 @@ export function ClientCard({ client }: { client: Client }) {
               />
             </div>
           </div>
+          <ClientTurnoverDetails stats={stats}/>
         </div>
       </div>
 

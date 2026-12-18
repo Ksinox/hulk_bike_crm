@@ -7,7 +7,8 @@ import {
   type CreateClientInput,
   type PatchClientInput,
 } from "@/lib/api/clients";
-import { useApiRentals } from "@/lib/api/rentals";
+import { useApiRentals, useApiRentalsArchived } from "@/lib/api/rentals";
+import { rentalHistory } from "@/lib/clientRentalHistory";
 import { useDebtAggregate, type AggregateDebtItem } from "@/lib/api/debt";
 import { useApiClientDocs } from "@/lib/api/documents";
 import { fileUrl } from "@/lib/files";
@@ -294,6 +295,7 @@ export function useClientDirectory() {
   const request = useApiClients();
   const apiClients = request.data;
   const { data: apiRentals } = useApiRentals();
+  const { data: archive } = useApiRentalsArchived();
   // v0.4.51: подмешиваем РЕАЛЬНЫЙ долг из агрегата (учитывая
   // forgive/payment в debt_entries и оплаты в payments). До этого
   // computeStats считал просрочку с нуля по формуле 1.5×rate×days
@@ -304,7 +306,7 @@ export function useClientDirectory() {
   const items = useMemo(() => {
     if (!apiClients) return state.addedClients;
     const { rentsByClient, debtByClient } = computeStats(
-      apiRentals ?? [],
+      rentalHistory(apiRentals ?? [], archive ?? []),
       debtAgg ?? null,
     );
     const mapped = apiClients.map((a) => {
@@ -324,7 +326,7 @@ export function useClientDirectory() {
       };
     });
     return [...mapped, ...state.addedClients];
-  }, [apiClients, apiRentals, debtAgg]);
+  }, [apiClients, apiRentals, archive, debtAgg]);
   return { items, request };
 }
 

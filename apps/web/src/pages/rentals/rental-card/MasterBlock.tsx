@@ -305,16 +305,16 @@ export function MasterBlock({
           <span className="inline-flex items-center gap-1">
             <Clock size={13} />
             <span className="font-bold tabular-nums text-ink-2">
-              {fmt(clientStats.totalDays)}
+              {clientStats.ready ? fmt(clientStats.totalDays) : clientStats.pendingLabel}
             </span>
-            <span>{pluralDays(clientStats.totalDays)} в аренде</span>
+            <span>{clientStats.ready ? pluralDays(clientStats.totalDays) : "дней"} в аренде</span>
           </span>
           <span className="inline-flex items-center gap-1">
             <Wallet size={13} />
             <span className="font-bold tabular-nums text-ink-2">
-              {fmt(paidThisRental ?? clientStats.totalPaid)} ₽
+              {clientStats.ready ? fmt(paidThisRental ?? clientStats.totalPaid) + " ₽" : clientStats.pendingLabel}
             </span>
-            <span>за всё время</span>
+            <span>{paidThisRental == null ? "за всё время" : "по этой аренде"}</span>
           </span>
           {/* v0.6.51: депозит — «лишние» деньги клиента. Кликабельная плашка
               (пунктирная рамка-намёк) → диалог «Выдать депозит клиенту». */}
@@ -508,16 +508,16 @@ export function MasterBlock({
               <span className="inline-flex items-center gap-1">
                 <Clock size={13} />
                 <span className="font-bold tabular-nums text-ink-2">
-                  {fmt(clientStats.totalDays)}
+                  {clientStats.ready ? fmt(clientStats.totalDays) : clientStats.pendingLabel}
                 </span>
-                <span>{pluralDays(clientStats.totalDays)} в аренде</span>
+                <span>{clientStats.ready ? pluralDays(clientStats.totalDays) : "дней"} в аренде</span>
               </span>
               <span className="inline-flex items-center gap-1">
                 <Wallet size={13} />
                 <span className="font-bold tabular-nums text-ink-2">
-                  {fmt(paidThisRental ?? clientStats.totalPaid)} ₽
+                  {clientStats.ready ? fmt(paidThisRental ?? clientStats.totalPaid) + " ₽" : clientStats.pendingLabel}
                 </span>
-                <span>за всё время</span>
+                <span>{paidThisRental == null ? "за всё время" : "по этой аренде"}</span>
               </span>
             </div>
           </div>

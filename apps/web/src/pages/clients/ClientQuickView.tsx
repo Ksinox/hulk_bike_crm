@@ -39,7 +39,7 @@ export function ClientQuickView({
   const rentals = useRentalsByClient(clientId);
   const active = getActiveRentalByClient(clientId, rentals);
   // Единый источник статистики клиента (тот же, что в карточке аренды).
-  const { totalPaid, totalDays } = useClientStats(clientId);
+  const { totalPaid, totalDays, ready, pendingLabel } = useClientStats(clientId);
 
   const requestClose = () => {
     if (closing) return;
@@ -156,15 +156,13 @@ export function ClientQuickView({
             <QuickStat
               label="Принёс"
               value={
-                totalPaid > 0
-                  ? `${totalPaid.toLocaleString("ru-RU")} ₽`
-                  : "—"
+                ready ? `${totalPaid.toLocaleString("ru-RU")} ₽` : pendingLabel
               }
               hint="за всё время"
             />
             <QuickStat
               label="Дней в аренде"
-              value={totalDays > 0 ? `${totalDays}` : "—"}
+              value={!ready ? pendingLabel : totalDays > 0 ? `${totalDays}` : "—"}
               hint="суммарно"
             />
           </div>

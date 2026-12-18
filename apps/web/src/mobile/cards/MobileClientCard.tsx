@@ -1,3 +1,4 @@
+import { ClientTurnoverDetails } from "@/pages/clients/ClientTurnoverDetails";
 import { DebtBrief } from "@/pages/clients/DebtBrief";
 import { useMemo, useState } from "react";
 import {
@@ -150,8 +151,8 @@ export function MobileClientCard({
     () => getActiveRentalByClient(client.id, rentalsForClient),
     [client.id, rentalsForClient],
   );
-  const { totalPaid: totalTurnover, totalDays: totalRentedDays } =
-    useClientStats(client.id);
+  const stats = useClientStats(client.id);
+  const { totalPaid: totalTurnover, totalDays: totalRentedDays } = stats;
   const deposit = client.depositBalance ?? 0;
 
   const debtorCases = client.debtorCases ?? [];
@@ -294,7 +295,7 @@ export function MobileClientCard({
           <div className="mt-3 grid grid-cols-2 gap-2 border-t border-border pt-3">
             <Kpi
               label="Оборот"
-              value={totalTurnover > 0 ? `${fmt(totalTurnover)} ₽` : "—"}
+              value={stats.ready ? `${fmt(totalTurnover)} ₽` : stats.pendingLabel}
               tone={totalTurnover > 0 ? "green" : "gray"}
             />
             <Kpi
@@ -305,7 +306,7 @@ export function MobileClientCard({
             <Kpi
               label="Дней в аренде"
               value={
-                totalRentedDays > 0
+                !stats.ready ? stats.pendingLabel : totalRentedDays > 0
                   ? `${totalRentedDays} ${daysWord(totalRentedDays)}`
                   : "—"
               }
@@ -317,6 +318,7 @@ export function MobileClientCard({
               tone={deposit > 0 ? "green" : "gray"}
             />
           </div>
+          <ClientTurnoverDetails stats={stats}/>
         </section>
 
         {/* ===== Главные действия ===== Позвонить + Создать сделку (главные),
