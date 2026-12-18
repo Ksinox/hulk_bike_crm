@@ -20,7 +20,7 @@ export async function spendBalance(tx: Tx, clientId: number, amount: number, exp
 }
 
 export type Funding = { deposit: number; cash: number; transfer: number };
-export type Charge = { type: "rent" | "fine" | "swap_fee"; amount: number; note: string };
+export type Charge = { type: "rent" | "fine" | "swap_fee" | "equipment_fee"; amount: number; note: string };
 
 export function allocateFunds(funding: Funding, charges: Charge[]) {
   const remaining = { ...funding };

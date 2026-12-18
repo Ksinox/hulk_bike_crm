@@ -9,6 +9,7 @@ import { insertSplitPayment, splitMethodText } from "../services/splitPayment.js
 import { db } from "../db/index.js";
 import {
   debtors,
+  equipmentItems,
   activityLog,
   clients,
   damageReports,
@@ -2926,7 +2927,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           pay.amount += gone.reduce((s, g) => s + g.amount, 0);
         }
 
-        if (snap.depositSpent && ["created", "payment", "extend"].includes(snap.kind)) {
+        if (snap.depositSpent && ["created", "payment", "extend", "equipment"].includes(snap.kind)) {
           await tx.update(clients).set({ depositBalance: sql`${clients.depositBalance} + ${snap.depositSpent}` })
             .where(eq(clients.id, snap.clientId ?? rentalNow.clientId));
           if (snap.settledEntries?.length) {
@@ -3452,7 +3453,12 @@ export async function rentalsRoutes(app: FastifyInstance) {
         return reply.code(400).send({ error: "bad id" });
       const schema = z
         .object({
-          newEquipmentJson: z.array(EquipmentJsonItem).default([]),
+          newEquipmentJson: z.array(EquipmentJsonItem),
+          previous: z.array(EquipmentJsonItem).optional(),
+          addOnly: z.boolean().optional(),
+          expectedDelta: z.number().int().optional(),
+          clientDeposit: z.number().int().positive().optional(),
+          expectedBalance: z.number().int().nonnegative().optional(),
           payNow: z.boolean().default(false),
           method: z.enum(["cash", "transfer", "mixed"]).optional(),
           /** 2.1: при «смешанно» — сколько наличными. */
@@ -3489,6 +3495,12 @@ export async function rentalsRoutes(app: FastifyInstance) {
         free?: boolean;
       }>;
       const newItems = parsed.data.newEquipmentJson;
+      const { previous, addOnly, expectedDelta, clientDeposit = 0, expectedBalance } = parsed.data;
+      if (previous && !sameEquipment(rental, previous)) paymentConflict("Комплект уже изменился. Откройте аренду заново.");
+      const additions = newItems.slice(previous?.length ?? 0);
+      if (addOnly && (!previous || !additions.length || !sameEquipment(rental, newItems.slice(0, previous.length)))) {
+        paymentConflict("Проверьте исходный комплект.");
+      }
       const sumPerDay = (
         items: Array<{ price?: number; free?: boolean }>,
       ): number =>
@@ -3522,6 +3534,12 @@ export async function rentalsRoutes(app: FastifyInstance) {
         Math.round((endDateOnly.getTime() - todayDate.getTime()) / 86_400_000),
       );
       const totalDelta = dailyDelta * remainingDays;
+      if (expectedDelta != null && expectedDelta !== totalDelta) paymentConflict("Стоимость выдачи изменилась. Проверьте расчёт.");
+      if (dailyDelta > 0 && endDateOnly < todayDate) paymentConflict("Сначала продлите аренду, чтобы не начислять стоимость за прошлые дни.");
+      if (clientDeposit && (!addOnly || !parsed.data.payNow || clientDeposit > totalDelta || expectedBalance == null)) paymentConflict();
+      const collect = totalDelta - clientDeposit;
+      if (collect > 0 && parsed.data.payNow && (!parsed.data.method || (parsed.data.method === "mixed"
+        && (!parsed.data.cashAmount || parsed.data.cashAmount >= collect)))) paymentConflict("Проверьте способ и сумму доплаты.");
 
       const userId = req.user?.userId ?? null;
       let userName = "система";
@@ -3544,6 +3562,20 @@ export async function rentalsRoutes(app: FastifyInstance) {
       };
 
       const result = await db.transaction(async (tx) => {
+        const [locked] = await tx.select().from(rentals).where(eq(rentals.id, id)).for("update");
+        if (!locked || locked.archivedAt || locked.status !== "active" || locked.clientId !== rental.clientId ||
+            locked.endPlannedAt.getTime() !== rental.endPlannedAt.getTime() ||
+            JSON.stringify(locked.equipmentJson) !== JSON.stringify(rental.equipmentJson)) paymentConflict();
+        if (addOnly) {
+          const ids = additions.map(e => e.itemId ?? 0);
+          const items = await tx.select().from(equipmentItems).where(inArray(equipmentItems.id, ids));
+          for (const added of additions) {
+            const item = items.find(i => i.id === added.itemId);
+            if (!item || item.name !== added.name || item.isFree !== added.free || (!item.isFree && item.price !== added.price)) {
+              paymentConflict("Каталог изменился. Проверьте стоимость и наличие.");
+            }
+          }
+        }
         // 1. Обновляем equipmentJson + equipment (legacy text array
         //    должен быть синхронизирован, иначе UI карточки рендерит
         //    стейл-данные).
@@ -3561,7 +3593,20 @@ export async function rentalsRoutes(app: FastifyInstance) {
         // 2. Финансовая часть
         if (totalDelta > 0) {
           // Доплата
-          if (parsed.data.payNow) {
+          if (clientDeposit) {
+            await spendBalance(tx, rental.clientId, clientDeposit, expectedBalance);
+            const cash = parsed.data.method === "mixed" ? parsed.data.cashAmount! : parsed.data.method === "cash" ? collect : 0;
+            const parts = allocateFunds({ deposit: clientDeposit, cash, transfer: collect - cash },
+              [{ type: "equipment_fee", amount: totalDelta, note: "Доплата за экипировку" }]);
+            const pairedPaymentIds: number[] = [];
+            for (const [i, part] of parts.entries()) {
+              const [paid] = await tx.insert(payments).values({ ...part, rentalId: id, paid: true,
+                receivedByUserId: userId, paidAt: new Date(), rollbackSnapshot: i === parts.length - 1
+                  ? { ...eqSnapshotBase, clientId: rental.clientId, depositSpent: clientDeposit, pairedPaymentIds } : null,
+              }).returning({ id: payments.id });
+              pairedPaymentIds.push(paid!.id);
+            }
+          } else if (parsed.data.payNow) {
             if (!parsed.data.method) {
               throw new Error("method required for immediate payment");
             }
@@ -3638,15 +3683,16 @@ export async function rentalsRoutes(app: FastifyInstance) {
 
       const summary = await summaryForRental(id);
       // v0.6.6: для diff собираем список названий экипировки (was/now).
-      const oldNames = ((rental.equipmentJson ?? []) as Array<{ name: string }>)
-        .map((i) => i.name);
+      const oldNames = oldItems.length ? (oldItems as Array<{ name: string }>).map(i => i.name) : rental.equipment ?? [];
       const newNames = newItems.map((i) => i.name);
       await logActivity(req, {
         entity: "rental",
         entityId: id,
         action: "equipment_changed",
-        summary:
-          totalDelta === 0
+        summary: addOnly
+          ? `Выдано по аренде ${summary}: ${additions.map(e => e.name).join(", ")} · ${totalDelta ?
+            `${remainingDays} дн. × ${dailyDelta} ₽ = ${totalDelta} ₽${parsed.data.payNow ? " оплачено" : " к оплате"}${clientDeposit ? `, с депозита ${clientDeposit} ₽` : ""}` : "без доплаты"}`
+          : totalDelta === 0
             ? `Изменена экипировка по аренде ${summary} (без доплаты)`
             : totalDelta > 0
               ? `Изменена экипировка по аренде ${summary} · доплата ${totalDelta} ₽${parsed.data.payNow ? " (оплачено)" : " (в долг)"}`
@@ -3654,6 +3700,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         meta: {
           oldItems,
           newItems,
+          depositSpent: clientDeposit,
           dailyDelta,
           remainingDays,
           totalDelta,
@@ -3661,7 +3708,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           // Способ оплаты доплаты (если оплатили сразу) / куда ушёл возврат.
           method:
             totalDelta > 0 && parsed.data.payNow
-              ? parsed.data.method
+              ? (clientDeposit && !collect ? "deposit" : parsed.data.method)
               : undefined,
           cashAmount:
             totalDelta > 0 && parsed.data.payNow && parsed.data.method === "mixed"
