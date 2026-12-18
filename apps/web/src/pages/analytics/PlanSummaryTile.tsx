@@ -112,7 +112,7 @@ export function PlanSummaryTile({
   const n = Math.max(1, rows.length);
   const line = compact
     ? "14px"
-    : `max(10px, min(${(66 / n).toFixed(2)}cqh, 4.5cqw, ${wall ? 26 : 20}px))`;
+    : `max(10px, min(${(66 / n).toFixed(2)}cqh, 3.7cqw, ${wall ? 26 : 20}px))`;
   const group = METRIC_GROUP_UI.plan;
 
   return (
@@ -209,7 +209,7 @@ export function PlanSummaryTile({
             const ui = STATUS_UI[r.state.status];
             return (
               <div key={r.id} style={{ fontSize: line }} className="flex min-h-0 items-center gap-[0.7em]">
-                <span className={cn("min-w-0 flex-1 truncate font-bold", wall ? "text-white/85" : "text-ink")}>
+                <span title={r.title} className={cn("min-w-0 flex-1 truncate font-bold", wall ? "text-white/85" : "text-ink")}>
                   {r.title}
                   {r.bonus != null && (
                     // Премия за план — рядом с названием (правки 7.0).

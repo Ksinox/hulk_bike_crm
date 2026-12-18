@@ -1,3 +1,4 @@
+import { MetricPeriods } from "./MetricPeriods";
 import {
   AlertTriangle,
   Bike,
@@ -185,6 +186,9 @@ function GroupPanel({
 
   const leadValue = lead ? values[lead.id] : undefined;
   const leadPlan = lead ? planOf(lead.id) : null;
+  const comparisons = rest.filter(d => values[d.id]?.periods?.length === 3);
+  const together = comparisons.length === 2 && comparisons.every(d =>
+    !planOf(d.id) || values[d.id]!.periods!.some(p => p.primary));
   const leadState =
     lead && leadValue && leadPlan
       ? planState(leadValue.value, leadPlan)
@@ -288,12 +292,43 @@ function GroupPanel({
           const plan = planOf(d.id);
           const st = plan ? planState(v.value, plan) : null;
           const hidden = !!d.sensitive && !revealed;
+          if (together && comparisons.includes(d)) {
+            if (d !== comparisons[0]) return null;
+            return (
+              <div key="rental-periods" role="table" aria-label="Аренда по периодам"
+                className="grid items-center gap-y-[.15em] border-t border-black/[.05] pt-[.22em] tabular-nums"
+                style={{ gridTemplateColumns: "minmax(0,1fr) repeat(3,minmax(0,18%))" }}>
+                <div role="row" className="contents">
+                  <span role="columnheader" className="sr-only">Показатель</span>
+                  <span aria-hidden="true"/>
+                  {v.periods!.map(p => <span key={p.label} role="columnheader"
+                    className="text-center text-[.78em] font-medium text-muted">{p.label}</span>)}
+                </div>
+                {comparisons.map(metric => {
+                  const target = planOf(metric.id);
+                  return <div key={metric.id} role="row" className="contents" data-metric={metric.id}>
+                    <span role="rowheader" className="font-semibold leading-tight text-ink-2">{metric.title}</span>
+                    {values[metric.id]!.periods!.map(p => <span role="cell" key={p.label}
+                      className="text-center font-display text-[1.12em] font-extrabold leading-snug">
+                      {p.value}{p.primary && !!target && <span className="text-[.72em] text-muted">/{target}</span>}
+                    </span>)}
+                  </div>;
+                })}
+              </div>
+            );
+          }
+          if (v.periods && (!plan || v.periods.some(p => p.primary))) return (
+            <div key={d.id} data-metric={d.id} className="flex min-h-0 items-center justify-between gap-2 border-t border-black/[0.05] py-[.28em]">
+              <span className="min-w-0 font-semibold leading-tight text-ink-2">{d.title}</span>
+              <MetricPeriods periods={v.periods} row plan={plan} />
+            </div>
+          );
           return (
             <div
               key={d.id}
               className="flex min-h-0 items-center gap-[0.7em] border-t border-black/[0.05] py-[0.3em]"
             >
-              <span className="min-w-0 flex-1 truncate font-semibold text-ink-2">{d.title}</span>
+              <span className="min-w-0 flex-1 truncate font-semibold text-ink-2">{d.id === "buyout.new" ? "Новые договоры за месяц" : d.title}</span>
               <span
                 className={cn(
                   "shrink-0 font-display font-extrabold tabular-nums",

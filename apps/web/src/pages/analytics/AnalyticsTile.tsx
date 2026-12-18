@@ -1,3 +1,4 @@
+import { MetricPeriods } from "./MetricPeriods";
 import { useState } from "react";
 import {
   Bike,
@@ -251,7 +252,9 @@ export function AnalyticsTile({
       </div>
 
       {/* ---- Тело ---- */}
-      {gaugeMode && gaugeState ? (
+      {value?.periods && (!planValue || value.periods.some(p => p.primary)) ? (
+        <MetricPeriods periods={value.periods} dark={dark} compact={compact} plan={planValue} />
+      ) : gaugeMode && gaugeState ? (
         /* Процент: гейдж до нормы занимает всё, что осталось */
         <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center">
           <div className="flex min-h-0 w-full flex-1 items-center justify-center py-[1cqh]">
@@ -345,7 +348,8 @@ export function AnalyticsTile({
         >
           <div className="text-[11.5px] leading-snug text-muted">
             <b className="text-ink">План — {planHint(def)}.</b>{" "}
-            {def.periodic ? "Сколько должно быть за выбранный период." : "Сколько должно быть сейчас."}
+            {def.id === "sales.urgent" || def.id === "buyout.new" ? "За текущий месяц." :
+              def.periodic ? "Сколько должно быть за выбранный период." : "Сколько должно быть сейчас."}
           </div>
           <div className="relative">
             <input
@@ -363,6 +367,7 @@ export function AnalyticsTile({
             <input
               autoFocus
               inputMode="numeric"
+              aria-label={"План · " + def.title}
               value={planDraft}
               onChange={(e) => {
                 let v = e.target.value.replace(/[^\d]/g, "");

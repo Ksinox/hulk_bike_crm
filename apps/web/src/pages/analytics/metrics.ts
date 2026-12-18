@@ -5,6 +5,7 @@ import { useApiPayments } from "@/lib/api/payments";
 import { useRepairJobs } from "@/lib/api/repair-jobs";
 import { useServiceOrders } from "@/lib/api/service-orders";
 import { serviceMoney } from "@/lib/serviceMoney";
+import { dealPeriods, recentCounts } from "./dealPeriods";
 import { useSaleDeals } from "@/lib/api/sales";
 import { useBuyoutDeals } from "@/lib/api/buyout";
 import { usePartnerInfo } from "@/lib/partner";
@@ -59,6 +60,7 @@ export type MetricValue = {
   value: number;
   display: string;
   caption?: string;
+  periods?: { label: string; value: number; primary: boolean }[];
   extra?: string;
   tone?: "good" | "warn" | "bad" | "neutral";
   /** Сырые числа для советов на «Обзоре» (07.09): простой, долг, неоплата. */
@@ -192,6 +194,17 @@ export const METRICS: MetricDef[] = [
     format: money,
   },
 
+  {
+    id: "sales.urgent", group: "sales", title: "Срочные выкупы",
+    about: "Закуплено с понедельника и с начала месяца. Отменённые сделки исключены. План на месяц.",
+    planable: true, periodic: true, defaultPeriod: "month", format: count,
+  },
+  {
+    id: "sales.urgent_profit", group: "sales", title: "Прибыль СВ за месяц",
+    about: "Срочные выкупы, проданные в этом месяце. Цена продажи за вычетом закупки и вложений.",
+    periodic: true, defaultPeriod: "month", sensitive: true, perm: "data.profit", format: money,
+  },
+
   /* ---------------- Ремонты ---------------- */
   {
     id: "service.jobs",
@@ -236,6 +249,11 @@ export const METRICS: MetricDef[] = [
   },
 
   /* ---------------- Выкуп ---------------- */
+  {
+    id: "buyout.new", group: "buyout", title: "Аренда с выкупом",
+    about: "Новые сделки аренды с выкупом по дате подписания за текущий месяц.",
+    planable: true, periodic: true, defaultPeriod: "month", format: count,
+  },
   {
     id: "buyout.active",
     group: "buyout",
@@ -313,12 +331,6 @@ function parseRu(d: string | null | undefined): Date | null {
   const [dd, mm, yy] = d.split(".").map(Number);
   if (!dd || !mm || !yy) return null;
   return new Date(yy, mm - 1, dd);
-}
-
-function inRange(d: Date | null, r: Range): boolean {
-  if (!d) return false;
-  const t = d.getTime();
-  return t >= r.from.getTime() && t <= r.to.getTime();
 }
 
 /* ==================== значения ==================== */
@@ -430,40 +442,46 @@ export function useMetricValues(periodOf: (metricId: string) => BoardPeriod) {
       };
     }
 
-    // Новые клиенты за период.
-    {
-      const r = rangeFor("rent.new_clients");
-      const clients = clientsQ.data ?? [];
-      const n = clients.filter((c) => {
-        const added = c.addedOn ? new Date(c.addedOn) : null;
-        return inRange(added, r);
-      }).length;
-      out["rent.new_clients"] = {
-        value: n,
-        display: count(n),
-        caption: r.label,
-        tone: n > 0 ? "good" : "neutral",
-      };
+    // 1, 7 и 30 дней — скользящие окна. План по-прежнему относится к периоду плитки.
+    const now = new Date();
+    const counts = (id: string, times: number[]) => {
+      const r = rangeFor(id);
+      const n = times.filter(t => t >= r.from.getTime() && t <= r.to.getTime()).length;
+      const recent = recentCounts(times, now);
+      const periods = recent.map((value, i) => ({
+        label: ["Сегодня", "7 дней", "30 дней"][i]!, value,
+        primary: (i === 0 && periodOf(id) === "today") || (i === 1 && periodOf(id) === "week"),
+      }));
+      out[id] = { value: n, display: count(n), caption: r.label, periods };
+    };
+    if (clientsQ.isSuccess) counts("rent.new_clients",
+      clientsQ.data.flatMap(c => c.addedOn ? [Date.parse(c.addedOn)] : []));
+    const completed = new Map<number, number>();
+    for (const rent of [...archived, ...rentals]) {
+      if (rent.status !== "completed" || rent.archivedBy) continue;
+      const end = parseRu(rent.endActual);
+      if (end) completed.set(rent.id, end.getTime());
     }
+    counts("rent.returns", [...completed.values()]);
 
-    // Возвраты за период — по фактической дате возврата, живые + архив.
-    {
-      const r = rangeFor("rent.returns");
-      const seen = new Set<number>();
-      let n = 0;
-      for (const rent of [...rentals, ...archived]) {
-        if (seen.has(rent.id)) continue;
-        seen.add(rent.id);
-        if (rent.status !== "completed") continue;
-        if (inRange(parseRu(rent.endActual), r)) n++;
-      }
-      out["rent.returns"] = {
-        value: n,
-        display: count(n),
-        caption: r.label,
-        tone: "neutral",
+    // Срочный выкуп проходит в продажах, аренда с выкупом — по подписанным договорам.
+    const stats = dealPeriods(salesQ.data?.items ?? [], buyoutQ.data?.items ?? [], now);
+    if (salesQ.isSuccess) {
+      out["sales.urgent"] = {
+        value: stats.month, display: count(stats.month), caption: "за месяц",
+        periods: [
+          { label: "Неделя", value: stats.week, primary: false },
+          { label: "Месяц", value: stats.month, primary: true },
+        ],
+      };
+      if (stats.profit != null) out["sales.urgent_profit"] = {
+        value: stats.profit, display: money(stats.profit), caption: "за месяц",
+        tone: stats.profit < 0 ? "bad" : stats.profit > 0 ? "good" : "neutral",
       };
     }
+    if (buyoutQ.isSuccess) out["buyout.new"] = {
+      value: stats.signed, display: count(stats.signed), caption: "новых за месяц",
+    };
 
     /* ---- Продажи ---- */
     {
@@ -615,8 +633,11 @@ export function useMetricValues(periodOf: (metricId: string) => BoardPeriod) {
     allowed,
     dash,
     clientsQ.data,
+    clientsQ.isSuccess,
     paymentsQ.data,
     repairsQ.data,
+    salesQ.isSuccess,
+    buyoutQ.isSuccess,
     salesQ.data,
     buyoutQ.data,
     rentals,

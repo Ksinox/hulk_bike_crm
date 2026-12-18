@@ -93,7 +93,8 @@ export function Analytics() {
 
   const periodOf = useMemo(() => {
     const map = new Map(board.tiles.map((t) => [t.metric, t.period ?? null]));
-    return (metricId: string): BoardPeriod => map.get(metricId) ?? board.period;
+    return (metricId: string): BoardPeriod =>
+      ["sales.urgent", "sales.urgent_profit", "buyout.new"].includes(metricId) ? "month" : map.get(metricId) ?? board.period;
   }, [board]);
   const values = useMetricValues(periodOf);
 
