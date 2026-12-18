@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, Check, ChevronRight, FileText, Paperclip, Plus, Printer, Search, Trash2, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronRight, FileText, Paperclip, Plus, Printer, Search, Trash2, Undo2, X } from "lucide-react";
 import { useAllClients } from "@/pages/clients/clientStore";
 import { PayMethodPicker, type PayMethod } from "@/components/PayMethodPicker";
 import { ApiError } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import {
   saleContractUrl, useSaleManagers, useCreateSaleDeal, usePatchSaleDeal, useGenerateSaleContract,
-  useSignSaleDeal, useSaleDeals, useUploadSaleDocument, useDeleteSaleDocument, type SaleDeal,
+  useSignSaleDeal, useReopenUrgentSale, useSaleDeals, useUploadSaleDocument, useDeleteSaleDocument, type SaleDeal,
 } from "@/lib/api/sales";
 import { nextCommissionPct } from "./salesUtils";
 import { useSaleAccess, useSaleMasked } from "./SalesAccess";
@@ -98,6 +98,10 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
   const [deal,setDeal] = useState(initial);
   const [step,setStep] = useState<Step>(initial?.status==="contract"?"payment":"purchase");
   const [model,setModel] = useState(initial?.modelName ?? "");
+  const [vin,setVin] = useState(initial?.vin ?? "");
+  const [logistics,setLogistics] = useState("");
+  const [confirmReturn,setConfirmReturn] = useState(false);
+  const reopen = useReopenUrgentSale();
   const [cost,setCost] = useState(String(initial?.urgentCost ?? ""));
   const [price,setPrice] = useState(String(initial?.price || ""));
   const [buyer,setBuyer] = useState(initial?.clientId ?? null);
@@ -114,7 +118,9 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
   const active = managers.data?.items.filter(m=>m.active&&!m.archivedAt) ?? [];
   const seller = active.find(m=>m.id===Number(manager));
   const live = data?.items.find(d=>d.id===deal?.id);
-  const total = parts.reduce((s,v)=>s+Number(v.amount),0);
+  const delivery = !deal ? Number(logistics) : 0;
+  const total = parts.reduce((s,v)=>s+Number(v.amount),delivery);
+  const hasCopy = !!live?.documents?.length;
   const costPrice = total+Number(cost);
   const profit = Number(price)-costPrice;
   const allowCommission = useSaleAccess("showCommission");
@@ -125,10 +131,25 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
   const sale = step==="sale";
   const paying = step==="payment";
   const splitError = method==="mixed" && (cash<=0 || cash>=Number(price));
-  const dirty = model!==(deal?.modelName??"") || cost!==String(deal?.urgentCost??"") || price!==String(deal?.price||"") ||
+  const dirty = vin!==(deal?.vin??"") || !!delivery || model!==(deal?.modelName??"") || cost!==String(deal?.urgentCost??"") || price!==String(deal?.price||"") ||
     buyer!==(deal?.clientId??null) || manager!==String(deal?.managerId??"") ||
     JSON.stringify(parts)!==JSON.stringify((deal?.investments??[]).map(v=>({name:v.name,amount:String(v.amount)})));
+  async function returnToStock() {
+    if (!deal || busy || hasCopy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await reopen.mutateAsync({id: deal.id, expectedUpdatedAt: deal.updatedAt});
+      toast.success(model + " снова в продаже");
+      onSaved(false, deal.id);
+    } catch {
+      void refetch();
+      setConfirmReturn(false);
+      setError("Не удалось вернуть технику. Откройте сделку заново и проверьте статус и копии договора.");
+    } finally {setBusy(false)}
+  }
   function leave() {
+    if (confirmReturn) {setConfirmReturn(false);return}
     if (busy) return;
     if (dirty && !paying) setDiscard(true); else close();
   }
@@ -144,14 +165,17 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
     }
   },[step,purchase]);
   function go(next:Step) {
-    setError("");setStep(next);setDiscard(false);
+    setConfirmReturn(false);setError("");setStep(next);setDiscard(false);
   }
   async function submit(e:FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if(busy||discard) return;
+    if(busy||discard||confirmReturn) return;
     const action = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
     setError("");
     if (paying && action!=="sign") return;
+    if (purchase && !vin.trim()) {
+      setError("Введите VIN или номер рамы скутера.");return;
+    }
     if (!model.trim() || !cost || parts.some(p=>!p.name.trim()||!Number(p.amount))) {
       setError("Укажите модель, закуп и заполните каждое вложение.");return;
     }
@@ -167,11 +191,18 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
         toast.success("Продано. В финансах учтено "+money(deal.price));
         onSaved(true,deal.id);return;
       }
-      const input = {urgent:true, clientId:buyer||null, manualBuyer:!buyer, modelName:model.trim(), urgentCost:Number(cost),
-        price:Number(price),managerId:Number(manager)||null,investments:parts.map(p=>({name:p.name.trim(),amount:Number(p.amount)}))};
+      const investments = parts.map(p=>({name:p.name.trim(),amount:Number(p.amount)}));
+      if (delivery) investments.unshift({name:"Логистика",amount:delivery});
+      if (investments.length > 50) {setError("Можно сохранить до 50 вложений.");return}
+      const input = {urgent:true, vin:vin.trim() || undefined, clientId:buyer||null, manualBuyer:!buyer, modelName:model.trim(), urgentCost:Number(cost),
+        price:Number(price),managerId:Number(manager)||null,investments};
       const saved = !deal ? await create.mutateAsync(input) : dirty ?
         await patch.mutateAsync({...input,id:deal.id,expectedUpdatedAt:deal.updatedAt}) : deal;
       setDeal(saved);
+      setModel(model.trim());
+      setVin(vin.trim());
+      setParts(investments.map(p=>({name:p.name,amount:String(p.amount)})));
+      setLogistics("");
       if (purchase) {
         toast.success(deal?"Изменения сохранены":"Скутер добавлен в наличие");
         onSaved(false,saved.id);return;
@@ -180,7 +211,9 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
       setDeal(ready);
       go("payment");
     } catch(err) {
-      if(err instanceof ApiError && err.status===409) {
+      if (err instanceof ApiError && err.status===428) {
+        setError("Изменения не сохранены. Нужно подтверждение директора.");
+      } else if(err instanceof ApiError && err.status===409) {
         void refetch();
         setError(err.message==="inactive_manager"?"Выберите другого менеджера.":"Сделка изменилась. Закройте окно и откройте её заново.");
       } else setError(paying?"Проверьте статус сделки перед повторной оплатой.":"Не удалось сохранить данные. Проверьте поля и связь.");
@@ -205,21 +238,27 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
           <span>{done?<Check size={14}/>:i+1}</span>{labels[s]}</li>;
       })}</ol>
       <div className="ur-body" ref={body}>
-        <fieldset disabled={busy}>
+        <fieldset disabled={busy||confirmReturn}>
           {purchase ? <>
             <label className="ur-field">Модель скутера
               <input name="model" autoComplete="off" required maxLength={120} value={model}
                 onChange={e=>setModel(e.target.value)} placeholder="Марка и модель"/>
             </label>
+            <label className="ur-field">Идентификатор
+              <input name="vin" autoComplete="off" autoCapitalize="characters" spellCheck={false} required maxLength={80}
+                value={vin} onChange={e=>setVin(e.target.value)} placeholder="VIN или номер рамы" aria-describedby="ur-vin-hint"/>
+              <small id="ur-vin-hint">В качестве идентификатора используйте VIN мототранспорта.</small>
+            </label>
             <Rubles name="cost" label="Цена закупки" value={cost} onChange={setCost}/>
             <div className="ur-parts">
-              <div><h3>Вложения{parts.length>0 && " · "+money(total)}</h3>
-                <button type="button" className="ur-link" disabled={parts.length>=50} onClick={()=>{
+              <div><h3>Вложения{total>0 && " · "+money(total)}</h3>
+                <button type="button" className="ur-link" disabled={parts.length+(delivery?1:0)>=50} onClick={()=>{
                   setParts([...parts,{name:"",amount:""}]);
                   requestAnimationFrame(()=>body.current?.querySelector<HTMLInputElement>('[name="item-'+parts.length+'"]')?.focus());
                 }}><Plus size={17}/>Добавить</button>
               </div>
-              {!parts.length && <small>Запчасти и работы можно добавить позже.</small>}
+              {!deal && <Rubles name="logistics" label="Логистика" value={logistics} onChange={setLogistics} required={false} limit={10_000_000}/>}
+              {deal && !parts.length && <small>Запчасти и работы можно добавить позже.</small>}
               {parts.map((v,i)=><div className="ur-line" key={i}>
                 <label className="ur-field">Работа или деталь
                   <input required name={"item-"+i} maxLength={100} value={v.name}
@@ -230,6 +269,7 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
                 <button type="button" className="ur-icon" aria-label={"Убрать вложение "+(i+1)}
                   onClick={()=>setParts(parts.filter((_,j)=>i!==j))}><Trash2 size={17}/></button>
               </div>)}
+              {deal && parts.length < (deal.investments?.length ?? 0) && <small role="status">Изменения вступят в силу при сохранении.</small>}
             </div>
             {deal && !dirty && <button className="ur-link" type="button" onClick={()=>{close();view(deal.id)}}>Карточка сделки <ChevronRight size={16}/></button>}
           </> : sale ? <>
@@ -254,6 +294,12 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
             </div>
             <Copies id={deal.id} busy={busy} setBusy={setBusy} docs={live?.documents??[]}/>
           </>}
+          {deal?.status==="contract" && <div className="ur-reopen">
+            <button type="button" disabled={hasCopy} className="ur-link" onClick={()=>{setError("");setConfirmReturn(true)}}>
+              <Undo2 size={17}/>Вернуть в продажу
+            </button>
+            {hasCopy && <small>Проверьте прикреплённую копию договора на шаге оплаты. Для возврата её нужно убрать.</small>}
+          </div>}
         </fieldset>
         <aside className="ur-check" aria-live="polite">
           <h3>{purchase?"Себестоимость":model}</h3>
@@ -270,7 +316,15 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
         </aside>
       </div>
       <footer>
-        {discard?<div className="ur-discard">
+        {confirmReturn?<div className="ur-return" role="group" aria-labelledby="ur-question">
+          <div><h3 id="ur-question">Вернуть скутер в продажу?</h3>
+            <small>Договор, покупатель и цена продажи будут сброшены. Закупка и вложения сохранятся.</small>
+          </div>
+          <div className="ur-cta">
+            <button disabled={busy} type="button" className="ur-link" autoFocus onClick={()=>setConfirmReturn(false)}>Назад</button>
+            <button disabled={busy||hasCopy} type="button" className="ur-action" onClick={()=>void returnToStock()}>Вернуть в продажу</button>
+          </div>
+        </div>:discard?<div className="ur-discard">
           <b>Закрыть без сохранения?</b>
           <button type="button" className="ur-link ur-loss" onClick={close}>Закрыть</button>
           <button type="button" className="ur-action" onClick={()=>setDiscard(false)}>Остаться</button>
@@ -288,5 +342,6 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
         </>}
       </footer>
     </form>
+    <dialog data-director-layer="" aria-label="Согласование изменения вложений"/>
   </dialog>;
 }

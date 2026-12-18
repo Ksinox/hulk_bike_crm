@@ -14,7 +14,7 @@ import {
   type SaleManager,
 } from "@/lib/api/sales";
 import { EmptyState, ManagerAvatar, SectionCard, StatRow, StatTile } from "./SalesUI";
-import { fmt, ruDateShort, STATUS_CLASS, STATUS_LABEL, totals } from "./salesUtils";
+import { fmt, ruDateShort, STATUS_CLASS, saleStatusLabel, totals } from "./salesUtils";
 import { Sensitive, useSaleAccess } from "./SalesAccess";
 import { useCan } from "@/lib/permissions";
 
@@ -174,7 +174,7 @@ export function SalesManagers({ onOpenDeal }: { onOpenDeal: (id: number) => void
                       STATUS_CLASS[d.status],
                     )}
                   >
-                    {STATUS_LABEL[d.status]}
+                    {saleStatusLabel(d)}
                   </span>
                 </button>
               ))}

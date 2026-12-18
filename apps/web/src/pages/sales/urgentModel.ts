@@ -21,6 +21,6 @@ export function urgentGroups(deals: SaleDeal[]) {
 export function matchesDeal(d: SaleDeal, query: string) {
   const q = query.trim().toLowerCase().replace(/^[№#]\s*/, "");
   if (!q) return true;
-  return [numberOf(d.id), d.modelName, d.managerName, d.clientName, d.clientPhone]
+  return [numberOf(d.id), d.modelName, d.vin, d.managerName, d.clientName, d.clientPhone]
     .some(field => field?.toLowerCase().includes(q));
 }

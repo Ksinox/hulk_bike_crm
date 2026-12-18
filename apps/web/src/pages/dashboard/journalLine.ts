@@ -252,6 +252,7 @@ export function journalLine(item: ApiActivityItem) {
       created: "Оформление продажи",
       cancelled: "Продажа отменена",
       updated: "Изменение сделки",
+      sale_rolled_back: "Скутер возвращён в продажу",
       contract_generated: "Договор продажи",
       document_downloaded: "Скачан договор",
       deleted: "Сделка удалена",

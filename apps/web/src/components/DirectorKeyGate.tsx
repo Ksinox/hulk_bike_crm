@@ -89,6 +89,14 @@ function DirectorKeyDialog({
     generic: "Действие требует подтверждения ключом директора.",
   };
   const parking = detailedApproval(action);
+  // Нативный dialog блокирует клики по порталам в body, независимо от z-index.
+  const layer = action === "urgent_investment_remove"
+    ? document.querySelector<HTMLDialogElement>("dialog[open] [data-director-layer]") : null;
+  useEffect(() => {
+    if (!layer) return;
+    layer.showModal();
+    return () => layer.close();
+  }, [layer]);
   const { data: status } = useApprovalsStatus();
   const isDirector = !!status?.isDirector;
   const codeMode = status?.mode === "code";
@@ -188,6 +196,13 @@ function DirectorKeyDialog({
     onDone(null);
   };
 
+  useEffect(() => {
+    if (!layer) return;
+    const dismiss = (e: Event) => { e.preventDefault(); void cancel(); };
+    layer.addEventListener("cancel", dismiss);
+    return () => layer.removeEventListener("cancel", dismiss);
+  });
+
   return createPortal(
     <div
       className="fixed inset-0 z-[190] flex items-end justify-center bg-ink/55 p-0 backdrop-blur-sm sm:items-center sm:p-4"
@@ -197,7 +212,7 @@ function DirectorKeyDialog({
         onClick={(e) => e.stopPropagation()}
         role="dialog" aria-modal="true" aria-label="Подтверждение директора"
         onKeyDown={e => {
-          if (e.key === "Escape") { e.stopPropagation(); void cancel(); }
+          if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); void cancel(); }
           if (e.key !== "Tab") return;
           const nodes = e.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled), textarea:not(:disabled)");
           if (!nodes.length) return;
@@ -406,6 +421,6 @@ function DirectorKeyDialog({
         </div>
       </div>
     </div>,
-    document.body,
+    layer ?? document.body,
   );
 }

@@ -242,3 +242,18 @@
 @media(max-width:360px) {
   .ur-dialog .ur-cta .ur-pay {font-size:14px}
 }
+
+.ur-reopen {border-top:1px solid var(--u-line);padding-top:8px}
+.ur-return {display:flex;align-items:center;justify-content:space-between;gap:14px}
+.ur-return .ur-cta {flex-shrink:0}
+.ur-dialog footer .ur-return small {text-align:left;margin:4px 0 0}
+.ur-vin {overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.ur-parts>.ur-field {margin:8px 0}
+.ur-parts small[role=status] {margin-top:8px}
+.ur-dialog [data-director-layer] {padding:0;max-width:none;max-height:none;inset:0;width:100%;height:100%;background:transparent}
+.ur-dialog [data-director-layer]::backdrop {background:transparent}
+@media (max-width:760px) {
+  .ur-return {display:block}
+  .ur-return .ur-cta {display:flex;justify-content:space-between;margin-top:12px}
+  .ur-return .ur-action {min-width:0;padding:0 12px}
+}

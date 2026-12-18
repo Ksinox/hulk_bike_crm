@@ -8,7 +8,7 @@ import { costOf, investment, matchesDeal, money, numberOf, signedMoney, urgentGr
 import { UrgentCard } from "./UrgentCard";
 import "./urgent.css";
 
-const filters = {stock:"В наличии", sold:"Продано", cancelled:"Отмены"};
+const filters = {stock:"В продаже", sold:"Продано", cancelled:"Отмены"};
 type Filter = keyof typeof filters;
 
 export function useUrgentProfit() {
@@ -93,7 +93,7 @@ export function UrgentSales({deals,start,onReset,onView}:Props) {
             onClick={()=>search?reset():setSearch(true)}>{search?<X size={19}/>:<Search size={19}/>}</button>
         </div>
         {search && <input className="ur-find" aria-label="Поиск по сделкам" type="search" autoFocus
-          placeholder="Модель, номер, покупатель или менеджер" value={query} onKeyDown={e=>{if(e.key==="Escape")reset()}}
+          placeholder="Модель, VIN, номер или имя" value={query} onKeyDown={e=>{if(e.key==="Escape")reset()}}
           onChange={e=>setQuery(e.target.value)}/>}
         {!visible.length ? <div className="ur-empty">
           {query ? <>Ничего не найдено <button className="ur-link" onClick={reset}>Сбросить поиск</button></>
@@ -108,13 +108,14 @@ export function UrgentSales({deals,start,onReset,onView}:Props) {
             return <button key={d.id} type="button" className="ur-row"
               onClick={()=>filter==="stock"?setEdit(d):onView(d.id)}>
               <span className="ur-model"><b>{d.modelName}</b>
+                {d.vin && <small className="ur-vin">{d.vin}</small>}
                 <small>{numberOf(d.id)} · {ruDateShort(d.soldAt ?? d.createdAt)}{d.managerName?" · "+d.managerName:""}</small>
               </span>
               <span><small>Закуп</small>{money(d.urgentCost??0)}</span>
               <span><small>Вложения</small>{investment(d) ? money(investment(d)) : "—"}</span>
               <span className="ur-value"><small>{sold?"Продажа":"Всего"}</small>{money(sold?d.price:costOf(d))}</span>
               {sold && profit ? <span className={result<0?"ur-loss":"ur-gain"}>{signedMoney(result)}</span> :
-                <span className="ur-state">{contract?<><FileCheck2 size={15}/>К оплате</>:sold?<><CircleCheck size={15}/>Продано</>:d.status==="cancelled"?"Отменено":investment(d)?"Восстановление":"Закупка"}</span>}
+                <span className="ur-state">{contract?<><FileCheck2 size={15}/>К оплате</>:sold?<><CircleCheck size={15}/>Продано</>:d.status==="cancelled"?"Отменено":"В продаже"}</span>}
               <ChevronRight className="ur-arrow" size={18}/>
             </button>;
           })}
