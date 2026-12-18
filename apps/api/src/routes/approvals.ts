@@ -61,6 +61,7 @@ const rules = [
   ["Долги и штрафы", "debtor_remove", "Удалить дело должника"],
   ["Продажи", "sales_profit_reveal", "Открыть скрытые показатели во вкладке"],
   ["Финансы", "finance_edit", "Изменить приход или расход"],
+  ["Продажи", "urgent_investment_remove", "Удалить или уменьшить вложение в срочный выкуп"],
   ["Финансы", "finance_delete", "Удалить одну или несколько операций"],
   ["Аренда", "rental_delete", "Удалить аренду"],
   ["Аренда", "payment_edit", "Изменить платёж за аренду"],
@@ -75,7 +76,7 @@ const rules = [
   ["Скутеры", "scooter_identity_change", "Изменить идентификационные данные"],
 ] as const;
 const boundAction = (action: string) => action.startsWith("parking_") ||
-  ["fine_forgive", "debt_forgive", "finance_edit", "finance_delete", "buyout_custom", "buyout_settle", "buyout_agreed"].includes(action);
+  ["fine_forgive", "debt_forgive", "finance_edit", "finance_delete", "urgent_investment_remove", "buyout_custom", "buyout_settle", "buyout_agreed"].includes(action);
 export const keyRequired = async (action: string) =>
   !rules.some(([, id]) => id === action) || await getSetting("approval:" + action) !== "off";
 
