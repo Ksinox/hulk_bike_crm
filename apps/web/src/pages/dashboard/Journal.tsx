@@ -247,7 +247,7 @@ function EditFilters({
     </Modal>
   );
 }
-function Row({
+export function Row({
   item,
   selected,
   open,

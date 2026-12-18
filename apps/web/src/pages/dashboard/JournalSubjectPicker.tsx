@@ -177,40 +177,7 @@ export function SubjectPicker({
                       {group.length}
                     </h3>
                     {group.map((option) => (
-                      <button
-                        type="button"
-                        key={option.id}
-                        data-journal-option={option.kind + "-" + option.id}
-                        className="flex w-full items-center gap-3 border-b border-border py-3 text-left hover:bg-surface-soft focus-visible:bg-blue-50 active:bg-blue-50"
-                        onClick={() =>
-                          pick({
-                            kind: option.kind,
-                            id: option.id,
-                            label: option.label,
-                          })
-                        }
-                      >
-                        {option.kind === "client" ? (
-                          <UserRound
-                            size={20}
-                            className="shrink-0 text-blue-700"
-                          />
-                        ) : (
-                          <Bike size={21} className="shrink-0 text-blue-700" />
-                        )}
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-[15px] font-bold">
-                            {option.title}
-                          </span>
-                          <span className="mt-0.5 block text-[13px] text-muted">
-                            {option.hint}
-                          </span>
-                        </span>
-                        <ChevronRight
-                          className="shrink-0 text-muted-2"
-                          size={17}
-                        />
-                      </button>
+                      <SubjectOption key={option.id} option={option} pick={pick} />
                     ))}
                   </section>
                 ),
@@ -240,5 +207,46 @@ export function SubjectPicker({
       </div>
     </dialog>,
     document.body,
+  );
+}
+
+export function SubjectOption({option, pick}: {
+  option: JournalSubject & {title: string; hint: string};
+  pick: (value: JournalSubject) => void;
+}) {
+  return (
+    <button
+      type="button"
+      data-journal-option={option.kind + "-" + option.id}
+      className="flex w-full items-center gap-3 border-b border-border py-3 text-left hover:bg-surface-soft focus-visible:bg-blue-50 active:bg-blue-50"
+      onClick={() =>
+        pick({
+          kind: option.kind,
+          id: option.id,
+          label: option.label,
+        })
+      }
+    >
+      {option.kind === "client" ? (
+        <UserRound
+          size={20}
+          className="shrink-0 text-blue-700"
+        />
+      ) : (
+        <Bike size={21} className="shrink-0 text-blue-700" />
+      )}
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15px] font-bold">
+          {option.title}
+        </span>
+        <span className="mt-0.5 block text-[13px] text-muted">
+          {option.hint}
+        </span>
+      </span>
+      <ChevronRight
+        className="shrink-0 text-muted-2"
+        size={17}
+      />
+    </button>
   );
 }

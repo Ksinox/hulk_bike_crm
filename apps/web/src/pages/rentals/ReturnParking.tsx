@@ -29,11 +29,7 @@ function ParkingAtReturn({ rental, session: s, date, onSaved }: Props & { onSave
   const cancel = useDeleteParking();
   const busy = end.isPending || cancel.isPending;
   const finish = action === "finish";
-  const { days, amount } = finish ? resumeQuote(s, plus(finalDay, 1)) : { days: 0, amount: 0 };
-  const refund = Math.max(0, s.paidAmount - amount);
   const plan = planDate(rental.endPlanned);
-  const newPlan = plus(plan, days - s.days);
-  const title = finish ? "Завершить паркинг" : "Отменить паркинг";
   const close = () => { setAction(null); setError(""); };
 
   async function submit() {
@@ -52,11 +48,28 @@ function ParkingAtReturn({ rental, session: s, date, onSaved }: Props & { onSave
     }
   }
 
+  return <ParkingReturnForm {...{ rental, session: s, date, action, setAction, finalDay, setFinalDay, error,
+    busy, close, submit, plan }} today={todayMsk()} />;
+}
+
+export function ParkingReturnForm({
+  rental, session: s, date, action, setAction, finalDay, setFinalDay, error, busy, close, submit, plan, today, inline,
+}: {
+  rental: Pick<Rental, "id" | "scooter">; session: ParkingSession; date: string; action: "finish" | "cancel" | null;
+  setAction: (v: "finish" | "cancel") => void; finalDay: string; setFinalDay: (v: string) => void;
+  error: string; busy: boolean; close: () => void; submit: () => void; plan: string; today: string; inline?: boolean;
+}) {
+  const last = date && lastParkingDay(s, date);
+  const finish = action === "finish";
+  const { days, amount } = finish ? resumeQuote(s, plus(finalDay, 1)) : { days: 0, amount: 0 };
+  const refund = Math.max(0, s.paidAmount - amount);
+  const newPlan = plus(plan, days - s.days);
+  const title = finish ? "Завершить паркинг" : "Отменить паркинг";
   return (
     <section className="rounded-xl border border-yellow-300 bg-yellow-50 px-4 py-3" aria-label="Паркинг при возврате">
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-yellow-950">
         <h3 className="flex items-center gap-2 font-bold">
-          <SquareParking size={18}/>{s.startDate > todayMsk() ? "Паркинг запланирован" : "Скутер на паркинге"}
+          <SquareParking size={18}/>{s.startDate > today ? "Паркинг запланирован" : "Скутер на паркинге"}
         </h3>
         <span className="font-semibold">{s.prepaid ? rangeLabel(s.startDate, s.endDate) : "С " + dayLabel(s.startDate) + " до снятия"}</span>
       </div>
@@ -71,7 +84,7 @@ function ParkingAtReturn({ rental, session: s, date, onSaved }: Props & { onSave
         <button type="button" className={cn(secondary, "max-sm:w-full", last ? "text-yellow-950 hover:bg-yellow-100" : "border border-yellow-300 bg-surface text-ink hover:bg-yellow-100")}
           onClick={() => setAction("cancel")}>Отменить паркинг</button>
       </div>}
-      {action && <ParkingPanel rental={rental} title={title} busy={busy} onClose={close} error={error}
+      {action && <ParkingPanel inline={inline} rental={rental} title={title} busy={busy} onClose={close} error={error}
         footer={<ParkingSubmit label={finish ? "Завершить по " + dayLabel(finalDay) + " включительно" : "Отменить весь паркинг"}
           busy={busy} onClick={submit} />}>
         {finish && last ? <fieldset>

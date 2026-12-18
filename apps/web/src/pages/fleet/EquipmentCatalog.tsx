@@ -86,6 +86,17 @@ function EquipmentCard({
     });
     if (ok) del.mutate(item.id);
   };
+  return <EquipmentCardView item={item} onEdit={onEdit} onDelete={onDelete}
+    pending={del.isPending} error={del.isError ? del.error.message : undefined}/>;
+}
+
+export function EquipmentCardView({ item, onEdit, onDelete, pending, error }: {
+  item: Pick<ApiEquipmentItem, "stockTotal" | "issued" | "name" | "avatarKey" | "quickPick" | "price" | "isFree" | "note">;
+  onEdit: () => void;
+  onDelete: () => void;
+  pending?: boolean;
+  error?: string;
+}) {
   return (
     <div className="relative flex min-w-0 flex-col justify-between rounded-2xl bg-surface p-4 shadow-card-sm">
       <div className="flex items-start gap-3">
@@ -135,7 +146,7 @@ function EquipmentCard({
             type="button"
             onClick={onDelete}
             title={item.issued ? "Сначала верните экипировку" : "Удалить"}
-            disabled={del.isPending || item.issued > 0}
+            disabled={pending || item.issued > 0}
             className="flex h-11 w-11 items-center justify-center rounded-lg bg-surface-soft text-muted-2 hover:bg-red-soft hover:text-red-ink"
           >
             <Trash2 size={13} />
@@ -152,7 +163,7 @@ function EquipmentCard({
         <button type="button" onClick={onEdit} className="mt-2 min-h-11 w-full rounded-xl bg-surface-soft text-sm font-semibold text-blue hover:bg-blue-50">
           {item.stockTotal == null ? "Нужна ревизия · указать количество" : "Провести ревизию"}
         </button>
-        {del.isError && <p role="alert" className="mt-2 text-sm text-red-600">{del.error.message}</p>}
+        {error && <p role="alert" className="mt-2 text-sm text-red-600">{error}</p>}
       </div>
     </div>
   );

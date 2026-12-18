@@ -26,6 +26,18 @@ export function ScaleMark({scale}:{scale:ReturnType<typeof paymentScale>}) {
 
 export function DealProgress({deal,payments}:{deal:BuyoutDeal;payments?:BuyoutPaymentRecord[]}) {
   const access = useCostAccess();
+  return <ProgressView deal={deal} payments={payments} access={access}/>;
+}
+
+type ProgressData = Pick<BuyoutDeal, "status" | "signedAt" | "purchasePrice" | "total" | "downPayment"> & {
+  progress: Pick<BuyoutDeal["progress"], "paid" | "percent" | "left">;
+  earlySettlement?: Pick<NonNullable<BuyoutDeal["earlySettlement"]>, "finalTotal" | "reduction"> | null;
+};
+
+export function ProgressView({deal,payments,access}:{
+  deal:ProgressData; payments?:Pick<BuyoutPaymentRecord, "id" | "paidAt" | "kind" | "amount">[];
+  access:ReturnType<typeof useCostAccess>;
+}) {
   const [expanded, setExpanded] = useState(false);
   const p = deal.progress;
   const paid = p.paid + deal.downPayment;

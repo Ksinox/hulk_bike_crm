@@ -84,7 +84,7 @@ export function BonusLink({page,rows,current,close,review}:{
   </FinanceDialog>;
 }
 
-function Deals({deals}:{deals:BonusLine[]}){
+export function Deals({deals}:{deals:BonusLine[]}){
   return <div className="fb-lines">
     {deals.map(d=><div key={d.id} className="fb-deal">
       <div><b>{d.name}</b><b>{fmtMoney(d.price)}</b></div>

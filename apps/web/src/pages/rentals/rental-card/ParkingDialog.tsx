@@ -57,6 +57,7 @@ export function ParkingDrawer({
 
   const isSettle = !!settle;
   const planned = planDate(rental.endPlanned);
+  const outsidePlan = !isSettle && startIso > planned;
   const safeDays = Math.max(1, days);
   const endIso = useMemo(
     () => plus(startIso, safeDays - 1),
@@ -128,13 +129,32 @@ export function ParkingDrawer({
     }
   };
 
+  return <ParkingForm {...{ rental, startIso, safeDays, endIso, planned, openEnded, isSettle, amount, depositBalance,
+    free, freeFirstDay, payNow, method, cashPart, setFree, setFreeFirstDay, setPayNow, setMethod, setCashPart,
+    busy, error, setError, onClose, onEditDates, inline, submit }} />;
+}
+
+// Управляемое представление. Доступ к клиенту и выполнение операции остаются в ParkingDrawer.
+export function ParkingForm({
+  rental, startIso, safeDays, endIso, planned, openEnded = false, isSettle = false, amount, depositBalance,
+  free, freeFirstDay, payNow, method, cashPart, setFree, setFreeFirstDay, setPayNow, setMethod, setCashPart,
+  busy, error, setError, onClose, onEditDates, inline, submit, autoScroll = true,
+}: {
+  rental: Pick<Rental, "id" | "scooter">; startIso: string; safeDays: number; endIso: string; planned: string;
+  openEnded?: boolean; isSettle?: boolean; amount: number; depositBalance: number;
+  free: boolean; freeFirstDay: boolean; payNow: boolean; method: "cash" | "transfer" | "deposit" | "mixed"; cashPart: number;
+  setFree: (v: boolean) => void; setFreeFirstDay: (v: boolean) => void; setPayNow: (v: boolean) => void;
+  setMethod: (v: "cash" | "transfer" | "deposit" | "mixed") => void; setCashPart: (v: number) => void;
+  busy: boolean; error: string; setError: (v: string) => void; onClose: () => void;
+  onEditDates?: () => void; inline?: boolean; submit: (collect: boolean) => void; autoScroll?: boolean;
+}) {
+  const outsidePlan = !isSettle && startIso > planned;
   const collectNow = amount > 0 && (isSettle || payNow);
   const paymentFields = useRef<HTMLFieldSetElement>(null);
   useEffect(() => {
-    if (payNow || method === "mixed") paymentFields.current?.scrollIntoView({ block: "nearest" });
-  }, [payNow, method]);
+    if (autoScroll && (payNow || method === "mixed")) paymentFields.current?.scrollIntoView({ block: "nearest" });
+  }, [payNow, method, autoScroll]);
   const invalidSplit = collectNow && method === "mixed" && (cashPart <= 0 || cashPart >= amount);
-  const outsidePlan = !isSettle && startIso > planned;
   const title = isSettle ? "Оплата паркинга" : openEnded ? "Паркинг до снятия" : "Паркинг на период";
   const label = collectNow ? "Принять " + money(amount) : amount ? "Поставить с оплатой позже"
     : free ? "Поставить бесплатно" : "Поставить на паркинг";

@@ -676,24 +676,10 @@ export function ApplicationForm() {
       <section className="w-full max-w-[470px] rounded-[28px] bg-white p-5 shadow-sm sm:p-8">
         <div className="mb-7 flex items-center gap-2 font-bold"><img className="size-9 rounded-xl" src={logo} alt=""/>Халк Байк</div>
         <h1 className="font-display text-[26px] font-extrabold leading-tight">{mode==="paper" ? "Заполнение от руки" : "Как заполнить договор?"}</h1>
-        {mode==="paper" ? <>
-          <p className="mb-6 mt-3 text-[15px] leading-relaxed text-muted">Попросите менеджера распечатать договор с пустыми полями. Впишите данные из паспорта перед подписанием.</p>
-          <div className="flex items-center gap-2 font-semibold text-emerald-700"><ShieldCheck size={19}/>Данные не отправлены</div>
-          <button type="button" className="mt-8 min-h-12 w-full rounded-2xl bg-surface-soft font-bold text-blue" onClick={()=>setMode("choose")}>Изменить выбор</button>
-        </> : <>
-          <p className="mb-6 mt-2 text-sm text-muted">Для покупки скутера понадобится паспорт.</p>
-          {(["online","paper"] as const).map(method=>{
-            const online=method==="online", Icon=online?Smartphone:PenLine;
-            return <button key={method} type="button" onClick={()=>{
-              if (!online) {clearDraft();setForm({...EMPTY});setStep(1);setAppId(null);setToken(null)}
-              setMode(method);
-            }} className="mt-3 flex w-full items-center gap-3 rounded-[20px] border border-border p-4 text-left transition-colors hover:border-blue focus-visible:outline-blue active:bg-blue-50">
-              <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-blue-50 text-blue"><Icon size={22}/></span>
-              <span className="flex-1"><strong className="block text-base">{online?"В анкете":"От руки"}</strong>
-                <span className="mt-1 block text-sm text-muted">{online?"Ввести данные без фото и селфи":"Вписать данные в бумажный договор"}</span></span><NextIcon className="text-muted" size={18}/>
-            </button>;
-          })}
-        </>}
+        <BuyerChoices mode={mode} choose={method=>{
+          if (method==="paper") {clearDraft();setForm({...EMPTY});setStep(1);setAppId(null);setToken(null)}
+          setMode(method);
+        }}/>
         <div className="mt-4 text-center"><SalePrivacyLink/></div>
       </section>
     </main>
@@ -2207,4 +2193,26 @@ function WishPeriodStep({
       )}
     </div>
   );
+}
+
+export function BuyerChoices({mode,choose}: {
+  mode:string; choose:(method:"choose"|"online"|"paper")=>void;
+}) {
+  return <>
+    {mode==="paper" ? <>
+      <p className="mb-6 mt-3 text-[15px] leading-relaxed text-muted">Попросите менеджера распечатать договор с пустыми полями. Впишите данные из паспорта перед подписанием.</p>
+      <div className="flex items-center gap-2 font-semibold text-emerald-700"><ShieldCheck size={19}/>Данные не отправлены</div>
+      <button type="button" className="mt-8 min-h-12 w-full rounded-2xl bg-surface-soft font-bold text-blue" onClick={()=>choose("choose")}>Изменить выбор</button>
+    </> : <>
+      <p className="mb-6 mt-2 text-sm text-muted">Для покупки скутера понадобится паспорт.</p>
+      {(["online","paper"] as const).map(method=>{
+        const online=method==="online", Icon=online?Smartphone:PenLine;
+        return <button key={method} type="button" onClick={()=>choose(method)} className="mt-3 flex w-full items-center gap-3 rounded-[20px] border border-border p-4 text-left transition-colors hover:border-blue focus-visible:outline-blue active:bg-blue-50">
+          <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-blue-50 text-blue"><Icon size={22}/></span>
+          <span className="flex-1"><strong className="block text-base">{online?"В анкете":"От руки"}</strong>
+            <span className="mt-1 block text-sm text-muted">{online?"Ввести данные без фото и селфи":"Вписать данные в бумажный договор"}</span></span><NextIcon className="text-muted" size={18}/>
+        </button>;
+      })}
+    </>}
+  </>;
 }

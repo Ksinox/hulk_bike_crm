@@ -1110,7 +1110,7 @@ export function SwapScooterDialog({
   );
 }
 
-function ParkGroup({
+export function ParkGroup({
   title,
   items,
   selectedId,
@@ -1118,7 +1118,7 @@ function ParkGroup({
   big = false,
 }: {
   title: string;
-  items: ApiScooter[];
+  items: Pick<ApiScooter, "rentalSlot" | "id" | "name" | "baseStatus">[];
   selectedId: number | null;
   onPick: (id: number) => void;
   /** Крупные плитки для тача (мобильный мастер). */

@@ -27,6 +27,10 @@ export function RentalContactsBlock() {
   );
   if (!contacts) return null;
 
+  return <RentalContactLinks contacts={contacts}/>;
+}
+
+export function RentalContactLinks({ contacts }: { contacts: RentalContacts }) {
   const { phone, message, chatUrl } = contacts;
   const dial = phone.replace(/[^\d+]/g, "");
   const vcard = [

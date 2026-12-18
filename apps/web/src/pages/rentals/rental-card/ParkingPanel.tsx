@@ -10,7 +10,7 @@ export const secondary = cn(focusRing, "inline-flex min-h-11 items-center justif
 export const primary = cn(focusRing, "inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-3 text-sm font-bold text-white hover:bg-blue-700 active:scale-[0.99] disabled:pointer-events-none disabled:opacity-50");
 
 export function ParkingPanel({ rental, title, inline, busy, onClose, children, footer, error }: {
-  rental: Rental;
+  rental: Pick<Rental, "id" | "scooter">;
   title: string;
   inline?: boolean;
   busy: boolean;

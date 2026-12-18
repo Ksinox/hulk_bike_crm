@@ -11,7 +11,7 @@ import { MobileWhatsNew } from "./MobileWhatsNew";
 export function MobileProgress() {
   const [tab, setTab] = useDevTab();
   return (
-    <div className="flex flex-col gap-4 pb-6">
+    <div className="mobile-development flex flex-col gap-4 pb-6">
       <BottomTabs>
         <DevTabs tab={tab} onTab={setTab} touch />
       </BottomTabs>

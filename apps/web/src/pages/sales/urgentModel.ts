@@ -3,8 +3,8 @@ import type { SaleDeal } from "@/lib/api/sales";
 export const money = (n: number) => n.toLocaleString("ru-RU") + " ₽";
 export const signedMoney = (n: number) => (n > 0 ? "+" : n < 0 ? "−" : "") + money(Math.abs(n));
 export const numberOf = (id: number) => "№" + String(id).padStart(4, "0");
-export const investment = (deal: SaleDeal) => deal.investments?.reduce((s, v) => s + v.amount, 0) ?? 0;
-export const costOf = (deal: SaleDeal) => (deal.urgentCost ?? 0) + investment(deal);
+export const investment = (deal: Pick<SaleDeal, "investments">) => deal.investments?.reduce((s, v) => s + v.amount, 0) ?? 0;
+export const costOf = (deal: Pick<SaleDeal, "investments" | "urgentCost">) => (deal.urgentCost ?? 0) + investment(deal);
 
 export function urgentGroups(deals: SaleDeal[]) {
   const all = deals.filter(d => d.urgent);

@@ -16,7 +16,7 @@ export function Progress() {
       <Topbar />
       <DevTabs tab={tab} onTab={setTab} />
       {tab === "now" ? (
-        <div className="mx-auto w-full max-w-[880px] pb-12">
+        <div className="w-full min-w-0 pb-4">
           <ProgressBoard />
         </div>
       ) : (
