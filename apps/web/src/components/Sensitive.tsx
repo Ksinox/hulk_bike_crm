@@ -140,7 +140,7 @@ function isInteractive(target: EventTarget | null): boolean {
 }
 
 /** Кнопка в шапке: показать / скрыть прибыль и закуп. */
-export function SensitiveToggle({ className }: { className?: string }) {
+export function SensitiveToggle({ className, compact }: { className?: string; compact?: boolean }) {
   const allowed = useCan("data.profit");
   const revealed = useSensitiveRevealed();
   const unlocked = useSensitiveUnlocked();
@@ -149,6 +149,8 @@ export function SensitiveToggle({ className }: { className?: string }) {
   return (
     <button
       type="button"
+      aria-label={compact ? (revealed ? "Скрыть прибыль" : "Показать прибыль") : undefined}
+      aria-pressed={compact ? revealed : undefined}
       onClick={() => (revealed ? hideSensitive() : void revealSensitive())}
       title={
         revealed
@@ -165,8 +167,8 @@ export function SensitiveToggle({ className }: { className?: string }) {
         className,
       )}
     >
-      {revealed ? <EyeOff size={13} /> : <Eye size={13} />}
-      {revealed ? "Скрыть прибыль" : "Прибыль скрыта"}
+      {revealed ? <EyeOff size={compact ? 19 : 13}/> : <Eye size={compact ? 19 : 13}/>}
+      {!compact && (revealed ? "Скрыть прибыль" : "Прибыль скрыта")}
     </button>
   );
 }

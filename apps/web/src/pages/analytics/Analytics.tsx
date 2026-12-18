@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BottomTabs } from "@/mobile/BottomTabs";
 import {
   Check,
+  ChevronDown,
   Eye,
   LayoutGrid,
   MonitorUp,
@@ -155,6 +156,7 @@ export function Analytics() {
   // Планшет в телефонном слое (15.09): места хватает, поэтому кнопки шапки
   // переносятся на вторую строку, а не уезжают в прокрутку за край.
   const tabletLayer = isMobile && win.w >= 768;
+  const phone = isMobile && !tabletLayer;
   const wallBox = useMemo(() => {
     // На телефоне окно вертикальное, а второй монитор — горизонтальный.
     // Считать миниатюру по форме телефона было бы враньём, поэтому там
@@ -219,7 +221,7 @@ export function Analytics() {
       <header
         className={cn(
           "flex shrink-0 items-center gap-3",
-          isMobile && !tabletLayer ? "flex-nowrap overflow-x-auto pb-1" : "flex-wrap",
+          phone ? "flex-wrap gap-1.5 [&_button]:min-h-11" : "flex-wrap",
         )}
       >
         {!isMobile && (
@@ -228,25 +230,37 @@ export function Analytics() {
           </h1>
         )}
         <BottomTabs>
-          <div className="flex shrink-0 gap-1 rounded-full bg-surface p-1 shadow-card-sm">
+          <div className={cn("flex shrink-0 gap-1 rounded-full bg-surface p-1 shadow-card-sm",
+            phone && "gap-0 p-0.5 [&_button]:px-2.5 max-[380px]:[&_svg]:hidden")}>
             <SectionTab active={section === "overview"} onClick={() => setSection("overview")} icon={<Eye size={14} />}>
               Обзор
             </SectionTab>
             {canEdit && (
               <SectionTab active={section === "setup"} onClick={() => setSection("setup")} icon={<Settings2 size={14} />}>
-                Настройка стены
+                {phone ? "Стена" : "Настройка стены"}
               </SectionTab>
             )}
           </div>
         </BottomTabs>
-        <SensitiveToggle className="shrink-0" />
+        {phone && <label className="relative ml-auto inline-flex h-11 min-w-0 items-center gap-1 rounded-full bg-surface px-3 text-[13px] font-semibold shadow-card-sm focus-within:ring-2 focus-within:ring-blue-600">
+          {board.period === "billing" ? "Расчёт" : PERIOD_LABEL[board.period]}<ChevronDown size={14}/>
+          <select aria-label="Период аналитики" value={board.period}
+            onChange={event => {
+              const period = event.currentTarget.value as BoardPeriod;
+              setDraft(prev => ({...(prev ?? board), period}));
+            }}
+            className="absolute inset-0 h-full w-full cursor-pointer text-base opacity-0">
+            {PERIODS.map(p => <option key={p} value={p}>{PERIOD_LABEL[p]}</option>)}
+          </select>
+        </label>}
+        <SensitiveToggle compact={phone} className="shrink-0" />
         <div
           className={cn(
             "flex items-center gap-2",
-            isMobile && !tabletLayer ? "shrink-0" : "ml-auto flex-wrap",
+            phone ? "w-full flex-wrap justify-end empty:hidden" : "ml-auto flex-wrap",
           )}
         >
-          <div className="flex shrink-0 gap-1 rounded-full bg-surface p-1 shadow-card-sm">
+          {!phone && <div className="flex shrink-0 gap-1 rounded-full bg-surface p-1 shadow-card-sm">
             {PERIODS.map((p) => (
               <button
                 key={p}
@@ -260,7 +274,7 @@ export function Analytics() {
                 {PERIOD_LABEL[p]}
               </button>
             ))}
-          </div>
+          </div>}
           {!isMobile && (
             <span className="hidden text-[12.5px] text-muted lg:inline">{range.label}</span>
           )}
