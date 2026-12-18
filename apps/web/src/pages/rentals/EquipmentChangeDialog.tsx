@@ -1,465 +1,174 @@
-import { unavailable } from "@/lib/api/equipment";
-/**
- * v0.4.49 — диалог изменения экипировки активной аренды.
- *
- * Бизнес-логика:
- *   • Оператор может убрать существующий пункт (✕) или добавить новый
- *     из useApiEquipment().
- *   • Пересчитывается дельта на оставшиеся дни:
- *       delta = (Σ новых не-free) − (Σ старых не-free) × remainingDays
- *   • delta > 0  → доплата:
- *       • payNow=true  → payment(type='equipment_fee', paid=true)
- *       • payNow=false → debt_entry(kind='manual_charge')
- *   • delta < 0 → возврат на clients.deposit_balance + payment(refund)
- *   • delta = 0 → просто обновить equipmentJson
- *
- * Доступно только на active/overdue/returning. На completed/archived
- * бэк вернёт 409.
- */
-import { useEffect, useMemo, useState } from "react";
-import {
-  Check,
-  Loader2,
-  Plus,
-  Shirt,
-  Trash2,
-  X,
-} from "lucide-react";
-import { cn } from "@/lib/utils";
-import { isTouchPrimary } from "@/lib/useIsMobile";
-import { MixedSplitFields } from "@/components/PayMethodPicker";
-import { toast } from "@/lib/toast";
-import { toastRentalDone } from "./rentalUndo";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Check, Minus, Plus, Search, X } from "lucide-react";
 import { useApiEquipment } from "@/lib/api/equipment";
-import { equipmentChangeAsync } from "./rentalsStore";
+import { useApiClient } from "@/lib/api/clients";
+import { cn } from "@/lib/utils";
 import type { Rental } from "@/lib/mock/rentals";
+import { toast } from "@/lib/toast";
+import { DepositChoice, useDepositChoice } from "./DepositChoice";
+import { EquipmentThumb } from "./rental-card/EquipmentInlinePicker";
+import { equipmentChangeAsync } from "./rentalsStore";
 
-type EquipItem = {
-  itemId?: number | null;
-  name: string;
-  price: number;
-  free: boolean;
-};
+const rub = (n: number) => n.toLocaleString("ru-RU") + " ₽";
+const methods = [["cash","Наличные"], ["transfer","Перевод"], ["mixed","Разделить"]] as const;
 
-export function EquipmentChangeDialog({
-  rental,
-  onClose,
-}: {
-  rental: Rental;
-  onClose: () => void;
-}) {
-  const [closing, setClosing] = useState(false);
-  const requestClose = () => {
-    if (closing) return;
-    setClosing(true);
-    window.setTimeout(onClose, 160);
-  };
+// Дополнительная выдача. Уже выданные предметы не меняем — замена и возврат доступны на самой плитке.
+export function EquipmentChangeDialog({ rental, onClose }: { rental: Rental; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [initial] = useState(rental);
+  const [filter, setFilter] = useState("");
+  const [quantities, setQuantities] = useState<Record<number, number>>({});
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [payNow, setPayNow] = useState(false);
+  const [method, setMethod] = useState<typeof methods[number][0] | null>(null);
+  const [split, setSplit] = useState("");
+  const [checkout, setCheckout] = useState(false);
+  const catalog = useApiEquipment();
+  const client = useApiClient(initial.clientId);
+  const items = catalog.data ?? [];
+  const previous = initial.equipmentJson ?? [];
+  const selected = items.filter(i => quantities[i.id] > 0);
+  const visible = checkout ? selected : items.filter(i => i.name.toLowerCase().includes(filter.trim().toLowerCase()));
+  const msk = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
+  const diff = (Date.parse(initial.endPlanned.split(".").reverse().join("-")) - Date.parse(msk)) / 86400000;
+  const days = Math.max(0, diff);
+  const added = selected.flatMap(i => Array.from({ length: quantities[i.id] }, () =>
+    ({ itemId: i.id, name: i.name, price: i.isFree ? 0 : i.price, free: i.isFree })));
+  const daily = added.reduce((s, i) => s + i.price, 0);
+  const total = daily * days;
+  const wallet = useDepositChoice(initial.clientId, client.data?.depositBalance ?? 0, payNow ? total : 0);
+  const due = wallet.due;
+  const shortage = selected.some(i => i.stockTotal != null && i.issued + quantities[i.id] > i.stockTotal);
+  const invalid = shortage || !added.length || saving || catalog.isError || !Number.isFinite(total)
+    || (checkout && payNow && (wallet.invalid || (due > 0 && (!method || (method === "mixed" && !(+split > 0 && +split < due))))));
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") requestClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const dialog = ref.current!;
+    dialog.showModal();
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { dialog.close(); document.body.style.overflow = prev; };
   }, []);
-
-  const { data: catalog = [] } = useApiEquipment();
-  const initial: EquipItem[] = useMemo(
-    () =>
-      ((rental as { equipmentJson?: EquipItem[] }).equipmentJson ?? []).map(
-        (it) => ({
-          itemId: it.itemId ?? null,
-          name: it.name,
-          price: it.price,
-          free: it.free,
-        }),
-      ),
-    [rental],
-  );
-  const [items, setItems] = useState<EquipItem[]>(initial);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [payNow, setPayNow] = useState<boolean>(true);
-  const [method, setMethod] = useState<"cash" | "transfer" | "mixed">("cash");
-  const [cashPart, setCashPart] = useState(0);
-  // Правка 1: куда вернуть разницу при удешевлении.
-  const [refundTo, setRefundTo] = useState<"cash" | "deposit">("deposit");
-  const [refundMethod, setRefundMethod] = useState<"cash" | "transfer">(
-    "cash",
-  );
-  const [saving, setSaving] = useState(false);
-
-  // Сумма не-free / день
-  const sumPerDay = (arr: EquipItem[]): number =>
-    arr.reduce((s, it) => s + (it.free ? 0 : it.price), 0);
-  const oldDaily = sumPerDay(initial);
-  const newDaily = sumPerDay(items);
-  const dailyDelta = newDaily - oldDaily;
-
-  // Оставшиеся дни до endPlannedAt
-  const remainingDays = useMemo(() => {
-    const m = /^(\d{2})\.(\d{2})\.(\d{4})/.exec(rental.endPlanned);
-    if (!m) return 0;
-    const end = new Date(
-      Number(m[3]),
-      Number(m[2]) - 1,
-      Number(m[1]),
-      23,
-      59,
-      59,
-    );
-    const now = new Date();
-    return Math.max(0, Math.ceil((end.getTime() - now.getTime()) / 86_400_000));
-  }, [rental.endPlanned]);
-
-  const totalDelta = dailyDelta * remainingDays;
-  const fmt = (n: number) => n.toLocaleString("ru-RU");
-
-  const removeItem = (index: number) => {
-    setItems((arr) => arr.filter((_, i) => i !== index));
+  const change = (id: number, step: number) => {
+    setError("");
+    setQuantities(q => ({ ...q, [id]: Math.max(0, (q[id] || 0) + step) }));
   };
-
-  const addFromCatalog = (catId: number) => {
-    const cat = catalog.find((c) => c.id === catId);
-    if (!cat) return;
-    setItems((arr) => [
-      ...arr,
-      {
-        itemId: cat.id,
-        name: cat.name,
-        price: cat.price,
-        free: cat.isFree,
-      },
-    ]);
-    setPickerOpen(false);
-  };
-
   const submit = async () => {
-    if (saving) return;
-    if (totalDelta > 0 && payNow && !method) {
-      toast.error("Выберите способ оплаты");
+    if (invalid) return;
+    if (total && !checkout) {
+      setCheckout(true);
+      ref.current?.querySelector("section")?.scrollTo(0, 0);
       return;
     }
     setSaving(true);
+    setError("");
     try {
       await equipmentChangeAsync({
-        rentalId: rental.id,
-        newEquipmentJson: items,
-        payNow,
-        method: payNow ? method : undefined,
-        cashAmount: payNow && method === "mixed" ? cashPart : undefined,
-        refundTo: totalDelta < 0 ? refundTo : undefined,
-        refundMethod:
-          totalDelta < 0 && refundTo === "cash" ? refundMethod : undefined,
+        rentalId: initial.id, previous, addOnly: true, newEquipmentJson: [...previous, ...added],
+        expectedDelta: total, payNow: !!total && payNow,
+        clientDeposit: wallet.amount || undefined, expectedBalance: wallet.amount ? wallet.balance : undefined,
+        method: payNow && due && method ? method : undefined,
+        cashAmount: method === "mixed" && due ? +split : undefined,
       });
-      const msg =
-        totalDelta === 0
-          ? "Состав экипировки обновлён"
-          : totalDelta > 0
-            ? `Доплата ${fmt(totalDelta)} ₽${payNow ? " зафиксирована" : " — в долг"}`
-            : refundTo === "cash"
-              ? `Возврат ${fmt(-totalDelta)} ₽ выдан клиенту`
-              : `Возврат ${fmt(-totalDelta)} ₽ → депозит клиента`;
-      toastRentalDone(rental, "Экипировка изменена", msg);
-      requestClose();
+      toast.success("Экипировка выдана", !total ? "Без доплаты" : payNow ? `Оплачено ${rub(total)}` : `К оплате по аренде ${rub(total)}`);
+      onClose();
     } catch (e) {
-      toast.error("Не удалось изменить", (e as Error).message ?? "");
-    } finally {
+      setError((e as Error).message || "Проверьте комплект и повторите выдачу");
+      void catalog.refetch();
+      void client.refetch();
       setSaving(false);
     }
   };
 
-  return (
-    <div
-      className={cn(
-        "fixed inset-0 z-[120] flex items-stretch justify-center overflow-y-auto bg-ink/55 p-0 backdrop-blur-sm sm:items-start sm:p-6",
-        closing ? "animate-backdrop-out" : "animate-backdrop-in",
-      )}
-    >
-      <div
-        className={cn(
-          "min-h-[100dvh] w-full overflow-hidden rounded-none bg-surface shadow-card-lg sm:mt-12 sm:min-h-0 sm:max-w-[480px] sm:rounded-2xl",
-          closing ? "animate-modal-out" : "animate-modal-in",
-        )}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center gap-3 border-b border-border bg-surface-soft px-5 py-3">
-          <Shirt size={16} className="text-blue-600" />
-          <div className="min-w-0 flex-1 text-[15px] font-semibold text-ink">
-            Изменить экипировку · аренда #{String(rental.id).padStart(4, "0")}
+  return createPortal(<dialog ref={ref} aria-labelledby="kit-title" data-kit
+    onCancel={e => { e.preventDefault(); if (!saving) onClose(); }}
+    onKeyDown={e => { if (e.key === "Escape") e.stopPropagation(); }}
+    onClick={e => { if (e.target === e.currentTarget && !saving) onClose(); }}
+    className="fixed inset-0 m-auto mt-auto mb-0 max-h-[94dvh] w-full max-w-[500px] overflow-hidden rounded-t-[24px] bg-surface p-0 text-ink shadow-2xl backdrop:bg-ink/35 sm:mb-auto sm:rounded-[24px]">
+    <div className="flex max-h-[94dvh] flex-col">
+      <header className="shrink-0 px-5 pt-4 pb-2">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 id="kit-title" className="text-xl font-bold">{checkout ? "Доплата за экипировку" : "Добавить экипировку"}</h2>
+            <div className="mt-1 text-[13px] text-muted">Аренда №{String(initial.id).padStart(4,"0")} · до {initial.endPlanned}</div>
           </div>
-          <button
-            type="button"
-            onClick={requestClose}
-            className="flex h-8 w-8 items-center justify-center rounded-full text-muted hover:bg-border hover:text-ink"
-          >
-            <X size={16} />
+          <button type="button" disabled={saving} onClick={onClose} aria-label="Закрыть" className="grid size-11 shrink-0 place-items-center rounded-full bg-surface-soft text-ink-2 hover:bg-border"><X size={19}/></button>
+        </div>
+        {!checkout && items.length > 5 && <label className="mt-4 flex h-11 items-center gap-2 rounded-xl bg-surface-soft px-3 text-muted focus-within:ring-2 focus-within:ring-blue-600">
+          <Search size={18}/><input aria-label="Поиск экипировки" type="search" value={filter} onChange={e => setFilter(e.target.value)}
+            className="min-w-0 flex-1 bg-transparent text-base text-ink outline-none" placeholder="Найти предмет"/>
+        </label>}
+      </header>
+      <section className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-2">
+        {catalog.isLoading ? <p className="py-6 text-center">Проверяем наличие…</p> : catalog.isError
+          ? <button type="button" className="min-h-12 text-blue-700" onClick={() => void catalog.refetch()}>Загрузить каталог ещё раз</button>
+          : !visible.length && <p className="py-6 text-center text-muted">Ничего не найдено</p>}
+        <div className="divide-y divide-border">
+          {visible.map(it => {
+            const count = quantities[it.id] ?? 0;
+            const issued = previous.filter(e => e.itemId ? e.itemId === it.id : e.name === it.name).length;
+            const free = it.stockTotal == null ? null : Math.max(0,it.stockTotal - it.issued);
+            const blocked = diff < 0 && !it.isFree && it.price > 0;
+            const maxed = blocked || (free != null && count >= free);
+            const hint = blocked ? "Сначала продлите аренду" : free === 0 ? "Нет на складе" : [
+              it.isFree || !it.price ? "Бесплатно" : rub(it.price) + "/сут",
+              free != null && `Свободно ${free}`, issued && `Выдано ${issued}`,
+            ].filter(Boolean).join(" · ");
+            return <div key={it.id} className="flex min-h-[68px] items-center gap-2 py-2">
+              <div className="size-10 shrink-0 overflow-hidden rounded-xl"><EquipmentThumb item={{itemId: it.id, name: it.name, free: it.isFree}}/></div>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold [overflow-wrap:anywhere]">{it.name}{checkout && count > 1 ? ` × ${count}` : ""}</div>
+                <div className={cn("mt-0.5 text-xs", free === 0 || blocked ? "text-orange-ink" : "text-muted")}>{hint}</div>
+              </div>
+              {checkout ? <b className="text-sm tabular-nums">{rub((it.isFree ? 0 : it.price) * count * days)}</b>
+              : <div className={cn("flex items-center rounded-2xl text-blue-700", count ? "bg-blue-600 text-white" : "bg-blue-50")}>
+                {count > 0 && <>
+                  <button type="button" aria-label={`Убрать: ${it.name}`} onClick={() => change(it.id,-1)} className="grid size-11 place-items-center"><Minus size={17}/></button>
+                  <b aria-live="polite" className="min-w-4 text-center text-sm tabular-nums">{count}</b>
+                </>}
+                <button type="button" aria-label={`Добавить: ${it.name}`} onClick={() => change(it.id,1)} disabled={maxed}
+                  className="grid size-11 place-items-center rounded-2xl transition-colors hover:bg-blue-700/10 disabled:opacity-40"><Plus size={19}/></button>
+              </div>}
+            </div>;
+          })}
+        </div>
+        {checkout && <>
+          <div className="my-3 flex min-h-12 rounded-2xl bg-surface-soft p-1">
+            {["В долг по аренде","Оплатить сейчас"].map((label,i) => <button key={i} type="button" disabled={saving}
+              aria-pressed={payNow === !!i} onClick={() => setPayNow(!!i)} className={cn("min-h-11 flex-1 rounded-xl text-sm font-semibold",
+                payNow === !!i ? "bg-surface text-blue-700 shadow-card-sm" : "text-ink-2")}>{label}</button>)}
+          </div>
+          {payNow && <div className="space-y-3 pb-2">
+            <DepositChoice value={wallet} disabled={saving}/>
+            {due > 0 && <div className="grid grid-cols-3 gap-1">
+              {methods.map(([id,label]) => <button key={id} type="button" disabled={saving || (id === "mixed" && due < 2)}
+                onClick={() => setMethod(id)} aria-pressed={method === id}
+                className={cn("min-h-11 rounded-xl border text-[13px] font-semibold", method === id ? "border-blue-600 bg-blue-600 text-white" : "border-border hover:border-blue-300")}>{label}</button>)}
+            </div>}
+            {due > 0 && method === "mixed" && <label className="flex flex-wrap items-center justify-between gap-2 text-sm">Наличные
+              <input inputMode="numeric" value={split} onChange={e => setSplit(e.target.value.replace(/\D/g,"").slice(0,9))} className="min-h-11 w-24 rounded-xl border border-border px-2 text-right text-base"/>
+              <span>{+split > 0 && +split < due ? `Перевод ${rub(due - +split)}` : `От 1 до ${rub(due-1)}`}</span>
+            </label>}
+          </div>}
+        </>}
+      </section>
+      <footer className="shrink-0 border-t border-border px-5 pt-3 pb-[max(16px,env(safe-area-inset-bottom))]">
+        {(error || shortage) && <div role="alert" className="mb-2 text-sm text-red-700">{shortage ? "Комплект превышает остаток на складе" : error}</div>}
+        {!!added.length && <div aria-live="polite" className="mb-3 flex items-center justify-between gap-2">
+          <div className="text-sm text-ink-2">{total ? `${days} дн. × ${rub(daily)}` : "Без доплаты"}</div>
+          <b className="text-xl tabular-nums">{rub(total)}</b>
+        </div>}
+        <div className="flex gap-2">
+          {checkout && <button type="button" disabled={saving} onClick={() => {setCheckout(false);setFilter("");setError("");}} className="min-h-12 rounded-2xl bg-surface-soft px-4 font-semibold">Назад</button>}
+          <button type="button" disabled={invalid} onClick={submit} className="min-h-12 flex-1 rounded-2xl bg-blue-600 px-2 text-[15px] font-bold text-white transition-colors hover:bg-blue-700 disabled:bg-surface-soft disabled:text-muted">
+            {saving ? "Сохраняем…" : !added.length ? "Выберите экипировку" : !checkout && total ? `Далее · ${added.length} шт.`
+              : checkout && payNow ? due ? `Выдать и принять ${rub(due)}` : "Выдать и списать с депозита"
+              : <><Check size={17} className="mr-1 inline"/>{checkout ? "Выдать в долг" : `Выдать · ${added.length} шт.`}</>}
           </button>
         </div>
-
-        <div className="flex flex-col gap-3 px-5 py-4 text-[13px] text-ink-2">
-          <div className="rounded-[10px] bg-surface-soft px-3 py-2">
-            <div className="flex justify-between text-[11px] text-muted">
-              <span>Оставшихся дней до возврата</span>
-              <span className="font-bold text-ink">{remainingDays}</span>
-            </div>
-            <div className="mt-1 flex justify-between text-[11px] text-muted">
-              <span>Дельта стоимости / сутки</span>
-              <span
-                className={cn(
-                  "font-bold",
-                  dailyDelta > 0
-                    ? "text-amber-700"
-                    : dailyDelta < 0
-                      ? "text-green-700"
-                      : "text-ink",
-                )}
-              >
-                {dailyDelta > 0 ? "+" : ""}
-                {fmt(dailyDelta)} ₽
-              </span>
-            </div>
-            <div className="mt-1 flex justify-between border-t border-border pt-1">
-              <span className="text-[11px] font-bold text-ink">
-                Итого на оставшийся срок
-              </span>
-              <span
-                className={cn(
-                  "tabular-nums font-bold",
-                  totalDelta > 0
-                    ? "text-amber-700"
-                    : totalDelta < 0
-                      ? "text-green-700"
-                      : "text-ink",
-                )}
-              >
-                {totalDelta > 0 ? "+" : ""}
-                {fmt(totalDelta)} ₽
-              </span>
-            </div>
-          </div>
-
-          {/* Текущий состав */}
-          <div className="flex flex-col gap-1.5">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-muted-2">
-              Состав
-            </div>
-            {items.length === 0 ? (
-              <div className="rounded-[10px] border border-dashed border-border px-3 py-3 text-center text-[12px] text-muted">
-                Без экипировки
-              </div>
-            ) : (
-              items.map((it, i) => (
-                <div
-                  key={`${it.itemId ?? "free"}-${i}`}
-                  className="flex items-center gap-2 rounded-[10px] bg-white px-3 py-2 ring-1 ring-border"
-                >
-                  <span className="flex-1 text-[13px] text-ink">
-                    {it.name}
-                  </span>
-                  {it.free ? (
-                    <span className="rounded-full bg-green-soft px-2 py-0.5 text-[10px] font-bold text-green-ink">
-                      бесплатно
-                    </span>
-                  ) : (
-                    <span className="text-[11px] tabular-nums text-amber-700 font-semibold">
-                      +{fmt(it.price)} ₽/сут
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => removeItem(i)}
-                    className="flex h-7 w-7 items-center justify-center rounded-full text-muted-2 hover:bg-red-soft hover:text-red-ink"
-                    title="Убрать"
-                  >
-                    <Trash2 size={12} />
-                  </button>
-                </div>
-              ))
-            )}
-            <button
-              type="button"
-              onClick={() => setPickerOpen((v) => !v)}
-              className="inline-flex items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-border bg-white px-3 py-2 text-[12px] font-semibold text-blue-600 hover:border-blue-400 hover:bg-blue-50/40"
-            >
-              <Plus size={12} /> Добавить из каталога
-            </button>
-            {pickerOpen && (
-              <div className="rounded-[10px] bg-surface-soft p-2">
-                <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-2">
-                  Каталог экипировки
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {catalog.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      disabled={unavailable(c)} onClick={() => addFromCatalog(c.id)}
-                      className="flex flex-col items-start gap-0.5 rounded-[8px] bg-white px-2 py-1.5 text-left text-[11px] hover:bg-blue-50"
-                    >
-                      <span className="font-semibold text-ink">{c.name}{unavailable(c) && " · Нет в наличии"}</span>
-                      <span
-                        className={cn(
-                          "text-[10px]",
-                          c.isFree
-                            ? "text-green-ink"
-                            : "text-amber-700 font-semibold",
-                        )}
-                      >
-                        {c.isFree ? "бесплатно" : `+${fmt(c.price)} ₽/сут`}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Решение про оплату при totalDelta > 0 */}
-          {totalDelta > 0 && (
-            <div className="flex flex-col gap-2 rounded-[10px] border border-amber-200 bg-amber-50/40 px-3 py-2.5">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
-                Доплата {fmt(totalDelta)} ₽
-              </div>
-              <div className="flex gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setPayNow(true)}
-                  className={cn(
-                    "flex-1 rounded-[8px] border px-2 py-1.5 text-[11px] font-semibold transition-colors",
-                    payNow
-                      ? "border-blue-500 bg-blue-50 text-blue-700"
-                      : "border-border bg-white text-muted hover:border-blue-300",
-                  )}
-                >
-                  Принять сейчас
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPayNow(false)}
-                  className={cn(
-                    "flex-1 rounded-[8px] border px-2 py-1.5 text-[11px] font-semibold transition-colors",
-                    !payNow
-                      ? "border-amber-500 bg-amber-50 text-amber-800"
-                      : "border-border bg-white text-muted hover:border-amber-300",
-                  )}
-                >
-                  Зафиксировать в долг
-                </button>
-              </div>
-              {payNow && (
-                <div className="flex gap-1.5">
-                  {(["cash", "transfer", "mixed"] as const).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setMethod(m)}
-                      className={cn(
-                        "flex-1 rounded-[6px] border px-2 py-1 text-[10px] font-semibold transition-colors",
-                        method === m
-                          ? "border-blue-500 bg-white text-blue-700"
-                          : "border-border bg-white text-muted",
-                      )}
-                    >
-                      {m === "cash" ? "Наличные" : m === "transfer" ? "Перевод" : "Смешанно"}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {payNow && method === "mixed" && (
-                <MixedSplitFields
-                  total={totalDelta}
-                  cash={cashPart}
-                  onCash={setCashPart}
-                  touch={isTouchPrimary()}
-                />
-              )}
-            </div>
-          )}
-          {totalDelta < 0 && (
-            <div className="flex flex-col gap-2 rounded-[10px] border border-green-200 bg-green-50/40 px-3 py-2.5">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-green-ink">
-                Возврат {fmt(-totalDelta)} ₽ — куда?
-              </div>
-              <div className="flex gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setRefundTo("deposit")}
-                  className={cn(
-                    "flex-1 rounded-[8px] border px-2 py-1.5 text-[11px] font-semibold transition-colors",
-                    refundTo === "deposit"
-                      ? "border-blue-500 bg-blue-50 text-blue-700"
-                      : "border-border bg-white text-muted hover:border-blue-300",
-                  )}
-                >
-                  В депозит клиента
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRefundTo("cash")}
-                  className={cn(
-                    "flex-1 rounded-[8px] border px-2 py-1.5 text-[11px] font-semibold transition-colors",
-                    refundTo === "cash"
-                      ? "border-green-500 bg-green-50 text-green-ink"
-                      : "border-border bg-white text-muted hover:border-green-300",
-                  )}
-                >
-                  Вернуть налом
-                </button>
-              </div>
-              {refundTo === "cash" && (
-                <div className="flex gap-1.5">
-                  {(["cash", "transfer"] as const).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setRefundMethod(m)}
-                      className={cn(
-                        "flex-1 rounded-[6px] border px-2 py-1 text-[10px] font-semibold transition-colors",
-                        refundMethod === m
-                          ? "border-green-500 bg-white text-green-ink"
-                          : "border-border bg-white text-muted",
-                      )}
-                    >
-                      {m === "cash" ? "Наличные" : "Перевод"}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {refundTo === "deposit" && (
-                <div className="text-[11px] text-green-ink">
-                  Зачислится на депозит клиента — использует при следующей
-                  аренде или продлении.
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div className="flex items-center justify-end gap-2 border-t border-border bg-surface-soft px-5 py-3">
-          <button
-            type="button"
-            onClick={requestClose}
-            className="rounded-full border border-border bg-surface px-4 py-1.5 text-[12px] font-semibold text-muted hover:bg-border"
-          >
-            Отмена
-          </button>
-          <button
-            type="button"
-            onClick={submit}
-            disabled={saving}
-            className={cn(
-              "inline-flex items-center gap-1 rounded-full px-4 py-1.5 text-[12px] font-bold text-white transition-colors",
-              saving
-                ? "cursor-not-allowed bg-blue-200"
-                : "bg-blue-600 hover:bg-blue-700",
-            )}
-          >
-            {saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
-            Применить
-          </button>
-        </div>
-      </div>
+      </footer>
     </div>
-  );
+  </dialog>,document.body);
 }
