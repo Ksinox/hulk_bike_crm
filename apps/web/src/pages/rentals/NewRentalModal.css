@@ -32,12 +32,12 @@
 .nr-collateral {color:var(--nr-muted)}
 .nr-pane {min-height:0;display:flex;flex-direction:column}
 .nr-pane>header {padding:24px var(--nr-gap) 18px}
-.nr-head,.nr-line,.nr-pledge,.nr-actions,.nr-review,.nr-mobile-amount {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.nr-head,.nr-line,.nr-pledge,.nr-actions,.nr-review {display:flex;align-items:center;justify-content:space-between;gap:12px}
 .nr-head h2, .nr-stage h2 {font:800 25px/1.2 Manrope,sans-serif;letter-spacing:-.035em;outline:none}
 .nr-x {display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--nr-soft)}
 .nr-content {overflow:auto;overscroll-behavior:contain;min-height:0;flex:1;padding:2px var(--nr-gap) 22px}
 .nr-stage {display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
-.nr-progress,.nr-mobile-title,.nr-mobile-amount,.nr-phone-summary {display:none}
+.nr-progress,.nr-mobile-title,.nr-phone-summary {display:none}
 .nr-search-row {display:flex;gap:10px}
 .nr-search,.nr-rub,.nr-field,.nr-dates input:not([type=hidden]),.nr-note textarea {display:flex;align-items:center;min-width:0;min-height:48px;gap:9px;padding:0 14px;border:1px solid hsl(var(--border-strong));border-radius:13px;background:var(--nr-paper);font-size:16px}
 .nr-search {flex:1;background:var(--nr-soft);color:var(--nr-muted);border-color:transparent}
@@ -143,9 +143,6 @@
   .nr-actions {gap:8px}
   .nr-actions button {padding:0 14px}
   .nr-actions button:last-child {flex:1}
-  .nr-mobile-amount {display:flex;flex-wrap:wrap;font-size:13px;gap:5px;margin-bottom:10px;color:var(--nr-muted);overflow-wrap:anywhere}
-  .nr-mobile-amount b {color:var(--nr-ink)}
-  .nr-mobile-amount span:first-child b {font-size:18px;color:var(--nr-blue)}
 }
 @media(max-width:600px){
   .nr-search-row,.nr-pledge {display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
@@ -171,4 +168,16 @@
   .nr-actions button {font-size:14px;padding:0 10px}
   .nr-review {flex-wrap:wrap}
   .nr-period svg {display:none}
+}
+
+.nr-payment-summary {display:flex;align-items:baseline;justify-content:space-between;gap:5px 16px;flex-wrap:wrap;color:var(--nr-muted);font-size:13px;font-variant-numeric:tabular-nums;margin-bottom:10px}
+.nr-payment-summary span:first-child {overflow-wrap:anywhere}
+.nr-payment-summary span:first-child b {color:var(--nr-ink)}
+.nr-payment-summary span:last-child {margin-left:auto;text-align:right}
+.nr-payment-summary span:last-child b {font:800 21px/1.2 Manrope,sans-serif;color:var(--nr-blue);margin-left:4px;white-space:nowrap;letter-spacing:-.03em}
+@media(min-width:840px) {
+  .nr-phone-summary {display:block}
+}
+@media(max-width:480px) {
+  .nr-payment-summary span:last-child b {font-size:18px}
 }

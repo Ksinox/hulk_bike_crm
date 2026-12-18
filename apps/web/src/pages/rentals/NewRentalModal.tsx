@@ -708,7 +708,6 @@ export function NewRentalModal({
         <aside>
           <div className="nr-brand"><Bike size={21}/>Новая аренда</div>
           {steps(true)}
-          {breakdown}
         </aside>
         <div className="nr-pane">
           <header>
@@ -904,8 +903,10 @@ export function NewRentalModal({
           </div>
           <footer>
             {issue && <div role="alert">{issue}</div>}
-            {step >= 3 && readyQuote && <div className="nr-mobile-amount"><span>{wallet.amount ? "Доплата" : "За аренду"} <b>{rub(due)}</b></span>
-              {step >= 4 ? <span>Залог <b>{collateral || "—"}</b></span> : <span>{unitRate}</span>}</div>}
+            {step >= 3 && readyQuote && <div className="nr-payment-summary" aria-live="polite">
+              {step >= 4 ? <span>{depositMode === "sum" && !depositSum ? "Без залога" : <>Залог <b>{collateral || "—"}</b></>}</span> : <span>{unitRate}</span>}
+              <span>{wallet.amount ? "Доплата" : "За аренду"} <b>{rub(due)}</b></span>
+            </div>}
             <div className="nr-actions">
               <button type="button" disabled={saving} onClick={()=>step===1 ? requestClose() : jump(step-1)}>
                 {step > 1 && <ChevronLeft size={18}/>}{step === 1 ? "Отмена" : "Назад"}
