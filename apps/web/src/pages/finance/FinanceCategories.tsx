@@ -11,13 +11,11 @@ import { budgetUse, categoryRows, duplicateCategory, type Operation, total } fro
 import { BudgetMeter, Journal, signed } from "./FinanceWidgets";
 import { plural } from "./EntryDialog";
 
-const source={sale:"Из продаж техники",debtor:"Из дел должников",buyout:"Из аренды с выкупом"};
 type Group=ReturnType<typeof categoryRows>[number];
 function description(g:Group){
   if(g.id===-3) return "Подтверждено директором";
   if(g.id===-1) return "Из начислений";
   if(!g.cat) return "Ранее внесённые операции";
-  if(g.cat.systemKey) return source[g.cat.systemKey];
   if(g.cat.kind==="income") return g.list.length ? g.list.length+" "+plural(g.list.length,"операция","операции","операций") : "Нет операций";
   return [g.cat.fixed?"Постоянные":"Переменные",g.cat.monthlyBudget!=null?"лимит\u00a0"+fmtMoney(g.cat.monthlyBudget).replaceAll(" ","\u00a0"):""].filter(Boolean).join(" · ");
 }
@@ -81,13 +79,12 @@ export function FinanceCategories({categories,rows,onOpen,onAdd,onBudget,initial
         {cat&&!cat.systemKey&&<button onClick={()=>edit(cat)}><Pencil/> Изменить</button>}</div>
       <div className="fw-balance"><strong className={tone}>{signed(income?active.amount:-active.amount)}</strong>
         <small>{sum?Math.round(active.amount/sum*100):0}% {income?"прихода":"расходов"}</small></div>
-      {cat?.systemKey&&<p className="fw-hint">{description(active)}. Суммы учитываются автоматически.</p>}
       {budget&&<div className="fw-meter">
         <Jump onClick={()=>onBudget(budget.id)}>Бюджет на месяц <b>{fmtMoney(budget.limit)}</b></Jump>
         {budget.periods.length===1&&<BudgetMeter limit={budget.limit} spent={active.amount}/>}
       </div>}
       <div className="fd-heading"><h3>Операции · {active.list.length}</h3>
-        {cat&&!cat.systemKey&&<button onClick={()=>onAdd(kind,cat.id)}><Plus/> {income?"Приход":"Расход"}</button>}</div>
+        {cat&&<button onClick={()=>onAdd(kind,cat.id)}><Plus/> {income?"Приход":"Расход"}</button>}</div>
       <Journal rows={active.list} onOpen={onOpen}/>
     </section>}
     {editor&&<CategoryEditor kind={kind} cat={editor==="new"?undefined:editor} categories={categories}

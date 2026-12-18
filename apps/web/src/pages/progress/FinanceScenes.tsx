@@ -22,8 +22,8 @@ const ads = [entry(1,0,"Размещение",8900),entry(2,0,"Продвиже�
 const adRows = operations(ads,groups,{}), spent=total(adRows);
 const engine = entry(3,1,"Масло",4600);
 const costs = operations([...ads,engine,entry(4,2,"Аренда помещения",59000,"recurring")],groups,{[at]:{salary:150000,bonus:0}});
-const gear = {...entry(33,3,"Yamaha Gear · №0033",85000,"sale"),sale:{id:33,urgent:false,cash:35000,transfer:50000}};
-const contracts = operations([entry(5,4,"Выкуп №0019",13000,"buyout"),entry(6,4,"Выкуп №0017",31600,"buyout")],groups,{});
+const gear = entry(33,3,"Yamaha Gear · №0033",85000);
+const contracts = operations([entry(5,4,"Выкуп №0019",13000),entry(6,4,"Выкуп №0017",31600)],groups,{});
 const receipts = [...operations([gear],groups,{}),...contracts];
 const expense=total(costs), income=total(receipts);
 const sales=[{name:"Suzuki · №0019",value:62000},{name:"Honda Dio · №0016",value:60000}];
@@ -39,7 +39,7 @@ const period="15 декабря — 14 января";
 const overview = <Sheet className="fd" title="Обзор" sub={period}>
   <div data-cue="sum" className="fd-card fd-summary">
     <Bill value={income-expense} caption="Итог периода" line="До вычета зарплат +54 000 ₽" onClick={ignore}/>
-    <FlowTotals income={income} expense={expense} sales={gear.amount} salaries={150000} onSelect={ignore}/>
+    <FlowTotals income={income} expense={expense} incomeCount={receipts.length} salaries={150000} onSelect={ignore}/>
   </div>
   {ad}
   <Action cue="spend"><Plus size={17}/>Расход</Action>
@@ -98,5 +98,5 @@ export const money = {
   breakdown:<Sheet title="Структура расходов" className="fd">
     <Chart rows={costs} onFilter={ignore}/><Action muted cue="expense">Все расходы</Action></Sheet>,
   profit:<Sheet title="Продажа техники" sub={period}><div data-cue="sale">{journal(receipts.slice(0,1))}</div>
-    <Amount label="Учтено в приходе" tone="good">+85 000 ₽</Amount></Sheet>,
+    <Amount label="Внесено вручную" tone="good">+85 000 ₽</Amount></Sheet>,
 };

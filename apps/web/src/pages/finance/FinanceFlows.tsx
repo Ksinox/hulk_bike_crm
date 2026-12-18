@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { FinanceDialog } from "./FinanceDialog";
-import { toast, confirmDialog } from "@/lib/toast";
-import { ApiError } from "@/lib/api";
+import { toast } from "@/lib/toast";
 import { rankSuggestions } from "@/components/SuggestInput";
 import {
   useCreateFinanceCategory,
@@ -16,28 +15,6 @@ import {
 } from "@/lib/api/finance";
 import { fmtMoney } from "./Finance";
 import { EntryDialog, plural, type EntryDraft } from "./EntryDialog";
-
-// Сделку могли оформить на другом устройстве, пока оператор заполнял форму.
-async function saveChecked<T extends EntryDraft, R>(rows: T[], save: (rows: T[]) => Promise<R>) {
-  try {
-    return await save(rows);
-  } catch (error) {
-    if (!(error instanceof ApiError) || error.status !== 409) throw error;
-    const body = error.body as { error?: string; conflicts?: { index: number; id: number; amount: number; at: string }[] };
-    if (body?.error !== "sale_overlap" || !body.conflicts?.length) throw error;
-    const conflicts = body.conflicts;
-    const confirmed = await confirmDialog({
-      title: "Сумма уже есть в продажах",
-      message: conflicts.map(c => `${c.at.split("-").reverse().join(".")} · ${fmtMoney(c.amount)} · продажа №${c.id}`).join("\n"),
-      confirmText: "Это другие поступления",
-      cancelText: "Проверить",
-    });
-    if (!confirmed) throw error;
-    return save(rows.map((row, i) => ({ ...row,
-      separateFromSale: conflicts.find(c => c.index === i)?.id ?? row.separateFromSale,
-    })));
-  }
-}
 
 export function FinanceFlows({
   kind, entries, categories, bounds, entry, onClose, initialCategory,
@@ -64,8 +41,7 @@ export function FinanceFlows({
    * тосте десять секунд живёт «Отменить» — откатывает всю пачку целиком.
    */
   const submitBatch = async (list: EntryDraft[]) => {
-    const res = await saveChecked(list, checked =>
-      createMany.mutateAsync(checked.map(r => ({ ...r, kind }))));
+    const res = await createMany.mutateAsync(list.map(r => ({ ...r, kind })));
     const ids = (res.items ?? []).map((r) => r.id);
     const sum = list.reduce((s, r) => s + r.amount, 0);
     toast.action({
@@ -79,7 +55,7 @@ export function FinanceFlows({
   };
 
   const saveEdit = async (d: EntryDraft & { id: number }) => {
-    await saveChecked([d], rows => update.mutateAsync(rows[0]!));
+    await update.mutateAsync(d);
     toast.success("Сохранено", `${d.name} · ${fmtMoney(d.amount)}`);
   };
 
@@ -122,7 +98,6 @@ export function FinanceFlows({
       categories={categories}
       suggestions={names}
       initialCategory={initialCategory}
-      sales={entries.filter(e => e.source === "sale")}
       bounds={bounds}
       edit={entry ? { id: entry.id, categoryId: entry.categoryId, name: entry.name, amount: entry.amount, at: entry.at } : null}
       onSaveEdit={saveEdit}

@@ -14,9 +14,6 @@ export type Operation = {
 };
 
 const sources = {
-  sale: "Продажи техники",
-  debtor: "Погашение долгов",
-  buyout: "Взносы по выкупу",
   recurring: "По расписанию",
   manual: "Внесено вручную",
 };
@@ -36,17 +33,16 @@ export function payrollFor(rows: Pick<FinancePayrollRow,"periodKey"|"salary"|"sa
 
 export function operations(entries: FinanceEntry[], categories: FinanceCategory[], salaries: Wages) {
   const cats = new Map(categories.map(c => [c.id, c]));
-  const rows: Operation[] = entries.map(e => {
+  // При переходе со старой версии кэш ещё может содержать вычисленные строки.
+  const rows: Operation[] = entries.filter(e => e.kind !== "income" || e.source === "manual").map(e => {
     const category = e.categoryId == null ? null : cats.get(e.categoryId);
     const group = e.kind === "expense"
       ? e.source === "recurring" || category?.fixed ? "Постоянные" : "Разовые расходы"
-      : sources[e.source];
-    const { cash, transfer } = e.sale ?? e;
-    const method = cash && transfer ? "Наличные и перевод" : cash ? "Наличными" : transfer ? "Переводом" : null;
+      : category?.name ?? "Без категории";
     return {
       key: e.source + "-" + e.id, entry: e, name: e.name, at: e.at, amount: e.amount,
       kind: e.kind, category: category?.name ?? "Без категории", group,
-      description: method || (e.source === "manual" ? category?.name : null) || sources[e.source],
+      description: (e.source === "manual" ? category?.name : null) || sources[e.source],
     };
   });
   // Зарплаты приходят отдельным запросом. Сумму с продаж выносим в отдельную статью.

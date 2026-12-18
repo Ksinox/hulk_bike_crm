@@ -4,7 +4,7 @@ import { api } from "@/lib/api";
 /**
  * Блок «Финансы» (20.09) — форма ДДС.
  *
- * Приход от продажи техники берётся прямо из подписанной сделки.
+ * Весь приход вносят вручную независимо от оплат по сделкам.
  * Ручные операции и постоянные расходы хранятся отдельно.
  * Показатели считает фронт по списку движений: записей за год — сотни, а
  * разрезы (период, статья, постоянные/переменные, динамика) на клиенте
@@ -35,10 +35,7 @@ export type FinanceEntry = {
   at: string;
   periodKey: string;
   /** manual — внесли руками, recurring — из постоянной издержки. */
-  source: "manual" | "recurring" | "sale" | "debtor" | "buyout";
-  buyoutDealId?: number;
-  debtorId?:number;cash?:number;transfer?:number;
-  sale?: { id: number; urgent: boolean; cash: number | null; transfer: number | null };
+  source: "manual" | "recurring";
   recurringId: number | null;
   note: string | null;
   createdAt: string;
@@ -183,7 +180,6 @@ function useFinanceMutation<TArgs, TRes>(fn: (args: TArgs) => Promise<TRes>) {
 }
 
 export type EntryInput = {
-  separateFromSale?: number;
   kind: FinanceKind;
   categoryId: number | null;
   name: string;

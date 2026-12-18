@@ -188,7 +188,7 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
     try {
       if(paying && deal) {
         await sign.mutateAsync({id:deal.id,expectedUpdatedAt:deal.updatedAt,payMethod:method,payCash:cash});
-        toast.success("Продано. В финансах учтено "+money(deal.price));
+        toast.success("Продано. Внесите приход вручную в «Финансах» · "+money(deal.price));
         onSaved(true,deal.id);return;
       }
       const investments = parts.map(p=>({name:p.name.trim(),amount:Number(p.amount)}));

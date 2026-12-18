@@ -99,7 +99,7 @@ function Wizard({initial,application,presetScooterId,presetClientId,onClose}:Pro
     try{
       if(step===3 && deal){
         await sign.mutateAsync({id:deal.id,expectedUpdatedAt:deal.updatedAt,payMethod:method,payCash:cash});
-        toast.success("Продано. В финансах учтено "+rub(deal.price));
+        toast.success("Продано. Внесите приход вручную в «Финансах» · "+rub(deal.price));
         onClose();return;
       }
       let id=clientId??null;
