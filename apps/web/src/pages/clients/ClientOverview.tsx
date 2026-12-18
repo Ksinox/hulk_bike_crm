@@ -109,7 +109,7 @@ function RentalFocus({active,history,rentals}:Pick<Props,"active"|"history"|"ren
   return <button type="button" className="cp-rental" data-state={due?.overdue?"late":active?"active":"past"}
     title={label} onClick={()=>drawer.inDrawer?drawer.openRentalChain(r.id):navigate({route:"rentals",rentalId:r.id})}>
     <span>
-      <small>{status} · {num(r.id)}</small>
+      <small>{status}{name!=="—"&&" · "+num(r.id)}</small>
       <strong>{name==="—"?"Аренда "+num(r.id):scooterModelName(name)}{active&&scooter?.rentalSlot!=null?" №"+scooter.rentalSlot:""}</strong>
       {count>1&&<span>Активных аренд {count}</span>}
     </span>
@@ -150,10 +150,10 @@ export function ClientOverview({client,active,history,rentals,application,openAp
           onClick={()=>clientStore.setUnreachable(client.id,!unreachable)}><PhoneOff size={16}/>{unreachable?"Снять отметку":"Не на связи"}</button>
         <CreateDealMenu client={client}/>
       </div>
-      {(client.blacklisted||unreachable||debtor) && <div className="cp-flags">
+      {(client.blacklisted||unreachable||debtor?.problem) && <div className="cp-flags">
         {client.blacklisted&&<span><Ban size={14}/>Чёрный список</span>}
         {unreachable&&<span><PhoneOff size={14}/>Не выходит на связь</span>}
-        {debtor&&<button type="button" onClick={()=>navigate({route:"debtors",debtorId:debtor.id})}>{debtor.problem?"Проблемный должник":"Должник"}<ChevronRight size={14}/></button>}
+        {debtor?.problem&&<button type="button" onClick={()=>navigate({route:"debtors",debtorId:debtor.id})}>Проблемный должник<ChevronRight size={14}/></button>}
       </div>}
       <dl className="cp-funds">
         <div className={stats.totalPaid>0?"bg-green-soft":"bg-surface-soft"}>

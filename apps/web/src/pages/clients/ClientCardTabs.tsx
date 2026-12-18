@@ -41,7 +41,18 @@ function fmt(n: number): string {
 
 /* =================== Аренды =================== */
 
-const TODAY_DEMO = new Date();
+function matchesRental(r: Rental, filter: string): boolean {
+  if (filter === "all") return true;
+  if (filter === "completed") return r.status === "completed" || r.status === "completed_damage";
+  if (filter === "current") return ["active", "overdue", "returning"].includes(r.status);
+  return !matchesRental(r,"current") && !matchesRental(r,"completed");
+}
+
+function kitItems(items: string[]) {
+  const count = new Map<string, number>();
+  for (const name of items) count.set(name, (count.get(name) ?? 0) + 1);
+  return Array.from(count, ([name,n]) => n > 1 ? name + " × " + n : name).join(", ");
+}
 
 function parseDate(s: string): Date | null {
   const m = s.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
@@ -80,14 +91,14 @@ function periodText(r: Rental): { main: string; hint: string | null } {
   const end = parseDate(r.endPlanned);
   if (!end) return { main, hint: null };
   if (r.status === "active") {
-    const left = daysBetween(TODAY_DEMO, end);
+    const left = daysBetween(new Date(), end);
     if (left > 0)
       return { main, hint: `осталось ${left} ${daysWord(left)}` };
     if (left === 0) return { main, hint: "возврат сегодня" };
     return { main, hint: `просрочка ${Math.abs(left)} ${daysWord(left)}` };
   }
   if (r.status === "overdue" && end) {
-    const over = daysBetween(end, TODAY_DEMO);
+    const over = daysBetween(end, new Date());
     return { main, hint: `просрочка ${over} ${daysWord(over)}` };
   }
   if (r.endActual) {
@@ -125,14 +136,14 @@ export function RentalsTab({ client }: { client: Client }) {
     return b.id - a.id;
   });
 
-  const visible=sorted.filter(r=>filter==="all"||(filter==="completed")===(r.status==="completed"));
+  const visible=sorted.filter(r=>matchesRental(r,filter));
   return <div className="cp-periods">
     {rentals.length>1&&<div className="cp-status" role="group" aria-label="Статус аренды">
-      {(["all","current","completed"] as const).map(kind=>{
-        const count=sorted.filter(r=>kind==="all"||(kind==="completed")===(r.status==="completed")).length;
+      {(["all","current","completed","other"] as const).map(kind=>{
+        const count=sorted.filter(r=>matchesRental(r,kind)).length;
         if(!count || (kind!=="all"&&count===sorted.length))return null;
         return <button key={kind} aria-pressed={kind===filter} onClick={()=>setFilter(kind)}>
-          {{all:"Все",current:"Активные",completed:"Завершены"}[kind]} {count}
+          {{all:"Все",current:"Активные",completed:"Завершены",other:"Другие"}[kind]} {count}
         </button>
       })}
     </div>}
@@ -147,11 +158,11 @@ function RentalRow({ r }: { r: Rental }) {
   const p = periodText(r);
   const eff = effectiveRentalStatus(r.status, r.endPlanned);
   return (
-    <div className="cp-period overflow-hidden rounded-2xl border border-border bg-surface">
+    <div className="cp-period min-w-0 overflow-hidden rounded-2xl border border-border bg-surface">
       <button
         type="button"
         aria-expanded={open} onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-start gap-2 p-3 text-left active:bg-surface-soft/60"
+        className="flex w-full items-start gap-2 p-3 text-left focus-visible:outline-blue-600 focus-visible:-outline-offset-2 active:bg-surface-soft/60"
       >
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -171,7 +182,7 @@ function RentalRow({ r }: { r: Rental }) {
             {p.hint && <span className="text-muted-2"> · {p.hint}</span>}
           </div>
         </div>
-        <div className="cp-row-total flex shrink-0 items-center gap-1.5">
+        <div className="cp-row-total shrink-0 items-center">
           <small className="text-muted">По договору</small>
           <span className="font-bold tabular-nums text-ink">
             {r.sum > 0 ? `${fmt(r.sum)} ₽` : "—"}
@@ -188,7 +199,7 @@ function RentalRow({ r }: { r: Rental }) {
       {open && (
         <div className="cp-rent-detail space-y-2 border-t border-border bg-surface-soft px-3 py-2.5">
           <DetailLine label={r.rateUnit==="week"?"За неделю":"За сутки"} value={fmt(r.rate) + " ₽"} />
-          {r.equipment.length>0&&<DetailLine label="Экипировка" value={r.equipment.join(", ")}/>}
+          {r.equipment.length>0&&<DetailLine label="Экипировка" value={kitItems(r.equipment)}/>}
           <DetailLine label="Залог" value={r.depositItem || (r.deposit > 0 ? `${fmt(r.deposit)} ₽` : "—")} />
           <DetailLine label="Оплата" value={rentalPaymentLabel(r)} />
           {r.note && <DetailLine label="Заметка" value={r.note} />}
@@ -621,7 +632,7 @@ function DocMiniCard({
           {slot.label}
         </div>
         <div className="text-[10px] text-muted-2">
-          {slot.required ? "обязательно · нажмите чтобы загрузить" : "опционально"}
+          {slot.required ? "Обязательно" : "По желанию"}
         </div>
       </label>
     );
