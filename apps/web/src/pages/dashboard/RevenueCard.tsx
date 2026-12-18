@@ -51,7 +51,7 @@ export function RevenueCard({
   /** Фильтр по способу: всё / только наличные / только безнал. */
   const [methodFilter, setMethodFilter] = useState<MethodFilter>("all");
 
-  const { data: payments = [] } = useApiPayments();
+  const { data: payments = [], isPending, isError, refetch } = useApiPayments();
 
   // Эффективное окно: произвольный диапазон приоритетнее периода.
   const win = useMemo(() => {
@@ -257,6 +257,33 @@ export function RevenueCard({
         : period === "week"
           ? "неделю"
           : "месяц";
+
+  // До загрузки платежей пустой массив ошибочно показывает полную сумму
+  // уже оплаченных аренд как ожидаемую выручку.
+  if (isError || isPending || metrics.isLoading) {
+    return (
+      <Card blue className={cn("min-h-56", compact && "h-full p-3", className)} aria-busy={!isError}>
+        <div className="text-sm font-medium text-white/85">Выручка</div>
+        {isError ? (
+          <div role="alert" className="mt-4">
+            <p>Не удалось загрузить платежи</p>
+            <button type="button" className="mt-3 min-h-11 rounded-xl bg-white px-4 font-semibold text-blue-700"
+              onClick={() => void refetch()}>Повторить</button>
+          </div>
+        ) : (
+          <div role="status" className="mt-3 motion-safe:animate-pulse">
+            <span className="sr-only">Сверяем платежи</span>
+            <div className="h-8 w-40 rounded-lg bg-white/25" />
+            <div className="mt-3 h-3 w-24 rounded bg-white/20" />
+            <div className="mt-7 flex gap-2" aria-hidden="true">
+              <div className="h-14 flex-1 rounded-xl bg-white/15" />
+              <div className="h-14 flex-1 rounded-xl bg-white/15" />
+            </div>
+          </div>
+        )}
+      </Card>
+    );
+  }
 
   return (
     <Card
