@@ -74,12 +74,14 @@ export const repairJobsKeys = {
 
 /** Список ремонтов. status: 'active' | 'completed' | 'all' (default). */
 export function useRepairJobs(opts?: {
+  enabled?: boolean;
   status?: "active" | "completed" | "all";
   scooterId?: number;
 }) {
   const status = opts?.status ?? "all";
   const scooterId = opts?.scooterId;
   return useQuery({
+    enabled: opts?.enabled ?? true,
     queryKey: repairJobsKeys.list(status, scooterId),
     queryFn: () => {
       const qs = new URLSearchParams();

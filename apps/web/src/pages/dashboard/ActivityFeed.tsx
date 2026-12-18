@@ -28,15 +28,14 @@ function useActivityContext() {
   const archived = useArchivedRentals();
   const { data: clients = [] } = useApiClients();
   // Должники (открытые + закрытые) — чтобы события дел резолвили клиента «с кем».
-  const { data: debtorsOpen } = useDebtorsList();
-  const { data: debtorsClosed } = useDebtorsList({ closed: true });
+  const { data: cases } = useDebtorsList({ closed: true });
   return useMemo(() => {
     const rentalById = new Map(
       [...active, ...archived].map((r) => [r.id, r] as const),
     );
     const clientById = new Map(clients.map((c) => [c.id, c] as const));
     const debtorById = new Map(
-      [...(debtorsOpen?.items ?? []), ...(debtorsClosed?.items ?? [])].map(
+      (cases?.items ?? []).map(
         (d) => [d.id, d] as const,
       ),
     );
@@ -82,7 +81,7 @@ function useActivityContext() {
         return forClient(item.entityId);
       return undefined;
     };
-  }, [active, archived, clients, debtorsOpen, debtorsClosed]);
+  }, [active, archived, clients, cases]);
 }
 
 /** #20: плоская строка контекста для compact-ленты (мобила/классика). */
