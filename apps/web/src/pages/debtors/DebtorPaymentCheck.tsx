@@ -1,3 +1,4 @@
+import { WalletMethods, useWallet, walletError } from "../rentals/DepositChoice";
 /**
  * Партия 23.10 — оплата ущерба по акту.
  *
@@ -25,7 +26,7 @@ import {
 import { DatePicker } from "@/components/ui/date-picker";
 import { toast } from "@/lib/toast";
 import { isTouchPrimary } from "@/lib/useIsMobile";
-import { PayMethodPicker, splitByMethod } from "@/components/PayMethodPicker";
+import { splitByMethod } from "@/components/PayMethodPicker";
 
 const H = isTouchPrimary() ? "h-12" : "h-10";
 
@@ -56,7 +57,8 @@ export function DebtorPaymentCheck({
   const awaiting = isAwaitingPayment(d);
   const due = needsPaymentCheck(d);
   const amount = parseRubles(amountStr);
-  const invalidSplit = answer !== "no" && method === "mixed" && (cashPart <= 0 || cashPart >= (answer === "partial" ? amount : d.remaining));
+  const wallet=useWallet(d.clientId,answer==="no"?0:answer==="partial"?amount:d.remaining,"debt");
+  const invalidSplit = answer !== "no" && walletError(wallet,method,cashPart);
 
   const submit = async () => {
     if (!answer || check.isPending || invalidSplit) return;
@@ -67,10 +69,10 @@ export function DebtorPaymentCheck({
         expectedRemaining: answer === "no" ? undefined : d.remaining,
         expectedSchedule: d.scheduleKey,
         answer,
-        method,
+        wallet:wallet.payload,method:wallet.due?method:"cash",
         cashAmount:
           method === "mixed"
-            ? splitByMethod(answer === "partial" ? amount : d.remaining, "mixed", cashPart).cash
+            ? splitByMethod(wallet.due, "mixed", cashPart).cash
             : undefined,
         amount: answer === "partial" ? amount : undefined,
         days: answer === "partial" ? days : undefined,
@@ -258,15 +260,7 @@ export function DebtorPaymentCheck({
                       <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-2">
                         Как пришли деньги
                       </div>
-                      <PayMethodPicker
-                        total={answer === "partial" ? amount : d.remaining}
-                        method={method}
-                        onMethod={setMethod}
-                        cash={cashPart}
-                        onCash={setCashPart}
-                        touch={isTouchPrimary()}
-                        compact
-                      />
+                      <WalletMethods wallet={wallet} method={method} cash={cashPart} onMethod={setMethod} onCash={setCashPart}/>
                     </div>
                     {answer === "partial" && (
                       <div>

@@ -304,7 +304,7 @@ export function NewRentalModal({
     : rate * days + equipmentExtra;
   const endPlanned = addDays(start, days);
 
-  const wallet = useDepositChoice(clientId, client?.depositBalance ?? 0, sum);
+  const wallet = useDepositChoice(clientId, client?.depositBalance ?? 0, sum, "rental");
   const due = wallet.due;
   const fullDeposit = wallet.amount > 0 && !due;
   const splitCash = Math.min(due, Number(splitCashStr || 0));

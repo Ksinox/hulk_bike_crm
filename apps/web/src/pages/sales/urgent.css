@@ -261,15 +261,15 @@
 /* Подтверждение оплаты. На узком экране сначала расчёт, затем документы. */
 .ur-dialog[data-checkout] {width:min(812px,100%)}
 .ur-dialog[data-checkout] .ur-body {display:block;padding:0}
-.ur-dialog[data-checkout] fieldset {grid-template-columns:minmax(0,1.22fr) minmax(0,1fr);gap:0;align-items:stretch}
+.ur-dialog[data-checkout] fieldset {grid-template-columns:minmax(0,1fr) minmax(0,1.22fr);gap:0;align-items:stretch}
 .ur-method,.ur-paper {min-width:0;padding:24px 28px;overflow-wrap:anywhere}
 .ur-method {background:var(--u-soft);display:flex;flex-direction:column;justify-content:center}
 .ur-method strong {display:block;font-size:clamp(32px,4vw,40px);line-height:1.16;font-weight:780;letter-spacing:-.04em;margin:4px 0 14px}
 .ur-method h3 {margin-bottom:2px}
 .ur-method>div {margin-top:22px}
-.ur-method>div>div:first-child {background:var(--u-line);border-radius:16px}
+.ur-method [data-wallet-methods]>div:not([data-deposit-choice])>div:first-child:has(button) {background:var(--u-line);border-radius:16px}
 .ur-method button {border-radius:12px}
-.ur-method input {width:100%}
+.ur-method input[data-mixed-cash] {width:100%}
 .ur-method [role=alert] {margin-top:10px}
 .ur-paper .ur-print {padding:0 0 10px;border:none;gap:12px}
 .ur-paper .ur-print a {flex:1}
@@ -296,5 +296,22 @@
 }
 @media (max-width:380px) {
   .ur-method button {font-size:12px}
-  .ur-method>div>div:first-child {gap:0}
+  .ur-method [data-wallet-methods]>div:not([data-deposit-choice])>div:first-child:has(button) {gap:0}
+}
+
+.ur-dialog[data-checkout] .ur-method {justify-content:flex-end}
+.ur-method .ur-final {display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;border-top:1px solid var(--u-line);padding-top:14px}
+.ur-method .ur-final strong {margin:0 0 0 auto;font-size:30px}
+.ur-dialog[data-checkout] .ur-cta .ur-pay {width:calc(55% - 24px)}
+.ur-dialog[data-checkout] .ur-cta small {margin-inline:auto;text-align:center;max-width:180px}
+@media (max-width:760px) {
+  .ur-dialog[data-checkout] .ur-body {display:flex;gap:0}
+  .ur-dialog[data-checkout] .ur-body fieldset {flex:1;grid-template-rows:auto 1fr}
+  .ur-dialog[data-checkout] .ur-cta .ur-pay {width:100%}
+  .ur-dialog[data-checkout] .ur-cta small {max-width:none}
+  .ur-method .ur-final {margin-top:14px;padding-top:10px}
+  .ur-method .ur-final strong {font-size:26px}
+  .ur-paper {padding-block:14px}
+  .ur-owner {margin-top:10px;padding-top:10px}
+  .ur-dialog[data-checkout] .ur-method {padding-block:14px}
 }

@@ -1,3 +1,4 @@
+import { WalletMethods, useWallet, walletError } from "../rentals/DepositChoice";
 import { SectionLoader } from "@/components/SectionLoader";
 /**
  * Фокус-экран «Платёж». Один шаг — сумма + способ + live-предпросмотр.
@@ -8,8 +9,7 @@ import { money, pretty } from "./account";
 import { ArrowLeft } from "lucide-react";
 import { useDebtor, useRecordPayment } from "@/lib/api/debtors";
 import type { PaymentMethod } from "@/lib/debtors/types";
-import { PayMethodPicker, splitByMethod } from "@/components/PayMethodPicker";
-import { isTouchPrimary } from "@/lib/useIsMobile";
+import { splitByMethod } from "@/components/PayMethodPicker";
 import { toast } from "@/lib/toast";
 
 export function DebtorPaymentScreen({
@@ -40,12 +40,13 @@ export function DebtorPaymentScreen({
 
   const value = amount ?? String(nextPlanned?.scheduledAmount ?? remaining);
   const numAmount = parseRubles(value);
+  const wallet=useWallet(q.data?.clientId,numAmount,"debt");
   const invalid =
     paymentN != null && !target
       ? "Этот взнос уже оплачен или график изменился"
       : !numAmount || numAmount > remaining
         ? "Введите целую сумму от 1 ₽ до " + money(remaining)
-        : method === "mixed" && (cashPart <= 0 || cashPart >= numAmount)
+        : walletError(wallet,method,cashPart)
           ? "Укажите обе части платежа"
           : "";
   const lateAfter = remainingLate(
@@ -71,8 +72,8 @@ export function DebtorPaymentScreen({
         expectedRemaining: remaining,
         expectedSchedule: q.data.scheduleKey,
         amount: numAmount,
-        method,
-        cashAmount: method === "mixed" ? splitByMethod(numAmount, "mixed", cashPart).cash : undefined,
+        wallet:wallet.payload,method:wallet.due?method:"cash",
+        cashAmount: method === "mixed" ? splitByMethod(wallet.due, "mixed", cashPart).cash : undefined,
         paymentN: nextPlanned?.n,
         allocate: overpay ? allocate : undefined,
       });
@@ -163,14 +164,7 @@ export function DebtorPaymentScreen({
           <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">Способ</div>
           {/* 2.1: способ — как везде в CRM: наличными, переводом или смешанно
               (доли уходят в кассу и на счёт отдельными проводками). */}
-          <PayMethodPicker
-            total={numAmount}
-            method={method}
-            onMethod={setMethod}
-            cash={cashPart}
-            onCash={setCashPart}
-            touch={isTouchPrimary()}
-          />
+          <WalletMethods wallet={wallet} method={method} cash={cashPart} onMethod={setMethod} onCash={setCashPart}/>
 
           {/* Аллокация переплаты — как в банке: сократить срок или уменьшить остаток */}
           {overpay && (

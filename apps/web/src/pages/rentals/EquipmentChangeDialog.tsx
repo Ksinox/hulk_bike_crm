@@ -38,7 +38,7 @@ export function EquipmentChangeDialog({ rental, onClose }: { rental: Rental; onC
     ({ itemId: i.id, name: i.name, price: i.isFree ? 0 : i.price, free: i.isFree })));
   const daily = added.reduce((s, i) => s + i.price, 0);
   const total = daily * days;
-  const wallet = useDepositChoice(initial.clientId, client.data?.depositBalance ?? 0, payNow ? total : 0);
+  const wallet = useDepositChoice(initial.clientId, client.data?.depositBalance ?? 0, payNow ? total : 0, "equipment");
   const due = wallet.due;
   const shortage = selected.some(i => i.stockTotal != null && i.issued + quantities[i.id] > i.stockTotal);
   const invalid = shortage || !added.length || saving || catalog.isError || !Number.isFinite(total)

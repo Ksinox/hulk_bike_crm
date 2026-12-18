@@ -165,14 +165,14 @@ export function ServiceOrderCard({
 
   const submitPay = async (v: PaySubmit) => {
     if (v.mode === "advance") {
-      const r = await advance.mutateAsync({ id: order.id, amount: v.amount, method: v.method, cashAmount: v.cashAmount });
+      const r = await advance.mutateAsync({ id: order.id, amount: v.amount, method: v.method, wallet:v.wallet,cashAmount: v.cashAmount });
       setPay(null);
       undoToast(`Аванс ${money(v.amount)} принят`, `Ремонт ${no} · остаток ${money(r.order.totals.left)}`, r.paymentId);
     } else if (v.mode === "settle") {
       const r = await settle.mutateAsync({
         id: order.id,
         method: v.method,
-        cashAmount: v.cashAmount,
+        wallet:v.wallet,cashAmount: v.cashAmount,
         discount: v.discount,
         expected: t.left,
       });
@@ -774,7 +774,7 @@ function MoneyBlock({
       {pays.map((p) => (
         <Row
           key={p.id}
-          label={`${p.kind === "advance" ? "Аванс" : p.kind === "refund" ? "Возврат" : "Оплата"} · ${fmtDay(p.paidAt)} · ${METHOD_LABEL[p.method] ?? p.method}`}
+          label={`${p.kind === "advance" ? "Аванс" : p.kind === "refund" ? "Возврат" : "Оплата"} · ${fmtDay(p.paidAt)} · ${p.depositSpent?["Депозит "+p.depositSpent+" ₽",p.cashAmount?p.cashAmount+" ₽ наличными":"",p.transferAmount?p.transferAmount+" ₽ переводом":""].filter(Boolean).join(" · "):METHOD_LABEL[p.method] ?? p.method}`}
           value={`${p.amount < 0 ? "+ " : "− "}${money(Math.abs(p.amount))}`}
           tone={p.amount < 0 ? "bad" : "good"}
         />

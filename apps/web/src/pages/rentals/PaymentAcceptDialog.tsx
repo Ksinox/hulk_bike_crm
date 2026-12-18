@@ -871,7 +871,7 @@ export function PaymentAcceptDialog({
   // Берём введённую сумму, но не больше баланса депозита и не больше остатка к
   // оплате после залога. Пусто → максимум.
   // Паркинг согласуется отдельно. В депозит не включаем залог и оплату паркинга.
-  const wallet = useDepositChoice(rental.clientId, depositBalance, paidDebtNow + periodTotal);
+  const wallet = useDepositChoice(rental.clientId, depositBalance, paidDebtNow + periodTotal, "rentPayment");
   const depositToUse = wallet.amount;
   const remainingAfterDeposit = Math.max(
     0,

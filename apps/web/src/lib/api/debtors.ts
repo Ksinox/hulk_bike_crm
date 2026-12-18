@@ -1,3 +1,4 @@
+import type {WalletPayment} from "@/pages/rentals/DepositChoice";
 /**
  * TanStack Query хуки для модуля «Должники».
  */
@@ -116,7 +117,7 @@ export function usePaymentCheck() {
       expectedRemaining?:number;
       amount?: number;
       method?: PaymentMethod;
-      cashAmount?: number;
+      cashAmount?: number; wallet?:WalletPayment;
       days?: number;
     }) =>
       api.post<{ ok: boolean; paymentDueDate?: string }>(
@@ -128,7 +129,7 @@ export function usePaymentCheck() {
           expectedRemaining:args.expectedRemaining,
           amount: args.amount,
           method: args.method,
-          cashAmount: args.cashAmount,
+          cashAmount: args.cashAmount, wallet:args.wallet,
           days: args.days,
         },
       ),
@@ -280,7 +281,7 @@ export function useRecordPayment() {
       amount: number;
       method: PaymentMethod;
       /** 2.1: при «смешанно» — сколько наличными. */
-      cashAmount?: number;
+      cashAmount?: number; wallet?:WalletPayment;
       paidAt?: string;
       note?: string;
       allocate?: "term" | "total";
@@ -290,7 +291,7 @@ export function useRecordPayment() {
         requestId:args.requestId,expectedRemaining:args.expectedRemaining,expectedSchedule:args.expectedSchedule,
         amount: args.amount,
         method: args.method,
-        cashAmount: args.cashAmount,
+        cashAmount: args.cashAmount, wallet:args.wallet,
         paidAt: args.paidAt,
         note: args.note,
         allocate: args.allocate,
@@ -393,7 +394,7 @@ export function useCloseDebtor() {
 export function useReceipt(){
   const qc=useQueryClient();
   return useMutation({
-    mutationFn:(body:{requestId:string;cash:number;transfer:number;parts:{id:number;amount:number;expectedRemaining:number;expectedSchedule?:string}[]})=>
+    mutationFn:(body:{requestId:string;cash:number;transfer:number;wallet?:WalletPayment;parts:{id:number;amount:number;expectedRemaining:number;expectedSchedule?:string}[]})=>
       api.post("/api/debtors/receipt",body),
     onSuccess:()=>invalidateLinked(qc),
     onError:()=>invalidateLinked(qc)

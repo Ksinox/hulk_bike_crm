@@ -264,10 +264,10 @@ export function BuyoutDealCard({
               {payments.map(pay=><div className="bo-in" key={pay.id}>
                 <span><ArrowDownLeft size={18}/></span>
                 <div><b>{pay.kind==="down_payment"?"Первый взнос":pay.kind==="early_full"?(settlement?.agreement?"По договорённости":"Закрытие выкупа"):pay.kind==="early_partial"?"Досрочный платёж":"Платёж"}</b>
-                  <small>{shortDate(pay.paidAt)} · {pay.method==="mixed"?"Смешанная оплата":pay.method==="cash"?"Наличными":"Переводом"}</small>
+                  <small>{shortDate(pay.paidAt)} · {pay.depositSpent?(pay.depositSpent===pay.amount?"С депозита":"С доплатой"):pay.method==="mixed"?"Смешанная оплата":pay.method==="cash"?"Наличными":"Переводом"}</small>
                 </div>
                 <strong>+{cash(pay.amount)}</strong>
-                {pay.method==="mixed" && <p>{cash(pay.cashAmount)} наличными · {cash(pay.transferAmount)} переводом</p>}
+                {pay.depositSpent ? <p>{["С депозита "+cash(pay.depositSpent),pay.cashAmount?cash(pay.cashAmount)+" наличными":"",pay.transferAmount?cash(pay.transferAmount)+" переводом":""].filter(Boolean).join(" · ")}</p> : pay.method==="mixed" && <p>{cash(pay.cashAmount)} наличными · {cash(pay.transferAmount)} переводом</p>}
                 {pay.note && pay.kind!=="down_payment" && <p>{pay.note}</p>}
               </div>)}
               {discipline && discipline.onTime+discipline.late>0 && <div className="bo-footnote">

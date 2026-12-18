@@ -1,8 +1,9 @@
+import { WalletMethods, useWallet, type WalletPayment } from "../rentals/DepositChoice";
 import { useEffect, useState } from "react";
 import { Banknote, HandCoins, RotateCcw, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ApiError } from "@/lib/api";
-import { PayMethodPicker, splitByMethod, type PayMethod } from "@/components/PayMethodPicker";
+import { splitByMethod, type PayMethod } from "@/components/PayMethodPicker";
 import type { ServiceOrder } from "@/lib/api/service-orders";
 import { digits, money } from "./serviceOrderUi";
 
@@ -18,8 +19,8 @@ import { digits, money } from "./serviceOrderUi";
 export type PayMode = "advance" | "settle" | "refund";
 
 export type PaySubmit =
-  | { mode: "advance"; amount: number; method: PayMethod; cashAmount: number }
-  | { mode: "settle"; amount: number; discount: number; method: PayMethod; cashAmount: number }
+  | { mode: "advance"; amount: number; method: PayMethod; cashAmount: number;wallet?: WalletPayment }
+  | { mode: "settle"; amount: number; discount: number; method: PayMethod; cashAmount: number;wallet?: WalletPayment }
   | { mode: "refund"; amount: number; method: PayMethod; cashAmount: number };
 
 export function ServicePaySheet({
@@ -76,8 +77,10 @@ export function ServicePaySheet({
   } else if (amount < 1 || amount > t.overpaid) {
     problem = `Вернуть можно до ${money(t.overpaid)}`;
   }
-  const { cash: cashPart, transfer } = splitByMethod(amount, method, cash);
-  if (!problem && method === "mixed" && amount > 0 && (cashPart < 1 || transfer < 1))
+  const wallet=useWallet(mode==="refund"?null:order.clientId,amount,"service");
+  const { cash: cashPart, transfer } = splitByMethod(wallet.due, method, cash);
+  if(wallet.invalid)problem="Проверьте депозит";
+  if (!problem && method === "mixed" && wallet.due > 0 && (cashPart < 1 || transfer < 1))
     problem = "Обе части смешанной оплаты больше нуля";
 
   const submit = async () => {
@@ -85,9 +88,9 @@ export function ServicePaySheet({
     setBusy(true);
     setError(null);
     try {
-      if (mode === "advance") await onSubmit({ mode, amount, method, cashAmount: cashPart });
+      if (mode === "advance") await onSubmit({ mode, amount, wallet:wallet.payload,method:wallet.due?method:"cash", cashAmount: cashPart });
       else if (mode === "settle")
-        await onSubmit({ mode, amount, discount, method, cashAmount: cashPart });
+        await onSubmit({ mode, amount, discount, wallet:wallet.payload,method:wallet.due?method:"cash", cashAmount: cashPart });
       else await onSubmit({ mode, amount, method, cashAmount: cashPart });
     } catch (e) {
       const b = (e as ApiError)?.body as { message?: string } | undefined;
@@ -98,7 +101,7 @@ export function ServicePaySheet({
 
   const title =
     mode === "refund" ? "Вернуть переплату" : mode === "advance" ? "Аванс" : "Принять оплату";
-  const cta =
+  const cta = wallet.enabled?(wallet.due?"Принять "+money(wallet.due):"Списать с депозита "+money(wallet.amount)):
     mode === "advance"
       ? `Принять аванс · ${money(amount)}`
       : mode === "refund"
@@ -239,15 +242,7 @@ export function ServicePaySheet({
 
           {amount > 0 && (
             <div className="mt-3">
-              <PayMethodPicker
-                total={amount}
-                method={method}
-                onMethod={setMethod}
-                cash={cash}
-                onCash={setCash}
-                compact={!touch}
-                touch={touch}
-              />
+              <WalletMethods wallet={wallet} method={method} onMethod={setMethod} cash={cash} onCash={setCash} busy={busy}/>
             </div>
           )}
 

@@ -1075,7 +1075,8 @@ export function DebtorCase({
 }
 
 /** Как пришли деньги: наличные / перевод / смешанно с долями. */
-function methodLabel(p: { paidMethod: string | null; cashAmount?: number | null; transferAmount?: number | null }) {
+function methodLabel(p: { depositSpent?:number; paidMethod: string | null; cashAmount?: number | null; transferAmount?: number | null }) {
+  if(p.depositSpent)return ["С депозита "+formatRub(p.depositSpent),p.cashAmount?formatRub(p.cashAmount)+" наличными":"",p.transferAmount?formatRub(p.transferAmount)+" переводом":""].filter(Boolean).join(" · ");
   if (p.paidMethod === "mixed")
     return `смешанно: нал ${formatRub(p.cashAmount ?? 0)} + перевод ${formatRub(p.transferAmount ?? 0)}`;
   return p.paidMethod === "cash" ? "наличные" : "перевод";

@@ -129,12 +129,10 @@ export function SaleDealDrawer({
               <Banknote size={14} className="shrink-0 text-muted-2" />
               <span className="text-muted">Расчёт</span>
               <span className="ml-auto text-right font-semibold text-ink">
-                {deal.payMethod === "mixed"
-                  ? <>{fmt(deal.payCash ?? 0)} ₽ наличными<br/>{fmt(deal.payTransfer ?? 0)} ₽ переводом</>
-                  : deal.payMethod === "transfer"
-                    ? "переводом"
-                    : "наличными"}
-              </span>
+                {!!deal.depositSpent&&<span className="block">{fmt(deal.depositSpent)} ₽ с депозита</span>}
+                  {!!deal.payCash&&<span className="block">{fmt(deal.payCash)} ₽ наличными</span>}
+                  {!!deal.payTransfer&&<span className="block">{fmt(deal.payTransfer)} ₽ переводом</span>}
+                </span>
             </div>
           )}
 

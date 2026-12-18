@@ -1,3 +1,6 @@
+import { useAppSettings } from "@/lib/api/app-settings";
+import { useApiClient } from "@/lib/api/clients";
+import { PayMethodPicker, type PayMethod } from "@/components/PayMethodPicker";
 import { useState } from "react";
 import { Check, Wallet } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -5,14 +8,30 @@ import { cn } from "@/lib/utils";
 const rub = (v: number) => v.toLocaleString("ru-RU") + " ₽";
 
 // Выбор привязан к конкретному клиенту, чтобы не списать деньги другого человека при смене анкеты.
-export function useDepositChoice(clientId: number | null, balance: number, total: number) {
+export const walletOperations = {
+  rental:"Новая аренда", rentPayment:"Платежи и продление аренды", equipment:"Экипировка", parking:"Паркинг",
+  sale:"Обычная продажа", urgent:"Срочный выкуп", buyout:"Аренда с выкупом", debt:"Погашение долга", service:"Ремонт",
+};
+export type WalletOperation=keyof typeof walletOperations;
+export type WalletPayment={clientId:number;amount:number;expectedBalance:number};
+export function useWalletRules(){
+  const q=useAppSettings();
+  const raw=q.data?.find(x=>x.key==="client_wallet")?.value;
+  const rules:Partial<Record<WalletOperation,boolean>>=raw?JSON.parse(raw):{};
+  return {rules,ready:q.isSuccess,failed:q.isError};
+}
+export function useDepositChoice(clientId: number | null, balance: number, total: number, operation:WalletOperation) {
+  const {rules,ready}=useWalletRules();
+  const allowed=ready && rules[operation]!==false;
   const [choice, set] = useState<{ id: number | null; value: string } | null>(null);
-  const max = Math.min(balance, Math.max(total, 0));
+  const max = Math.min(allowed?balance:0, Math.max(total, 0));
   const enabled = !!choice && choice.id === clientId && max > 0;
   const raw = enabled ? choice.value : "";
   const amount = enabled ? (raw ? Math.min(Number(raw), max) : max) : 0;
-  const invalid = enabled && (amount <= 0 || Number(raw) > max);
-  return { max, enabled, amount, invalid, balance, raw, due: Math.max(0, total - amount),
+  const interrupted=!!choice&&choice.id===clientId&&!enabled&&total>0;
+  const invalid = interrupted || enabled && (amount <= 0 || Number(raw) > max);
+  const payload=clientId&&amount&&!invalid?{clientId,amount,expectedBalance:balance}:undefined;
+  return { max, enabled, amount, invalid, balance, raw, payload, interrupted, due: Math.max(0, total - amount),
     change(value: string | null) { set(value == null ? null : { id: clientId, value }); },
   };
 }
@@ -20,6 +39,7 @@ export function useDepositChoice(clientId: number | null, balance: number, total
 export function DepositChoice({ value: v, onChange, disabled }: {
   value: ReturnType<typeof useDepositChoice>; onChange?: () => void; disabled?: boolean;
 }) {
+  if(v.interrupted)return <button type="button" className="min-h-11 text-sm text-red-ink" onClick={()=>v.change(null)}>Депозит недоступен. Перейти к оплате деньгами</button>;
   if (v.max <= 0) return null;
   const change = (raw: string | null) => { v.change(raw); onChange?.(); };
   return <div data-deposit-choice className={cn("rounded-2xl border transition-colors motion-reduce:transition-none",
@@ -49,6 +69,27 @@ export function DepositChoice({ value: v, onChange, disabled }: {
       <div aria-live="polite" className={cn("mt-1.5 text-xs tabular-nums",v.invalid ? "text-red-700" : "text-blue-800")}>
         {v.invalid ? `Введите от 1 до ${rub(v.max)}` : `Останется на депозите ${rub(v.balance - v.amount)}`}
       </div>
+    </div>}
+  </div>;
+}
+
+
+export function useWallet(clientId:number|null|undefined,total:number,op:WalletOperation) {
+  const client=useApiClient(clientId||null);
+  return useDepositChoice(clientId||null,client.data?.depositBalance??0,total,op);
+}
+export type WalletChoice = ReturnType<typeof useDepositChoice>;
+export function walletError(v:WalletChoice,method:PayMethod,cash:number){
+  return v.invalid || (v.due>0 && method==="mixed" && (cash<=0||cash>=v.due));
+}
+export function WalletMethods({wallet,method,onMethod,cash,onCash,busy}:{
+  wallet:WalletChoice;method:PayMethod;onMethod:(m:PayMethod)=>void;cash:number;onCash:(n:number)=>void;busy?:boolean;
+}){
+  return <div className="grid min-w-0 gap-3" data-wallet-methods="">
+    <DepositChoice value={wallet} disabled={busy}/>
+    {wallet.due>0&&<PayMethodPicker total={wallet.due} method={method} onMethod={onMethod} cash={cash} onCash={onCash} touch/>}
+    {wallet.enabled&&!wallet.invalid&&<div className="flex flex-wrap justify-between gap-1 text-[13px] text-muted" aria-live="polite">
+      <span>С депозита {rub(wallet.amount)}</span><b className="text-ink">{wallet.due?"Доплата "+rub(wallet.due):"Без доплаты"}</b>
     </div>}
   </div>;
 }
