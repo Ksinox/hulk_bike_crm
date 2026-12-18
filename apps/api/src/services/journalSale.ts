@@ -7,6 +7,7 @@ type Entry = {
 };
 type PublicMeta = {
   price?: number;
+  depositSpent?: number;
   cash?: number;
   transfer?: number;
   method?: string;
@@ -42,12 +43,13 @@ function signedPayment(summary: string, m: PublicMeta) {
     typeof transfer === "number" &&
     cash >= 0 &&
     transfer >= 0 &&
-    cash + transfer === price
+    (m.depositSpent ?? 0) >= 0 && cash + transfer + (m.depositSpent ?? 0) === price
   )
     return {
       cash,
       transfer,
-      method: cash && transfer ? "mixed" : cash ? "cash" : "transfer",
+      ...(m.depositSpent ? {depositSpent:m.depositSpent}:{}),
+      method: m.depositSpent && !cash && !transfer ? "deposit" : cash && transfer ? "mixed" : cash ? "cash" : "transfer",
     };
   if (m.method === "cash" || m.method === "transfer")
     return { method: m.method };
@@ -72,6 +74,11 @@ export function saleInJournal(item: Entry, allowDetails: boolean) {
     if (item.action === "signed") {
       const deal = item.summary.match(/^ПРОДАНО: (.+?) · (?:в приходе|цена продажи) /u)?.[1];
       summary = deal ?? target;
+      if (meta.depositSpent) {
+        const rub = (n:number)=>n.toLocaleString("ru-RU")+" ₽";
+        summary += " · с депозита "+rub(meta.depositSpent)
+          +(meta.cash?" · наличными "+rub(meta.cash):"")+(meta.transfer?" · переводом "+rub(meta.transfer):"");
+      }
       if (item.summary.includes(" · договор от руки"))
         summary += " · договор от руки";
     } else if (

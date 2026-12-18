@@ -49,3 +49,11 @@ describe("Видимость данных продажи в журнале", () 
     expect(saleInJournal(x, false)).not.toHaveProperty("saleDetails");
   });
 });
+
+it("отделяет депозит от кассы, не раскрывая закуп", () => {
+  const x = saleInJournal({...signed,meta:{cash:20000,transfer:27850,depositSpent:4150,price:52000,profit:13600}},false);
+  expect(x.meta).toEqual({cash:20000,transfer:27850,depositSpent:4150,price:52000,method:"mixed"});
+  expect(x.summary).toContain("с депозита");
+  expect(x.summary).not.toContain("закуп");
+  expect(saleInJournal({...signed,meta:{cash:0,transfer:0,depositSpent:500,price:500}},false).meta.method).toBe("deposit");
+});

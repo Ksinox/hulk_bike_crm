@@ -628,7 +628,7 @@ export async function serviceOrderRoutes(app: FastifyInstance) {
       entity: "service_order",
       entityId: created.row.id,
       meta: adv
-        ? { method: adv.method === "mixed" ? undefined : adv.method, advance: adv.amount }
+        ? { method: adv.method === "mixed" ? undefined : adv.method, advance: adv.amount, depositSpent:adv.wallet?.amount }
         : undefined,
     });
     const order = await loadOne(created.row.id);
