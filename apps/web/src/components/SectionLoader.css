@@ -10,6 +10,9 @@
   min-height: clamp(250px, 52dvh, 500px);
   pointer-events: none;
 }
+@media (max-width: 979px) and (orientation: portrait) {
+  .hb-loading { min-height: clamp(210px, 100dvh - 284px, 630px); }
+}
 .hb-loading.hb-short { min-height: 108px; }
 .hb-orbit {
   display: block;
@@ -76,7 +79,7 @@
   transform: translateX(-100%);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .hb-orbit { animation: hb-arrive .18s ease-out .16s backwards; }
+  .hb-orbit { animation: hb-arrive .16s ease-out .16s backwards; }
   .hb-coin { animation: hb-turn var(--hb-turn) cubic-bezier(.44,.02,.22,1) infinite; }
   .hb-orbit > svg { animation: hb-orbit 1.65s linear infinite; }
   .hb-arc { animation: hb-trace 1.65s ease-in-out infinite; }

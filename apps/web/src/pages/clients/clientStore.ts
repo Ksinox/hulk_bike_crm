@@ -287,7 +287,12 @@ export function useUnreachableSet(): Set<number> {
  * они не используются.
  */
 export function useAllClients(): Client[] {
-  const { data: apiClients } = useApiClients();
+  return useClientDirectory().items;
+}
+
+export function useClientDirectory() {
+  const request = useApiClients();
+  const apiClients = request.data;
   const { data: apiRentals } = useApiRentals();
   // v0.4.51: подмешиваем РЕАЛЬНЫЙ долг из агрегата (учитывая
   // forgive/payment в debt_entries и оплаты в payments). До этого
@@ -296,7 +301,7 @@ export function useAllClients(): Client[] {
   const { data: debtAgg } = useDebtAggregate();
   useSyncExternalStore(subscribe, () => rev, () => 0);
 
-  return useMemo(() => {
+  const items = useMemo(() => {
     if (!apiClients) return state.addedClients;
     const { rentsByClient, debtByClient } = computeStats(
       apiRentals ?? [],
@@ -320,6 +325,7 @@ export function useAllClients(): Client[] {
     });
     return [...mapped, ...state.addedClients];
   }, [apiClients, apiRentals, debtAgg]);
+  return { items, request };
 }
 
 /**

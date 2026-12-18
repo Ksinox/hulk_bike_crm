@@ -17,7 +17,8 @@ import { ClientCard } from "./ClientCard";
 import { AddClientModal } from "./AddClientModal";
 import { ApplicationsBlock } from "./ApplicationsBlock";
 import { ApplicationsTab } from "./ApplicationsTab";
-import { useAllClients, useUnreachableSet } from "./clientStore";
+import { ListWait } from "@/components/SectionLoader";
+import { useClientDirectory, useUnreachableSet } from "./clientStore";
 import { useRentals } from "@/pages/rentals/rentalsStore";
 import {
   matchId,
@@ -92,7 +93,7 @@ export function Clients() {
     endDateFrom: null,
     endDateTo: null,
   });
-  const clients = useAllClients();
+  const { items: clients, request } = useClientDirectory();
   const rentals = useRentals();
   const unreachable = useUnreachableSet();
   const activeSet = useMemo(() => {
@@ -210,7 +211,7 @@ export function Clients() {
           </h1>
           {/* Пункт 24: счётчик = сколько клиентов ПОД ФИЛЬТРОМ (раньше всегда
               показывал общее число и не менялся). При активном фильтре — «N из M». */}
-          <span className="rounded-full bg-surface-soft px-3 py-1 text-[13px] font-semibold text-muted">
+          {request.data && <span className="rounded-full bg-surface-soft px-3 py-1 text-[13px] font-semibold text-muted">
             {filtered.length}
             {filtered.length !== clients.length && (
               <span className="text-muted-2"> из {clients.length}</span>
@@ -221,7 +222,7 @@ export function Clients() {
                 ? clients.length
                 : filtered.length,
             )}
-          </span>
+          </span>}
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -253,6 +254,8 @@ export function Clients() {
 
       {filters.status === "applications" ? (
         <ApplicationsTab />
+      ) : !request.data ? (
+        <ListWait request={request} label="Загружаем клиентов"/>
       ) : (
       <div className="grid flex-1 gap-4 lg:grid-cols-[360px_1fr]">
         <div className={cn("min-w-0", narrowCardOpen && "hidden lg:block")}>

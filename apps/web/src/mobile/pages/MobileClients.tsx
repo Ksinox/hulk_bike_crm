@@ -8,7 +8,8 @@ import { useTabletLayout } from "@/lib/useIsMobile";
 import { MobileClientCard } from "../cards/MobileClientCard";
 import { usePageFab } from "../fab";
 import { RowCallButton, useCallClient } from "../call";
-import { useAllClients } from "@/pages/clients/clientStore";
+import { ListWait } from "@/components/SectionLoader";
+import { useClientDirectory } from "@/pages/clients/clientStore";
 import { useRentals } from "@/pages/rentals/rentalsStore";
 import { ErrorBoundary } from "@/app/ErrorBoundary";
 import type { Client } from "@/lib/mock/clients";
@@ -29,7 +30,7 @@ function rub(n: number): string {
 }
 
 export function MobileClients() {
-  const clients = useAllClients();
+  const { items: clients, request } = useClientDirectory();
   const rentals = useRentals();
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
@@ -114,7 +115,7 @@ export function MobileClients() {
       />
       <MobileChips options={chips} value={filter} onChange={setFilter} />
 
-      {filtered.length === 0 ? (
+      {!request.data ? <ListWait request={request} label="Загружаем клиентов"/> : filtered.length === 0 ? (
         <MobileEmpty
           icon={<Users size={26} />}
           title="Клиентов нет"

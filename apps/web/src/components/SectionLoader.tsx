@@ -19,6 +19,19 @@ function Medallion() {
   );
 }
 
+/** Для списков без первого ответа. Фоновое обновление не перекрывает уже загруженные строки. */
+export function ListWait({ request, label }: {
+  request: { isError: boolean; refetch: () => Promise<unknown> };
+  label: string;
+}) {
+  if (request.isError) {
+    return <button className="min-h-11 text-blue-600" onClick={() => void request.refetch()}>
+      Не удалось загрузить список. Повторить
+    </button>;
+  }
+  return <SectionLoader label={label}/>;
+}
+
 /** Статус доступен сразу. Короткие переходы проходят без вспышки индикатора. */
 export function SectionLoader({ label, compact = false }: { label: string; compact?: boolean }) {
   return (
