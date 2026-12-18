@@ -154,7 +154,7 @@ function useStickerOptimistic() {
             next = data.map((s) =>
               s.id === id ? { ...s, dismissedAt: null } : s,
             );
-          } else if (found) {
+          } else if (found && key[1] === found.entity && (key[2] === found.entityId || key[2] === "bulk")) {
             next = [{ ...found, dismissedAt: null }, ...data];
           } else {
             next = data;
