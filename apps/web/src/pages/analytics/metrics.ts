@@ -1,17 +1,15 @@
 import { useCallback, useMemo } from "react";
 import { usePerms, type PermissionKey } from "@/lib/permissions";
-import { useApiClients } from "@/lib/api/clients";
+import { useApiRentals, useApiRentalsArchived } from "@/lib/api/rentals";
 import { useApiPayments } from "@/lib/api/payments";
 import { useRepairJobs } from "@/lib/api/repair-jobs";
 import { useServiceOrders } from "@/lib/api/service-orders";
 import { serviceMoney } from "@/lib/serviceMoney";
-import { dealPeriods, recentCounts } from "./dealPeriods";
+import { dealPeriods, recentCounts, rentalEvents } from "./dealPeriods";
 import { useSaleDeals } from "@/lib/api/sales";
 import { useBuyoutDeals } from "@/lib/api/buyout";
 import { usePartnerInfo } from "@/lib/partner";
-import { useRentals } from "@/pages/rentals/rentalsStore";
 import { currentBillingPeriod } from "@/lib/billingPeriod";
-import { useArchivedRentals } from "@/pages/rentals/rentalsStore";
 import { useDashboardMetrics } from "@/pages/dashboard/useDashboardMetrics";
 import type { BoardPeriod } from "./board";
 
@@ -143,7 +141,7 @@ export const METRICS: MetricDef[] = [
     id: "rent.new_clients",
     group: "rent",
     title: "Новые клиенты",
-    about: "Сколько клиентов завели за период.",
+    about: "Клиенты в день первой выдачи скутера. Повторные выдачи и продления не учитываются.",
     planable: true,
     periodic: true,
     defaultPeriod: "week",
@@ -325,14 +323,6 @@ export function periodRange(period: BoardPeriod, now = new Date()): Range {
   };
 }
 
-/** «DD.MM.YYYY» → Date. */
-function parseRu(d: string | null | undefined): Date | null {
-  if (!d) return null;
-  const [dd, mm, yy] = d.split(".").map(Number);
-  if (!dd || !mm || !yy) return null;
-  return new Date(yy, mm - 1, dd);
-}
-
 /* ==================== значения ==================== */
 
 /**
@@ -362,14 +352,13 @@ export function useMetricAllowed(): (metricId: string) => boolean {
 export function useMetricValues(periodOf: (metricId: string) => BoardPeriod) {
   const allowed = useMetricAllowed();
   const dash = useDashboardMetrics();
-  const clientsQ = useApiClients();
   const paymentsQ = useApiPayments();
   const repairsQ = useRepairJobs({ status: "all" });
   const serviceQ = useServiceOrders();
   const salesQ = useSaleDeals();
   const buyoutQ = useBuyoutDeals();
-  const rentals = useRentals();
-  const archived = useArchivedRentals();
+  const live = useApiRentals();
+  const archive = useApiRentalsArchived();
   const { excludedRentals } = usePartnerInfo();
 
   return useMemo(() => {
@@ -454,15 +443,11 @@ export function useMetricValues(periodOf: (metricId: string) => BoardPeriod) {
       }));
       out[id] = { value: n, display: count(n), caption: r.label, periods };
     };
-    if (clientsQ.isSuccess) counts("rent.new_clients",
-      clientsQ.data.flatMap(c => c.addedOn ? [Date.parse(c.addedOn)] : []));
-    const completed = new Map<number, number>();
-    for (const rent of [...archived, ...rentals]) {
-      if (rent.status !== "completed" || rent.archivedBy) continue;
-      const end = parseRu(rent.endActual);
-      if (end) completed.set(rent.id, end.getTime());
+    if (live.isSuccess && archive.isSuccess) {
+      const events = rentalEvents(live.data, archive.data);
+      counts("rent.new_clients", events.first);
+      counts("rent.returns", events.returned);
     }
-    counts("rent.returns", [...completed.values()]);
 
     // Срочный выкуп проходит в продажах, аренда с выкупом — по подписанным договорам.
     const stats = dealPeriods(salesQ.data?.items ?? [], buyoutQ.data?.items ?? [], now);
@@ -632,16 +617,14 @@ export function useMetricValues(periodOf: (metricId: string) => BoardPeriod) {
   }, [
     allowed,
     dash,
-    clientsQ.data,
-    clientsQ.isSuccess,
     paymentsQ.data,
     repairsQ.data,
     salesQ.isSuccess,
     buyoutQ.isSuccess,
     salesQ.data,
     buyoutQ.data,
-    rentals,
-    archived,
+    live.data, live.isSuccess,
+    archive.data, archive.isSuccess,
     excludedRentals,
     periodOf,
   ]);

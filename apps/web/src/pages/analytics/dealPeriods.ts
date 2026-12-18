@@ -1,3 +1,4 @@
+import type { ApiRental } from "@/lib/api/types";
 import type { SaleDeal } from "@/lib/api/sales";
 import type { BuyoutDeal } from "@/lib/api/buyout";
 
@@ -45,4 +46,26 @@ export function dealPeriods(sales: Sale[], buyouts: Buyout[], now: Date) {
     return t >= month && t <= end;
   });
   return { week: boughtSince(week), month: boughtSince(month), sold: sold.length, profit, signed: signed.length };
+}
+
+type RentalEvent = Pick<ApiRental, "id" | "clientId" | "startAt" | "endActualAt" | "status" | "archivedBy" | "parentRentalId">;
+
+// Сначала выбираем первую выдачу за всю историю клиента, затем применяем окно отчёта.
+// Автоархив хранит старые договоры. Отменённые и удалённые вручную в расчёт не входят.
+export function rentalEvents(live: RentalEvent[], archive: RentalEvent[]) {
+  const first = new Map<number, number>();
+  const returned: number[] = [];
+  const unique = new Map([...archive, ...live].map(r => [r.id, r]));
+  const parents = new Set([...unique.values()].filter(r => !r.archivedBy && r.parentRentalId).map(r => r.parentRentalId));
+  for (const r of unique.values()) {
+    if (r.archivedBy) continue;
+    const time = Date.parse(r.startAt);
+    if (!r.parentRentalId && Number.isFinite(time)) {
+      first.set(r.clientId, Math.min(time, first.get(r.clientId) ?? Infinity));
+    }
+    if (!parents.has(r.id) && r.status === "completed" && r.endActualAt) {
+      returned.push(Date.parse(r.endActualAt));
+    }
+  }
+  return { first: [...first.values()], returned };
 }

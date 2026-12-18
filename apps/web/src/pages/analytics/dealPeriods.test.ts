@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dealPeriods, recentCounts } from "./dealPeriods";
+import { dealPeriods, recentCounts, rentalEvents } from "./dealPeriods";
 
 const now = new Date("2026-12-18T12:00:00Z");
 const base = { urgent: true, status: "draft" as const, signedAt: null, soldAt: null,
@@ -25,4 +25,16 @@ describe("Периоды аналитики", () => {
   it("1, 7 и 30 дней включают сегодня, на границе даты по Москве", () => {
     expect(recentCounts(["2026-12-17T21:00Z","2026-12-17T20:59Z","2026-12-12","2026-11-19","2026-11-18","2026-12-19"].map(Date.parse),now)).toEqual([1,3,4]);
   });
+});
+
+it("считает выдачу один раз за всю историю и не считает продление возвратом", () => {
+  const old = { id: 1, clientId: 20, parentRentalId: null, archivedBy: null,
+    startAt: "2026-03-05", status: "completed" as const, endActualAt: "2026-03-12" };
+  const again = { ...old, id:2, startAt:"2026-12-18", endActualAt:null, status:"active" as const };
+  const events = rentalEvents([again, { ...again, id:3, clientId:21 },
+    { ...again, id:4, clientId:22, archivedBy:"Тест" }, {...again,id:5,parentRentalId:1}],
+    [old,old]);
+  expect(recentCounts(events.first, now)).toEqual([1,1,1]);
+  expect(events.first).toHaveLength(2);
+  expect(events.returned).toEqual([]);
 });
