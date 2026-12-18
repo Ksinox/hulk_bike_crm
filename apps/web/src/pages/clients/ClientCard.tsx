@@ -26,7 +26,6 @@ import {
 import { AddClientModal } from "./AddClientModal";
 import { SequentialNamingModal } from "./SequentialNamingModal";
 import type { UploadedFile } from "./DocUpload";
-import { EntityNotes } from "@/components/EntityNotes";
 import { ClientTimelineTab, ClientSections } from "@/pages/clients/ClientSections";
 import { pendingRentalDraft } from "@/lib/clientRentalHistory";
 import { useClientRentalHistory } from "@/lib/api/rentals";
@@ -65,7 +64,7 @@ function fmt(n: number): string {
 }
 
 export function ClientCard({ client }: { client: Client }) {
-  const [tab, setTab] = useState<CardTab>("rentals");
+  const [tab, setTab] = useState<CardTab>("timeline");
   const [editOpen, setEditOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [pendingFiles, setPendingFiles] = useState<UploadedFile[] | null>(null);
@@ -102,11 +101,7 @@ export function ClientCard({ client }: { client: Client }) {
   const activeDebtor = debtorCases.find((c) => c.active) ?? null;
   const tabs: { id: CardTab; label: string }[] = [
     { id: "rentals", label: "Аренды" },
-    ...(debtorCases.length > 0
-      ? [{ id: "debtor" as CardTab, label: "Долговая история" }]
-      : []),
-    // v0.4.5: лента всех событий по клиенту — аренды, продления, акты,
-    // долги, оплаты, события дел-должников. Связь клиент ↔ скутеры ↔ ремонты.
+    { id: "debtor", label: "Долговая история" },
     { id: "timeline", label: "Лента событий" },
     { id: "instalments", label: "Аренда с выкупом" },
     { id: "incidents", label: "Инциденты" },
@@ -129,7 +124,7 @@ export function ClientCard({ client }: { client: Client }) {
 
   return (
     <div
-      className="relative flex min-h-0 flex-col gap-3 rounded-2xl bg-surface p-5 shadow-card-sm"
+      className="relative flex min-h-0 min-w-0 flex-col gap-3"
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes("Files")) {
           e.preventDefault();
@@ -256,20 +251,14 @@ export function ClientCard({ client }: { client: Client }) {
         </div>
       )}
 
-      {/* v0.8.21: заметки клиента стикерами (включая комментарии по связи). */}
-      <div className="rounded-[14px] border border-border bg-surface-soft/40 p-3">
-        <EntityNotes entity="client" entityId={client.id} />
-      </div>
-
-      <ClientSections tab={tab} tabs={tabs} select={setTab}/>
-      <div className="min-w-0 flex-1">
+      <ClientSections tab={tab} tabs={tabs} select={setTab} client={client} rentals={history.rows.length}>
         {tab === "rentals" && <RentalsTab client={client} />}
         {tab === "debtor" && <ClientDebtorsTab cases={debtorCases} />}
         {tab === "timeline" && <ClientTimelineTab clientId={client.id} />}
         {tab === "instalments" && <InstalmentsTab clientId={client.id} />}
         {tab === "incidents" && <IncidentsTab client={client} />}
         {tab === "docs" && <DocsTab key={client.id} client={client} d={d} />}
-      </div>
+      </ClientSections>
 
       {editOpen && (
         <AddClientModal editing={client} onClose={() => setEditOpen(false)} />

@@ -19,7 +19,6 @@ import {
   DocsTab,
 } from "@/pages/clients/ClientCardTabs";
 import { AddClientModal } from "@/pages/clients/AddClientModal";
-import { EntityNotes } from "@/components/EntityNotes";
 import { ClientTimelineTab, ClientSections } from "@/pages/clients/ClientSections";
 import { pendingRentalDraft } from "@/lib/clientRentalHistory";
 import { useClientRentalHistory } from "@/lib/api/rentals";
@@ -39,7 +38,7 @@ import {
 } from "@/pages/rentals/rentalsStore";
 import { navigate } from "@/app/navigationStore";
 import type { CardTab } from "@/pages/clients/ClientCard";
-import { TABLET_CARD_COLUMNS, TABLET_PAD_X, TABLET_PAD_X_HEADER } from "../tablet";
+import { TABLET_PAD_X, TABLET_PAD_X_HEADER } from "../tablet";
 
 function daysWord(n: number): string {
   const n10 = n % 10;
@@ -67,7 +66,7 @@ export function MobileClientCard({
   client: Client;
   onBack: () => void;
 }) {
-  const [tab, setTab] = useState<CardTab>("rentals");
+  const [tab, setTab] = useState<CardTab>("timeline");
   const [editOpen, setEditOpen] = useState(false);
   const [appPreviewOpen, setAppPreviewOpen] = useState(false);
   const d = useMemo(() => getClientDetails(client), [client]);
@@ -102,9 +101,7 @@ export function MobileClientCard({
 
   const tabs: { id: CardTab; label: string }[] = [
     { id: "rentals", label: "Аренды" },
-    ...(debtorCases.length > 0
-      ? [{ id: "debtor" as CardTab, label: "Долговая история" }]
-      : []),
+    { id: "debtor", label: "Долговая история" },
     { id: "timeline", label: "Лента событий" },
     { id: "instalments", label: "Аренда с выкупом" },
     { id: "incidents", label: "Инциденты" },
@@ -141,15 +138,10 @@ export function MobileClientCard({
         className={cn(
           "min-h-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden p-3 pb-8 overscroll-contain",
           TABLET_PAD_X,
-          // Планшет лёжа: блоки в два столбца — карточка видна разом, а не
-          // тянется колонкой во всю ширину (правка заказчика 21.09).
-          TABLET_CARD_COLUMNS,
         )}
       >
-        <section className="rounded-2xl bg-surface px-4 pt-4 pb-1 shadow-card-sm landscape:[column-span:all]">
         <ClientOverview client={client} active={activeRental} history={history} rentals={rentalsForClient}
         application={sourceApplication} openApplication={()=>setAppPreviewOpen(true)}/>
-        </section>
 
         {/* ===== Плашки ===== */}
         {/* Предзаполненную заявку прячем, если у клиента есть активная аренда. */}
@@ -274,22 +266,14 @@ export function MobileClientCard({
           </Banner>
         )}
 
-        {/* ===== Заметки ===== */}
-        <section className="rounded-2xl border border-border bg-surface-soft/40 p-3">
-          <EntityNotes entity="client" entityId={client.id} />
-        </section>
-
-        <div className="landscape:[column-span:all]">
-          <ClientSections tab={tab} tabs={tabs} select={setTab}/>
-        </div>
-        <section className="landscape:[column-span:all]">
+        <ClientSections tab={tab} tabs={tabs} select={setTab} client={client} rentals={history.rows.length}>
           {tab === "rentals" && <RentalsTab client={client} />}
           {tab === "debtor" && <ClientDebtorsTab cases={debtorCases} />}
           {tab === "timeline" && <ClientTimelineTab clientId={client.id} />}
           {tab === "instalments" && <InstalmentsTab clientId={client.id} />}
           {tab === "incidents" && <IncidentsTab client={client} />}
           {tab === "docs" && <DocsTab key={client.id} client={client} d={d} />}
-        </section>
+        </ClientSections>
 
       </main>
 

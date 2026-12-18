@@ -1,22 +1,19 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Ban, Check, ChevronRight, Copy, FileText, Pencil, Phone, PhoneOff } from "lucide-react";
 import { navigate } from "@/app/navigationStore";
-import { useApiScootersWithArchive } from "@/lib/api/scooters";
-import { scooterModelName } from "@/components/ScooterName";
 import { MessengerButtons } from "@/components/MessengerButtons";
 import type { ApiApplication } from "@/lib/api/clientApplications";
 import type { useClientRentalHistory } from "@/lib/api/rentals";
-import { useRentalParking } from "@/lib/api/parking";
 import { SOURCE_LABEL, type Client } from "@/lib/mock/clients";
 import type { Rental } from "@/lib/mock/rentals";
 import { useClientStats } from "@/lib/useClientStats";
 import { toast } from "@/lib/toast";
-import { useDashboardDrawer } from "@/pages/dashboard/DashboardDrawer";
 import { ClientTurnoverDetails } from "./ClientTurnoverDetails";
 import { CreateDealMenu } from "./CreateDealMenu";
 import { ClientPhoto } from "./ClientPhoto";
 import { clientStore, useClientUnreachable, useClientExtraPhone } from "./clientStore";
-import { lastReturn, moscowDay, returnInfo } from "./clientSummary";
+import { RentalFocus } from "./ClientRentalFocus";
+import { EntityNotes } from "@/components/EntityNotes";
 import "./clientOverview.css";
 
 const rub = (n:number) => n.toLocaleString("ru-RU")+" ₽";
@@ -83,44 +80,6 @@ export function ClientStatement({id,compact=false}:{id:number;compact?:boolean})
   </a>;
 }
 
-function RentalFocus({active,history,rentals}:Pick<Props,"active"|"history"|"rentals">) {
-  const drawer=useDashboardDrawer();
-  const {data:fleet}=useApiScootersWithArchive();
-  const { sessions }=useRentalParking(active?.id);
-  const [now,setNow]=useState(Date.now);
-  useEffect(()=>{
-    if(!active)return;
-    const t=window.setInterval(()=>setNow(Date.now()),30000);
-    return ()=>window.clearInterval(t);
-  },[active?.id]);
-  const latest=active?null:lastReturn(history.rows);
-  const r=active??rentals.find(x=>x.id===latest?.id);
-  if(!active&&!history.ready) return <p role="status" className="cp-empty">{history.failed?"История аренд недоступна":"Загружаем аренды…"}</p>;
-  if(!r) return <p className="cp-empty">Новый клиент · без аренд</p>;
-  const scooter=fleet?.find(s=>s.id===r.scooterId);
-  const name=scooter?.name??r.scooter;
-  const raw=history.rows.find(x=>x.id===r.id);
-  const due=active&&raw?returnInfo(raw.endPlannedAt,now):null;
-  const day=moscowDay(now);
-  const parked=sessions.find(x=>x.startDate<=day&&x.endDate>=day&&x.status==="active");
-  const count=history.rows.filter(row=>row.status==="active").length;
-  const status=due?.overdue?"Возврат просрочен":parked?"На паркинге до "+parked.endDate.slice(5).split("-").reverse().join("."):active?"В аренде":"Аренда завершена";
-  const label=active?"Открыть аренду":"Открыть последнюю аренду";
-  return <button type="button" className="cp-rental" data-state={due?.overdue?"late":active?"active":"past"}
-    title={label} onClick={()=>drawer.inDrawer?drawer.openRentalChain(r.id):navigate({route:"rentals",rentalId:r.id})}>
-    <span>
-      <small>{status}{name!=="—"&&" · "+num(r.id)}</small>
-      <strong>{name==="—"?"Аренда "+num(r.id):scooterModelName(name)}{active&&scooter?.rentalSlot!=null?" №"+scooter.rentalSlot:""}</strong>
-      {count>1&&<span>Активных аренд {count}</span>}
-    </span>
-    <span className="cp-deadline">
-      <small>{active?"Возврат":r.endActual?"Дата сдачи":"План возврата"}</small>
-      <strong>{due?.when??(r.endActual||r.endPlanned)}{due&&" · "+due.at}</strong>
-    </span>
-    <ChevronRight className="cp-chevron" size={20} aria-hidden="true"/>
-  </button>;
-}
-
 export function ClientOverview({client,active,history,rentals,application,openApplication,edit}:Props) {
   const unreachable=useClientUnreachable(client.id);
   const extra=useClientExtraPhone(client.id) || client.extraPhone;
@@ -129,8 +88,9 @@ export function ClientOverview({client,active,history,rentals,application,openAp
   const debtor=client.debtorCases?.find(c=>c.active);
   const debt=client.allDebt??((client.debt??0)+(client.unpaidDamageDebt??0));
   const deposit=client.depositBalance??0;
-  return <section className="cp" aria-label="Обзор клиента">
-    <div className="cp-photo"><ClientPhoto client={client} size={edit?"xl":"lg"}/></div>
+  return <section className="cp" aria-label="Обзор клиента"><div className="cp-grid">
+    <div className="cp-profile">
+      <div className="cp-photo"><ClientPhoto client={client} size={edit?"xl":"lg"}/></div>
       <div className="cp-name">
         <h2>{client.name}</h2>
         <div className="cp-meta">
@@ -138,7 +98,7 @@ export function ClientOverview({client,active,history,rentals,application,openAp
           {application && <button type="button" onClick={openApplication} title="Открыть исходную заявку клиента">Заявка №{application.id}</button>}
         </div>
       </div>
-      <RentalFocus active={active} rentals={rentals} history={history}/>
+
       <div className="cp-contacts">
         {number?<PhoneLine phone={number}/>:!extra&&<span className="text-sm text-muted">Телефон не указан</span>}
         {extra && extra!==number && <PhoneLine phone={extra} extra={!!number}/>}
@@ -155,11 +115,15 @@ export function ClientOverview({client,active,history,rentals,application,openAp
         {unreachable&&<span><PhoneOff size={14}/>Не выходит на связь</span>}
         {debtor?.problem&&<button type="button" onClick={()=>navigate({route:"debtors",debtorId:debtor.id})}>Проблемный должник<ChevronRight size={14}/></button>}
       </div>}
+      <div className="cp-notes"><EntityNotes entity="client" entityId={client.id}/></div>
+    </div>
+    <div className="cp-summary">
+      <RentalFocus active={active} rentals={rentals} history={history}/>
       <dl className="cp-funds">
-        <div className={stats.totalPaid>0?"bg-green-soft":"bg-surface-soft"}>
+        <div className={stats.totalPaid>0?"bg-blue-50":"bg-surface-soft"}>
           <dt>Оборот</dt><dd>{stats.ready?rub(stats.totalPaid):stats.pendingLabel}</dd><small>За всё время</small>
         </div>
-        <div className={active?"bg-blue-50":"bg-surface-soft"}>
+        <div className="bg-surface-soft">
           <dt>{active?.rateUnit==="week"?"Оплата в неделю":"Оплата в день"}</dt><dd>{active?rub(active.rate):"—"}</dd>
           <small>{active?"Текущий тариф":"Нет активной аренды"}</small>
         </div>
@@ -170,13 +134,14 @@ export function ClientOverview({client,active,history,rentals,application,openAp
           </button>:rub(debt)}</dd>
           <small>{debt>0?"Состав долга ниже":"Долгов нет"}</small>
         </div>
-        <div className={stats.totalDays>0?"bg-blue-50":"bg-surface-soft"}>
+        <div className="bg-surface-soft">
           <dt>Дней в аренде</dt><dd>{stats.ready?stats.totalDays:stats.pendingLabel}</dd><small>За все аренды</small>
         </div>
         <div className={deposit>0?"bg-green-soft":"bg-surface-soft"}>
           <dt>Депозит</dt><dd>{rub(deposit)}</dd><small>{deposit>0?"На балансе клиента":"Нет остатка"}</small>
         </div>
       </dl>
-    <ClientTurnoverDetails stats={stats}/>
-  </section>;
+      <ClientTurnoverDetails stats={stats}/>
+    </div>
+  </div></section>;
 }

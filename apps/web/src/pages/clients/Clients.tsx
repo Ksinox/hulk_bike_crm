@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChevronLeft, Plus } from "lucide-react";
 import { Topbar } from "@/pages/dashboard/Topbar";
 import { cn } from "@/lib/utils";
@@ -124,6 +124,7 @@ export function Clients() {
     }
     return set;
   }, [rentals]);
+  const clientPane = useRef<HTMLDivElement>(null);
   const [selectedId, setSelectedId] = useState<number>(17);
   /**
    * Открыл ли пользователь карточку САМ. На узком экране только тогда
@@ -258,13 +259,17 @@ export function Clients() {
         <ListWait request={request} label="Загружаем клиентов"/>
       ) : (
       <div className="grid flex-1 gap-4 lg:grid-cols-[360px_1fr]">
-        <div className={cn("min-w-0", narrowCardOpen && "hidden lg:block")}>
+        <div className={cn("min-w-0 lg:sticky lg:top-3 lg:self-start", narrowCardOpen && "hidden lg:block")}>
           <ClientsList
             items={filtered}
             selectedId={selectedId}
             onSelect={(id) => {
               setSelectedId(id);
               setNarrowCardOpen(true);
+              if (window.matchMedia("(min-width:1024px)").matches) {
+                const card = clientPane.current;
+                if (card && card.getBoundingClientRect().top < 0) card.scrollIntoView({ block: "start" });
+              }
             }}
           />
         </div>
@@ -284,6 +289,7 @@ export function Clients() {
             // На узком карточка живёт вместо списка — и только когда её
             // открыли; иначе она снова оказалась бы «в подвале» страницы.
             <div
+              ref={clientPane}
               className={cn(
                 "min-w-0 flex-col gap-2 lg:flex",
                 narrowCardOpen ? "flex" : "hidden",

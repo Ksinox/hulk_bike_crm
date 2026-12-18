@@ -42,7 +42,7 @@ export function ClientDebtorsTab({ cases }: { cases: DebtorCaseSummary[] }) {
           <Scale size={22} />
         </div>
         <div className="text-[13px] text-muted">
-          Клиент не числится в должниках.
+          У клиента нет дел в разделе «Должники».
         </div>
       </div>
     );
