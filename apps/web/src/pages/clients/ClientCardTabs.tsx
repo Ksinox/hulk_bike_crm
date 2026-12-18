@@ -1,3 +1,6 @@
+import { useChainDamageReports } from "@/lib/api/damage-reports";
+import { useClientRentalHistory } from "@/lib/api/rentals";
+import { TYPE_LABEL, ruDate } from "@/lib/debtors/types";
 import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useRef, useState } from "react";
 import {
@@ -219,7 +222,7 @@ function RentalRow({ r }: { r: Rental }) {
 function DetailLine({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-start justify-between gap-3 text-[13px]">
-      <span className="shrink-0 text-muted-2">{label}</span>
+      <span className="min-w-0 text-muted [overflow-wrap:anywhere]">{label}</span>
       <span className="min-w-0 text-right font-semibold text-ink">{value}</span>
     </div>
   );
@@ -253,55 +256,46 @@ export function InstalmentsTab({clientId}: {clientId:number}) {
 
 /* =================== Инциденты =================== */
 
-export function IncidentsTab({ d }: { d: ClientDetails }) {
-  if (d.incidents.length === 0)
-    return <Empty text="Инцидентов не зафиксировано" />;
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap justify-between gap-2 px-2 py-1 text-sm">
-        <strong>Инциденты · {d.incidents.length}</strong><span>Осталось погасить <b>{fmt(d.incidents.reduce((n,x)=>n+x.left,0))} ₽</b></span>
-      </div>
-      {d.incidents.map((inc, i) => (
-        <div
-          key={i}
-          className="rounded-[14px] border border-border p-3"
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-semibold text-ink">{inc.type}</span>
-                <span
-                  className={cn(
-                    "inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold",
-                    inc.status === "overdue"
-                      ? "bg-red-soft text-red-ink"
-                      : "bg-surface-soft text-muted",
-                  )}
-                >
-                  {inc.status === "overdue" ? "не урегулирован" : "закрыт"}
-                </span>
-              </div>
-              {inc.note && (
-                <div className="mt-1 text-[12px] text-muted">{inc.note}</div>
-              )}
-            </div>
-            <div className="shrink-0 text-right text-[11px] text-muted-2">
-              {inc.date}
-            </div>
-          </div>
-          <div className="mt-2 grid grid-cols-3 gap-2 text-[12px]">
-            <Metric label="Ущерб" value={`${fmt(inc.damage)} ₽`} />
-            <Metric label="Оплачено" value={`${fmt(inc.paid)} ₽`} tone="green" />
-            <Metric
-              label="Остаток"
-              value={`${fmt(inc.left)} ₽`}
-              tone={inc.left > 0 ? "red" : "gray"}
-            />
-          </div>
+export function IncidentsTab({client}: {client: Client}) {
+  const history=useClientRentalHistory(client.id);
+  const reports=useChainDamageReports(history.rows.map(r=>r.id));
+  const cases=client.debtorCases??[];
+  const items=reports.data.slice().sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
+  const separate=cases.filter(c=>!c.damageReportId && ["damage","theft","dtp_guilty","dtp_victim"].includes(c.type));
+  if(history.failed||reports.isError)return <Empty text="Не удалось загрузить акты по арендам"/>;
+  if(!history.ready||reports.isLoading)return <SectionLoader compact label="Проверяем акты ущерба"/>;
+  if (!items.length&&!separate.length)return <Empty text="Инцидентов не зафиксировано" />;
+  return <div className="space-y-3 text-sm" data-incidents="">
+    {items.map(report=>{
+      const linked=cases.find(c=>c.damageReportId===report.id);
+      const left=linked ? linked.active ? Math.max(0,linked.totalAmount-linked.paid) : 0 : report.debt;
+      return <article key={report.id} className="rounded-2xl border border-border bg-surface px-4 pt-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="font-bold">Акт ущерба №{report.id}</h3>
+          <span className="text-[13px] text-muted">{ruDate(report.createdAt)}</span>
         </div>
-      ))}
-    </div>
-  );
+        <div className="my-3 space-y-1">
+          {report.items.map(item=><DetailLine key={item.id} label={item.name+(item.quantity>1?" × "+item.quantity:"")} value={fmt(item.finalPrice*item.quantity)+" ₽"}/>)}
+          {!!report.depositCovered&&<DetailLine label="Из залога" value={fmt(report.depositCovered)+" ₽"}/>}
+          {!!report.paidSum&&<DetailLine label="Оплачено" value={fmt(report.paidSum)+" ₽"}/>}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+          <span>Ущерб {fmt(report.total)} ₽</span>
+          <b className={left?"text-red-ink":"text-green-ink"}>{left?"Осталось "+fmt(left)+" ₽":linked&&!linked.active?"Дело закрыто":"Погашено"}</b>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 font-semibold text-blue-600">
+          <button type="button" className="min-h-11" onClick={()=>navigate({route:"rentals",rentalId:report.rentalId})}>Аренда №{String(report.rentalId).padStart(4,"0")} →</button>
+          {linked&&<button type="button" className="min-h-11" onClick={()=>navigate({route:"debtors",debtorId:linked.id})}>Дело {linked.caseNumber} →</button>}
+        </div>
+      </article>
+    })}
+    {separate.map(c=><button type="button" key={c.id} className="flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-surface p-4 text-left"
+      onClick={()=>navigate({route:"debtors",debtorId:c.id})}>
+      <span className="min-w-0"><b>{TYPE_LABEL[c.type]} · {c.caseNumber}</b>
+        <span className="block text-xs text-muted">По делу {fmt(c.totalAmount)} ₽</span></span>
+      <span className="font-semibold text-blue-600">{c.active?"Осталось "+fmt(Math.max(0,c.totalAmount-c.paid))+" ₽":"Дело закрыто"} →</span>
+    </button>)}
+  </div>;
 }
 
 /* =================== Документы =================== */
@@ -871,33 +865,6 @@ function Empty({ text }: { text: string }) {
   return (
     <div className="flex min-h-[120px] items-center justify-center rounded-[14px] border border-dashed border-border text-[13px] text-muted">
       {text}
-    </div>
-  );
-}
-
-function Metric({
-  label,
-  value,
-  tone = "neutral",
-}: {
-  label: string;
-  value: string;
-  tone?: "neutral" | "green" | "red" | "orange" | "gray";
-}) {
-  const toneCls =
-    tone === "green"
-      ? "text-green-ink"
-      : tone === "red"
-        ? "text-red-ink"
-        : tone === "orange"
-          ? "text-orange-ink"
-          : tone === "gray"
-            ? "text-muted-2"
-            : "text-ink";
-  return (
-    <div>
-      <div className="text-[11px] text-muted-2">{label}</div>
-      <div className={cn("font-semibold tabular-nums", toneCls)}>{value}</div>
     </div>
   );
 }

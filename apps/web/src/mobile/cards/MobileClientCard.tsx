@@ -287,7 +287,7 @@ export function MobileClientCard({
           {tab === "debtor" && <ClientDebtorsTab cases={debtorCases} />}
           {tab === "timeline" && <ClientTimelineTab clientId={client.id} />}
           {tab === "instalments" && <InstalmentsTab clientId={client.id} />}
-          {tab === "incidents" && <IncidentsTab d={d} />}
+          {tab === "incidents" && <IncidentsTab client={client} />}
           {tab === "docs" && <DocsTab key={client.id} client={client} d={d} />}
         </section>
 
