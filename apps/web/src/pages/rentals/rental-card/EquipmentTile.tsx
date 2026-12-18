@@ -56,7 +56,7 @@ function PriceBadge({ item }: { item: EquipItem }) {
   if (item.free) {
     return (
       <span className="absolute right-0.5 top-0.5 rounded-full bg-green px-1 py-0 text-[8.5px] font-bold tabular-nums text-white shadow-card-sm">
-        free
+        0 ₽
       </span>
     );
   }

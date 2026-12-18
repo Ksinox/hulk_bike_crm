@@ -3056,13 +3056,6 @@ export function PaymentAcceptDialog({
                       tone="green"
                     />
                   )}
-                  {depositToUse > 0 && (
-                    <FooterRow
-                      label="С депозита"
-                      value={`−${fmt(depositToUse)} ₽`}
-                      tone="green"
-                    />
-                  )}
                   {parkingDue > 0 && (
                     <FooterRow
                       label={`Паркинг · ${unpaidParkingDays} ${unpaidParkingDays === 1 ? "день" : "дн"}`}
@@ -3187,10 +3180,10 @@ export function PaymentAcceptDialog({
                     ? `Завершить · принять ${fmt(amountDueNow)} ₽`
                     : "Завершить аренду"
                   : extDays > 0
-                    ? "Принять и продлить"
+                    ? (depositToUse && !accepted ? "Списать и продлить" : "Принять и продлить")
                     : forgiveDebt
                       ? "Простить и закрыть"
-                      : "Принять"}
+                      : depositToUse && !accepted ? "Списать с депозита" : "Принять"}
               </button>
             </div>
           </div>

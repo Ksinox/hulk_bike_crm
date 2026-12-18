@@ -323,13 +323,13 @@ export function MasterBlock({
               type="button"
               onClick={onPayoutDeposit}
               title="Выдать депозит клиенту"
-              className="inline-flex items-center gap-1 rounded-full border border-dashed border-blue-300 bg-blue-50/40 px-2 py-0.5 text-[12px] text-blue-700 transition-colors hover:border-blue-500 hover:bg-blue-50"
+              className="inline-flex min-h-11 max-w-full flex-wrap items-center justify-start gap-x-1.5 rounded-xl bg-blue-50 px-2 py-1 text-[12px] text-blue-700 hover:bg-blue-100"
             >
-              <Wallet size={12} />
-              <span className="font-bold tabular-nums">
+              <Wallet size={14} />
+              <span className="whitespace-nowrap font-bold tabular-nums">
                 {fmt(client?.depositBalance ?? 0)} ₽
               </span>
-              <span>депозит · выдать</span>
+              <span>Выдать депозит</span>
             </button>
           )}
           {/* C2: значок-алёрт о долге (ущерб + сквозной долг) — компактно,

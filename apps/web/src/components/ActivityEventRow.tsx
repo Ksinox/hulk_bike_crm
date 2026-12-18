@@ -225,7 +225,16 @@ export function formatActivitySummary(
     m?.method === "mixed" && split
       ? `смешанно — наличные ${Number(split.cash ?? 0).toLocaleString("ru-RU")} ₽ + перевод ${Number(split.transfer ?? 0).toLocaleString("ru-RU")} ₽`
       : paymentMethodLabel(m?.method);
-  if (method && !(item.entity === "buyout" && view.parkingFacts) && !view.extras.some((e) => e.startsWith("Оплата:"))) {
+  if (item.entity === "rental" && typeof m?.depositSpent === "number" && m.depositSpent > 0) {
+    const rub = (v: number) => v.toLocaleString("ru-RU") + " ₽";
+    const received = Math.max(0, Number(m.received ?? Number(m.totalDelta ?? 0) - m.depositSpent));
+    const cash = Number(m.cash ?? split?.cash ?? (m.method === "cash" ? received : m.cashAmount ?? 0));
+    const transfer = Number(m.transfer ?? split?.transfer ?? (m.method === "transfer" || m.method === "mixed" ? received - cash : 0));
+    const detail = [`С депозита ${rub(m.depositSpent)}`, cash > 0 && `наличными ${rub(cash)}`,
+      transfer > 0 && `переводом ${rub(transfer)}`].filter(Boolean).join(" · ");
+    view.extras = [detail, ...view.extras];
+    if (item.action === "rental_extended" && m.extraDays) view.title = `Продление аренды на ${m.extraDays} дн.`;
+  } else if (method && !(item.entity === "buyout" && view.parkingFacts) && !view.extras.some((e) => e.startsWith("Оплата:"))) {
     view.extras = [...view.extras, `Оплата: ${method}`];
   }
   const refundTo = m?.refundTo;
