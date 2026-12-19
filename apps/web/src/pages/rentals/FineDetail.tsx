@@ -47,7 +47,11 @@ export function FineDetail({ bill, days = bill?.days ?? 0, equipment = 0 }: {
         <div className="font-semibold">Штраф за прошлые дни</div>
         <div className="text-[12px] text-muted">Аренда за эти дни уже оплачена</div>
         {history.map(p => <div key={p.id}>
-          {row(p.from && p.to ? span(p.from,p.to) : "Перенос от " + date(p.recorded),
+          {p.paidOn && p.payment && <div className="mt-2 flex justify-between gap-2 rounded-lg bg-surface-soft px-2 py-1.5 text-xs">
+            <span>{date(p.paidOn)} · Внесено за аренду</span>
+            <b className="shrink-0">{rub(p.payment)}</b>
+          </div>}
+          {row(p.from && p.to ? "Штраф за " + span(p.from,p.to) : "Перенос от " + date(p.recorded),
             (p.days && p.perDay ? p.days + " × " + rub(p.perDay) : rub(p.charge)) +
             (p.charge > p.balance ? " − " + rub(p.charge-p.balance) + " погашено" : ""),
             p.balance)}

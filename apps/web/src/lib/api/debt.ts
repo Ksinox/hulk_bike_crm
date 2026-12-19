@@ -43,7 +43,7 @@ export type DebtSummary = {
     end: string; days: number; daily: number; perDay: number; charge: number;
     dayCredit?: number; current: number; carried: number; fine: number; daysCharge: number; total: number;
     history: Array<{
-      id: number; recorded: string; from?: string; to?: string;
+      id: number; recorded: string; paidOn?: string; payment?: number; from?: string; to?: string;
       days?: number; perDay?: number; charge: number; balance: number;
     }>;
   };
