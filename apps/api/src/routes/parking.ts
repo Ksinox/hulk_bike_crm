@@ -29,6 +29,7 @@ const start = z.object({
   endDate: z.string().date().optional(),
   freeFirstDay: z.boolean().default(true),
   free: z.boolean().default(false),
+  expectedCharge: z.number().int().positive().optional(),
   payment: payment.optional(),
 }).strict();
 const stop = z.union([
@@ -41,7 +42,7 @@ const forgive = z.object({
   expectedPaid: z.number().int().nonnegative(),
   expectedAmount: z.number().int().nonnegative(),
 }).strict();
-const pay = payment.extend({ sessionId: z.number().int().positive().optional() });
+const pay = payment.extend({ expectedDue: z.number().int().positive().optional(), sessionId: z.number().int().positive().optional() });
 
 class ParkingError extends Error {
   constructor(public code: string, message: string, public status = 409) { super(message); }
@@ -244,7 +245,7 @@ export async function parkingRoutes(app: FastifyInstance) {
       const tariff = { startDate, freeFirstDay: !d.free && d.freeFirstDay, ratePerDay: d.free ? 0 : RATE,
         paidAmount: 0, waiver: null };
       const amount = price(tariff, period.days).amount;
-      if (d.payment && (d.payment.amount !== amount || !endDate)) throw changed();
+      if (d.payment && (!endDate || d.payment.amount > amount || (d.expectedCharge ?? d.payment.amount) !== amount)) throw changed();
       const session = {
         ...tariff, rentalId: r.id, days: period.days, endDate: period.endDate, amount,
         prepaid: !!endDate, status: period.ended ? "ended" : "active", endedAt: period.ended ? new Date() : null,
@@ -253,12 +254,12 @@ export async function parkingRoutes(app: FastifyInstance) {
       const title = d.free ? "Бесплатный паркинг" : endDate ? "Паркинг на период" : "Паркинг до снятия";
       const extra = [
         ...(!endDate ? [{ label: "Лимит", value: `до ${ru(last)} включительно (7 дней)` }] : []),
-        ...(d.payment ? [{ label: "Принять сразу", value: rub(amount) + " " + paymentText(d.payment) }]
+        ...(d.payment ? [{ label: "Принять сразу", value: rub(d.payment.amount) + " " + paymentText(d.payment) }]
           : endDate && amount > 0 ? [{ label: "Оплата", value: "Позже, к оплате " + rub(amount) }] : []),
       ];
       if (!await requireDirectorApproval(app, req, reply, "parking_set", () => ({
         summary: `${title} · аренда #${r.id}`,
-        facts: [...breakdown(r, { ...session, paidAmount: d.payment ? amount : 0 }, period.days), ...extra],
+        facts: [...breakdown(r, { ...session, paidAmount: d.payment?.amount ?? 0 }, period.days), ...extra],
       }))) return;
       const [created] = await tx.insert(parkingSessions).values(session).returning();
       if (!created) throw changed();
@@ -274,7 +275,7 @@ export async function parkingRoutes(app: FastifyInstance) {
       await record(tx, req, r, created, "parking_set", title, created.days, undefined, 0, extra);
       if (d.payment) {
         await collect(tx, req, r, [created], d.payment, created.id);
-        created.paidAmount = amount;
+        created.paidAmount = d.payment.amount;
       }
       return { session: created };
     }));
@@ -361,10 +362,12 @@ export async function parkingRoutes(app: FastifyInstance) {
     change(req, reply, async (tx, r, sessions) => {
       const d = requireInput(pay, req.body);
       const list = sessions.filter(s => due(s) && (!d.sessionId || s.id === d.sessionId));
-      if (d.amount > list.reduce((sum, s) => sum + due(s), 0)) throw changed();
+      const balance = list.reduce((sum, s) => sum + due(s), 0);
+      // Сверяем под блокировкой, чтобы повторное подтверждение части долга не дало второй платёж.
+      if (d.amount > balance || (d.expectedDue !== undefined && d.expectedDue !== balance)) throw changed();
       if (!await requireDirectorApproval(app, req, reply, "parking_paid", () => ({
         summary: `Аренда #${r.id} · принять за паркинг ${rub(d.amount)}`,
-        facts: [{ label: "Оплата", value: paymentText(d) },
+        facts: [{ label: "Оплата", value: paymentText(d) }, { label: "Останется за паркинг", value: rub(balance - d.amount) },
           ...list.map(s => ({ label: range(s), value: "долг " + rub(due(s)) }))],
       }))) return;
       await collect(tx, req, r, list, d);
