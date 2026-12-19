@@ -13,7 +13,13 @@ import { api } from "@/lib/api";
 export type StickerEntity = "rental" | "client" | "scooter";
 export type StickerKind = "note" | "contact" | "parking";
 
+export type StickerPlacement = {
+  anchor:"photo"|"profile"|"rental"|"funds"|"history"|"card";
+  x:number;
+  y:number;
+};
 export type NoteSticker = {
+  placement?:StickerPlacement | null;
   id: number;
   entity: StickerEntity;
   entityId: number;
@@ -100,6 +106,16 @@ function useInvalidateStickers() {
   };
 }
 
+export function usePlaceSticker() {
+  const invalidate = useInvalidateStickers();
+  return useMutation({
+    mutationFn: ({id,...body}:{id:number;clientId:number;placement:StickerPlacement|null}) =>
+      api.patch<NoteSticker>('/api/stickers/'+id+'/placement',body),
+    onSuccess: invalidate,
+    onError: invalidate,
+  });
+}
+
 export function useCreateSticker() {
   const invalidate = useInvalidateStickers();
   return useMutation({
@@ -109,6 +125,7 @@ export function useCreateSticker() {
       kind?: StickerKind;
       text: string;
       color?: string;
+      placement?: StickerPlacement;
     }) => api.post<NoteSticker>("/api/stickers", args),
     onSuccess: invalidate,
   });

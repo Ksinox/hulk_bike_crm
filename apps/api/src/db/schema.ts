@@ -1982,6 +1982,7 @@ export const parkingSessions = pgTable(
 export const noteStickers = pgTable(
   "note_stickers",
   {
+    placement: jsonb("placement").$type<{ anchor: string; x: number; y: number }>(),
     id: bigserial("id", { mode: "number" }).primaryKey(),
     entity: text("entity").notNull(),
     entityId: bigint("entity_id", { mode: "number" }).notNull(),
