@@ -41,7 +41,7 @@ export type DebtSummary = {
   pendingRent?: number;
   fineDetail?: {
     end: string; days: number; daily: number; perDay: number; charge: number;
-    current: number; carried: number; fine: number; daysCharge: number; total: number;
+    dayCredit?: number; current: number; carried: number; fine: number; daysCharge: number; total: number;
     history: Array<{
       id: number; recorded: string; from?: string; to?: string;
       days?: number; perDay?: number; charge: number; balance: number;
