@@ -29,7 +29,7 @@ export function anchorAt(areas:Anchors,point:Point):StickerPlacement {
   return {anchor:"card",x:clamp(point.x/areas.card.width,1),y:clamp(point.y/areas.card.height,1)};
 }
 
-export function paperAt(areas:Anchors,position:StickerPlacement,size:Size) {
+export function paperAt(areas:Anchors,position:StickerPlacement,size:Pick<Size,"width"> & {height?:number}) {
   const box=areas[position.anchor]??areas.card;
   const x=box.x+position.x*box.width,y=box.y+position.y*box.height;
   // В пределах доски остаётся только скотч. Бумага может свисать.

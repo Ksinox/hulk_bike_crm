@@ -177,6 +177,7 @@ export function ClientOverview({client,now,active,history,rentals,application,op
       {board.launch}
     </div>}
     </div>
+    {board.shelf}
     {children}
   </div></section>;
 }

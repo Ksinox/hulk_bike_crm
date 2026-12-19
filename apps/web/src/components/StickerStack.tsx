@@ -91,10 +91,12 @@ export function MiniStickers({
 
 export function StickerStack({
   stickers,
+  onOpen,
   onUnpin,
   className,
 }: {
   stickers: NoteSticker[];
+  onOpen?: (note: NoteSticker, el: HTMLElement) => void;
   onUnpin?: (id: number) => void;
   className?: string;
 }) {
@@ -113,6 +115,7 @@ export function StickerStack({
         <Sticker
           key={s.id}
           sticker={s}
+          onOpen={onOpen}
           rotate={ROTATIONS[i % ROTATIONS.length]!}
           overlap={i > 0}
           flying={flying.has(s.id)}
@@ -128,9 +131,11 @@ function Sticker({
   rotate,
   overlap,
   flying,
+  onOpen,
   onUnpin,
 }: {
   sticker: NoteSticker;
+  onOpen?: (note: NoteSticker, el: HTMLElement) => void;
   rotate: string;
   overlap: boolean;
   flying: boolean;
@@ -184,7 +189,7 @@ function Sticker({
       )}
 
       <button type="button" className="relative block w-full text-left" aria-haspopup="dialog"
-        aria-label={"Открыть заметку: " + sticker.text} onClick={e=>setOrigin(e.currentTarget)}>
+        aria-label={"Открыть заметку: " + sticker.text} onClick={e=>onOpen ? onOpen(sticker,e.currentTarget) : setOrigin(e.currentTarget)}>
       <span className="relative flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide opacity-70">
         {isContact ? (
           <PhoneOff size={10} />

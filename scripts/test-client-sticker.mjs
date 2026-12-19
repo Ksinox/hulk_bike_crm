@@ -25,7 +25,7 @@ const bundle=await build({
     'import {createRoot} from "react-dom/client";',
     'import {QueryClient,QueryClientProvider} from "@tanstack/react-query";',
     'import {ClientStickerBoard,useClientBoard} from "@/pages/clients/ClientStickerBoard";',
-    'function Card(){const {bind,launch,history}=useClientBoard();return <div>{launch}<div ref={bind} className="cp-grid"><div className="cp-photo"/></div>{history}</div>}',
+    'function Card(){const {bind,launch,history,shelf}=useClientBoard();return <div>{launch}<div ref={bind} className="cp-grid"><div className="cp-photo"/>{shelf}</div>{history}</div>}',
     'createRoot(document.getElementById("root")).render(<QueryClientProvider client={new QueryClient()}><ClientStickerBoard clientId={1}><Card/></ClientStickerBoard></QueryClientProvider>)'
   ].join("\n")}
 });
@@ -48,7 +48,7 @@ try{
         return new Promise(resolve=>{
           window.answer=(ok=true)=>{
             if(!ok)return resolve(Response.json({error:"offline"},{status:503}));
-            if(method==="POST")rows.push({...body,id:1,createdAt:new Date().toISOString()});
+            if(method==="POST")rows.push({...body,id:rows.length+1,createdAt:new Date().toISOString()});
             else Object.assign(rows[0],body);
             resolve(Response.json(rows[0]));
           };
@@ -92,12 +92,13 @@ try{
     };
     await waitFor(".cs-launch button");
     await p.click(".cs-launch button");
+    await waitFor(".cs-write textarea");
     await p.type(".cs-write textarea","Проверить крепление");
-    await p.click(".cs-submit .cs-primary");
+    await p.click(".cs-submit .cs-pick");
     await place("POST",true);
     await waitFor(".cs-write textarea");
     assert.equal(await p.$eval(".cs-write textarea",el=>el.value),"Проверить крепление");
-    await p.click(".cs-submit .cs-primary");
+    await p.click(".cs-submit .cs-pick");
     await place("POST");
     await p.click(".cs-preview");
     await waitFor(".cs-focus footer");
@@ -115,6 +116,21 @@ try{
     await p.mouse.up();
     await p.waitForSelector(".cs-ghost",{hidden:true,timeout:2500});
     assert.deepEqual(await p.evaluate(()=>window.saves),[]);
+    assert.deepEqual(errors,[]);
+    assert.equal(await p.$("dialog[open]"),null,"Сброс захвата не открывает стикер");
+    await p.click(".cs-launch button");
+    await waitFor(".cs-write textarea");
+    await p.type(".cs-write textarea","После 18:00");
+    await p.click(".cs-submit .cs-primary",{count:2});
+    await p.waitForFunction(()=>window.answer);
+    assert.deepEqual(await p.evaluate(()=>window.saves),["POST"]);
+    await p.evaluate(()=>{window.answer(true);window.answer=null;window.saves=[]});
+    await waitFor(".cs-shelf button");
+    assert.equal(await p.$$eval("[data-pin]",els=>els.length),1);
+    assert.equal(await p.$$eval(".cs-tile",els=>els.length),2);
+    await p.click(".cs-shelf button");
+    await waitFor(".cs-focus footer");
+    assert.match(await p.$eval(".cs-focus",el=>el.innerText),/Выбрать место/);
     assert.deepEqual(errors,[]);
     await p.close();
   }

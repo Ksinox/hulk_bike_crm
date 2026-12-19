@@ -801,7 +801,7 @@ export function Rentals({ railRef, railWidth }: {
           центру (без карточки) либо группой с карточкой; в «Плитках» блок
           заполняет ширину (max-w большой). При смене режима max-width
           анимируется → плавное расширение/сжатие. */}
-      <div ref={railRef} className="flex min-h-0 min-w-0 flex-1 overflow-x-auto overflow-y-hidden [scrollbar-width:thin]">
+      <div ref={railRef} data-rentals-rail className="flex min-h-0 min-w-0 flex-1 overflow-x-auto overflow-y-hidden [scrollbar-width:thin]">
       <div className={cn(
         "flex h-full min-h-0 flex-1",
         drawer.inDrawer ? "justify-end" : "min-w-0 justify-center",
@@ -987,7 +987,7 @@ export function Rentals({ railRef, railWidth }: {
           style={{ width: hasRental ? tabletCard : undefined }}
         >
           {selected && (
-            <div style={{ width: tabletCard }} className="flex h-full min-h-0 w-[520px] 2xl:w-[600px] flex-col overflow-hidden rounded-2xl border-l border-border bg-surface shadow-card-sm">
+            <div data-rental-panel style={{ width: tabletCard }} className="flex h-full min-h-0 w-[520px] 2xl:w-[600px] flex-col overflow-hidden rounded-2xl border-l border-border bg-surface shadow-card-sm">
               <ErrorBoundary key={selected.id}>
                 <RentalCard
                   rental={selected}
