@@ -27,6 +27,7 @@ type Props = {
   history: ReturnType<typeof useClientRentalHistory>;
   application: ApiApplication | null;
   openApplication: ()=>void;
+  openDebts: ()=>void;
   edit: ()=>void;
   mobile?: boolean;
   children?: ReactNode;
@@ -100,7 +101,7 @@ export function ClientContactStatus({id}:{id:number}) {
   </button>;
 }
 
-export function ClientOverview({client,now,active,history,rentals,application,openApplication,edit,mobile=false,children}:Props) {
+export function ClientOverview({client,now,active,history,rentals,application,openApplication,openDebts,edit,mobile=false,children}:Props) {
   const board=useClientBoard();
   const unreachable=useClientUnreachable(client.id);
   const extra=useClientExtraPhone(client.id) || client.extraPhone;
@@ -146,10 +147,13 @@ export function ClientOverview({client,now,active,history,rentals,application,op
           </div>
           <div className={debt>0?"cp-minus":undefined}>
             <dt><CircleDollarSign/>Долг</dt>
-            <dd>{debtor?<button type="button" title="Открыть дело" onClick={()=>navigate({route:"debtors",debtorId:debtor.id})}>
-              {rub(debt)}<ChevronRight size={16}/>
-            </button>:rub(debt)}</dd>
-            <small>{debt>0?"Состав долга ниже":"Долгов нет"}</small>
+            <dd>{debt>0?<button type="button" aria-label={"Состав долга "+rub(debt)} onClick={e=>{
+              const history=e.currentTarget.closest(".cp-grid")?.querySelector(".cp-history");
+              openDebts();
+              if(history&&history.getBoundingClientRect().top>window.innerHeight-275){
+                history.scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});
+              }
+            }}>{rub(debt)}<ChevronRight size={16}/></button>:rub(debt)}</dd>
           </div>
           <div>
             <dt><CalendarDays/>Дней в аренде</dt><dd>{stats.ready?stats.totalDays:stats.pendingLabel}</dd><small>За все аренды</small>

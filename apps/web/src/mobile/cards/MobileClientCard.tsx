@@ -2,10 +2,8 @@ import { ClientStickerBoard, ClientStickerLauncher } from "@/pages/clients/Clien
 import { useClientRentalClock } from "@/pages/clients/clientRentalView";
 import { CreateDealMenu } from "@/pages/clients/CreateDealMenu";
 import { ClientOverview, ClientStatement, ClientContactStatus } from "@/pages/clients/ClientOverview";
-import { DebtBrief } from "@/pages/clients/DebtBrief";
 import { useMemo, useState } from "react";
 import {
-  AlertTriangle,
   Ban,
   Bike,
   ChevronLeft,
@@ -14,17 +12,10 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getClientDetails, type Client } from "@/lib/mock/clients";
-import {
-  RentalsTab,
-  InstalmentsTab,
-  IncidentsTab,
-  DocsTab,
-} from "@/pages/clients/ClientCardTabs";
 import { AddClientModal } from "@/pages/clients/AddClientModal";
-import { ClientTimelineTab, ClientSections } from "@/pages/clients/ClientSections";
+import { ClientSections } from "@/pages/clients/ClientSections";
 import { pendingRentalDraft } from "@/lib/clientRentalHistory";
 import { useClientRentalHistory } from "@/lib/api/rentals";
-import { useDashboardDrawer } from "@/pages/dashboard/DashboardDrawer";
 import {
   useApplicationsByClient,
   useClearRentalDraft,
@@ -33,12 +24,10 @@ import { NewApplicationModal } from "@/pages/clients/NewApplicationModal";
 import { NewRentalModal } from "@/pages/rentals/NewRentalModal";
 import { MODEL_LABEL } from "@/lib/mock/rentals";
 import { toast, confirmDialog } from "@/lib/toast";
-import { ClientDebtorsTab } from "@/pages/clients/ClientDebtorsTab";
 import {
   getActiveRentalByClient,
   useRentalsByClient,
 } from "@/pages/rentals/rentalsStore";
-import { navigate } from "@/app/navigationStore";
 import type { CardTab } from "@/pages/clients/ClientCard";
 import { TABLET_PAD_X, TABLET_PAD_X_HEADER } from "../tablet";
 
@@ -50,17 +39,6 @@ function daysWord(n: number): string {
   return "дней";
 }
 
-function fmt(n: number): string {
-  return n.toLocaleString("ru-RU");
-}
-
-/**
- * Мобильная карточка клиента — отдельный нативный экран (не переиспользование
- * десктопной ClientCard). Те же данные/хуки и под-компоненты табов, но
- * вертикальная мобильная вёрстка: герой с аватаром среднего размера, телефоны
- * с «позвонить/копировать», быстрые действия, KPI 2×N, плашки долгов, заметки,
- * табы лентой. Бизнес-логика денег не дублируется — открывает те же экраны.
- */
 export function MobileClientCard({
   client,
   onBack,
@@ -93,14 +71,11 @@ export function MobileClientCard({
     toast.success("Предзаполненная аренда удалена");
   };
   const rentalsForClient = useRentalsByClient(client.id);
-  const drawer = useDashboardDrawer();
   const activeRental = useMemo(
     () => getActiveRentalByClient(client.id, rentalsForClient),
     [client.id, rentalsForClient],
   );
   const rentalNow = useClientRentalClock(!!activeRental);
-  const debtorCases = client.debtorCases ?? [];
-  const activeDebtor = debtorCases.find((c) => c.active) ?? null;
 
   return (
     <div className="fixed inset-0 z-[55] flex h-[100dvh] min-h-0 flex-col overflow-hidden bg-bg animate-slide-in-right">
@@ -126,7 +101,7 @@ export function MobileClientCard({
           TABLET_PAD_X,
         )}
       >
-        <ClientOverview mobile edit={()=>setEditOpen(true)} now={rentalNow} client={client} active={activeRental} history={history} rentals={rentalsForClient}
+        <ClientOverview openDebts={()=>setTab("debtor")} mobile edit={()=>setEditOpen(true)} now={rentalNow} client={client} active={activeRental} history={history} rentals={rentalsForClient}
         application={sourceApplication} openApplication={()=>setAppPreviewOpen(true)}>
 
         {/* ===== Плашки ===== */}
@@ -187,79 +162,7 @@ export function MobileClientCard({
             </span>
           </Banner>
         )}
-        <DebtBrief cases={debtorCases}/>
-        {!activeDebtor && (client.unpaidDamageDebt ?? 0) > 0 && (
-          // 23.10: ущерб ведётся делом в «Должниках» — тап открывает дело.
-          <button
-            type="button"
-            data-client-damage
-            className="w-full text-left"
-            onClick={() => {
-              const c = (client.debtorCases ?? []).find(
-                (x) => x.type === "damage" && x.active,
-              );
-              navigate(c ? { route: "debtors", debtorId: c.id } : { route: "debtors" });
-            }}
-          >
-            <Banner tone="red" icon={<AlertTriangle size={16} />}>
-              <b>Долг по ущербу: {fmt(client.unpaidDamageDebt ?? 0)} ₽</b>
-              <div className="text-[12px] opacity-80">
-                {(() => {
-                  const ds = (client.debtorCases ?? []).filter(
-                    (x) => x.type === "damage" && x.active,
-                  );
-                  return ds.length > 0
-                    ? `в «Должниках» · ${ds.map((x) => `дело ${x.caseNumber}`).join(", ")} →`
-                    : "по всем актам клиента (включая завершённые аренды)";
-                })()}
-              </div>
-            </Banner>
-          </button>
-        )}
-        {client.debt > 0 && (
-          <Banner tone="orange" icon={<AlertTriangle size={16} />}>
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <b>Долг за аренду: {fmt(client.debt)} ₽</b>
-                <div className="text-[12px] opacity-80">
-                  {client.comment || "по последней аренде"}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  const target =
-                    activeRental ??
-                    rentalsForClient
-                      .slice()
-                      .sort((a, b) => b.id - a.id)
-                      .find((r) => (r.sum ?? 0) > 0);
-                  if (!target) return;
-                  if (drawer.inDrawer) drawer.openRentalChain(target.id);
-                  else
-                    navigate({
-                      route: "rentals",
-                      rentalId: target.id,
-                      openTab: "debt",
-                    });
-                }}
-                disabled={!activeRental && rentalsForClient.length === 0}
-                className="shrink-0 rounded-full bg-white px-3 py-1.5 text-[12px] font-bold text-orange-ink shadow-card-sm active:scale-95 disabled:opacity-50"
-              >
-                Записать оплату
-              </button>
-            </div>
-          </Banner>
-        )}
-
-        <ClientSections tab={tab} select={setTab} client={client} rentals={history.rows.length}>
-          {tab === "rentals" && <RentalsTab client={client} history={history.rows} now={rentalNow} />}
-          {tab === "debtor" && <ClientDebtorsTab cases={debtorCases} />}
-          {tab === "timeline" && <ClientTimelineTab clientId={client.id} />}
-          {tab === "instalments" && <InstalmentsTab clientId={client.id} />}
-          {tab === "incidents" && <IncidentsTab client={client} />}
-          {tab === "docs" && <DocsTab key={client.id} client={client} d={d} />}
-        </ClientSections>
+        <ClientSections tab={tab} select={setTab} client={client} rentals={history.rows} details={d} now={rentalNow} />
         </ClientOverview>
       </main>
       </ClientStickerBoard>

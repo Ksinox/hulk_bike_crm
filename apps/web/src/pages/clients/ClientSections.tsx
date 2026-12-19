@@ -1,13 +1,16 @@
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { StickyNote, Calculator, Bike, ChevronRight, FileText, History, Search, ShieldAlert, Wallet, Scale, X } from "lucide-react";
 import { useActivityTimeline, type ApiActivityItem } from "@/lib/api/activity";
 import { eventVisual, EVENT_TONE_CLASS, formatActivitySummary } from "@/components/ActivityEventRow";
 import { ActivityTimelineSection } from "@/pages/rentals/ActivityTimelineSection";
 import type { CardTab } from "./ClientCard";
-import type { Client } from "@/lib/mock/clients";
+import type { Client, ClientDetails } from "@/lib/mock/clients";
 import { useApiClientDocs } from "@/lib/api/documents";
 import { useClientExtraDocs } from "./clientStore";
 
+import type { useClientRentalHistory } from "@/lib/api/rentals";
+import { RentalsTab, InstalmentsTab, IncidentsTab, DocsTab } from "./ClientCardTabs";
+import { ClientDebtorsTab } from "./ClientDebtorsTab";
 import { useClientBoard } from "./ClientStickerBoard";
 import { ClientTurnoverDetails } from "./ClientTurnoverDetails";
 
@@ -24,37 +27,67 @@ const tabs: {id:CardTab;label:string}[] = [
 const icons = { notes:StickyNote, turnover:Calculator, rentals:Bike, debtor:Scale, timeline:History, instalments:Wallet, incidents:ShieldAlert, docs:FileText };
 const short = { notes:"Заметки", turnover:"Расчёт", rentals:"Аренды", debtor:"Долги", timeline:"События", instalments:"Выкуп", incidents:"Инциденты", docs:"Документы" };
 
-export function ClientSections({tab,select,client,rentals,children}:{
+export function ClientSections({tab,select,client,rentals,details,now}:{
   tab:CardTab; select:(id:CardTab)=>void;
-  client:Client; rentals:number; children:ReactNode;
+  client:Client; rentals:ReturnType<typeof useClientRentalHistory>["rows"]; details:ClientDetails; now:number;
 }) {
-  const board = useClientBoard();
+  const panel=useRef<HTMLElement>(null);
+  const [visited,setVisited]=useState<CardTab[]>([tab]);
+  useLayoutEffect(()=>{
+    setVisited(ids=>ids.includes(tab)?ids:[...ids,tab]);
+  },[tab]);
+
+  const switchTab=(next:CardTab)=>{
+    if(next===tab)return;
+    const node=panel.current;
+    if(node){
+      // Не даём короткой вкладке сократить страницу выше текущей позиции прокрутки.
+      const parent=node.closest(".cp-drawer,.cp-mobile");
+      const bottom=parent?.getBoundingClientRect().bottom??window.innerHeight;
+      const rect=node.getBoundingClientRect();
+      const scrolled=parent?.scrollTop??window.scrollY;
+      node.style.minHeight=scrolled>0?Math.max(0,Math.min(rect.height,bottom-rect.top))+"px":"";
+    }
+    select(next);
+  };
+  const board=useClientBoard();
+  const views:Record<CardTab,ReactNode>={
+    rentals:<RentalsTab client={client} history={rentals} now={now}/>,
+    debtor:<ClientDebtorsTab client={client}/>,
+    timeline:<ClientTimelineTab clientId={client.id}/>,
+    notes:board.history,
+    turnover:<ClientTurnoverDetails clientId={client.id}/>,
+    instalments:<InstalmentsTab clientId={client.id}/>,
+    incidents:<IncidentsTab client={client}/>,
+    docs:<DocsTab client={client} d={details}/>,
+  };
   const events = useActivityTimeline("client",client.id);
   const docs = useApiClientDocs(client.id);
   const extra = useClientExtraDocs(client.id);
   const eventCount = events.data?.items.length;
   const counts: Partial<Record<CardTab,number|string>> = {
-    rentals, notes:board.count, debtor:client.debtorCases?.length,
+    rentals:rentals.length, notes:board.count, debtor:client.debtorCases?.filter(c=>c.active).length,
     timeline:eventCount===200?"200+":eventCount,
     docs:docs.data && docs.data.filter(d=>d.kind!=="photo").length+extra.length,
   };
-  return <section className="cp-history">
+  return <section className="cp-history" ref={panel}>
     <div className="cp-sections">
       <nav className="cp-tabs" aria-label="История клиента">
         {tabs.map(({id,label})=>{
           const Icon=icons[id];
           return <button key={id} type="button" aria-label={label} title={label} aria-pressed={tab===id}
-            onClick={()=>select(id)}>
+            onClick={()=>switchTab(id)}>
             <Icon size={17} aria-hidden="true"/>
             <span>{short[id]}</span>
             {!!counts[id]&&<small>{counts[id]}</small>}
           </button>;
         })}
       </nav>
-      <section key={tab} className="cp-section" aria-label={short[tab]}>
-        {tab!=="timeline"&&tab!=="notes"&&<h3>{tabs.find(t=>t.id===tab)?.label}</h3>}
-        {tab==="notes"?board.history:tab==="turnover"?<ClientTurnoverDetails clientId={client.id}/>:children}
-      </section>
+      {tabs.map(({id,label})=>(tab===id||visited.includes(id))&&
+        <section key={id} className="cp-section" hidden={tab!==id} tabIndex={0} aria-label={short[id]}>
+          {id!=="timeline"&&id!=="notes"&&id!=="debtor"&&<h3>{label}</h3>}
+          {views[id]}
+        </section>)}
     </div>
   </section>;
 }

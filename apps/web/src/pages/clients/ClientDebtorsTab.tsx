@@ -1,4 +1,7 @@
-import { AlertTriangle, ArrowRight, Flag, Phone, Scale, StickyNote } from "lucide-react";
+import { useState } from "react";
+import { DebtBrief } from "./DebtBrief";
+import type { Client } from "@/lib/mock/clients";
+import { AlertTriangle, ArrowRight, Flag, Phone, ChevronDown, StickyNote } from "lucide-react";
 import { navigate } from "@/app/navigationStore";
 import { DonutProgress } from "@/components/DonutProgress";
 import { useDebtor } from "@/lib/api/debtors";
@@ -34,39 +37,25 @@ const TYPE_DOT: Record<DebtType, string> = {
   buyout_overdue: "bg-teal-500",
 };
 
-export function ClientDebtorsTab({ cases }: { cases: DebtorCaseSummary[] }) {
-  if (cases.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-        <div className="grid h-12 w-12 place-items-center rounded-full bg-surface-soft text-muted-2">
-          <Scale size={22} />
-        </div>
-        <div className="text-[13px] text-muted">
-          У клиента нет дел в разделе «Должники».
-        </div>
-      </div>
-    );
-  }
-  const active = cases.filter((c) => c.active);
-  const closed = cases.filter((c) => !c.active);
+export function ClientDebtorsTab({client}:{client:Client}) {
+  const cases=client.debtorCases??[];
+  const active=cases.filter(c=>c.active);
+  const closed=cases.filter(c=>!c.active);
+  return <div>
+    <DebtBrief client={client}/>
+    {!!active.length&&<CaseGroup label="График и история дел" cases={active}/>}
+    {!!closed.length&&<CaseGroup label="Закрытые дела" cases={closed}/>}
+  </div>;
+}
 
-  return (
-    <div className="space-y-3">
-      {active.map((c) => (
-        <ClientDebtorCaseCard key={c.id} summary={c} />
-      ))}
-      {closed.length > 0 && (
-        <>
-          <div className="px-1 pt-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-2">
-            Закрытые дела · {closed.length}
-          </div>
-          {closed.map((c) => (
-            <ClientDebtorCaseCard key={c.id} summary={c} />
-          ))}
-        </>
-      )}
-    </div>
-  );
+function CaseGroup({label,cases}:{label:string;cases:DebtorCaseSummary[]}) {
+  const [open,setOpen]=useState(false);
+  return <>
+    <button type="button" className="cp-case-group" aria-expanded={open} onClick={()=>setOpen(!open)}>
+      {label} · {cases.length}<ChevronDown size={16}/>
+    </button>
+    {open&&<div className="space-y-3 pb-3">{cases.map(c=><ClientDebtorCaseCard key={c.id} summary={c}/>)}</div>}
+  </>;
 }
 
 function ClientDebtorCaseCard({ summary }: { summary: DebtorCaseSummary }) {
