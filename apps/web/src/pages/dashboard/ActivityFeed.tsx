@@ -294,12 +294,10 @@ function FeedRow({
 
 export function FullJournalModal({
   onClose,
-  section,
 }: {
-  section?: "sales" | "buyout";
   compact?: boolean;
   onClose: () => void;
 }) {
   const resolveContext = useActivityContext();
-  return <Journal key={section} section={section} onClose={onClose} resolveContext={resolveContext} />;
+  return <Journal onClose={onClose} resolveContext={resolveContext} />;
 }

@@ -21,6 +21,7 @@ export type ApiActivityItem = {
     reportId?: number;
     dealId?: number;
     buyoutId?: number;
+    initialPayment?: { amount: number; cash: number; transfer: number; depositSpent: number };
     receipt?: Array<{
       id: number;
       caseNumber: string;

@@ -9,22 +9,30 @@ import {
   type JournalSubject,
 } from "./journalSearch";
 import { journalDay } from "./journalModel";
+import { matchDeals, type DealInfo } from "./dealJournalModel";
 
-export function SubjectPicker({
-  section,
-  choose,
-  close,
-}: {
+type PickerProps = {
   section?: "sales" | "buyout";
+  deals?: DealInfo[];
   choose: (value: JournalSubject) => void;
   close: () => void;
+};
+export function SubjectPicker(props: PickerProps) {
+  return props.section ? <Picker {...props}/> : <RentalPicker {...props}/>;
+}
+function RentalPicker(props: PickerProps) {
+  const live = useApiRentals();
+  const archive = useApiRentalsArchived();
+  return <Picker {...props} live={live} archive={archive}/>;
+}
+function Picker({section,deals,choose,close,live,archive}: PickerProps & {
+  live?: ReturnType<typeof useApiRentals>;
+  archive?: ReturnType<typeof useApiRentalsArchived>;
 }) {
   const [term, setTerm] = useState("");
   const ref = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const customers = useApiClients();
-  const live = useApiRentals();
-  const archive = useApiRentalsArchived();
   const names = useMemo(
     () => new Map(customers.data?.map((c) => [c.id, c.name])),
     [customers.data],
@@ -32,13 +40,13 @@ export function SubjectPicker({
   const { people, contracts, rentalFirst } = useMemo(
     () =>
       journalMatches(term, customers.data ?? [], [
-        ...(live.data ?? []),
-        ...(archive.data ?? []),
+        ...(live?.data ?? []),
+        ...(archive?.data ?? []),
       ]),
-    [term, customers.data, live.data, archive.data],
+    [term, customers.data, live?.data, archive?.data],
   );
-  const pending = customers.isLoading || live.isLoading || archive.isLoading;
-  const failed = customers.isError || live.isError || archive.isError;
+  const pending = customers.isLoading || live?.isLoading || archive?.isLoading;
+  const failed = customers.isError || live?.isError || archive?.isError;
 
   useEffect(() => {
     const dialog = ref.current!;
@@ -78,13 +86,9 @@ export function SubjectPicker({
     };
   });
   const dealNumber = /^\s*[№#]?\s*0*([1-9]\d{0,8})\s*$/.exec(term)?.[1];
-  const dealTitle = (section === "sales" ? "Продажа " : "Выкуп ") + journalNumber(Number(dealNumber));
-  const options = section ? dealNumber ? [{
-    kind: "deal" as const, id: Number(dealNumber), label: dealTitle, title: dealTitle,
-    hint: "Показать действия по номеру сделки",
-  }] : [] : rentals;
+  const options = section ? matchDeals(section, term, deals ?? [], new Set(people.map(c=>c.id))) : rentals;
   const groups = rentalFirst || (section && dealNumber) ? [options, clients] : [clients, options];
-  const prompt = section ? "Имя, телефон или № сделки" : "Имя, телефон или № аренды";
+  const prompt = section ? "№ сделки, клиент, модель, VIN" : "Имя, телефон или № аренды";
 
   return createPortal(
     <dialog
@@ -173,7 +177,7 @@ export function SubjectPicker({
         >
           {!term.trim() ? (
             <p className="mt-3 text-sm text-muted">
-              {section ? "Введите номер сделки, фамилию или от четырёх цифр телефона клиента." :
+              {section ? "Можно ввести часть VIN, модель, фамилию или от четырёх цифр телефона." :
                 "Ищем и в архиве. Введите фамилию, от четырёх цифр телефона или номер аренды, например №0063."}
             </p>
           ) : (
@@ -198,7 +202,7 @@ export function SubjectPicker({
               className="mt-3 min-h-12 text-sm font-semibold text-blue-700"
               onClick={() => {
                 for (const q of [customers, live, archive])
-                  if (q.isError) void q.refetch();
+                  if (q?.isError) void q.refetch();
               }}
             >
               Не все данные загрузились. Повторить
@@ -227,7 +231,7 @@ export function SubjectOption({option, pick}: {
     <button
       type="button"
       data-journal-option={option.kind + "-" + option.id}
-      className="flex w-full items-center gap-3 border-b border-border py-3 text-left hover:bg-surface-soft focus-visible:bg-blue-50 active:bg-blue-50"
+      className="flex w-full items-center gap-3 rounded-xl px-2 [overflow-wrap:anywhere] border-b border-border py-3 text-left hover:bg-surface-soft focus-visible:bg-blue-50 active:bg-blue-50"
       onClick={() =>
         pick({
           kind: option.kind,
