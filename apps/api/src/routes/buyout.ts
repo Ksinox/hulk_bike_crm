@@ -279,6 +279,7 @@ export async function buyoutRoutes(app: FastifyInstance) {
         id: buyoutPayments.id,
         dealId: buyoutPayments.dealId,
         amount: buyoutPayments.amount,
+        depositSpent: buyoutPayments.depositSpent,
         kind: buyoutPayments.kind,
         method: buyoutPayments.method,
         paidAt: buyoutPayments.paidAt,
