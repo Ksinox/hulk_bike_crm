@@ -423,6 +423,9 @@ export function AddClientModal({
       disabled: isEdit,
     },
   );
+  // Сравниваем с состоянием при открытии. Фоновое обновление карточки
+  // не должно превращать правку контактов в действие с чёрным списком.
+  const [original] = useState(f);
   const [closing, setClosing] = useState(false);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [birthValid,setBirthValid]=useState(true);
@@ -591,12 +594,16 @@ export function AddClientModal({
     const target = missing[page].length ? page : page===pages.length-1 ? firstMissing : page+1;
     if (target<0) return;
     if(target===page || (target===firstMissing && page===pages.length-1)) {
-      setTouched(prev=>({...prev,...Object.fromEntries(missing[target].map(k=>[k,true]))}));
+      flushSync(()=>{
+        setTouched(prev=>({...prev,...Object.fromEntries(missing[target].map(k=>[k,true]))}));
+        goPage(target);
+      });
       requestAnimationFrame(()=>{
         const field=Array.from(bodyRef.current?.querySelectorAll<HTMLElement>(".cf-invalid") ?? []).find(el => el.getClientRects().length);
         field?.querySelector<HTMLElement>("input,textarea,button")?.focus({preventScroll:true});
         field?.scrollIntoView({block:"nearest"});
       });
+      return;
     }
     goPage(target);
   };
@@ -1391,10 +1398,11 @@ export function AddClientModal({
                         passportRaw: f.isForeigner
                           ? nullableTrim(f.passportRaw)
                           : null,
-                        blacklisted: f.blacklisted,
-                        blacklistReason: f.blacklisted
-                          ? nullableTrim(f.blReason)
-                          : null,
+                        ...(original.blacklisted !== f.blacklisted
+                          ? { blacklisted: f.blacklisted, blacklistReason: f.blacklisted ? nullableTrim(f.blReason) : null }
+                          : f.blacklisted && original.blReason !== f.blReason
+                            ? { blacklistReason: nullableTrim(f.blReason) }
+                            : {}),
                         ...passportFields,
                       });
                       await saveAttachments(editing.id,f);
@@ -1402,28 +1410,7 @@ export function AddClientModal({
                         editing.id,
                         f.phone2 || null,
                       );
-                      // Список заполненных полей — короткий чек, что
-                      // реально ушло в API. Без этого пользователь
-                      // не уверен, прошло ли сохранение.
-                      const filled: string[] = [];
-                      if (passportFields.passportSeries) filled.push("серия");
-                      if (passportFields.passportNumber) filled.push("номер");
-                      if (passportFields.passportIssuedOn)
-                        filled.push("дата выдачи");
-                      if (passportFields.passportIssuer)
-                        filled.push("кем выдан");
-                      if (passportFields.passportDivisionCode)
-                        filled.push("код подр.");
-                      if (passportFields.passportRegistration)
-                        filled.push("адрес рег.");
-                      if (passportFields.birthDate)
-                        filled.push("дата рожд.");
-                      toast.success(
-                        "Клиент сохранён",
-                        filled.length > 0
-                          ? `Обновлено: ${filled.join(", ")}.`
-                          : "Изменения переданы на сервер.",
-                      );
+                      toast.success("Клиент сохранён");
                       // Сохранено успешно — снимаем «грязный» флаг, чтобы
                       // закрытие не спросило «закрыть без сохранения?».
                       dirtyRef.current = false;
