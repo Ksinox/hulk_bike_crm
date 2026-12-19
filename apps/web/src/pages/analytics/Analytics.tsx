@@ -251,6 +251,7 @@ export function Analytics() {
           </button>}
         </div>
       </header>
+      <div id="analytics-release-notice" className="empty:hidden shrink-0" />
       {section === "overview" && canEdit && picked && picked !== serverBoard.period && !draft && (
         <button className="an-link self-end" disabled={save.isPending || !boardQ.isSuccess} onClick={() => onSave(board)}>Сделать период основным</button>
       )}
