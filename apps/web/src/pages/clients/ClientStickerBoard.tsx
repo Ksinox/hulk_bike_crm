@@ -40,7 +40,10 @@ function PinLayer({root,notes,edit,move,busy,locate,cancel,commit,color,draft}:{
 }){
   const [areas,setAreas]=useState(()=>readAnchors(root));
   const [hover,setHover]=useState<{id:number;through:boolean}|null>(null);
-  const [moving,setMoving]=useState<Location|null>(null);
+  // Перетаскивание и выбор места по клику имеют разное время жизни.
+  const [dragging,setDragging]=useState<Location|null>(null);
+  const [cursor,setCursor]=useState<StickerPlacement|null>(null);
+  const submitted=useRef(false);
   const stage=useRef<HTMLDivElement>(null);
   const surface=useRef<HTMLDivElement>(null);
   const [landing,setLanding]=useState<Location|null>(null);
@@ -92,15 +95,24 @@ function PinLayer({root,notes,edit,move,busy,locate,cancel,commit,color,draft}:{
   },[root]);
   const placing=!!locate;
   useLayoutEffect(()=>{
+    submitted.current=false;
+    setCursor(null);
     if(placing)stage.current?.focus({preventScroll:true});
   },[placing]);
+  const attach=(target:StickerPlacement)=>{
+    // isPending обновляется на следующем рендере. Повторный клик может прийти раньше.
+    if(!locate||busy||submitted.current)return;
+    submitted.current=true;
+    setCursor(target);
+    commit(target);
+  };
   useLayoutEffect(()=>{
     if(!placing)return;
     const escape=(e:KeyboardEvent)=>{
       if(e.key!=="Escape")return;
       e.stopPropagation();
       e.preventDefault();
-      if(!busy){setMoving(null);cancel()}
+      if(!busy&&!submitted.current)cancel();
     };
     window.addEventListener("keydown",escape,true);
     return ()=>window.removeEventListener("keydown",escape,true);
@@ -147,9 +159,15 @@ function PinLayer({root,notes,edit,move,busy,locate,cancel,commit,color,draft}:{
     if(!start.drag&&Math.hypot(start.x-e.clientX,start.y-e.clientY)<5)return;
     start.drag=true;
     setHover(null);
-    setMoving({note,position:position(e)});
+    setDragging({note,position:position(e)});
   };
-  const ghost=moving??locate;
+  const cancelDrag=(e:PointerEvent<HTMLElement>)=>{
+    if(handle.current?.id!==e.pointerId)return;
+    handle.current=null;
+    setDragging(null);
+    setHover(null);
+  };
+  const ghost=locate?{note:locate.note,position:cursor??locate.position}:dragging;
   return <>
     {createPortal(<div className="cs-surface" ref={surface} data-mobile={!!root.closest(".cp-mobile")} data-placing={placing}>
     {notes.map(note=>{
@@ -167,17 +185,18 @@ function PinLayer({root,notes,edit,move,busy,locate,cancel,commit,color,draft}:{
             handle.current={id:e.pointerId,x:e.clientX,y:e.clientY,drag:false};
           }}
           onPointerMove={e=>drag(note,e)}
-          onPointerCancel={()=>{handle.current=null;setMoving(null)}}
+          onPointerCancel={cancelDrag}
+          onLostPointerCapture={cancelDrag}
           onPointerUp={e=>{
             if(handle.current?.id!==e.pointerId)return;
             const moved=handle.current.drag;
-            handle.current=null;setMoving(null);setHover(null);
+            cancelDrag(e);
             if(moved){
               const target=position(e);
               setLanding({note,position:target});move(note,target);
             }
           }}
-          onClick={e=>{if(!busy&&!landing&&!ghost)edit(note,e.currentTarget)}}>
+          onClick={e=>{if(!busy&&!landing&&!ghost&&e.detail<2)edit(note,e.currentTarget)}}>
         <button type="button" className="cs-grip" title="Открыть или перетащить" aria-label={"Открыть стикер "+note.text.slice(0,55)} disabled={busy}>
           <GripHorizontal size={17}/></button>
         <p>{note.text}</p>
@@ -188,21 +207,21 @@ function PinLayer({root,notes,edit,move,busy,locate,cancel,commit,color,draft}:{
     </div>,document.body)}
     {locate&&<>
       <div className="cs-stage" role="button" aria-label="Выберите место для стикера" tabIndex={0} ref={stage}
-        onPointerMove={e=>{if(e.pointerType==="mouse")setMoving({note:locate.note,position:position(e)})}}
-        onPointerLeave={()=>setMoving(null)}
-        onClick={e=>{e.stopPropagation();if(!busy){setMoving(null);commit(position(e))}}}
+        onPointerMove={e=>{if(e.pointerType==="mouse"&&!submitted.current)setCursor(position(e))}}
+        onPointerLeave={()=>{if(!submitted.current)setCursor(null)}}
+        onClick={e=>{e.stopPropagation();attach(position(e))}}
         onKeyDown={e=>{
-          if(busy)return;
-          if(e.key==="Enter"||e.key===" "){e.preventDefault();setMoving(null);commit(ghost!.position);return}
+          if(busy||submitted.current)return;
+          if(e.key==="Enter"||e.key===" "){e.preventDefault();attach(cursor??locate.position);return}
           if(!e.key.startsWith("Arrow"))return;
           e.preventDefault();
-          const pt=paperAt(areas,ghost!.position,size);
+          const pt=paperAt(areas,cursor??locate.position,size);
           const x=pt.left+size.width/2+(e.key==="ArrowLeft"?-14:e.key==="ArrowRight"?14:0);
           const y=pt.top+8+(e.key==="ArrowUp"?-14:e.key==="ArrowDown"?14:0);
-          setMoving({note:locate.note,position:anchorAt(areas,{x,y})});
+          setCursor(anchorAt(areas,{x,y}));
         }}/>
       {createPortal(<div className="cs-guide" role="status">{busy?"Прикрепляем…":"Нажмите в нужном месте карточки"}
-        <button type="button" disabled={busy} onClick={()=>{setMoving(null);cancel()}}>Отмена</button></div>,document.body)}
+        <button type="button" disabled={busy} onClick={()=>{if(!submitted.current)cancel()}}>Отмена</button></div>,document.body)}
     </>}
   </>;
 }
