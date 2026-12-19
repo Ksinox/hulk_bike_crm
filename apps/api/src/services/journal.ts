@@ -88,7 +88,10 @@ export function categoryCondition(key: NonNullable<z.infer<typeof journalQuery>[
     case "finance": return sql`${e}='finance'`;
     case "notes": return sql`${a} like 'note_%'`;
     case "service": return sql`${e} in ('service_order','service_mechanic','repair_job','maintenance')`;
-    case "deposit": return sql`(${a} like 'deposit_%' or ${m}->>'method'='deposit' or ${m}->>'depositSpent' ~ '^[1-9][0-9]*$' or ${m}->>'depositReturned' ~ '^[1-9][0-9]*$' or ${m}->>'refundTo'='deposit' or (${m}->>'earlyCredit') ~ '^[1-9][0-9]*$' or (${m}->>'refund') ~ '^[1-9][0-9]*$')`;
+    case "deposit": return sql`(${a} like 'deposit_%' or ${m}->>'method'='deposit' or ${m}->>'depositSpent' ~ '^[1-9][0-9]*$' or ${m}->>'depositReturned' ~ '^[1-9][0-9]*$'
+      or (${e}='sale_deal' and ${a} in ('cancelled','deleted')
+        and ${m}->>'depositReturned' is null and ${log.summary} ~ '^Возвращено на депозит [1-9]')
+      or ${m}->>'refundTo'='deposit' or (${m}->>'earlyCredit') ~ '^[1-9][0-9]*$' or (${m}->>'refund') ~ '^[1-9][0-9]*$')`;
     case "changes": return sql`(${a} in ('updated','payment_method_changed','payment_due_changed','payment_check','plan_set','identity_changed','mileage_corrected','service_order_updated','agreement') or ${a} like '%_changed')`;
   }
 }
