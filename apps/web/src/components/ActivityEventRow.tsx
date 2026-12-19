@@ -237,6 +237,21 @@ export function formatActivitySummary(
   } else if (method && !(item.entity === "buyout" && view.parkingFacts) && !view.extras.some((e) => e.startsWith("Оплата:"))) {
     view.extras = [...view.extras, `Оплата: ${method}`];
   }
+  const period = readRecord(m?.paidPeriod);
+  if (item.entity === "rental" && typeof period?.endBefore === "string" &&
+      typeof period.paidOn === "string" && typeof period.days === "number" &&
+      typeof period.amount === "number" && Number.isFinite(Date.parse(period.endBefore))) {
+    const money = (value: number) => value.toLocaleString("ru-RU") + " ₽";
+    const short = (day: string) => day.slice(0,10).split("-").reverse().join(".");
+    const at = (offset: number) => short(new Date(Date.parse(period.endBefore as string) + offset*86400000).toISOString());
+    const interval = period.days > 1 ? at(1) + " – " + at(period.days) : at(1);
+    const purpose = period.days ? "Аренда за " + interval : "Часть оплаты за " + interval;
+    const tail = period.days && typeof period.partial === "number" && period.partial > 0
+      ? " · за " + at(period.days + 1) + " зачтено " + money(period.partial) : "";
+    const receipt = "Оплата " + short(period.paidOn) + " · " + money(period.amount) + " · " + purpose + tail;
+    view.extras = [receipt, ...view.extras.filter(x=>!x.startsWith("Назначение: за просроченные дни"))];
+    if (item.action === "debt_payment" && m?.kind === "overdue_days_payment") view.title = "Принят платёж за аренду";
+  }
   const refundTo = m?.refundTo;
   if (
     (refundTo === "cash" || refundTo === "deposit") &&
