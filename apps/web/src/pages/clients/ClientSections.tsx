@@ -98,7 +98,7 @@ const clock = new Intl.DateTimeFormat("ru-RU",{hour:"2-digit",minute:"2-digit",t
 function ClientEvent({item}:{item:ApiActivityItem}) {
   const [expanded,setExpanded] = useState(false);
   const {icon:Icon,tone} = eventVisual(item.action,item.entity);
-  const {title,headline} = formatActivitySummary(item);
+  const {title,headline,extras} = formatActivitySummary(item);
   const date = new Date(item.createdAt);
   const rentalId = item.links?.rentalId ?? (item.entity==="rental"?item.entityId:null);
   const ref = rentalId ? "Аренда №"+String(rentalId).padStart(4,"0") : item.links?.caseNumber;
@@ -113,7 +113,8 @@ function ClientEvent({item}:{item:ApiActivityItem}) {
   const heading = item.action === "note_added" && item.entity === "client" && source
     ? "Копия из аренды №" + String(source).padStart(4,"0")
     : isNote && item.entity === "rental" && ref ? lead + " · " + ref : lead;
-  const detail = note || context.join(" · ") || ref || item.userName;
+  const period = item.meta && typeof item.meta === "object" && "paidPeriod" in item.meta && item.meta.paidPeriod ? extras[0] : "";
+  const detail = note || period || context.join(" · ") || ref || item.userName;
   return <li className="cp-event">
     <button type="button" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
       <time dateTime={item.createdAt}>{shortDay.format(date)}<small>{clock.format(date)}</small></time>
