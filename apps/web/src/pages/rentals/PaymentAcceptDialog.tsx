@@ -1,3 +1,4 @@
+import { FineDetail } from "./FineDetail";
 import { ResidenceSheet } from "../clients/ClientResidence";
 import { useResidence } from "../clients/useResidence";
 import { DepositChoice, useDepositChoice } from "./DepositChoice";
@@ -308,22 +309,18 @@ export function PaymentAcceptDialog({
   // Компоненты долга. На СЕГОДНЯ берём из API (учитывают частичные
   // оплаты/прощения). При back-date — пересчитываем просрочку НА дату
   // оплаты: дни = max(0, дата − плановыйВозврат), долг = дни × ставка.
-  const realOverdueDaysAsOf = effectiveOverdueDaysAsOf(
-    rental.endPlanned,
-    paymentDateIso,
-  );
-  // Досрочную сдачу могут оформить позже плановой даты. Время между
-  // фактической сдачей и вводом в CRM не является просрочкой.
-  const returnedOnTime = completing && intake.returnDate <= rental.endPlanned.slice(0, 10).split(".").reverse().join("-");
-  const overdueDaysCount = returnedOnTime ? 0 : isBackdated
-    ? realOverdueDaysAsOf
+  const asOf = completing && intake.dateValid ? intake.returnDate : paymentDateIso;
+  const byDate = isBackdated || (completing && intake.dateValid);
+  const overdueDaysCount = byDate ? effectiveOverdueDaysAsOf(rental.endPlanned, asOf)
     : debt?.overdueDays ?? 0;
-  const overdueDaysBalanceRaw = returnedOnTime ? 0 : isBackdated
-    ? overdueDaysCount * dailyRateBase
+  const overdueDaysBalanceRaw = byDate ? overdueDaysCount * dailyRateBase
     : debt?.overdueDaysBalance ?? 0;
-  const overdueFineBalanceRaw = returnedOnTime ? 0 : isBackdated
-    ? overdueDaysCount * fineDailyRate
-    : debt?.overdueFineBalance ?? 0;
+  const bill = debt?.fineDetail;
+  const carriedFine = bill?.carried ?? 0;
+  const settled = bill ? bill.charge - bill.current : 0;
+  const currentFine = byDate ? Math.max(0, overdueDaysCount * fineDailyRate - settled)
+    : bill?.current ?? debt?.overdueFineBalance ?? 0;
+  const overdueFineBalanceRaw = currentFine + carriedFine;
   // Партия 23.10: ущерб — не долг аренды. Он ведётся делом в «Должниках»
   // (там «Пришла ли оплата?», пеня п. 5.7) и в расчёт аренды не входит:
   // ни в «Принять платёж», ни при завершении. Показываем только справкой.
@@ -378,7 +375,7 @@ export function PaymentAcceptDialog({
       : 0;
   const partialFineAmount =
     forgiveChoice === "days-n"
-      ? Math.min(overdueFineBalanceRaw, forgiveDaysN * fineDailyRate)
+      ? Math.min(currentFine, forgiveDaysN * fineDailyRate)
       : forgiveChoice === "fine-n"
         ? Math.min(overdueFineBalanceRaw, forgiveFineN * fineDailyRate)
         : 0;
@@ -390,7 +387,7 @@ export function PaymentAcceptDialog({
     forgiveChoice === "all" || forgiveChoice === "fine"
       ? 0
       : forgiveChoice === "days-all"
-        ? 0
+        ? carriedFine
         : Math.max(0, overdueFineBalanceRaw - partialFineAmount);
 
   // Сдвиг endPlanned за счёт прощения/оплаты дней — в днях:
@@ -1252,12 +1249,14 @@ export function PaymentAcceptDialog({
       if (hasOverdue && forgiveChoice !== "clear") {
         if (forgiveChoice === "all") {
           await api.post(`/api/rentals/${rental.id}/debt/forgive-overdue`, {
+            asOf,
             target: "all",
             comment:
               "Прощение просрочки целиком при приёме оплаты",
           });
         } else if (forgiveChoice === "fine") {
           await api.post(`/api/rentals/${rental.id}/debt/forgive-overdue`, {
+            asOf,
             target: "fine",
             comment: "Прощение штрафа просрочки при приёме оплаты",
           });
@@ -1265,18 +1264,21 @@ export function PaymentAcceptDialog({
           // v0.6.13: частичное прощение штрафа за N дней. Бэкенд при
           // target='fine' с daysCount списывает N × fineDailyRate.
           await api.post(`/api/rentals/${rental.id}/debt/forgive-overdue`, {
+            asOf,
             target: "fine",
             daysCount: Math.max(1, Math.min(forgiveFineN, overdueDaysCount)),
             comment: `Прощение штрафа за ${forgiveFineN} дн просрочки при приёме оплаты`,
           });
         } else if (forgiveChoice === "days-all") {
           await api.post(`/api/rentals/${rental.id}/debt/forgive-overdue`, {
+            asOf,
             target: "days",
             daysCount: Math.max(1, overdueDaysCount),
             comment: "Прощение всех неоплаченных дней при приёме оплаты",
           });
         } else if (forgiveChoice === "days-n") {
           await api.post(`/api/rentals/${rental.id}/debt/forgive-overdue`, {
+            asOf,
             target: "days",
             daysCount: Math.max(1, Math.min(forgiveDaysN, overdueDaysCount)),
             comment: `Прощение ${forgiveDaysN} дн просрочки при приёме оплаты`,
@@ -1393,9 +1395,12 @@ export function PaymentAcceptDialog({
         if (op.amount <= 0) continue;
         if (op.target === "rent" || op.target === "swap_fee") continue; // отложено (PATCH placeholder ниже)
         if (op.target === "overdue_days") {
+          const days = ops.filter(x => x.target === "overdue_days" && x.amount > 0);
+          if (op !== days[0]) continue;
           await api.post(`/api/rentals/${rental.id}/debt/payment`, {
             kind: "overdue_days_payment",
-            amount: op.amount,
+            amount: days.reduce((sum,x)=>sum+x.amount,0),
+            parts: days.length > 1 ? days.map(({method,amount})=>({method,amount})) : undefined,
             method: op.method,
             paidAt: paymentTimestamp ?? undefined,
             comment: `Оплата клиента (${methodLabel(op.method)})${debtNote}`,
@@ -1761,7 +1766,7 @@ export function PaymentAcceptDialog({
 
   // v0.6.2: вычисляем суммарный долг и просрочку для шапки drawer'а
   const isOverdueState = (overdueDaysBalanceRaw + overdueFineBalanceRaw) > 0;
-  const overdueDaysHeader = debt?.overdueDays ?? 0;
+  const overdueDaysHeader = overdueDaysCount;
 
   // v0.6.3: парсим даты аренды один раз для floating calendar и
   // вычисления newEnd (новой даты возврата) в Step 2.
@@ -2236,6 +2241,7 @@ export function PaymentAcceptDialog({
                   списком 4 вариантов (все дни / N дней / только штраф / всё). */}
               {/* v0.9: состав долга просрочки — 3 части (аренда / экипировка /
                   штраф), чтобы дни и экипировку не путали в одной сумме. */}
+              {bill ? <FineDetail bill={bill} days={overdueDaysCount} equipment={equipDailyForOverdue} /> : (
               <div className="mb-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-red-ink">
                 <span>
                   Аренда{overdueDaysHeader > 0 ? ` · ${overdueDaysHeader} дн` : ""}:{" "}
@@ -2252,6 +2258,7 @@ export function PaymentAcceptDialog({
                   <b className="tabular-nums">{fmt(overdueFineBalanceRaw)} ₽</b>
                 </span>
               </div>
+              )}
               <ForgiveStepCards
                 forgiveChoice={forgiveChoice}
                 setForgiveChoice={setForgiveChoice}
@@ -2263,6 +2270,7 @@ export function PaymentAcceptDialog({
                 overdueBalanceRaw={overdueBalanceRaw}
                 overdueDaysBalanceRaw={overdueDaysBalanceRaw}
                 overdueFineBalanceRaw={overdueFineBalanceRaw}
+                currentFine={currentFine}
                 overdueDaysCount={overdueDaysCount}
                 hasOverdueDays={hasOverdueDays}
                 hasOverdueFine={hasOverdueFine}
@@ -3567,6 +3575,7 @@ export function PaymentAcceptDialog({
                       </b>
                     </span>
                   </div>
+                  <FineDetail bill={bill} days={overdueDaysCount} equipment={equipDailyForOverdue} />
                   {overdueForgivenAmt > 0 && (
                     <div className="mt-1 flex animate-toast-in items-center justify-between text-[12px]">
                       <span className="text-green-ink">прощено: {forgiveLabel}</span>
@@ -3582,7 +3591,7 @@ export function PaymentAcceptDialog({
                       </div>
                       {[
                         { key: "all", label: "Всё — дни и штраф", amount: overdueBalanceRaw, show: true },
-                        { key: "days-all", label: "Только дни (без штрафа)", amount: overdueDaysBalanceRaw, show: hasOverdueDays && hasOverdueFine },
+                        { key: "days-all", label: "Дни и штраф за них", amount: overdueDaysBalanceRaw + currentFine, show: hasOverdueDays && carriedFine > 0 },
                         { key: "fine", label: "Только штраф 50%", amount: overdueFineBalanceRaw, show: hasOverdueFine },
                       ]
                         .filter((o) => o.show)
@@ -3873,9 +3882,9 @@ export function PaymentAcceptDialog({
       { key: "all", label: "Всё — дни и штраф", amount: overdueBalanceRaw, show: true },
       {
         key: "days-all",
-        label: "Только дни (без штрафа)",
-        amount: overdueDaysBalanceRaw,
-        show: hasOverdueDays && hasOverdueFine,
+        label: "Дни и штраф за них",
+        amount: overdueDaysBalanceRaw + currentFine,
+        show: hasOverdueDays && carriedFine > 0,
       },
       { key: "fine", label: "Только штраф 50%", amount: overdueFineBalanceRaw, show: hasOverdueFine },
     ].filter((o) => o.show);
@@ -3989,6 +3998,7 @@ export function PaymentAcceptDialog({
                             {fmt(overdueBalanceRaw)} ₽
                           </b>
                         </div>
+                        <FineDetail bill={bill} days={overdueDaysCount} equipment={equipDailyForOverdue} />
                         {overdueForgivenAmt > 0 && (
                           <div className="mt-1 flex animate-toast-in items-center justify-between text-[12.5px]">
                             <span className="text-green-ink">
@@ -4350,9 +4360,9 @@ export function PaymentAcceptDialog({
       { key: "all", label: "Всё — дни и штраф", amount: overdueBalanceRaw, show: true },
       {
         key: "days-all",
-        label: "Только дни (без штрафа)",
-        amount: overdueDaysBalanceRaw,
-        show: hasOverdueDays && hasOverdueFine,
+        label: "Дни и штраф за них",
+        amount: overdueDaysBalanceRaw + currentFine,
+        show: hasOverdueDays && carriedFine > 0,
       },
       {
         key: "fine",
@@ -4465,6 +4475,7 @@ export function PaymentAcceptDialog({
                               {fmt(overdueBalanceRaw)} ₽
                             </b>
                           </div>
+                          <FineDetail bill={bill} days={overdueDaysCount} equipment={equipDailyForOverdue} />
                           {overdueForgivenAmt > 0 && (
                             <div className="mt-1 flex items-center justify-between text-[12.5px]">
                               <span className="text-green-ink">прощено: {forgiveLabel}</span>
@@ -5262,6 +5273,7 @@ function ForgiveStepCards({
   overdueBalanceRaw,
   overdueDaysBalanceRaw,
   overdueFineBalanceRaw,
+  currentFine,
   overdueDaysCount,
   hasOverdueDays,
   hasOverdueFine,
@@ -5280,6 +5292,7 @@ function ForgiveStepCards({
   overdueBalanceRaw: number;
   overdueDaysBalanceRaw: number;
   overdueFineBalanceRaw: number;
+  currentFine: number;
   overdueDaysCount: number;
   hasOverdueDays: boolean;
   hasOverdueFine: boolean;
@@ -5476,7 +5489,7 @@ function ForgiveStepCards({
                     closeAll();
                   }}
                   title={`Все неоплаченные дни (${overdueDaysCount} дн)`}
-                  description={`−${fmt(daysAmount + fineTotal)} ₽: дни ${fmt(daysAmount)} ₽ + штраф за эти дни ${fmt(fineTotal)} ₽. endPlanned +${overdueDaysCount} дн.`}
+                  description={`−${fmt(daysAmount + currentFine)} ₽: дни ${fmt(daysAmount)} ₽ + штраф за эти дни ${fmt(currentFine)} ₽. Срок +${overdueDaysCount} дн.`}
                 />
               )}
               {/* Только N дней */}
@@ -5570,7 +5583,7 @@ function ForgiveStepCards({
                     closeAll();
                   }}
                   title="Только штраф (без дней)"
-                  description={`−${fmt(fineTotal)} ₽ — штраф 50% × дни. Дни просрочки и endPlanned не меняются.`}
+                  description={`−${fmt(fineTotal)} ₽ — весь остаток штрафов. Срок аренды не изменится.`}
                 />
               )}
               {/* v0.6.13: «Штраф за N дней» — частичное прощение штрафа.
@@ -5593,8 +5606,7 @@ function ForgiveStepCards({
                     </div>
                     <div className="mt-0.5 text-[11px] text-muted">
                       Простит штраф только за выбранные дни просрочки
-                      ({fmt(fineDailyRate)} ₽/день). Сами дни и
-                      endPlanned не двигаются.
+                      ({fmt(fineDailyRate)} ₽/день). Срок аренды не меняется.
                     </div>
                   </button>
                   {forgiveChoice === "fine-n" && (
@@ -5644,7 +5656,7 @@ function ForgiveStepCards({
                         </button>
                       </div>
                       <span className="text-[10.5px] text-muted-2">
-                        ≈ {fmt(forgiveFineN * fineDailyRate)} ₽
+                        {fmt(Math.min(fineTotal, forgiveFineN * fineDailyRate))} ₽
                       </span>
                       <button
                         type="button"
@@ -5667,7 +5679,7 @@ function ForgiveStepCards({
                     closeAll();
                   }}
                   title="Всю просрочку (дни + штраф)"
-                  description={`−${fmt(totalForgive)} ₽. endPlanned +${overdueDaysCount} дн.`}
+                  description={`−${fmt(totalForgive)} ₽. Срок +${overdueDaysCount} дн.`}
                   tone="red"
                 />
               )}

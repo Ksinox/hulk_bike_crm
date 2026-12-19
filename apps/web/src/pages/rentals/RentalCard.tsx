@@ -1,3 +1,4 @@
+import { FineDetail } from "./FineDetail";
 import { ResidenceSheet } from "../clients/ClientResidence";
 import { isRentalIncome } from "@/lib/clientTurnover";
 import { RentalDebtDocuments } from "@/pages/debtors/RentalDebtDocuments";
@@ -1983,8 +1984,7 @@ export function RentalCard({
               )}
               {overdueFineBalance > 0 && (
                 <div>
-                  штраф за {overdueDaysCount > 0 ? `${overdueDaysCount} ` : ""}
-                  {overdueDaysCount === 1 ? "день" : "дн"} просрочки:{" "}
+                  штрафы за текущие и прошлые дни:{" "}
                   <b>{fmt(overdueFineBalance)} ₽</b>
                 </div>
               )}
@@ -2425,7 +2425,7 @@ export function RentalCard({
         лишний шаг подтверждения. Если позже нужно вернуть учёт «договор
         получен» — это будет отдельный лёгкий чекбокс, не блокирующий поток.
       */}
-      {rental.status === "overdue" && endDate && (() => {
+      {debtSummary?.fineDetail ? <FineDetail bill={debtSummary.fineDetail} equipment={equipDailyForOverdue} /> : rental.status === "overdue" && endDate && (() => {
         // v0.4.3: просрочка раскладывается на «дни» (rate × days) и
         // «штраф 50%» (round(rate*0.5) × days). В баннере показываем
         // ТЕКУЩИЕ остатки из API (с учётом списаний и оплат).
@@ -2821,11 +2821,9 @@ export function RentalCard({
                     {overdueFineBalance > 0 && (
                       <DebtRow
                         label="Штраф за просрочку"
-                        formula={
-                          overdueDaysCount > 0
-                            ? `${overdueDaysCount} ${overdueDaysCount === 1 ? "день" : "дн"} × ${fmt(Math.round(fullDailyForOverdue * 0.5))} ₽ (50% от аренды+экип.)`
-                            : "штраф 50% от ставки"
-                        }
+                        formula={debtSummary?.fineDetail
+                          ? `За текущие дни ${fmt(debtSummary.fineDetail.current)} ₽ · за прошлые ${fmt(debtSummary.fineDetail.carried)} ₽`
+                          : "50% суточной ставки"}
                         value={overdueFineBalance}
                       />
                     )}

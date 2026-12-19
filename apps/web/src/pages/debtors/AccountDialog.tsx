@@ -1,3 +1,5 @@
+import { FineDetail } from "../rentals/FineDetail";
+import { useRentalDebt } from "@/lib/api/debt";
 import { DepositChoice, useWallet } from "../rentals/DepositChoice";
 import { useEffect, useRef, useState } from "react";
 import { parseRubles, paymentPreview, shortcuts } from "./paymentTimeline";
@@ -24,6 +26,8 @@ export function openRental(rentalId: number) {
   navigate({ route: "rentals", rentalId, openTab: "debt", from: { route: "debtors" } });
 }
 export function Basis({ d, open }: { d: RecordCase; open: (id: number) => void }) {
+  const rental = useRentalDebt(d.type === "rental_overdue" && !d.stage.startsWith("closed_") &&
+    !d.damageReportId && !d.buyoutDealId ? d.relatedRentalId : null).data;
   return (
     <section className="db-basis">
       <div className="db-basis-sum">
@@ -33,6 +37,14 @@ export function Basis({ d, open }: { d: RecordCase; open: (id: number) => void }
       <small>
         Начислено {money(d.remaining + d.paid)} · внесено {money(d.paid)}
       </small>
+      {rental && <>
+        <FineDetail bill={rental.fineDetail} />
+        {rental.events.filter(e => e.kind === "manual_charge" && e.comment?.startsWith("Остаток при возврате")).map(e =>
+          <small key={e.id}>{e.comment}</small>)}
+        {(rental.pendingRent ?? 0) > 0 && <small>Неоплаченная аренда · {money(rental.pendingRent!)}</small>}
+        {(rental.parkingBalance ?? 0) > 0 && <small>Паркинг · {money(rental.parkingBalance!)}</small>}
+        {rental.manualBalance > 0 && <small>Остаток начислений · {money(rental.manualBalance)}</small>}
+      </>}
       {(d.comment || d.report?.note || d.damageReportId || d.relatedRentalId || d.buyoutDealId) && (
         <p>{reason(d)}</p>
       )}
