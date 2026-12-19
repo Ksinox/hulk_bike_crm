@@ -40,6 +40,20 @@ export function dealSection(section: "sales" | "buyout", id?: number): SQL {
   )`;
 }
 
+// У старых подписаний взнос есть в тексте или в отдельной записи платежа.
+// Учитываем действие один раз, даже когда у выкупа есть несколько оплат.
+function hasDownPayment(): SQL {
+  return sql`(${log.entity}='buyout' and ${log.action}='signed' and (
+    ${log.meta}->>'downPayment' ~ '^[1-9][0-9]*$'
+    or (${log.meta}->>'downPayment' is null and (
+      ${log.summary} ~ ' · взнос [1-9]' or exists (
+        select 1 from buyout_payments bp where bp.deal_id=${log.entityId}
+         and bp.kind='down_payment' and bp.amount>0
+      )
+    ))
+  ))`;
+}
+
 export function categoryCondition(key: NonNullable<z.infer<typeof journalQuery>["category"]>): SQL {
   const a=log.action, e=log.entity, m=log.meta;
   switch (key) {
@@ -50,6 +64,7 @@ export function categoryCondition(key: NonNullable<z.infer<typeof journalQuery>[
       or (${e} in ('client','damage_report','buyout') and ${a}='payment')
       or (${e}='buyout' and ${a}='closed' and (${m}->>'amount') ~ '^[1-9][0-9]*$')
       or (${e}='sale_deal' and ${a}='signed')
+      or ${hasDownPayment()}
       or (${e}='service_order' and ${a}='service_order_paid')
       or (${e}='rental' and ${a} in ('payment','debt_payment','damage_payment','parking_paid','security_topped_up')
           and ${m}->>'debtorId' is null and coalesce(${m}->>'parkingTitle','') <> 'Оплата паркинга в «Должниках»')
@@ -63,8 +78,8 @@ export function categoryCondition(key: NonNullable<z.infer<typeof journalQuery>[
     case "swap": return sql`${a} like '%swap%'`;
     case "equipment": return sql`(${a} like '%equipment%' or ${e}='equipment')`;
     case "damage": return sql`(${e} in ('damage_report','debtor') or ${a} like '%damage%' or ${a} like '%debt%' or ${a} like '%overdue%')`;
-    case "complete": return sql`${a} in ('completed','closed','service_order_completed')`;
-    case "rollback": return sql`(${a} like '%rolled_back' or ${a} in ('revert_completion','cancelled','restored','payout_undo','service_order_uncompleted','parking_deleted','scooter_swap_deleted','deleted','debt_entry_deleted','document_snapshot_deleted'))`;
+    case "complete": return sql`${a} in ('completed','closed','service_order_completed','defaulted')`;
+    case "rollback": return sql`(${a} like '%rolled_back' or ${a} in ('revert_completion','cancelled','archived','restored','payout_undo','service_order_uncompleted','parking_deleted','scooter_swap_deleted','deleted','debt_entry_deleted','document_snapshot_deleted'))`;
     case "scooter": return sql`(${e} = 'scooter' or ${a} like '%scooter%')`;
     case "approved": return sql`(${e}='approval' or ${m}->>'directorApproved'='true')`;
     case "documents": return sql`(${a} like 'document_%' or ${a}='contract_generated' or ${e}='document_template')`;
@@ -73,15 +88,18 @@ export function categoryCondition(key: NonNullable<z.infer<typeof journalQuery>[
     case "finance": return sql`${e}='finance'`;
     case "notes": return sql`${a} like 'note_%'`;
     case "service": return sql`${e} in ('service_order','service_mechanic','repair_job','maintenance')`;
-    case "deposit": return sql`(${a} like 'deposit_%' or ${m}->>'method'='deposit' or ${m}->>'refundTo'='deposit' or (${m}->>'earlyCredit') ~ '^[1-9][0-9]*$' or (${m}->>'refund') ~ '^[1-9][0-9]*$')`;
-    case "changes": return sql`(${a} in ('updated','payment_method_changed','payment_due_changed','payment_check','identity_changed','mileage_corrected','service_order_updated','agreement') or ${a} like '%_changed')`;
+    case "deposit": return sql`(${a} like 'deposit_%' or ${m}->>'method'='deposit' or ${m}->>'depositSpent' ~ '^[1-9][0-9]*$' or ${m}->>'depositReturned' ~ '^[1-9][0-9]*$' or ${m}->>'refundTo'='deposit' or (${m}->>'earlyCredit') ~ '^[1-9][0-9]*$' or (${m}->>'refund') ~ '^[1-9][0-9]*$')`;
+    case "changes": return sql`(${a} in ('updated','payment_method_changed','payment_due_changed','payment_check','plan_set','identity_changed','mileage_corrected','service_order_updated','agreement') or ${a} like '%_changed')`;
   }
 }
 
 // Одинаковые номера в разных таблицах не означают связь. Ни поиск, ни карточка
 // события не определяют клиента по тексту комментария или ФИО.
 export function journalLinks(where: SQL) {
-  return sql`select a.id, coalesce(r.client_id,d.client_id,b.client_id,s.client_id,so.client_id,
+  return sql`select a.id, coalesce(
+        case when a.entity in ('sale_deal','buyout') and a.meta->>'clientId' ~ '^[1-9][0-9]{0,14}$' then (a.meta->>'clientId')::bigint end,
+        case when a.entity in ('sale_deal','buyout') and a.action='deleted' and a.meta->'snapshot'->>'clientId' ~ '^[1-9][0-9]{0,14}$' then (a.meta->'snapshot'->>'clientId')::bigint end,
+        r.client_id,d.client_id,b.client_id,s.client_id,so.client_id,
         ca.client_id,
         case when a.entity='client' and a.action not in ('application_submitted','application_deleted') then a.entity_id end,
         case when ar.path ~ '^/api/clients/[0-9]+(/|$)' then split_part(ar.path,'/',4)::bigint end,

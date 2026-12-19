@@ -26,6 +26,12 @@ async function enrich(rows: LogRow[], director:boolean) {
           and p.meta->>'receiptId'=l.receipt_id and jsonb_typeof(p.meta->'amount')='number'
         having count(*)>1
       ) end,
+      'initialPayment',case when l.entity='buyout' and l.action='signed' then (
+        select jsonb_build_object('amount',max(p.amount),'cash',max(p.cash_amount),
+          'transfer',max(p.transfer_amount),'depositSpent',max(p.deposit_spent))
+        from buyout_payments p where p.deal_id=l.buyout_id and p.kind='down_payment' and p.amount>0
+        having count(*)=1
+      ) end,
       'approval',case when l.entity='approval' then (
         select jsonb_agg(jsonb_build_object('id',p.id,'action',p.action,'userName',p.user_name,
           'userRole',p.user_role,'createdAt',p.created_at) order by p.created_at,p.id)

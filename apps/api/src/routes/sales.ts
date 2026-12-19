@@ -425,7 +425,7 @@ export async function salesRoutes(app: FastifyInstance) {
       entityId: row!.id,
       action: "created",
       summary: `Создана ${dealLabel(row!)}` + (row!.urgent ? ` · закуп ${fmtMoney(row!.urgentCost!)} ₽ · вложения ${fmtMoney(row!.purchasePrice! - row!.urgentCost!)} ₽` : ""),
-      meta: { price: row!.price },
+      meta: { price: row!.price, clientId:row!.clientId },
     });
     return reply.code(201).send(row);
   });
@@ -503,7 +503,7 @@ export async function salesRoutes(app: FastifyInstance) {
       entityId: id,
       action: "updated",
       summary: `${dealLabel(row!)}${changes.length ? `: ${changes.join(" · ")}` : " — изменена"}`,
-      meta: { changes, approval },
+      meta: { changes, approval, clientId:row!.clientId },
     });
     return row;
   });
@@ -655,6 +655,7 @@ export async function salesRoutes(app: FastifyInstance) {
         entity: "sale_deal",
         entityId: id,
         action: "contract_generated",
+        meta: { clientId:row!.clientId },
         summary: `Сформирован договор купли-продажи · ${dealLabel(row!)} · цена ${fmtMoney(row!.price)} ₽`,
       });
       return row;
@@ -802,6 +803,7 @@ export async function salesRoutes(app: FastifyInstance) {
         entity: "sale_deal",
         entityId: id,
         action: "cancelled",
+        meta: { clientId:deal.clientId, depositReturned:deal.status==="signed" ? deal.depositSpent : 0 },
         summary: (deal.status==="signed"&&deal.depositSpent?"Возвращено на депозит "+fmtMoney(deal.depositSpent)+" ₽ · ":"")+`Отменена ${dealLabel(row!)}${reason ? ` · причина: ${reason}` : ""}` +
           (deal.status === "signed" ? ` · из выручки по продажам исключено ${fmtMoney(deal.price)} ₽` : ""),
       });
@@ -846,7 +848,7 @@ export async function salesRoutes(app: FastifyInstance) {
         entityId: id,
         action: "deleted",
         summary: (deal.status==="signed"&&deal.depositSpent?"Возвращено на депозит "+fmtMoney(deal.depositSpent)+" ₽ · ":"")+`Удалена ${dealLabel(deal)} · статус на момент удаления «${deal.status}» · цена ${fmtMoney(deal.price)} ₽ · восстановить нельзя`,
-        meta: { snapshot: deal },
+        meta: { snapshot: deal, clientId:deal.clientId, depositReturned:deal.status==="signed" ? deal.depositSpent : 0 },
       });
       return { ok: true };
     },
