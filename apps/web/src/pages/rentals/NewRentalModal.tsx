@@ -1,3 +1,5 @@
+import { ResidenceSheet } from "../clients/ClientResidence";
+import { useResidence } from "../clients/useResidence";
 import { DepositChoice, useDepositChoice } from "./DepositChoice";
 import { unavailable } from "@/lib/api/equipment";
 import {
@@ -37,8 +39,8 @@ import { useApiEquipment } from "@/lib/api/equipment";
 import { DatePicker } from "@/components/ui/date-picker";
 import { ChevronLeft, ArrowRight } from "lucide-react";
 const LEGACY_MODELS = new Set(["jog", "gear", "honda", "tank"]);
-const STEP_TITLES = ["Клиент", "Скутер", "Срок", "Выдача", "Оплата"];
-const STEP_QUESTIONS = ["Кто берёт скутер?", "Выберите скутер", "На какой срок?", "Залог и экипировка", "Оплата аренды"];
+const STEP_TITLES = ["Клиент", "Скутер", "Срок", "Экипировка", "Оплата"];
+const STEP_QUESTIONS = ["Кто берёт скутер?", "Выберите скутер", "На какой срок?", "Экипировка", "Залог и оплата"];
 
 function todayRuDate(): string {
   const d = new Date();
@@ -176,7 +178,7 @@ export function NewRentalModal({
    * приёма оплаты: вводят наличную часть, перевод считается сам.
    */
   const [splitMode, setSplitMode] = useState(false);
-  const [splitCashStr, setSplitCashStr] = useState("");
+  const [splitInput, setSplitInput] = useState("");
   const [note, setNote] = useState("");
 
   /** Залог: режим — сумма или предмет */
@@ -307,8 +309,11 @@ export function NewRentalModal({
   const wallet = useDepositChoice(clientId, client?.depositBalance ?? 0, sum, "rental");
   const due = wallet.due;
   const fullDeposit = wallet.amount > 0 && !due;
-  const splitCash = Math.min(due, Number(splitCashStr || 0));
-  const splitTransfer = due - splitCash;
+  const [transferFirst,setTransferFirst] = useState(false);
+  const entered = Number(splitInput);
+  const remainder = Math.max(0, due - entered);
+  const splitCash = transferFirst ? remainder : entered;
+  const splitTransfer = transferFirst ? entered : remainder;
   const splitValid = splitMode && due > 0 && splitCash >= 1 && splitTransfer >= 1;
   const payChoice: "cash" | "transfer" | "split" | null = splitMode
     ? "split"
@@ -513,8 +518,23 @@ export function NewRentalModal({
     message: string;
   } | null>(null);
 
+  const residence = useResidence(clientId ?? undefined);
+  const [addressOpen,setAddressOpen] = useState(false);
+  const prompted = useRef<number | null>(null);
+  useEffect(()=>{
+    if (clientId && !newClientOpen && !blacklistedClient && residence.isSuccess && !residence.isFetching
+        && !residence.data.address && prompted.current !== clientId) {
+      prompted.current = clientId;
+      setAddressOpen(true);
+    }
+    if (prompted.current !== clientId) prompted.current = null;
+  },[clientId,newClientOpen,blacklistedClient,residence.isSuccess,residence.isFetching,residence.data]);
   const handleSave = async (allowSecondForClient = false) => {
     if (!canSave || !scooterName || saving) return;
+    if (!residence.data?.address || residence.isError || residence.isFetching) {
+      setAddressOpen(true);
+      return;
+    }
     setSaving(true);
 
     // equipmentJson отправляем через rentalsStore в API (он прокинет в equipmentJson)
@@ -577,6 +597,11 @@ export function NewRentalModal({
       const body = err?.body as
         | { error?: string; message?: string; rentalId?: number }
         | undefined;
+      if (body?.error === "residence_required") {
+        void residence.refetch();
+        setAddressOpen(true);
+        return;
+      }
       if (err?.status === 409 && body?.error === "client_busy") {
         setSecondRentalAsk({
           rentalId: body.rentalId ?? 0,
@@ -603,9 +628,9 @@ export function NewRentalModal({
   const readyTerm = !!startTime && !!ruToIso(start) && Number.isInteger(days) && days > 0 && rate > 0
     && Number.isSafeInteger(sum) && sum < 2_000_000_000 && (!isWeeklyCustom || days % 7 === 0);
   const missing = equipmentCatalogQuery.isSuccess && equipmentIds.some(id => !equipmentCatalog.some(e => e.id === id));
-  const readyKit = equipmentCatalogQuery.isSuccess && !missing && !shortages.length
-    && (depositMode === "sum" ? Number.isSafeInteger(depositSum) && depositSum >= 0 : !!depositItemText.trim());
-  const canSave = readyClient && readyScooter && readyTerm && readyKit && paymentOk && !createdRental;
+  const readyKit = equipmentCatalogQuery.isSuccess && !missing && !shortages.length;
+  const readyCollateral = (depositMode === "sum" ? Number.isSafeInteger(depositSum) && depositSum >= 0 : !!depositItemText.trim());
+  const canSave = readyClient && readyScooter && readyTerm && readyKit && readyCollateral && paymentOk && !createdRental;
   const firstGap = !readyClient ? 1 : !readyScooter ? 2 : !readyTerm ? 3 : !readyKit ? 4 : 5;
   const jump = (n: number) => {
     setStep(n);
@@ -615,7 +640,7 @@ export function NewRentalModal({
     if (clientId !== id) {
       setNote("");
       wallet.change(null);
-      setPaymentMethod(null); setSplitMode(false); setSplitCashStr("");
+      setPaymentMethod(null); setSplitMode(false); setSplitInput("");
     }
     setClientId(id);
     setClientQuery("");
@@ -648,7 +673,7 @@ export function NewRentalModal({
     else (titleRef.current?.offsetWidth ? titleRef.current : focus.current?.querySelector<HTMLElement>("h2"))?.focus({ preventScroll: true });
   }, [step]);
   useEffect(() => {
-    if (newClientOpen || createdRental || saving || secondRentalAsk) return;
+    if (addressOpen || newClientOpen || createdRental || saving || secondRentalAsk) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || !focus.current) return;
       if (e.key === "Escape" && !(e.target instanceof HTMLInputElement && e.target.type === "search" && e.target.value)) requestClose();
@@ -662,7 +687,7 @@ export function NewRentalModal({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [newClientOpen, createdRental, secondRentalAsk, saving, closing]);
+  }, [addressOpen, newClientOpen, createdRental, secondRentalAsk, saving, closing]);
 
   const rub = (v: number) => v.toLocaleString("ru-RU") + " ₽";
   const collateral = depositMode === "sum" ? depositSum ? rub(depositSum) : "Без залога" : depositItemText.trim();
@@ -671,7 +696,7 @@ export function NewRentalModal({
   const duration = days + " " + plural(days, ["день","дня","дней"]);
   const stepInfo = [client?.name, scooterTitle,
     readyScooter && readyTerm ? duration + " · до " + endPlanned.slice(0, 5) : null,
-    furthest >= 4 ? (equipmentSelected.length ? equipmentSelected.length + " шт." : "Без экипировки") + (collateral ? " · " + (depositMode === "sum" && depositSum ? "залог " : "") + collateral : "") : null,
+    furthest >= 4 ? (equipmentSelected.length ? equipmentSelected.length + " шт." : "Без экипировки") : null,
     paymentOk && paymentLabel];
   const unitRate = rub(rate) + (isWeeklyCustom ? "/нед." : "/сут");
   const readyQuote = readyScooter && readyTerm;
@@ -680,8 +705,8 @@ export function NewRentalModal({
     : step >= 3 && !readyTerm ? "Проверьте время, срок и ставку"
     : step >= 4 && shortages.length ? "Нет на складе. Снимите выбор " + shortages.map(i=>i.name).join(", ")
     : step >= 4 && missing ? "Проверьте комплект из заявки"
-    : step >= 4 && depositMode === "item" && !depositItemText.trim() ? "Укажите предмет залога" : null;
-  const next = ["К скутеру","К сроку","К выдаче","К оплате"];
+    : step >= 5 && depositMode === "item" && !depositItemText.trim() ? "Укажите предмет залога" : null;
+  const next = ["К скутеру","К сроку","К экипировке","К оплате"];
   const steps = (rail: boolean) => <nav aria-label="Шаги оформления" className={rail ? "nr-rail" : "nr-progress"}>
     {STEP_TITLES.map((name,i) => {
       const n = i + 1;
@@ -698,7 +723,7 @@ export function NewRentalModal({
     {!!equipmentExtra && <div><span>Экипировка</span><b>{rub(equipmentExtra)}</b></div>}
     {!!wallet.amount && <div className="text-green-ink"><span>С депозита</span><b>−{rub(wallet.amount)}</b></div>}
     <div className="nr-total"><span>{wallet.amount ? "Доплата" : "За аренду"}</span><b>{rub(due)}</b></div>
-    {furthest >= 4 && collateral && <div className="nr-collateral"><span>Залог отдельно</span><b>{collateral}</b></div>}
+    {furthest >= 5 && collateral && <div className="nr-collateral"><span>Залог отдельно</span><b>{collateral}</b></div>}
   </div>;
 
   return (
@@ -820,20 +845,6 @@ export function NewRentalModal({
                 </div>
               </>}
               {step === 4 && <>
-                <div className="nr-pledge">
-                  <div className="nr-line"><b>Залог</b>
-                    <div className="nr-segment">
-                      <button type="button" aria-pressed={depositMode==="sum"} onClick={()=>setDepositMode("sum")}>Деньги</button>
-                      <button type="button" aria-pressed={depositMode==="item"} onClick={()=>setDepositMode("item")}>Предмет</button>
-                    </div>
-                  </div>
-                  {depositMode==="sum" ? <div className="nr-line">
-                    <label className="nr-rub"><input aria-label="Сумма залога" value={depositSum} inputMode="numeric" onFocus={e=>e.target.select()}
-                      onChange={e=>setDepositSum(Number(e.target.value.replace(/\D/g,"").slice(0,8)))}/> ₽</label>
-                    {depositSum !== 2000 && <button type="button" className="nr-soft-btn" onClick={()=>setDepositSum(2000)}>2 000 ₽</button>}
-                  </div> : <input className="nr-field" aria-label="Предмет залога" placeholder="Что оставляет клиент" value={depositItemText}
-                    maxLength={200} onChange={e=>setDepositItemText(e.target.value)}/>}
-                </div>
                 <div>
                   <div className="nr-line"><b>Экипировка{equipmentSelected.length ? " · " + equipmentSelected.length : ""}</b>
                     {equipmentSelected.length > 0 && <button type="button" className="nr-link" onClick={()=>setEquipmentIds([])}>Снять выбор</button>}
@@ -865,8 +876,22 @@ export function NewRentalModal({
                   </div>
                   <span><small>За аренду</small><strong>{rub(sum)}</strong></span>
                 </div>
+                <div className="nr-pledge">
+                  <div className="nr-line"><b>Залог</b>
+                    <div className="nr-segment">
+                      <button type="button" aria-pressed={depositMode==="sum"} onClick={()=>setDepositMode("sum")}>Деньги</button>
+                      <button type="button" aria-pressed={depositMode==="item"} onClick={()=>setDepositMode("item")}>Предмет</button>
+                    </div>
+                  </div>
+                  {depositMode==="sum" ? <div className="nr-line">
+                    <label className="nr-rub"><input aria-label="Сумма залога" value={depositSum} inputMode="numeric" onFocus={e=>e.target.select()}
+                      onChange={e=>setDepositSum(Number(e.target.value.replace(/\D/g,"").slice(0,8)))}/> ₽</label>
+                    {depositSum !== 2000 && <button type="button" className="nr-soft-btn" onClick={()=>setDepositSum(2000)}>2 000 ₽</button>}
+                  </div> : <input className="nr-field" aria-label="Предмет залога" placeholder="Что оставляет клиент" value={depositItemText}
+                    maxLength={200} onChange={e=>setDepositItemText(e.target.value)}/>}
+                </div>
                 <div className="nr-pay" data-rental-pay>
-                  <DepositChoice value={wallet} disabled={saving} onChange={()=>setSplitCashStr("")}/>
+                  <DepositChoice value={wallet} disabled={saving} onChange={()=>setSplitInput("")}/>
                   {!fullDeposit && <>
                     <div className="nr-line"><b>{wallet.enabled ? "Доплата за аренду" : "Способ оплаты"}</b>
                       {wallet.enabled && <strong>{rub(due)}</strong>}</div>
@@ -874,13 +899,20 @@ export function NewRentalModal({
                       {([{id:"cash",label:"Наличные",Icon:Banknote},{id:"transfer",label:"Перевод",Icon:CreditCard},{id:"split",label:"Разделить",Icon:ArrowLeftRight}] as const)
                         .map(({id,label,Icon})=><button key={id} type="button" disabled={id==="split" && due<2} aria-pressed={payChoice===id}
                           onClick={()=>{setPaymentMethod(id==="split" ? null : id);setSplitMode(id==="split");
-                            if(id==="split" && (!splitCashStr || +splitCashStr >= due))setSplitCashStr(String(Math.floor(due/2)));}}>
+                            if(id==="split" && (+splitInput < 1 || +splitInput >= due))setSplitInput(String(Math.floor(due/2)));}}>
                           <Icon size={20}/>{label}</button>)}
                     </div>
                     {splitMode && <div data-rental-split className="nr-dates">
-                      <label><span className="nr-label">Наличные, ₽</span><input className="nr-field" inputMode="numeric" value={splitCashStr}
-                        onFocus={e=>e.currentTarget.select()} onChange={e=>setSplitCashStr(e.target.value.replace(/\D/g,"").slice(0,9))}/></label>
-                      <div><span className="nr-label">Перевод</span><div className="nr-line">{splitValid ? rub(splitTransfer) : "Проверьте сумму"}</div></div>
+                      {[false,true].map(transfer => <label key={String(transfer)}>
+                        <span className="nr-label">{transfer ? "Перевод" : "Наличные"}, ₽</span>
+                        <input className="nr-field" inputMode="numeric" aria-invalid={!splitValid}
+                          value={transfer === transferFirst ? splitInput : splitInput ? remainder : ""}
+                          onFocus={e=>e.currentTarget.select()} onChange={e=>{
+                            setTransferFirst(transfer);
+                            setSplitInput(e.target.value.replace(/\D/g,"").slice(0,9));
+                          }}/>
+                      </label>)}
+                      {!splitValid && <small role="alert">Введите от 1 до {rub(due-1)}. Вторая сумма рассчитается автоматически.</small>}
                     </div>}
                   </>}
                 </div>
@@ -904,7 +936,7 @@ export function NewRentalModal({
           <footer>
             {issue && <div role="alert">{issue}</div>}
             {step >= 3 && readyQuote && <div className="nr-payment-summary" aria-live="polite">
-              {step >= 4 ? <span>{depositMode === "sum" && !depositSum ? "Без залога" : <>Залог <b>{collateral || "—"}</b></>}</span> : <span>{unitRate}</span>}
+              {step >= 5 ? <span>{depositMode === "sum" && !depositSum ? "Без залога" : <>Залог <b>{collateral || "—"}</b></>}</span> : <span>{unitRate}</span>}
               <span>{wallet.amount ? "Доплата" : "За аренду"} <b>{rub(due)}</b></span>
             </div>}
             <div className="nr-actions">
@@ -924,6 +956,9 @@ export function NewRentalModal({
           </footer>
         </div>
       </div>
+      {addressOpen && clientId && <ResidenceSheet key={clientId} id={clientId}
+        reason="Для выдачи скутера уточните фактический адрес проживания клиента."
+        close={()=>setAddressOpen(false)}/>}
       {newClientOpen && (
         <AddClientModal
           onClose={() => setNewClientOpen(false)}

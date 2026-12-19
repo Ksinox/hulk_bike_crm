@@ -1,3 +1,5 @@
+import { ResidenceSheet } from "../clients/ClientResidence";
+import { useResidence } from "../clients/useResidence";
 import { DepositChoice, useDepositChoice } from "./DepositChoice";
 /**
  * v0.4.26 — диалог приёма оплаты по аренде.
@@ -1187,8 +1189,18 @@ export function PaymentAcceptDialog({
     return ops;
   };
 
+  const needsAddress = !completing && extEnabled && extSum > 0;
+  const residence = useResidence(needsAddress ? rental.clientId : undefined);
+  const [askAddress,setAskAddress] = useState(false);
+  const addressSheet = askAddress && <ResidenceSheet id={rental.clientId}
+    reason="Для продления уточните фактический адрес проживания. Затем повторите оплату."
+    close={()=>setAskAddress(false)}/>;
   const submit = async () => {
     if (saving || (completing && submitDisabled) || depositIssue) return;
+    if (needsAddress && (!residence.data?.address || residence.isError || residence.isFetching)) {
+      setAskAddress(true);
+      return;
+    }
     // v0.9: способ оплаты обязателен, когда реально принимаем деньги от
     // клиента (accepted>0). Без осознанного выбора нал/безнал не проводим —
     // иначе статистика по способам будет неверной.
@@ -3870,7 +3882,7 @@ export function PaymentAcceptDialog({
 
     return (
       <>
-        {actPreview}
+        {addressSheet}{actPreview}
         <div role="dialog" aria-label="Завершение аренды" aria-modal="true" onKeyDown={keepReturnFocus} className="fixed inset-0 z-[100] flex flex-col bg-surface lg:items-center lg:bg-ink/45 lg:backdrop-blur-sm animate-fade-in">
           {/* Планшет: мастер колонкой по центру (mobile/tablet.ts). */}
           <div className={TABLET_WIZARD_PANEL}>
@@ -4369,7 +4381,7 @@ export function PaymentAcceptDialog({
           : { label: "Клиент даёт", hint: "посчитаем, до какой даты хватит", initial: Number(amountInput || "0"), max: undefined as number | undefined };
     return (
       <>
-        {actPreview}
+        {addressSheet}{actPreview}
         <div className="fixed inset-0 z-[100] flex flex-col bg-surface lg:items-center lg:bg-ink/45 lg:backdrop-blur-sm animate-fade-in">
           {/* Планшет: мастер колонкой по центру (mobile/tablet.ts). */}
           <div className={cn(tabletLayout ? "flex min-h-0 w-full flex-1 flex-col bg-surface" : TABLET_WIZARD_PANEL)}>
@@ -5085,7 +5097,7 @@ export function PaymentAcceptDialog({
   if (completing) {
     return (
       <>
-        {actPreview}
+        {addressSheet}{actPreview}
         <div
           className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-ink/25 p-4 backdrop-blur-sm sm:p-6"
           onClick={requestClose}
@@ -5116,14 +5128,14 @@ export function PaymentAcceptDialog({
         <aside className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-card-sm">
           {panel}
         </aside>
-        {actPreview}
+        {addressSheet}{actPreview}
       </>
     );
   }
 
   return (
     <>
-      {actPreview}
+      {addressSheet}{actPreview}
       {/* v0.6.46: drawer без backdrop'a — календарь и левая колонка карточки
           остаются чёткими и интерактивными. Панель slide-in справа, поверх
           контента, закрытие — крестик внутри / Escape. */}
