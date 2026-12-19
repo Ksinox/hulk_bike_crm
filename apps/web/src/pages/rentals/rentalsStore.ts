@@ -252,7 +252,7 @@ export function patchRental(
     body.equipmentJson = patch.equipmentJson;
   }
   if (Object.keys(body).length === 0) return;
-  api.patch(`/api/rentals/${id}`, body).then(invAll).catch(logErr("patchRental"));
+  return api.patch(`/api/rentals/${id}`, body).then(invAll);
 }
 
 export function confirmRentalPayment(

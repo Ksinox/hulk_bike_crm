@@ -1,3 +1,4 @@
+import { ResidenceSheet } from "../clients/ClientResidence";
 import { isRentalIncome } from "@/lib/clientTurnover";
 import { RentalDebtDocuments } from "@/pages/debtors/RentalDebtDocuments";
 import { useMemo, useRef, useState, useEffect } from "react";
@@ -1588,6 +1589,7 @@ export function RentalCard({
   //   • paidBranchSum — сколько уже оплачено по этой ветке (для расчёта излишка).
   // Излишек/недоплата считаются ПО ВЕТКЕ (а не по всей аренде), потому что
   // прошлые ветки мы не трогаем — их платежи остаются как есть.
+  const [periodNeedsAddress,setPeriodNeedsAddress] = useState(false);
   const handleChangePeriod = async (next: {
     endPlannedAtIso: string;
     days: number;
@@ -1651,7 +1653,7 @@ export function RentalCard({
     }
 
     try {
-      patchRental(
+      await patchRental(
         rental.id,
         {
           endPlanned: endPlannedRu,
@@ -1683,6 +1685,10 @@ export function RentalCard({
         }`,
       );
     } catch (e) {
+      if (e instanceof ApiError && (e.body as {error?:string} | null)?.error === "residence_required") {
+        setPeriodNeedsAddress(true);
+        return;
+      }
       toast.error("Не удалось изменить период", (e as Error).message ?? "");
     }
   };
@@ -2171,6 +2177,9 @@ export function RentalCard({
   // в обычном — просто рендерится как раньше.
   const body = (
     <>
+      {periodNeedsAddress && <ResidenceSheet id={rental.clientId}
+        reason="Для увеличения срока уточните фактический адрес проживания. Затем повторите изменение периода."
+        close={()=>setPeriodNeedsAddress(false)}/>}
       {/* =========== HEADER =========== */}
       <header
         className={cn(
