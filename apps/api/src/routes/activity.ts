@@ -3,7 +3,7 @@ import { and, ne, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, or, s
 import { z } from "zod";
 import { db } from "../db/index.js";
 import { activityLog, saleDeals, buyoutDeals, serviceOrders, rentals, damageReports, debtors } from "../db/schema.js";
-import { categoryCondition, journalLinks, journalQuery, journalSubject } from "../services/journal.js";
+import { categoryCondition, dealSection, journalLinks, journalQuery, journalSubject } from "../services/journal.js";
 import { saleInJournal } from "../services/journalSale.js";
 import { isDirectorSession } from "./approvals.js";
 
@@ -25,6 +25,12 @@ async function enrich(rows: LogRow[], director:boolean) {
         where p.entity='debtor' and p.action='payment_received'
           and p.meta->>'receiptId'=l.receipt_id and jsonb_typeof(p.meta->'amount')='number'
         having count(*)>1
+      ) end,
+      'initialPayment',case when l.entity='buyout' and l.action='signed' then (
+        select jsonb_build_object('amount',max(p.amount),'cash',max(p.cash_amount),
+          'transfer',max(p.transfer_amount),'depositSpent',max(p.deposit_spent))
+        from buyout_payments p where p.deal_id=l.buyout_id and p.kind='down_payment' and p.amount>0
+        having count(*)=1
       ) end,
       'approval',case when l.entity='approval' then (
         select jsonb_agg(jsonb_build_object('id',p.id,'action',p.action,'userName',p.user_name,
@@ -50,7 +56,8 @@ export async function activityRoutes(app: FastifyInstance) {
     const q=parsed.data;
     // Старые перемещения оставляем в базе, но не включаем в журнал и счётчики.
     const conds:SQL[]=[ne(activityLog.action,"note_moved")];
-    if(q.subject && q.subjectId) conds.push(journalSubject(q.subject,q.subjectId));
+    if (q.section) conds.push(dealSection(q.section, q.subject === "deal" ? q.subjectId : undefined));
+    if(q.subject && q.subject !== "deal" && q.subjectId) conds.push(journalSubject(q.subject,q.subjectId));
     if(q.from) conds.push(gte(activityLog.createdAt,new Date(q.from+"T00:00:00+03:00")));
     if(q.to) conds.push(lt(activityLog.createdAt,new Date(Date.parse(q.to+"T00:00:00+03:00")+86400000)));
     if(q.category) conds.push(categoryCondition(q.category));

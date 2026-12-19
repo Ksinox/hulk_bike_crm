@@ -16,6 +16,7 @@ type PublicMeta = {
 const words: Record<string, string> = {
   created: "Создано",
   updated: "Изменено",
+  sale_rolled_back: "Снова в продаже · договор отменён до оплаты",
   cancelled: "Отменено",
   signed: "Продано",
   deleted: "Удалено",

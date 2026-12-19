@@ -498,10 +498,12 @@ export async function buyoutRoutes(app: FastifyInstance) {
     }
     const down=z.object({wallet:walletSchema.optional(),method:z.enum(["cash","transfer","mixed"]).optional(),cashAmount:z.number().int().min(0).optional()}).parse(req.body??{});
     const depositSpent=await debit(tx,"buyout",deal.clientId,deal.downPayment,down.wallet);
+    let downCash = 0;
     if (deal.downPayment > 0) {
       const due=deal.downPayment-depositSpent;
       const cash=down.method==="transfer"?0:down.method==="mixed"?down.cashAmount??0:due;
       if(down.method==="mixed"&&(cash<=0||cash>=due)) conflict("Проверьте разбивку взноса.");
+      downCash = cash;
       // Сделка задним числом (06.09): взнос был в день первого платежа.
       const todayIso = moscowDay(now);
       await tx.insert(buyoutPayments).values({
@@ -545,7 +547,8 @@ export async function buyoutRoutes(app: FastifyInstance) {
         (useCustom
           ? `${rows.length} платежей по своему графику с ${start}${prepaid.length ? ` · ${prepaid.length} уже оплачено на ${fmtMoney(prepaid.reduce((s, r) => s + r.amount, 0))} ₽` : ""}`
           : `${rows.length} пл. · первый ${fmtMoney(rows[0]!.amount)} ₽ · последний ${fmtMoney(rows.at(-1)!.amount)} ₽ (${row!.period === "week" ? "еженедельно" : "ежемесячно"}) с ${start}`),
-      meta: { depositSpent,downPayment:row!.downPayment,total: row!.total, payments: rows.length, custom: useCustom, prepaid: prepaid.length },
+      meta: { depositSpent, downPayment: row!.downPayment, cash: downCash,
+        transfer: deal.downPayment - depositSpent - downCash, clientId: deal.clientId, total: row!.total, payments: rows.length, custom: useCustom, prepaid: prepaid.length },
     },tx);
     return row;
     });
@@ -1154,7 +1157,7 @@ export async function recordBuyoutPayment(
             : "наличными · ") +
         `закрыто ${p2.paidCount} из ${after.length} · остаток ${fmtMoney(p2.left)} ₽` +
         (kind === "early_partial" ? " · досрочно" : ""))+depositNote(depositSpent),
-    meta: { amount, kind, method, source:data.source, depositSpent, cashPart, transferPart, left: p2.left, settlement,
+    meta: { clientId:deal.clientId, amount, kind, method, source:data.source, depositSpent, cashPart, transferPart, left: p2.left, settlement,
       ...(settlement?.agreement?.approval && { directorApproved: true }) },
   }, tx);
   return { status: 200, body: { ok: true, closed, progress: p2 } };
