@@ -44,7 +44,7 @@ export function ResidenceButton({id, compact=false}: {id:number; compact?:boolea
   </>;
 }
 
-export function ResidenceSheet({id, close}: {id:number; close:()=>void}) {
+export function ResidenceSheet({id, close, reason}: {id:number; close:()=>void; reason?:string}) {
   const {data, isError, refetch} = useResidence(id);
   const [draft, setDraft] = useState<string>();
   const [confirmClear, setConfirmClear] = useState(false);
@@ -71,11 +71,11 @@ export function ResidenceSheet({id, close}: {id:number; close:()=>void}) {
       </div></div>}
       {data.registration && <div className="cr-reg"><small>Адрес регистрации</small>{data.registration}</div>}
       {editing && <fieldset disabled={patch.isPending}>
-        {!data.address && <p className="cr-hint">Уточните у клиента, где он сейчас живёт.</p>}
+        {!data.address && <p className="cr-hint">{reason ?? "Уточните у клиента, где он сейчас живёт."}</p>}
         <ResidenceField value={value} registration={data.registration ?? ""} invalid={invalid}
           autoFocus onChange={text=>{setDraft(text);setConfirmClear(false)}}/>
       </fieldset>}
-      {confirmClear && <p className="cr-hint">Старый адрес станет неактуальным. Клиент вернётся в список для уточнения.</p>}
+      {confirmClear && <p className="cr-hint">Старый адрес станет неактуальным. Перед выдачей или продлением потребуется уточнить адрес.</p>}
       {patch.isError && <p role="alert">Не удалось сохранить адрес. Повторите попытку.</p>}
       <div className="cr-footer">
         {editing ? <>
@@ -93,4 +93,14 @@ export function ResidenceReminder({open}: {open:()=>void}) {
   return <button className="cr-reminder" type="button" onClick={open}>
     <MapPin size={17}/><span>Адрес проживания не указан. Уточните его у клиента.</span><ChevronRight size={17}/>
   </button>;
+}
+
+export function ResidenceAlert({id}: {id:number}) {
+  const [open,setOpen] = useState(false);
+  const title = "Уточнить фактический адрес проживания";
+  return <>
+    <button type="button" className="flex size-10 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-800 hover:bg-amber-100"
+      title={title} aria-label={title} aria-haspopup="dialog" onClick={()=>setOpen(true)}><MapPin size={18}/></button>
+    {open && <ResidenceSheet id={id} close={()=>setOpen(false)}/>}
+  </>;
 }

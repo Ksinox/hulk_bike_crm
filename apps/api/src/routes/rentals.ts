@@ -70,6 +70,17 @@ import { overdueDailyRate, equipDailyFromJson } from "../services/overdueCharge.
 import { syncRentalDebtorCases } from "../services/debtorSync.js";
 import { addDaysYmd, mskTodayYmd } from "../services/debtorFinance.js";
 
+// Тот же источник, что в карточке, включая адрес из связанной заявки.
+async function requireResidence(reply: import("fastify").FastifyReply, target: {clientId:number} | {rentalId:number}) {
+  const client = "clientId" in target ? sql`${target.clientId}` : sql`(SELECT client_id FROM rentals WHERE id = ${target.rentalId})`;
+  const [missing] = await db.execute(sql`
+    SELECT 1 FROM client_residence_status WHERE client_id = ${client} AND nullif(trim(address), '') IS NULL
+  `);
+  if (!missing) return true;
+  reply.code(409).send({error:"residence_required", message:"Уточните фактический адрес проживания клиента."});
+  return false;
+}
+
 const RentalStatusEnum = z.enum(["active", "completed"]);
 
 /** Снимок экипировки на момент аренды — { itemId?, name, price, free }. */
@@ -272,6 +283,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
     if (!Number.isSafeInteger(id) || !body.success) return reply.code(400).send({ error: "validation", message: "Проверьте параметры оплаты." });
     const d = body.data;
     const ext = d.extension;
+    if (ext && !await requireResidence(reply, {clientId:d.clientId})) return;
     const paidAt = d.paidAt ? new Date(d.paidAt) : new Date();
     const userId = req.user?.userId ?? null;
     const result = await db.transaction(async tx => {
@@ -494,6 +506,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
     const initialStatus = d.status ?? "active";
     const split = d.paymentSplit ?? null;
     const issued = initialStatus === "active";
+    if (issued && !await requireResidence(reply, {clientId:d.clientId})) return;
     const fromBalance = d.clientDeposit ?? 0;
     const due = d.sum - fromBalance;
     if (fromBalance > 0 && !assertFinancialRole(req, reply)) return;
@@ -649,6 +662,11 @@ export async function rentalsRoutes(app: FastifyInstance) {
     }
     const [before] = await db.select().from(rentals).where(eq(rentals.id, id));
     if (!before) return reply.code(404).send({ error: "not found" });
+
+    if (before.status === "active" && parsed.data.status !== "completed" &&
+        ((parsed.data.days ?? before.days) > before.days ||
+          (parsed.data.endPlannedAt && new Date(parsed.data.endPlannedAt) > before.endPlannedAt)) &&
+        !await requireResidence(reply, {clientId:before.clientId})) return;
 
     // 22.10 (обходы ключа): PATCH менял скутер аренды напрямую — мимо замены
     // (без записи замены, без пробега и без ключа на категорию снятого).
@@ -2348,6 +2366,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       const id = Number(req.params.id);
       if (!Number.isFinite(id))
         return reply.code(400).send({ error: "bad id" });
+      if (!await requireResidence(reply, {rentalId:id})) return;
       const schema = z
         .object({
           extraDays: z.number().int().positive(),
@@ -2477,6 +2496,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       const id = Number(req.params.id);
       if (!Number.isFinite(id))
         return reply.code(400).send({ error: "bad id" });
+      if (!await requireResidence(reply, {rentalId:id})) return;
       const schema = z
         .object({
           extraDays: z.number().int().positive(),
