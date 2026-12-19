@@ -1,3 +1,4 @@
+import { overdueBill, localDay } from "../services/overdueBill.js";
 import { assertAllowed } from "../services/clientWallet.js";
 import { allocateFunds, spendBalance, paymentConflict, extensionCost, type Charge } from "../services/rentalDeposit.js";
 import { repairJobs } from "../db/schema.js";
@@ -285,6 +286,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
     const ext = d.extension;
     if (ext && !await requireResidence(reply, {clientId:d.clientId})) return;
     const paidAt = d.paidAt ? new Date(d.paidAt) : new Date();
+    if (localDay(paidAt)>localDay(new Date())) return reply.code(400).send({error:"future_date"});
     const userId = req.user?.userId ?? null;
     const result = await db.transaction(async tx => {
       const [old] = await tx.select().from(rentals).where(eq(rentals.id, id)).for("update");
@@ -293,12 +295,9 @@ export async function rentalsRoutes(app: FastifyInstance) {
       if (ext && !sameEquipment(old, ext.previous)) paymentConflict("Комплект уже изменился. Откройте расчёт заново.");
       const events = await tx.select().from(debtEntries).where(eq(debtEntries.rentalId, id));
       const manual = events.reduce((s, e) => s + (e.kind === "manual_charge" ? e.amount : e.kind === "manual_forgive" ? -e.amount : 0), 0);
-      const daily = overdueDailyRate(old.rate, old.rateUnit, old.equipmentJson);
-      const overdue = calcOverdueDays(old.endPlannedAt, old.status);
+      const bill = overdueBill(old, events, localDay(paidAt));
+      const {daily,days:overdue,perDay:fineRate,fine} = bill;
       const days = d.daysDebt ? d.daysDebt / daily : 0;
-      const ledger = fineLedger(events, overdueEpochStartMs(old.endPlannedAt));
-      const fineRate = Math.round(daily * .5);
-      const fine = Math.max(0, overdue * fineRate + ledger.fineCarry - ledger.fineSettled);
       if (d.manual > Math.max(0, manual) || d.fine > fine || days > overdue) paymentConflict();
       if (!Number.isInteger(days)) paymentConflict("Погасите просрочку за целое число дней. Остаток можно доплатить наличными или переводом.");
       const extra = ext ? extensionCost(ext.rate, ext.unit === "week", ext.days, equipDailyFromJson(ext.equipment)) : 0;
@@ -333,12 +332,14 @@ export async function rentalsRoutes(app: FastifyInstance) {
       const entries: number[] = [];
       for (const [kind, amount, comment] of [
         ["overdue_days_payment", d.daysDebt, "Оплата дней просрочки"],
-        ["overdue_fine_carry", Math.min(days * fineRate, fine), "Штраф за оплаченные дни просрочки"],
+        ["overdue_fine_carry", days * fineRate, "Штраф за оплаченные дни просрочки"],
         ["overdue_fine_payment", d.fine, "Оплата штрафа"],
         ["manual_forgive", d.manual, "Оплата начислений по аренде"],
       ] as const) {
         if (!amount) continue;
         const [entry] = await tx.insert(debtEntries).values({ rentalId: id, amount, kind, comment,
+          fineBasis: kind === "overdue_fine_carry" ? {end:bill.end, days, perDay:fineRate}
+            : kind === "overdue_fine_payment" ? {asOf:localDay(paidAt)} : null,
           appliedToEndPlanned: kind === "overdue_days_payment" || kind === "overdue_fine_carry",
           createdByUserId: userId, createdByName: user?.name ?? "система" }).returning({ id: debtEntries.id });
         entries.push(entry!.id);
@@ -1920,14 +1921,8 @@ export async function rentalsRoutes(app: FastifyInstance) {
         }
         // После возврата уже нет динамической просрочки. Остаток становится
         // фиксированной задолженностью, погашаемой через существующий реестр.
-        const daysLate = Math.max(0, Math.round((Date.parse(d.dateActual) -
-          Date.parse(moscowDay(current.endPlannedAt))) / 86400000));
-        const { daysCharge, fineCharge } = overdueComponents(current.rate, current.rateUnit ?? "day",
-          daysLate, current.equipmentJson);
         const debtEvents = await tx.select().from(debtEntries).where(eq(debtEntries.rentalId, id)).for("update");
-        const ledger = fineLedger(debtEvents, overdueEpochStartMs(current.endPlannedAt));
-        const fineLeft = Math.max(0, fineCharge + ledger.fineCarry - ledger.fineSettled);
-        const fixed = daysCharge + fineLeft;
+        const {daysCharge,fine:fineLeft,total:fixed} = overdueBill(current, debtEvents, d.dateActual);
         if (fixed > 0) {
           await tx.insert(debtEntries).values({
             rentalId: id, kind: "manual_charge", amount: fixed, appliedToEndPlanned: true,
@@ -4379,152 +4374,8 @@ export async function rentalsRoutes(app: FastifyInstance) {
    *  - POST   /api/rentals/:id/debt/forgive-overdue — сбросить просрочку
    *
    *  Долг по ущербу = сумма damage_reports.debt по аренде (не дублируем).
-   *  Долг по просрочке = max(0, 1.5×rate×overdueDays − Σ overdue_forgive
-   *                                          − Σ overdue_payment).
-   *  Ручной долг        = Σ manual_charge − Σ manual_forgive.
+   *  Общий расчёт просрочки для аренды и дела — services/overdueBill.ts.
    * ============================================================ */
-
-  /** Считает кол-во календарных дней просрочки на момент now() для аренды. */
-  function calcOverdueDays(
-    endPlannedAt: Date,
-    status: string,
-    now: Date = new Date(),
-  ): number {
-    if (status !== "active") return 0;
-    // v0.4.67: считаем в Europe/Moscow. Без этого на UTC-сервере
-    // (где-то ~21:00 UTC = 00:00 MSK) аренда с end_planned_at сегодня
-    // утром ещё «не просрочена» по UTC-дате, но по МСК уже да —
-    // фронт показывал «Просрочен N дн», а бэк-долг считал 0.
-    const toMsk = (d: Date) =>
-      new Date(d.toLocaleString("en-US", { timeZone: "Europe/Moscow" }));
-    const endMsk = toMsk(endPlannedAt);
-    const nowMsk = toMsk(now);
-    const endDate = new Date(
-      endMsk.getFullYear(),
-      endMsk.getMonth(),
-      endMsk.getDate(),
-    );
-    const today = new Date(
-      nowMsk.getFullYear(),
-      nowMsk.getMonth(),
-      nowMsk.getDate(),
-    );
-    const diff = Math.floor(
-      (today.getTime() - endDate.getTime()) / 86_400_000,
-    );
-    return diff > 0 ? diff : 0;
-  }
-
-  /**
-   * Фикс 24.08.2026 (баг найден на проде): начало ТЕКУЩЕГО эпизода
-   * просрочки по МСК — следующий день после планового возврата.
-   *
-   * Зачем: штраф начисляется от ТЕКУЩЕЙ просрочки, а оплаты и прощения
-   * штрафа копились вечно и вычитались из любого будущего начисления.
-   * Клиент гасил штрафы за июльские просрочки, выкупал дни (срок
-   * сдвигался) — и новая просрочка давала штраф, который тут же
-   * «съедался» старыми оплатами. У заказчика это выглядело как
-   * «сегодня утром исчезли все штрафы». Теперь гасят только те оплаты
-   * и прощения, что сделаны в текущем эпизоде просрочки.
-   */
-  function overdueEpochStartMs(endPlannedAt: Date): number {
-    const msk = new Date(
-      endPlannedAt.toLocaleString("en-US", { timeZone: "Europe/Moscow" }),
-    );
-    const endDay = new Date(msk.getFullYear(), msk.getMonth(), msk.getDate());
-    return endDay.getTime() + 86_400_000;
-  }
-
-  /**
-   * Заказчик 06.09 (п.4, «в Партнёрке долг не гасится»): оплата штрафа,
-   * сделанная в тот же день, что и выкуп просроченных дней, попадала ДО
-   * начала нового эпизода (день после сдвинутого возврата) и в баланс не
-   * шла — а зафиксированный при выкупе дней штраф (carry) шёл всегда.
-   * Итог: клиент всё оплатил, долг 750 ₽ остался.
-   *
-   * Правило теперь такое: оплаты/прощения штрафа текущего эпизода гасят
-   * текущее начисление; более ранние — гасят только тот штраф, который к
-   * их моменту был ЗАФИКСИРОВАН (carry), и не больше него. Так старые
-   * оплаты по-прежнему не съедают новый штраф (фикс 24.08), а оплата
-   * сохранённого штрафа его закрывает.
-   */
-  function fineLedger(
-    entries: {
-      kind: string;
-      amount: number;
-      createdAt: Date | string | null;
-      appliedToEndPlanned: boolean | null;
-    }[],
-    epochStartMs: number,
-  ): { fineCarry: number; fineSettled: number } {
-    const sorted = [...entries].sort(
-      (a, b) =>
-        new Date(a.createdAt ?? 0).getTime() - new Date(b.createdAt ?? 0).getTime(),
-    );
-    let fineCarry = 0;
-    let carryPaid = 0;
-    let fineSettled = 0;
-    for (const e of sorted) {
-      if (e.kind === "overdue_fine_carry") {
-        fineCarry += e.amount;
-        continue;
-      }
-      const settles =
-        e.kind === "overdue_fine_payment" ||
-        (e.kind === "overdue_fine_forgive" && !e.appliedToEndPlanned);
-      if (!settles) continue;
-      if (inEpoch(e.createdAt, epochStartMs)) {
-        fineSettled += e.amount;
-      } else {
-        const room = Math.max(0, fineCarry - carryPaid);
-        const take = Math.min(e.amount, room);
-        carryPaid += take;
-        fineSettled += take;
-      }
-    }
-    return { fineCarry, fineSettled };
-  }
-
-  /** Долговая запись относится к текущему эпизоду просрочки? */
-  function inEpoch(
-    createdAt: Date | string | null | undefined,
-    epochStartMs: number,
-  ): boolean {
-    if (!createdAt) return false;
-    const d = new Date(createdAt);
-    const msk = new Date(
-      d.toLocaleString("en-US", { timeZone: "Europe/Moscow" }),
-    );
-    const day = new Date(msk.getFullYear(), msk.getMonth(), msk.getDate());
-    return day.getTime() >= epochStartMs;
-  }
-
-  /**
-   * Расчёт двух компонентов просрочки (v0.4.3 / v0.4.25).
-   *  • daysCharge — «долг по неоплаченным дням» = dailyRate × overdueDays
-   *  • fineCharge — штраф 50% за каждый день просрочки
-   *
-   *  v0.4.25: учитываем rateUnit. При 'week' оператор видит «3000 ₽/нед»,
-   *  но просрочка считается за каждый ДЕНЬ просрочки. Поэтому
-   *  dailyRate = round(rate / 7). Округление только при расчёте просрочки
-   *  (rate в БД остаётся exact).
-   */
-  function overdueComponents(
-    rate: number,
-    rateUnit: string,
-    overdueDays: number,
-    equipmentJson: unknown,
-  ): { daysCharge: number; fineCharge: number; totalCharge: number } {
-    // v0.9: день просрочки и штраф 50% считаются от полной суммы за сутки —
-    // аренда/сут + платная экипировка/сут (раньше экипировку не учитывали).
-    const dailyRate = overdueDailyRate(rate, rateUnit, equipmentJson);
-    if (overdueDays <= 0 || dailyRate <= 0) {
-      return { daysCharge: 0, fineCharge: 0, totalCharge: 0 };
-    }
-    const daysCharge = dailyRate * overdueDays;
-    const fineCharge = Math.round(dailyRate * 0.5) * overdueDays;
-    return { daysCharge, fineCharge, totalCharge: daysCharge + fineCharge };
-  }
 
   /**
    * v0.4.51: GET /api/rentals/debt-aggregate
@@ -4624,101 +4475,13 @@ export async function rentalsRoutes(app: FastifyInstance) {
       .from(parkingSessions)
       .where(sql`${parkingSessions.rentalId} IN (${idsList})`);
 
-    // v0.4.67: считаем «сегодня» по МСК, не по UTC сервера. Иначе
-    // вечером по МСК (когда UTC всё ещё прошлый день) overdueDays=0.
-    const toMsk = (d: Date) =>
-      new Date(d.toLocaleString("en-US", { timeZone: "Europe/Moscow" }));
-    const nowMsk = toMsk(new Date());
-    const today = new Date(
-      nowMsk.getFullYear(),
-      nowMsk.getMonth(),
-      nowMsk.getDate(),
-    );
+    const today = localDay(new Date());
     const items = liveRentals.map((r) => {
-      // Просроченные дни — по дате (МСК), не по миллисекундам.
-      const endMsk = toMsk(r.endPlannedAt);
-      const endDate = new Date(
-        endMsk.getFullYear(),
-        endMsk.getMonth(),
-        endMsk.getDate(),
-      );
-      const overdueDays = Math.max(
-        0,
-        Math.floor((today.getTime() - endDate.getTime()) / 86_400_000),
-      );
-      // v0.9: ₽/сут = аренда/сут (weekly /7) + платная экипировка/сут.
-      const dailyRate = overdueDailyRate(
-        r.rate,
-        r.rateUnit ?? "day",
-        r.equipmentJson,
-      );
-      const daysCharge = dailyRate * overdueDays;
-      const fineCharge = Math.round(dailyRate * 0.5) * overdueDays;
-      // Фикс 24.08 (прод): начало ТЕКУЩЕГО эпизода просрочки — день после
-      // планового возврата. Оплаты/прощения штрафа, сделанные раньше,
-      // закрывали ПРОШЛЫЕ просрочки и в текущем начислении не участвуют.
-      const epochStart = endDate.getTime() + 86_400_000;
-
-      // Раскладываем debt_entries
       const myEntries = entries.filter((e) => e.rentalId === r.id);
-      let daysForgiveExplicit = 0;
-      let fineForgiveExplicit = 0;
-      let daysPayExplicit = 0;
-      let finePayExplicit = 0;
-      // Суммы, относящиеся именно к текущему эпизоду (ими и гасим штраф).
-      let fineForgiveCurrent = 0;
-      let finePayCurrent = 0;
-      let mixedForgive = 0;
-      let mixedPayment = 0;
-      let manualCharged = 0;
-      let manualForgiven = 0;
-      // Пункт 9: штраф, зафиксированный при выкупе дней.
-      let fineCarry = 0;
-      for (const e of myEntries) {
-        if (e.kind === "overdue_days_forgive") daysForgiveExplicit += e.amount;
-        // v0.9.1: штраф, прощённый ВМЕСТЕ с днями (appliedToEndPlanned=true),
-        // уже учтён через сдвиг endPlanned → уменьшенный overdueDays →
-        // уменьшенный fineCharge. Повторно его вычитать нельзя (двойной
-        // счёт: после смены периода/повторной просрочки штраф занижался).
-        // Вычитаем только САМОСТОЯТЕЛЬНОЕ прощение штрафа («только штраф»).
-        else if (e.kind === "overdue_fine_forgive" && !e.appliedToEndPlanned) {
-          fineForgiveExplicit += e.amount;
-          if (inEpoch(e.createdAt, epochStart)) fineForgiveCurrent += e.amount;
-        } else if (e.kind === "overdue_days_payment")
-          daysPayExplicit += e.amount;
-        else if (e.kind === "overdue_fine_payment") {
-          finePayExplicit += e.amount;
-          if (inEpoch(e.createdAt, epochStart)) finePayCurrent += e.amount;
-        } else if (e.kind === "overdue_fine_carry") fineCarry += e.amount;
-        else if (e.kind === "overdue_forgive") mixedForgive += e.amount;
-        else if (e.kind === "overdue_payment") mixedPayment += e.amount;
-        else if (e.kind === "manual_charge") manualCharged += e.amount;
-        else if (e.kind === "manual_forgive") manualForgiven += e.amount;
-      }
-      // v0.4.75: гибридная модель.
-      // - daysBalance = overdueDays × dailyRate (без вычитания forgive_days).
-      //   Forgive дней работает через сдвиг endPlanned.
-      // - fineBalance = overdueDays × fineDaily − fine_forgive − fine_payment.
-      //   Чтобы «прощу только штраф» имело эффект без сдвига endPlanned.
-      void daysForgiveExplicit;
-      void daysPayExplicit;
-      void mixedForgive;
-      void mixedPayment;
+      const { days:overdueDays,daysCharge,charge:fineCharge,fine:fineBalance } = overdueBill(r,myEntries,today);
       const daysBalance = daysCharge;
-      // Пункт 9: + fineCarry — штраф за выкупленные дни остаётся долгом.
-      // Фикс 24.08: вычитаем только оплаты/прощения ТЕКУЩЕГО эпизода —
-      // иначе платежи за прошлые просрочки обнуляют новый штраф.
-      // Фикс 06.09 (п.4): см. fineLedger — оплата зафиксированного штрафа
-      // засчитывается, даже если сделана до начала нового эпизода.
-      void fineForgiveCurrent;
-      void finePayCurrent;
-      void fineCarry;
-      const ledger = fineLedger(myEntries, epochStart);
-      const fineBalance = Math.max(
-        0,
-        fineCharge + ledger.fineCarry - ledger.fineSettled,
-      );
-      const manualBalance = Math.max(0, manualCharged - manualForgiven);
+      const manualBalance = Math.max(0,myEntries.reduce((sum,e)=>sum+
+        (e.kind==="manual_charge" ? e.amount : e.kind==="manual_forgive" ? -e.amount : 0),0));
 
       // Damage по report'ам
       const myDamageRows = damageRows.filter((d) => d.rentalId === r.id);
@@ -4812,107 +4575,20 @@ export async function rentalsRoutes(app: FastifyInstance) {
     if (!rental) return reply.code(404).send({ error: "not found" });
 
     // === Просрочка ===
-    const overdueDays = calcOverdueDays(rental.endPlannedAt, rental.status);
-    const { daysCharge, fineCharge, totalCharge } = overdueComponents(
-      rental.rate,
-      rental.rateUnit ?? "day",
-      overdueDays,
-      rental.equipmentJson,
-    );
-
-    // === События по долгу (manual + forgive + payments) ===
     const events = await db
       .select()
       .from(debtEntries)
       .where(eq(debtEntries.rentalId, id))
       .orderBy(desc(debtEntries.createdAt));
 
-    // v0.4.3: раздельный учёт списаний/оплат по двум потокам.
-    //  - overdue_days_forgive / overdue_days_payment → «дни»
-    //  - overdue_fine_forgive / overdue_fine_payment → «штраф»
-    //  - legacy overdue_forgive / overdue_payment    → «обоюдные»,
-    //    при подсчёте съедают сначала дни, потом штраф (FIFO по сумме).
-    let daysForgiveExplicit = 0;
-    let fineForgiveExplicit = 0;
-    let daysPayExplicit = 0;
-    let finePayExplicit = 0;
-    // v0.4.36: разделяем legacy mixed на forgive vs payment. Раньше
-    // оба сваливались в один mixedReductions и payment автоматически
-    // переливался из дней в штраф когда дни =0 — клиент заплативший
-    // ТОЛЬКО за дни видел что и штраф погашен. Это бизнес-баг:
-    // forgive — это списание (бесплатно для клиента), его допустимо
-    // переливать. Payment — это деньги клиента, переливать нельзя.
-    let mixedForgive = 0; // legacy overdue_forgive — допустимо переливать
-    let mixedPayment = 0; // legacy overdue_payment — НЕ переливать
-    let manualCharged = 0;
-    let manualForgiven = 0;
-    // v0.9.1: штраф, прощённый вместе с днями (appliedToEndPlanned=true), уже
-    // учтён через сдвиг endPlanned. В БАЛАНС его вычитать нельзя (двойной
-    // счёт). Для отображения «сколько прощено» считаем всё (fineForgiveExplicit),
-    // а в баланс идёт только самостоятельное прощение (fineForgiveStandalone).
-    let fineForgiveStandalone = 0;
-    // Пункт 9: штраф, зафиксированный при выкупе дней (сдвиг endPlanned
-    // уменьшил computed-штраф, carry возвращает его в долг).
-    let fineCarry = 0;
-    // Фикс 24.08: границы текущего эпизода просрочки (см. overdueEpochStartMs).
-    const epochStartMs = overdueEpochStartMs(rental.endPlannedAt);
-    let fineForgiveCurrent = 0;
-    let finePayCurrent = 0;
-    for (const e of events) {
-      if (e.kind === "overdue_days_forgive") daysForgiveExplicit += e.amount;
-      else if (e.kind === "overdue_fine_forgive") {
-        fineForgiveExplicit += e.amount;
-        if (!e.appliedToEndPlanned) {
-          fineForgiveStandalone += e.amount;
-          if (inEpoch(e.createdAt, epochStartMs))
-            fineForgiveCurrent += e.amount;
-        }
-      } else if (e.kind === "overdue_days_payment") daysPayExplicit += e.amount;
-      else if (e.kind === "overdue_fine_payment") {
-        finePayExplicit += e.amount;
-        if (inEpoch(e.createdAt, epochStartMs)) finePayCurrent += e.amount;
-      }
-      else if (e.kind === "overdue_fine_carry") fineCarry += e.amount;
-      else if (e.kind === "overdue_forgive") mixedForgive += e.amount;
-      else if (e.kind === "overdue_payment") mixedPayment += e.amount;
-      else if (e.kind === "manual_charge") manualCharged += e.amount;
-      else if (e.kind === "manual_forgive") manualForgiven += e.amount;
-    }
-    // v0.4.75: упрощённая модель просрочки.
-    // - daysBalance = current overdueDays × dailyRate (БЕЗ вычитания
-    //   forgive_days/pay_days). Forgive дней работает через сдвиг
-    //   endPlanned — overdueDays уменьшается, balance тоже.
-    // - fineBalance = current overdueDays × fineDaily − fine_forgive
-    //   − fine_payment. Гибрид: «прощу только штраф» (target='fine')
-    //   должно иметь эффект без сдвига endPlanned. Forgive дней
-    //   уменьшит fineCharge через overdueDays автоматически.
-    // - mixedForgive / mixedPayment (legacy overdue_forgive/payment,
-    //   без указания компонента) — игнорируем в новой модели; ради
-    //   обратной совместимости с старыми записями раньше пытались
-    //   разносить, но это плодило двойной учёт.
-    void daysForgiveExplicit;
-    void daysPayExplicit;
-    void mixedForgive;
-    void mixedPayment;
+    const bill = overdueBill(rental,events);
+    const {days:overdueDays, daysCharge, charge:fineCharge, fine:fineBalance, total:overdueBalance}=bill;
     const daysBalance = daysCharge;
-    // Пункт 9: + fineCarry — штраф за выкупленные дни остаётся долгом.
-    // Фикс 24.08: гасим только оплатами/прощениями ТЕКУЩЕГО эпизода.
-    // Фикс 06.09 (п.4): та же логика, что в агрегате (fineLedger).
-    void fineForgiveCurrent;
-    void finePayCurrent;
-    void fineCarry;
-    const ledger = fineLedger(events, epochStartMs);
-    const frozen = rental.status === "completed" && events.some(e => e.kind === "manual_charge" && e.appliedToEndPlanned);
-    const fineBalance = frozen ? 0 : Math.max(
-      0,
-      fineCharge + ledger.fineCarry - ledger.fineSettled,
-    );
-    const overdueBalance = daysBalance + fineBalance;
-    // Для UI «сколько уже простили/оплатили» — суммируем всё.
-    const overdueForgiven =
-      daysForgiveExplicit + fineForgiveExplicit + mixedForgive;
-    const overduePaid = daysPayExplicit + finePayExplicit + mixedPayment;
-    const manualBalance = Math.max(0, manualCharged - manualForgiven);
+    const totalCharge = daysCharge+fineCharge+bill.carried;
+    const sumKinds = (...kinds:string[]) => events.reduce((n,e)=>n+(kinds.includes(e.kind)?e.amount:0),0);
+    const overdueForgiven = sumKinds("overdue_days_forgive","overdue_fine_forgive","overdue_forgive");
+    const overduePaid = sumKinds("overdue_days_payment","overdue_fine_payment","overdue_payment");
+    const manualBalance = Math.max(0,sumKinds("manual_charge")-sumKinds("manual_forgive"));
 
     // === Ущерб — берём из damage_reports (не дублируем здесь) ===
     const damageRows = await db
@@ -4980,9 +4656,12 @@ export async function rentalsRoutes(app: FastifyInstance) {
       0,
     );
 
+    const pendingRent = allPayments.reduce((sum,p)=>sum+(!p.paid && p.type==="rent" ? p.amount : 0),0);
     return {
+      pendingRent,
       overdueDays,
-      overdueRate: rental.rate,
+      overdueRate: bill.daily,
+      fineDetail: bill,
       // v0.4.3: разбивка просрочки на компоненты для UI/Истории долгов
       overdueDaysCharge: daysCharge,
       overdueFineCharge: fineCharge,
@@ -4996,7 +4675,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       manualBalance,
       damageBalance,
       parkingBalance,
-      total: overdueBalance + manualBalance + damageBalance + parkingBalance,
+      total: pendingRent + overdueBalance + manualBalance + damageBalance + parkingBalance,
       events,
       damageReports: damageRows,
       payments: allPayments,
@@ -5058,294 +4737,238 @@ export async function rentalsRoutes(app: FastifyInstance) {
     const payPaidAt = parsed.data.paidAt
       ? new Date(parsed.data.paidAt)
       : new Date();
-    const dbKind =
-      parsed.data.kind === "manual_payment"
-        ? "manual_forgive"
-        : parsed.data.kind;
-    const [row] = await db
-      .insert(debtEntries)
-      .values({
-        rentalId: id,
-        kind: dbKind,
-        amount: parsed.data.amount,
-        comment: parsed.data.comment ?? "Оплата клиента",
-        createdByUserId: userId,
-        createdByName: userName,
-        // v0.4.56: запись считается применённой к endPlanned сразу,
-        // если это компонент дней просрочки (бэк ниже сделает сдвиг
-        // и нормализацию статуса в той же транзакции).
-        appliedToEndPlanned: parsed.data.kind === "overdue_days_payment",
-      })
-      .returning();
+    if (localDay(payPaidAt)>localDay(new Date())) return reply.code(400).send({error:"future_date"});
+    const input = parsed.data;
+    const {row,endPlannedShift,newStatus,residualToDeposit} = await db.transaction(async tx=>{
+      const [locked] = await tx.select().from(rentals).where(eq(rentals.id,id)).for("update");
+      if (!locked || locked.archivedAt || (locked.status !== "active" && input.kind !== "manual_payment")) paymentConflict();
 
-    // v0.4.55: оплата просроченных дней СДВИГАЕТ end_planned_at — клиент
-    // фактически «купил» эти дни задним числом, аренда продлевается на
-    // них. daysAdded = floor(amount / dailyRate), не больше текущих
-    // overdueDays. Штраф (overdue_fine_payment) — только финансовый, на
-    // время не влияет. manual_payment — тоже не сдвигает.
-    let endPlannedShift = 0;
-    let newStatus: string | null = null;
-    let residualToDeposit = 0;
-    if (parsed.data.kind === "overdue_days_payment") {
-      const [r] = await db
-        .select({
-          rate: rentals.rate,
-          rateUnit: rentals.rateUnit,
-          endPlannedAt: rentals.endPlannedAt,
-          status: rentals.status,
-          days: rentals.days,
-          sum: rentals.sum,
-          clientId: rentals.clientId,
-          equipmentJson: rentals.equipmentJson,
+      const before = await tx.select().from(debtEntries).where(eq(debtEntries.rentalId,id));
+      const bill = overdueBill(locked,before,localDay(payPaidAt));
+      if (input.kind === "overdue_fine_payment" && input.amount>bill.fine ||
+          input.kind === "overdue_days_payment" && (!bill.days || input.amount>bill.total))
+        paymentConflict("Сумма превышает задолженность на дату платежа. Обновите расчёт.");
+      const dbKind =
+        input.kind === "manual_payment"
+          ? "manual_forgive"
+          : input.kind;
+      const [row] = await tx
+        .insert(debtEntries)
+        .values({
+          rentalId: id,
+          kind: dbKind,
+          fineBasis: dbKind==="overdue_fine_payment" ? {asOf:localDay(payPaidAt)} : null,
+          amount: input.amount,
+          comment: input.comment ?? "Оплата клиента",
+          createdByUserId: userId,
+          createdByName: userName,
+          // v0.4.56: запись считается применённой к endPlanned сразу,
+          // если это компонент дней просрочки (бэк ниже сделает сдвиг
+          // и нормализацию статуса в той же транзакции).
+          appliedToEndPlanned: input.kind === "overdue_days_payment",
         })
-        .from(rentals)
-        .where(eq(rentals.id, id));
-      if (r) {
-        // v0.9.2: ставка выкупа просроченных дней ВКЛЮЧАЕТ платную
-        // экипировку/сут. Иначе floor(amount / ставка_без_экип) при
-        // оплате задним числом давал лишние дни (сумма-с-экип делилась на
-        // ставку-без-экип), а sum/остаток-в-депозит считались мимо
-        // экипировки. Фронт шлёт сумму дней по полной ставке (rate+экип).
-        const equipDaily = (
-          (r.equipmentJson ?? []) as Array<{ price?: number; free?: boolean }>
-        ).reduce((s, it) => s + (it.free ? 0 : it.price ?? 0), 0);
-        const dailyRate =
-          (r.rateUnit === "week" ? Math.round(r.rate / 7) : r.rate) +
-          equipDaily;
-        if (dailyRate > 0) {
-          const overdueDays = calcOverdueDays(r.endPlannedAt, r.status);
-          const daysAdded = Math.min(
-            overdueDays,
-            Math.floor(parsed.data.amount / dailyRate),
-          );
-          // v0.4.81: остаток (amount > daysAdded × dailyRate) уходит в депозит
-          // клиента — иначе деньги «терялись». Например, оплачено 600 при
-          // dailyRate=500 — 1 день shift (500 ₽), 100 ₽ уходило в воздух.
-          residualToDeposit = parsed.data.amount - daysAdded * dailyRate;
+        .returning();
 
-          // ═══ Пункт 9 (Волков/Свидзинский): штраф за выкупленные дни НЕ
-          // должен исчезать. Сдвиг endPlanned уменьшает overdueDays, и
-          // fineCharge (= fineDaily × overdueDays) пересчитывался вниз —
-          // штраф за оплаченные дни молча списывался (клиент получал
-          // скидку). Фиксируем его отдельной записью-начислением
-          // 'overdue_fine_carry': /debt прибавляет её к fineCharge, и
-          // штраф остаётся долгом до оплаты или явного прощения. ═══
-          const fineDaily = Math.round(dailyRate * 0.5);
-          let carryEntryId: number | null = null;
-          let fineCarryAmount = 0;
-          if (daysAdded > 0 && fineDaily > 0) {
-            // Фикс 06.09 (п.4): если клиент уже оплатил часть штрафа ДО
-            // выкупа дней, фиксируем только непогашенный остаток — иначе
-            // оплаченный штраф возвращался в долг.
-            const priorEntries = await db
-              .select({
-                kind: debtEntries.kind,
-                amount: debtEntries.amount,
-                createdAt: debtEntries.createdAt,
-                appliedToEndPlanned: debtEntries.appliedToEndPlanned,
-              })
-              .from(debtEntries)
-              .where(eq(debtEntries.rentalId, id));
-            const priorLedger = fineLedger(
-              priorEntries,
-              overdueEpochStartMs(r.endPlannedAt),
+      // v0.4.55: оплата просроченных дней СДВИГАЕТ end_planned_at — клиент
+      // фактически «купил» эти дни задним числом, аренда продлевается на
+      // них. daysAdded = floor(amount / dailyRate), не больше текущих
+      // overdueDays. Штраф (overdue_fine_payment) — только финансовый, на
+      // время не влияет. manual_payment — тоже не сдвигает.
+      let endPlannedShift = 0;
+      let newStatus: string | null = null;
+      let residualToDeposit = 0;
+      if (input.kind === "overdue_days_payment") {
+        const r=locked;
+        {
+          const dailyRate = bill.daily;
+          if (dailyRate > 0) {
+            const overdueDays = bill.days;
+            const daysAdded = Math.min(
+              overdueDays,
+              Math.floor(input.amount / dailyRate),
             );
-            const outstandingBefore = Math.max(
-              0,
-              overdueDays * fineDaily + priorLedger.fineCarry - priorLedger.fineSettled,
-            );
-            fineCarryAmount = Math.min(daysAdded * fineDaily, outstandingBefore);
-          }
-          if (fineCarryAmount > 0) {
-            const [carryRow] = await db
-              .insert(debtEntries)
-              .values({
-                rentalId: id,
-                kind: "overdue_fine_carry",
-                amount: fineCarryAmount,
-                comment: `Штраф 50% за ${daysAdded} дн просрочки — дни оплачены, штраф сохранён`,
-                createdByUserId: userId,
-                createdByName: userName,
-                appliedToEndPlanned: true,
-              })
-              .returning();
-            carryEntryId = carryRow?.id ?? null;
-          }
+            // v0.4.81: остаток (amount > daysAdded × dailyRate) уходит в депозит
+            // клиента — иначе деньги «терялись». Например, оплачено 600 при
+            // dailyRate=500 — 1 день shift (500 ₽), 100 ₽ уходило в воздух.
+            residualToDeposit = input.amount - daysAdded * dailyRate;
 
-          // Остаток идёт в счёт ШТРАФА (а не в депозит), пока штраф не
-          // погашен — так факт после оплаты сходится с обещанием диалога
-          // («останется долгом N ₽»). Излишек сверх штрафа — в депозит.
-          let residualToFine = 0;
-          let fineEntryId: number | null = null;
-          if (residualToDeposit > 0) {
-            const fineEntries = await db
-              .select({
-                kind: debtEntries.kind,
-                amount: debtEntries.amount,
-                appliedToEndPlanned: debtEntries.appliedToEndPlanned,
-              })
-              .from(debtEntries)
-              .where(eq(debtEntries.rentalId, id));
-            let fineCarrySum = 0;
-            let finePaid = 0;
-            let fineForgivenStandalone = 0;
-            for (const e of fineEntries) {
-              if (e.kind === "overdue_fine_carry") fineCarrySum += e.amount;
-              else if (e.kind === "overdue_fine_payment") finePaid += e.amount;
-              else if (
-                e.kind === "overdue_fine_forgive" &&
-                !e.appliedToEndPlanned
-              )
-                fineForgivenStandalone += e.amount;
-            }
-            const remainingOverdue = overdueDays - daysAdded;
-            const fineOutstanding = Math.max(
-              0,
-              remainingOverdue * fineDaily +
-                fineCarrySum -
-                finePaid -
-                fineForgivenStandalone,
-            );
-            residualToFine = Math.min(residualToDeposit, fineOutstanding);
-            if (residualToFine > 0) {
-              residualToDeposit -= residualToFine;
-              const [fineRow] = await db
+            // ═══ Пункт 9 (Волков/Свидзинский): штраф за выкупленные дни НЕ
+            // должен исчезать. Сдвиг endPlanned уменьшает overdueDays, и
+            // fineCharge (= fineDaily × overdueDays) пересчитывался вниз —
+            // штраф за оплаченные дни молча списывался (клиент получал
+            // скидку). Фиксируем его отдельной записью-начислением
+            // 'overdue_fine_carry': /debt прибавляет её к fineCharge, и
+            // штраф остаётся долгом до оплаты или явного прощения. ═══
+            const fineDaily = Math.round(dailyRate * 0.5);
+            let carryEntryId: number | null = null;
+            const fineCarryAmount = daysAdded*fineDaily;
+            if (fineCarryAmount > 0) {
+              const [carryRow] = await tx
                 .insert(debtEntries)
                 .values({
                   rentalId: id,
-                  kind: "overdue_fine_payment",
-                  amount: residualToFine,
-                  comment: "Оплата штрафа просрочки (остаток от оплаты дней)",
+                  kind: "overdue_fine_carry",
+                  amount: fineCarryAmount,
+                  fineBasis:{end:bill.end,days:daysAdded,perDay:fineDaily},
+                  comment: `Штраф 50% за ${daysAdded} дн просрочки — дни оплачены, штраф сохранён`,
                   createdByUserId: userId,
                   createdByName: userName,
+                  appliedToEndPlanned: true,
                 })
                 .returning();
-              fineEntryId = fineRow?.id ?? null;
-              await db.insert(payments).values({
-                rentalId: id,
-                type: "fine",
-                amount: residualToFine,
-                method: payMethod,
-                paid: true,
-                paidAt: payPaidAt,
-                note: "Оплата штрафа просрочки (остаток от оплаты дней)",
-                rollbackSnapshot: {
-                  kind: "payment",
-                  payKind: "overdue_fine",
-                  debtEntryId: fineEntryId,
-                } as unknown as object,
-              });
+              carryEntryId = carryRow?.id ?? null;
             }
-          }
-          if (daysAdded > 0) {
-            endPlannedShift = daysAdded;
-            const newEnd = new Date(
-              r.endPlannedAt.getTime() + daysAdded * 86_400_000,
-            );
-            const todayMsk = new Date(
-              new Date().toLocaleString("en-US", {
-                timeZone: "Europe/Moscow",
-              }),
-            );
-            todayMsk.setHours(0, 0, 0, 0);
-            // v0.5: status всегда 'active' для live-аренд — overdue
-            // computed на фронте.
-            void todayMsk;
-            // v0.4.81: при сдвиге endPlanned обновляем также days и sum —
-            // фактически клиент «купил» эти дни задним числом, и стоимость
-            // этих дней входит в сумму аренды.
-            await db
-              .update(rentals)
-              .set({
-                endPlannedAt: newEnd,
-                days: r.days + daysAdded,
-                sum: r.sum + daysAdded * dailyRate,
-                updatedAt: sql`now()`,
-              })
-              .where(eq(rentals.id, id));
-            // v0.4.89: создаём payment(type='rent', paid=true) для тех
-            // дней которые клиент «купил». Без этого деньги клиента
-            // не учитывались в paidIn ("За всё время аренды") и
-            // в выручке. Сумма = daysAdded × dailyRate (целое × ставку),
-            // остаток amount → в депозит отдельно.
-            const dayCoverAmount = daysAdded * dailyRate;
-            if (dayCoverAmount > 0) {
-              await db.insert(payments).values({
-                rentalId: id,
-                type: "rent",
-                amount: dayCoverAmount,
-                method: payMethod,
-                paid: true,
-                paidAt: payPaidAt,
-                note: `Оплата ${daysAdded} дн просрочки (продление endPlanned)`,
-                // Снимок для «отката оплаты в день»: вернуть период/дни/сумму
-                // аренды до сдвига, списать остаток с депозита, удалить долговую
-                // запись и сам платёж.
-                rollbackSnapshot: {
-                  kind: "payment",
-                  payKind: "overdue_days",
-                  debtEntryId: row?.id,
-                  endPlannedAt: r.endPlannedAt.toISOString(),
-                  days: r.days,
-                  sum: r.sum,
-                  residualToDeposit,
-                  clientId: r.clientId,
-                  // Пункт 9: при откате удаляем и зафиксированный штраф
-                  // за выкупленные дни (carry) — иначе он задвоится.
-                  carryEntryId,
-                } as unknown as object,
-              });
+
+            // Остаток идёт в счёт ШТРАФА (а не в депозит), пока штраф не
+            // погашен — так факт после оплаты сходится с обещанием диалога
+            // («останется долгом N ₽»). Излишек сверх штрафа — в депозит.
+            let residualToFine = 0;
+            let fineEntryId: number | null = null;
+            if (residualToDeposit > 0) {
+              const fineOutstanding = bill.fine;
+              residualToFine = Math.min(residualToDeposit, fineOutstanding);
+              if (residualToFine > 0) {
+                residualToDeposit -= residualToFine;
+                const [fineRow] = await tx
+                  .insert(debtEntries)
+                  .values({
+                    rentalId: id,
+                    kind: "overdue_fine_payment",
+                    amount: residualToFine,
+                    fineBasis:{asOf:localDay(payPaidAt)},
+                    comment: "Оплата штрафа просрочки (остаток от оплаты дней)",
+                    createdByUserId: userId,
+                    createdByName: userName,
+                  })
+                  .returning();
+                fineEntryId = fineRow?.id ?? null;
+                await tx.insert(payments).values({
+                  rentalId: id,
+                  type: "fine",
+                  amount: residualToFine,
+                  method: payMethod,
+                  paid: true,
+                  paidAt: payPaidAt,
+                  note: "Оплата штрафа просрочки (остаток от оплаты дней)",
+                  rollbackSnapshot: {
+                    kind: "payment",
+                    payKind: "overdue_fine",
+                    debtEntryId: fineEntryId,
+                  } as unknown as object,
+                });
+              }
             }
-          }
-          // Зачисляем остаток в депозит клиента
-          if (residualToDeposit > 0 && r.clientId) {
-            await db.execute(sql`
-              UPDATE clients
-                 SET deposit_balance = deposit_balance + ${residualToDeposit}
-               WHERE id = ${r.clientId}
-            `);
+            if (daysAdded > 0) {
+              endPlannedShift = daysAdded;
+              const newEnd = new Date(
+                r.endPlannedAt.getTime() + daysAdded * 86_400_000,
+              );
+              const todayMsk = new Date(
+                new Date().toLocaleString("en-US", {
+                  timeZone: "Europe/Moscow",
+                }),
+              );
+              todayMsk.setHours(0, 0, 0, 0);
+              // v0.5: status всегда 'active' для live-аренд — overdue
+              // computed на фронте.
+              void todayMsk;
+              // v0.4.81: при сдвиге endPlanned обновляем также days и sum —
+              // фактически клиент «купил» эти дни задним числом, и стоимость
+              // этих дней входит в сумму аренды.
+              await tx
+                .update(rentals)
+                .set({
+                  endPlannedAt: newEnd,
+                  days: r.days + daysAdded,
+                  sum: r.sum + daysAdded * dailyRate,
+                  updatedAt: sql`now()`,
+                })
+                .where(eq(rentals.id, id));
+              // v0.4.89: создаём payment(type='rent', paid=true) для тех
+              // дней которые клиент «купил». Без этого деньги клиента
+              // не учитывались в paidIn ("За всё время аренды") и
+              // в выручке. Сумма = daysAdded × dailyRate (целое × ставку),
+              // остаток amount → в депозит отдельно.
+              const dayCoverAmount = daysAdded * dailyRate;
+              if (dayCoverAmount > 0) {
+                await tx.insert(payments).values({
+                  rentalId: id,
+                  type: "rent",
+                  amount: dayCoverAmount,
+                  method: payMethod,
+                  paid: true,
+                  paidAt: payPaidAt,
+                  note: `Оплата ${daysAdded} дн просрочки (продление endPlanned)`,
+                  // Снимок для «отката оплаты в день»: вернуть период/дни/сумму
+                  // аренды до сдвига, списать остаток с депозита, удалить долговую
+                  // запись и сам платёж.
+                  rollbackSnapshot: {
+                    kind: "payment",
+                    payKind: "overdue_days",
+                    debtEntryId: row?.id,
+                    endPlannedAt: r.endPlannedAt.toISOString(),
+                    days: r.days,
+                    sum: r.sum,
+                    residualToDeposit,
+                    clientId: r.clientId,
+                    // Пункт 9: при откате удаляем и зафиксированный штраф
+                    // за выкупленные дни (carry) — иначе он задвоится.
+                    carryEntryId,
+                  } as unknown as object,
+                });
+              }
+            }
+            // Зачисляем остаток в депозит клиента
+            if (residualToDeposit > 0 && r.clientId) {
+              await tx.execute(sql`
+                UPDATE clients
+                   SET deposit_balance = deposit_balance + ${residualToDeposit}
+                 WHERE id = ${r.clientId}
+              `);
+            }
           }
         }
+      } else if (input.kind === "overdue_fine_payment") {
+        // v0.4.89: оплата штрафа просрочки = выручка. Создаём
+        // payment(type='fine') чтобы попало в paidIn.
+        await tx.insert(payments).values({
+          rentalId: id,
+          type: "fine",
+          amount: input.amount,
+          method: payMethod,
+          paid: true,
+          paidAt: payPaidAt,
+          note: "Оплата штрафа просрочки",
+          rollbackSnapshot: {
+            kind: "payment",
+            payKind: "overdue_fine",
+            debtEntryId: row?.id,
+          } as unknown as object,
+        });
+      } else if (input.kind === "manual_payment") {
+        // v0.5.1: оплата ручного долга = выручка по аренде. Раньше
+        // создавался только debt_entry(kind='manual_forgive'), но
+        // payment row не было — KPI «За всё время аренды» не рос,
+        // в выручке деньги не отражались. Теперь пишем payment(type='rent')
+        // чтобы доход попал в paidIn и в общую выручку.
+        await tx.insert(payments).values({
+          rentalId: id,
+          type: "rent",
+          amount: input.amount,
+          method: payMethod,
+          paid: true,
+          paidAt: payPaidAt,
+          note: `Оплата ручного долга${input.comment ? ": " + input.comment : ""}`,
+          rollbackSnapshot: {
+            kind: "payment",
+            payKind: "manual",
+            debtEntryId: row?.id,
+          } as unknown as object,
+        });
       }
-    } else if (parsed.data.kind === "overdue_fine_payment") {
-      // v0.4.89: оплата штрафа просрочки = выручка. Создаём
-      // payment(type='fine') чтобы попало в paidIn.
-      await db.insert(payments).values({
-        rentalId: id,
-        type: "fine",
-        amount: parsed.data.amount,
-        method: payMethod,
-        paid: true,
-        paidAt: payPaidAt,
-        note: "Оплата штрафа просрочки",
-        rollbackSnapshot: {
-          kind: "payment",
-          payKind: "overdue_fine",
-          debtEntryId: row?.id,
-        } as unknown as object,
-      });
-    } else if (parsed.data.kind === "manual_payment") {
-      // v0.5.1: оплата ручного долга = выручка по аренде. Раньше
-      // создавался только debt_entry(kind='manual_forgive'), но
-      // payment row не было — KPI «За всё время аренды» не рос,
-      // в выручке деньги не отражались. Теперь пишем payment(type='rent')
-      // чтобы доход попал в paidIn и в общую выручку.
-      await db.insert(payments).values({
-        rentalId: id,
-        type: "rent",
-        amount: parsed.data.amount,
-        method: payMethod,
-        paid: true,
-        paidAt: payPaidAt,
-        note: `Оплата ручного долга${parsed.data.comment ? ": " + parsed.data.comment : ""}`,
-        rollbackSnapshot: {
-          kind: "payment",
-          payKind: "manual",
-          debtEntryId: row?.id,
-        } as unknown as object,
-      });
-    }
 
+      return {row,endPlannedShift,newStatus,residualToDeposit};
+    });
     await logActivity(req, {
       entity: "rental",
       entityId: id,
@@ -5572,6 +5195,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
     if (!Number.isFinite(id)) return reply.code(400).send({ error: "bad id" });
     const Body = z.object({
       comment: z.string().max(500).optional(),
+      asOf: z.string().date().optional(),
       target: z.enum(["all", "fine", "days"]).optional(),
       // v0.4.55: частичное прощение дней. Если задан — прощается ровно
       // N дней (по сумме N × dailyRate). Применяется только при
@@ -5592,20 +5216,11 @@ export async function rentalsRoutes(app: FastifyInstance) {
       .where(eq(rentals.id, id)).for("update");
     if (!rental) return reply.code(404).send({ error: "not found" });
     if (rental.status !== "active") return reply.code(409).send({ error: "rental_closed" });
-    const overdueDays = calcOverdueDays(rental.endPlannedAt, rental.status);
-    const { daysCharge, fineCharge } = overdueComponents(
-      rental.rate,
-      rental.rateUnit ?? "day",
-      overdueDays,
-      rental.equipmentJson,
-    );
-    const events = await tx
-      .select()
-      .from(debtEntries)
-      .where(eq(debtEntries.rentalId, id));
-    const currentFine = fineLedger(events, overdueEpochStartMs(rental.endPlannedAt));
-    const daysRemaining = daysCharge;
-    const fineRemaining = Math.max(0, fineCharge + currentFine.fineCarry - currentFine.fineSettled);
+    const events = await tx.select().from(debtEntries).where(eq(debtEntries.rentalId,id));
+    const asOf = parsed.data.asOf ?? localDay(new Date());
+    if(asOf>localDay(new Date())) return reply.code(400).send({error:"future_date"});
+    const bill = overdueBill(rental,events,asOf);
+    const {days:overdueDays,daysCharge:daysRemaining,fine:fineRemaining,daily:dailyRate}=bill;
     const userId = req.user?.userId ?? null;
     let userName = "система";
     if (userId) {
@@ -5619,21 +5234,6 @@ export async function rentalsRoutes(app: FastifyInstance) {
     // v0.4.55/v0.4.68: helper — сдвинуть endPlannedAt на N дней +
     // нормализовать status (overdue → active если новый endPlanned >=
     // сегодня). Возвращает {shift, newStatus} для лога.
-    const dailyRate =
-      rental.rateUnit === "week"
-        ? Math.round(rental.rate / 7)
-        : rental.rate;
-    const todayMsk = (() => {
-      const t = new Date(
-        new Date().toLocaleString("en-US", { timeZone: "Europe/Moscow" }),
-      );
-      t.setHours(0, 0, 0, 0);
-      return t;
-    })();
-    // v0.5: status больше не зависит от просрочки. shiftEndPlanned
-    // только двигает endPlannedAt; normalizeIfFullyResolved — no-op
-    // (просрочка computed на фронте).
-    void todayMsk;
     const shiftEndPlanned = async (
       daysToAdd: number,
     ): Promise<{ shift: number; newStatus: string | null }> => {
@@ -5694,6 +5294,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         .values({
           rentalId: id,
           kind: "overdue_fine_forgive",
+          fineBasis:{asOf},
           amount: fineAmount,
           comment: parsed.data.comment ?? null,
           createdByUserId: userId,
@@ -5761,7 +5362,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       // не больше реального остатка fine.
       const fineDailyRate = Math.round(dailyRate * 0.5);
       const fineToForgive = Math.min(
-        fineRemaining,
+        bill.current,
         daysToShift * fineDailyRate,
       );
       if (!await approve(requestedAmount, fineToForgive)) return;
@@ -5878,6 +5479,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         .values({
           rentalId: id,
           kind: "overdue_fine_forgive",
+          fineBasis:{asOf,clear:true},
           amount: fineRemaining,
           comment: parsed.data.comment ?? null,
           createdByUserId: userId,

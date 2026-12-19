@@ -1903,6 +1903,7 @@ export const debtEntries = pgTable(
      * Защищает от двойного сдвига при повторных запусках бэкфила
      * или при изменениях в endpoint'ах.
      */
+    fineBasis: jsonb("fine_basis").$type<import("../services/overdueBill.js").FineBasis>(),
     appliedToEndPlanned: boolean("applied_to_endplanned")
       .notNull()
       .default(false),

@@ -25,10 +25,7 @@ import {
   users,
 } from "../db/schema.js";
 import { allocateReceipt, paymentBalances } from "./debtorAllocations.js";
-import { overdueDailyRate } from "./overdueCharge.js";
-
-const MSK = "Europe/Moscow";
-const toMsk = (d: Date) => new Date(d.toLocaleString("en-US", { timeZone: MSK }));
+import { overdueBill } from "./overdueBill.js";
 
 const pool=db;
 
@@ -68,24 +65,9 @@ export async function rentOutstanding(rentalIds: number[], db: Pick<typeof pool,
     })
     .from(parkingSessions)
     .where(inArray(parkingSessions.rentalId, rentalIds));
-  const nowMsk = toMsk(new Date());
-  const today = new Date(nowMsk.getFullYear(), nowMsk.getMonth(), nowMsk.getDate());
   for (const r of rows) {
     const my = entries.filter((e) => e.rentalId === r.id);
-    let overdue = 0;
-    if (r.status === "active") {
-      const endMsk = toMsk(r.endPlannedAt);
-      const endDate = new Date(endMsk.getFullYear(), endMsk.getMonth(), endMsk.getDate());
-      const days = Math.max(0, Math.floor((today.getTime() - endDate.getTime()) / 86_400_000));
-      const daily = overdueDailyRate(r.rate, r.rateUnit, r.equipmentJson);
-      const fine = Math.round(daily * 0.5) * days;
-      let settled = 0;
-      for (const e of my) {
-        if (e.kind === "overdue_fine_forgive" && !e.appliedToEndPlanned) settled += e.amount;
-        else if (e.kind === "overdue_fine_payment") settled += e.amount;
-      }
-      overdue = daily * days + Math.max(0, fine - settled);
-    }
+    const overdue = overdueBill(r,my).total;
     const manual = Math.max(
       0,
       my.filter((e) => e.kind === "manual_charge").reduce((s, e) => s + e.amount, 0) -
