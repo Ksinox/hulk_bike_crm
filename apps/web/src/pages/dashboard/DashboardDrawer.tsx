@@ -382,8 +382,10 @@ export function sideColumnWidth(kind: string): number {
 export function DashboardDrawerStack({
   available,
   embedded = false,
+  rentalWidth = 520,
 }: {
   embedded?: boolean;
+  rentalWidth?: number;
   /** Ширина scroll-контейнера — от неё считается ширина колонок. */
   available?: number;
 }) {
@@ -446,7 +448,7 @@ export function DashboardDrawerStack({
               target={target}
               embedded={embedded && target.kind === "client"}
               width={embedded && target.kind === "client"
-                ? Math.min(DRAWER_MAX_W, Math.max(448, (available ?? 0) - 520 - GUTTER))
+                ? Math.min(DRAWER_MAX_W, Math.max(DRAWER_MIN_W, (available ?? 0) - rentalWidth - GUTTER))
                 : DRAWER_W}
               onCloseSelf={() => ctx.closeAt(idx)}
               onOpenRental={ctx.openRentalChain}

@@ -1,4 +1,4 @@
-import { DashboardDrawerStack, useDashboardDrawer } from "@/pages/dashboard/DashboardDrawer";
+import { DashboardDrawerStack, DRAWER_MIN_W, useDashboardDrawer } from "@/pages/dashboard/DashboardDrawer";
 import { useEffect, useMemo, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -692,6 +692,20 @@ export function Rentals({ railRef, railWidth }: {
     archivedList.find((r) => r.id === selectedId) ??
     activeRentals.find((r) => r.id === selectedId) ??
     null;
+  // На планшете в ряд помещаются либо список и аренда, либо аренда и клиент.
+  // Резервируем зазор ml-4. При меньшей ширине доступна прокрутка всего ряда.
+  const tabletRail = railWidth < 560 + 16 + 520;
+  const tabletCard = tabletRail
+    ? Math.max(DRAWER_MIN_W, Math.min(520, Math.floor((railWidth - 16) / 2)))
+    : undefined;
+  const hasRental = selected != null && panelOpen;
+  useEffect(() => {
+    const rail = railRef.current;
+    if (rail && hasRental && !drawer.inDrawer && railWidth < 2 * DRAWER_MIN_W + 16) {
+      rail.scrollLeft = rail.scrollWidth;
+    }
+  }, [hasRental, selectedId, railRef, railWidth, drawer.inDrawer]);
+
   // v0.7.3: высота прилипающих колонок (карточка/payment) = высота вьюпорта
   // минус electron-titlebar (36px). В web — чистые 100vh. Так footer карточки
   // и payment всегда виден: скроллится только внутреннее тело колонки.
@@ -790,8 +804,9 @@ export function Rentals({ railRef, railWidth }: {
       <div ref={railRef} className="flex min-h-0 min-w-0 flex-1 overflow-x-auto overflow-y-hidden [scrollbar-width:thin]">
       <div className={cn(
         "flex h-full min-h-0 flex-1",
-        drawer.inDrawer ? "min-w-[1096px] justify-end 2xl:min-w-[1176px]" : "min-w-0 justify-center",
-      )}>
+        drawer.inDrawer ? "justify-end" : "min-w-0 justify-center",
+        !tabletRail && drawer.inDrawer && hasRental && "min-w-[1096px] 2xl:min-w-[1176px]",
+      )} style={{ minWidth: tabletCard && hasRental ? DRAWER_MIN_W + 16 + tabletCard : undefined }}>
         {/* Левая часть — единый белый блок: header+поиск+чипы+список.
             v0.7.25: в режиме «Список» (таблица) блок сжимается до ~880px
             (ширина под фильтры в одну строку + таблицу), карточка
@@ -813,13 +828,13 @@ export function Rentals({ railRef, railWidth }: {
             listWidth == null && "w-fit",
             // Адаптив ноутбуков: на узких (<1536) пол списка ниже, чтобы
             // список + карточка помещались без горизонтального скролла.
-            "min-w-[560px] max-w-full",
+            tabletRail ? "min-w-[440px] max-w-full" : "min-w-[560px] max-w-full",
             !drawer.inDrawer && "2xl:min-w-[700px]",
           )}
           style={listWidth != null ? { width: `${listWidth}px` } : undefined}
         >
           <div className="flex flex-col gap-3 p-4 pb-3 border-b border-border">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h1 className="font-display text-[26px] font-extrabold leading-none text-ink">
                 Аренды
               </h1>
@@ -958,20 +973,21 @@ export function Rentals({ railRef, railWidth }: {
             пока выбрана аренда (selected != null), даже когда панель скрыта
             (panelOpen=false) — тогда ширина едет в 0, контент уезжает за
             overflow-hidden, exit-анимация плавная. Внутренний враппер имеет
-            фикс. ширину 760px чтобы при сжатии контента не корёжило. */}
+            ширину самой карточки, чтобы текст не прыгал при открытии. */}
         <div
           className={cn(
             // v0.8.18: вернули overflow-hidden — карточка снова со скруглением
             // и клиппингом. Стикеры теперь рендерятся порталом поверх (см.
             // RentalCard), поэтому им клиппинг не мешает.
             "h-full min-h-0 shrink-0 overflow-hidden transition-[width,opacity,margin] duration-300 ease-in-out",
-            selected && panelOpen
+            hasRental
               ? "ml-4 w-[520px] 2xl:w-[600px] opacity-100"
               : "ml-0 w-0 opacity-0",
           )}
+          style={{ width: hasRental ? tabletCard : undefined }}
         >
           {selected && (
-            <div className="flex h-full min-h-0 w-[520px] 2xl:w-[600px] flex-col overflow-hidden rounded-2xl border-l border-border bg-surface shadow-card-sm">
+            <div style={{ width: tabletCard }} className="flex h-full min-h-0 w-[520px] 2xl:w-[600px] flex-col overflow-hidden rounded-2xl border-l border-border bg-surface shadow-card-sm">
               <ErrorBoundary key={selected.id}>
                 <RentalCard
                   rental={selected}
@@ -1111,7 +1127,7 @@ export function Rentals({ railRef, railWidth }: {
           )}
         </div>
       </div>
-      <DashboardDrawerStack embedded available={railWidth} />
+      <DashboardDrawerStack embedded available={railWidth} rentalWidth={tabletCard} />
       </div>
 
       {swapActPreviewId != null && (
