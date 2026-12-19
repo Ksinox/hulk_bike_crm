@@ -1,7 +1,7 @@
 import type { ApiClient, ApiRental } from "@/lib/api/types";
 
 export type JournalSubject = {
-  kind: "client" | "rental";
+  kind: "client" | "rental" | "deal";
   id: number;
   label: string;
 };

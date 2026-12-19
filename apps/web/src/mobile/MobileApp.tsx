@@ -1,4 +1,5 @@
 import { NotificationsBell } from "@/pages/clients/NotificationsBell";
+import { DealJournalButton } from "@/pages/dashboard/DealJournalButton";
 import { EquipmentCatalog } from "@/pages/fleet/EquipmentCatalog";
 import { useEffect, useRef, useState } from "react";
 import { BrandLogo } from "@/components/BrandLogo";
@@ -300,6 +301,7 @@ function MobileTopBar({ title, finance, route }: { title: string; finance: boole
         {title}
       </h1>}
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
+        {(route === "sales" || route === "rassrochki") && <DealJournalButton compact key={route} section={route === "sales" ? "sales" : "buyout"}/>}
         <button
           type="button"
           aria-label="Сводка дня"

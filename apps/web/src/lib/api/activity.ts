@@ -21,6 +21,7 @@ export type ApiActivityItem = {
     reportId?: number;
     dealId?: number;
     buyoutId?: number;
+    initialPayment?: { amount: number; cash: number; transfer: number; depositSpent: number };
     receipt?: Array<{
       id: number;
       caseNumber: string;
@@ -42,10 +43,11 @@ export type ActivityFilters = {
   from?: string; // YYYY-MM-DD
   to?: string; // YYYY-MM-DD
   category?: string;
+  section?: "sales" | "buyout";
   order?: "asc" | "desc";
   through?: number;
   actor?: number;
-  subject?: "client" | "rental";
+  subject?: "client" | "rental" | "deal";
   subjectId?: number;
   role?: string; // фильтр по исполнителю (роли): director / admin / ...
 };
@@ -61,6 +63,7 @@ export const activityKeys = {
       offset,
       filters?.from ?? "",
       filters?.to ?? "",
+      filters?.section ?? "",
       filters?.category ?? "",
       filters?.role ?? "",
       filters?.subject ?? "",
@@ -112,6 +115,7 @@ export function fetchActivityPage(
   if (filters?.through) qs.set("through", String(filters.through));
   if (filters?.from) qs.set("from", filters.from);
   if (filters?.to) qs.set("to", filters.to);
+  if (filters?.section) qs.set("section", filters.section);
   if (filters?.category) qs.set("category", filters.category);
   if (filters?.subject && filters.subjectId) {
     qs.set("subject", filters.subject);

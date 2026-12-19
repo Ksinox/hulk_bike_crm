@@ -1,5 +1,6 @@
 import {
   ArrowRight,
+  History,
   ChevronRight,
   Clock3,
   Check,
@@ -15,6 +16,7 @@ import {
   type ActivityContextParts,
   EVENT_TONE_CLASS,
 } from "@/components/ActivityEventRow";
+import { dealIdOf, dealLabel, dealOption, dealPayment, vehicle, type DealInfo, type Section } from "./dealJournalModel";
 import { ParkingFacts } from "@/components/ParkingFacts";
 import { journalDay, displayDate } from "./journalModel";
 import { journalNumber as num, type JournalSubject } from "./journalSearch";
@@ -29,6 +31,8 @@ import {
 } from "./journalLine";
 
 type Props = {
+  section?: Section;
+  deal?: DealInfo;
   item: ApiActivityItem;
   parts?: ActivityContextParts;
   scope?: JournalSubject;
@@ -147,6 +151,8 @@ function target(t: ApiActivityItem, parts?: ActivityContextParts) {
 }
 export function EventDetails({
   item,
+  section,
+  deal,
   parts,
   subject,
   scope,
@@ -163,6 +169,8 @@ export function EventDetails({
   const events = l?.approval ?? [item];
   const linkedRent = l?.rentalId ?? parts?.rental?.id;
   const client = parts?.client;
+  const id = section && dealIdOf(item, section);
+  const payment = dealPayment(item);
   const op = breakdown(meta);
   const split =
     meta.cash &&
@@ -173,15 +181,16 @@ export function EventDetails({
   const remaining = meta.remaining ?? meta.left;
   const allocated = allocation(item);
   const diff = changes(meta);
-  const title = line.title.length < 76 ? line.title : "Подробности действия";
+  const title = payment?.initial ? "Договор подписан" : line.title.length < 76 ? line.title : "Подробности действия";
   const req = approval ? item.summary.replace(/^[^:]+:\s*/, "") : "";
   const text =
+    !payment &&
     !(item.action === "payment_received" && op) &&
     !approval &&
     !view.parkingFacts &&
     item.summary !== title;
   const amounts =
-    line.amount &&
+    !payment && line.amount &&
     (!view.parkingFacts ||
       view.buyoutDiscount ||
       allocated ||
@@ -203,6 +212,26 @@ export function EventDetails({
           </span>
           <h2>{title}</h2>
         </div>
+        {payment && (
+          <section className="jr-deal-receipt" aria-label="Состав оплаты">
+            <div className="jr-paid">
+              <span>{payment.initial ? "Первоначальный взнос" : "Оплачено"}</span>
+              <strong>{money(payment.amount)}</strong>
+            </div>
+            {payment.unknown ? <p>Разбивка в записи не сохранилась</p> : <>
+              <div className="jr-strip" aria-hidden="true">
+                {payment.parts.map(p => <i key={p.kind} data-part={p.kind} style={{flex:p.value}} />)}
+              </div>
+              {payment.parts.map(p => <div key={p.kind} className="jr-part">
+                <i data-part={p.kind}/><span>{p.label}</span><b>{money(p.value)}</b>
+              </div>)}
+            </>}
+            {typeof remaining === "number" && <div className="jr-after">
+              <span>{remaining === 0 ? "Погашено полностью" : "Остаток после платежа"}</span>
+              <b>{money(remaining)}</b>
+            </div>}
+          </section>
+        )}
         {amounts && (
           <div className="jr-value" data-tone={line.amount?.tone}>
             {line.amount?.text}
@@ -246,7 +275,7 @@ export function EventDetails({
             Часть уже принятого платежа из раздела «Должники».
           </p>
         )}
-        {typeof remaining === "number" && (
+        {!payment && typeof remaining === "number" && (
           <div className="jr-remains">
             Остаток после операции <b>{money(remaining)}</b>
           </div>
@@ -286,7 +315,7 @@ export function EventDetails({
                 <ParkingFacts
                   facts={
                     view.buyoutDiscount
-                      ? view.parkingFacts.filter((f) => f.label !== "Принято")
+                      ? view.parkingFacts.filter((f) => f.label !== "Принято" && (!payment || f.label !== "Остаток"))
                       : view.parkingFacts
                   }
                 />
@@ -322,6 +351,18 @@ export function EventDetails({
                 </div>
               )}
           </>
+        )}
+        {section && id && (
+          <button type="button" className="jr-deal-link"
+            disabled={scope?.kind === "deal" && scope.id === id}
+            onClick={() => subject(dealOption(section,id,deal))}>
+            <History size={19}/>
+            <span>
+              <b>{dealLabel(section,id)}{vehicle(deal) ? " · " + vehicle(deal) : ""}</b>
+              <small>{scope?.kind === "deal" && scope.id === id ? "Вся история сделки" : "Показать историю сделки"}</small>
+            </span>
+            {!(scope?.kind === "deal" && scope.id === id) && <ChevronRight size={17}/>}
+          </button>
         )}
         <div className="jr-rel">
           {!approval && (

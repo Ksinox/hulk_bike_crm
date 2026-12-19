@@ -19,6 +19,7 @@ import {
   eventVisual,
 } from "@/components/ActivityEventRow";
 import type { ApiActivityItem } from "@/lib/api/activity";
+import { dealPayment } from "./dealJournalModel";
 import { journalNumber as numberOf } from "./journalSearch";
 export const money = (v: number) => v.toLocaleString("ru-RU") + " ₽";
 export const roleOptions = [
@@ -252,6 +253,7 @@ export function journalLine(item: ApiActivityItem) {
       created: "Оформление продажи",
       cancelled: "Продажа отменена",
       updated: "Изменение сделки",
+      sale_rolled_back: "Скутер возвращён в продажу",
       contract_generated: "Договор продажи",
       document_downloaded: "Скачан договор",
       deleted: "Сделка удалена",
@@ -275,7 +277,7 @@ export function journalLine(item: ApiActivityItem) {
     line.title = "Аренда оформлена";
     line.icon = Bike;
   }
-  if (a === "contract_generated" || a === "document_downloaded")
+  if (a === "contract_generated" || a.startsWith("document_"))
     line.icon = FileText;
   if (a === "payment_method_changed") {
     line.title = "Изменён способ оплаты";
@@ -313,6 +315,26 @@ export function journalLine(item: ApiActivityItem) {
     line.title = "Оплата паркинга";
     line.amount = { text: "+" + money(meta.parking.amount), tone: "green" };
     line.icon = Wallet;
+  }
+  if (item.entity === "buyout" || item.entity === "sale_deal") {
+    const labels: Record<string,string> = {
+      defaulted: "Выкуп сорван", to_debtors: "Передано в должники",
+      document_downloaded: "Договор скачан", document_attached: "Копия договора добавлена",
+      document_removed: "Копия договора удалена", plan_set: "Изменён план продаж",
+    };
+    if (item.entity === "buyout") Object.assign(labels, {
+      cancelled:"Выкуп отменён", deleted:"Выкуп удалён", updated:"Изменены условия выкупа",
+      contract_generated:"Договор выкупа сформирован",
+    });
+    if (labels[a]) line.title = labels[a];
+    if (["deleted","cancelled","defaulted","to_debtors"].includes(a)) line.tone="red";
+    const payment = dealPayment(item);
+    if (payment) {
+      if (payment.initial) line.title = "Первоначальный взнос";
+      line.amount={text:"+" + money(payment.amount),tone:"green"};
+      line.tone="green";
+      line.icon=Wallet;
+    }
   }
   if (item.entity === "user" && a.includes("release")) {
     line.icon = History;

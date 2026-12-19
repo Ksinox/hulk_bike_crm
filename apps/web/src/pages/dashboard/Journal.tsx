@@ -40,9 +40,11 @@ import {
   displayDate,
   recentDays,
 } from "./journalModel";
-import { journalLine, categories, roleOptions, actorName } from "./journalLine";
+import { journalLine, categories as allCategories, roleOptions, actorName } from "./journalLine";
 import { useJournalAccess, visibleAction } from "./journalPrivacy";
+import { dealIdOf, vehicle, type DealInfo } from "./dealJournalModel";
 import "./journal.css";
+import "./dealJournal.css";
 
 type Filters = ActivityFilters & { name?: string };
 type Scope = { filters: Filters; subject?: JournalSubject };
@@ -110,17 +112,28 @@ function Modal({
     document.body,
   );
 }
+function sectionCategories(section: ActivityFilters["section"]) {
+  if (!section) return allCategories;
+  const keys = ["", "payment", "documents", section === "sales" ? "rollback" : "approved",
+    section === "sales" ? "approved" : "rollback", "created", "changes", "scooter", "deposit"];
+  if (section === "buyout") keys.push("complete", "damage");
+  return keys.map(k => allCategories.find(c => c[0] === k)!);
+}
+
 function EditFilters({
+  section,
   panel,
   value,
   apply,
   close,
 }: {
+  section?: ActivityFilters["section"];
   panel: "dates" | "filters";
   value: Filters;
   apply: (f: Filters) => void;
   close: () => void;
 }) {
+  const categories = sectionCategories(section);
   const [draft, set] = useState(value);
   const dates = panel === "dates",
     title = dates ? "Период журнала" : "Фильтры";
@@ -254,7 +267,11 @@ export function Row({
   open,
   parts,
   subject,
+  section,
+  deal,
 }: {
+  section?: ActivityFilters["section"];
+  deal?: DealInfo;
   item: ApiActivityItem;
   selected: boolean;
   open: () => void;
@@ -274,9 +291,12 @@ export function Row({
     rental && !(subject?.kind === "rental" && subject.id === rental.id)
       ? "Аренда " + num(rental.id)
       : "";
-  const context = [line.subtitle || label, person, actorName(item)].filter(
-    Boolean,
-  );
+  const id = section && dealIdOf(item, section);
+  const context = section
+    ? [id && subject?.kind !== "deal" ? num(id) : "",
+        subject?.kind !== "deal" && vehicle(deal),
+        subject?.kind !== "client" && parts?.client?.name].filter(Boolean)
+    : [line.subtitle || label, person, actorName(item)].filter(Boolean);
   return (
     <button
       className="jr-row"
@@ -295,7 +315,11 @@ export function Row({
           )}
         </span>
         <span className="jr-sub">
-          <span>{context.join(" · ")}</span>
+          <span>{context.join(" · ")}{section && (
+            <span className={context.length > 2 ? "jr-actor-optional" : undefined}>
+              {context.length > 0 && " · "}{actorName(item)}
+            </span>
+          )}</span>
           <time dateTime={item.createdAt}>{journalTime(item.createdAt)}</time>
         </span>
       </span>
@@ -304,12 +328,21 @@ export function Row({
   );
 }
 export function Journal({
+  section,
+  deals,
   resolveContext,
   onClose,
 }: {
   resolveContext: Format;
+  deals?: DealInfo[];
+  section?: ActivityFilters["section"];
   onClose: () => void;
 }) {
+  const title = section === "sales" ? "Журнал продаж" : section === "buyout" ? "Журнал выкупов" : "Журнал действий";
+  const categories = sectionCategories(section);
+  const shortcuts = categories.slice(0, section ? 4 : 5);
+  const directory = useMemo(() => new Map(deals?.map(d => [d.id,d])), [deals]);
+  const dealFor = (item: ApiActivityItem) => section ? directory.get(dealIdOf(item, section) ?? 0) : undefined;
   const [state, setState] = useState<Scope>({ filters: {} });
   const { filters: f, subject } = state;
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -319,10 +352,12 @@ export function Journal({
   const [version, renew] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   const last = useRef<HTMLButtonElement | null>(null);
-  const back = useRef<Scope[]>([]);
+  const back = useRef<(Scope & { at:number; event?:number })[]>([]);
+  const restore = useRef<{at:number;event?:number} | null>(null);
   const today = journalDay(),
     yesterday = recentDays(2).from;
   const reset = () => {
+    restore.current = null;
     setPanel(null);
     read(false);
     setSelected(undefined);
@@ -333,24 +368,28 @@ export function Journal({
     setState({ filters, subject: filters.subject ? sub : undefined });
   };
   const pick = (s: JournalSubject, drill = false) => {
-    if (drill) back.current.push(state);
+    if (drill) back.current.push({...state, at:list.current?.scrollTop ?? 0, event:selected});
     else back.current = [];
     update({ ...(drill ? {} : f), subject: s.kind, subjectId: s.id }, s);
   };
   const prev = () => {
     const v = back.current.pop();
-    if (v) update(v.filters, v.subject);
+    if (v) {
+      update(v.filters, v.subject);
+      restore.current = v;
+      setSelected(v.event);
+    }
   };
   const closeDetail = () => {
     read(false);
     requestAnimationFrame(() => last.current?.focus({ preventScroll: true }));
   };
   const data = useInfiniteQuery({
-    queryKey: [...activityKeys.all, "journal-v2", f, version],
+    queryKey: [...activityKeys.all, "journal-v2", section, f, version],
     initialPageParam: { offset: 0, through: undefined as number | undefined },
     queryFn: ({ pageParam }) =>
       fetchActivityPage(pageSize, pageParam.offset, {
-        ...f,
+        ...f, section,
         through: pageParam.through,
       }),
     getNextPageParam: (p, _all, last) =>
@@ -369,6 +408,13 @@ export function Journal({
       ) ?? [],
     [data.data, revealed],
   );
+  useEffect(() => {
+    const saved = restore.current;
+    if (saved && !data.isPending && list.current) {
+      list.current.scrollTop = saved.at;
+      restore.current = null;
+    }
+  }, [f, data.isPending]);
   const active = items.find((row) => row.id === selected) ?? items[0];
   const total = data.data?.pages[0]?.total;
   const role = roleOptions.find((r) => r[0] === f.role)?.[1],
@@ -376,7 +422,7 @@ export function Journal({
   const n = [f.category, f.role, f.actor].filter(Boolean).length;
   const highlights: [string | undefined, () => void][] = [
     [
-      f.category && !categories.slice(1, 5).some((c) => c[0] === f.category)
+      f.category && !shortcuts.some((c) => c[0] === f.category)
         ? cat
         : undefined,
       () => update({ ...f, category: undefined }),
@@ -419,7 +465,7 @@ export function Journal({
         >
           <ChevronLeft size={24} />
         </button>
-        <h1>Журнал действий</h1>
+        <h1>{title}</h1>
         <span className="jr-total" aria-live="polite">
           {listName}
         </span>
@@ -440,11 +486,11 @@ export function Journal({
       <div className="jr-searchbar">
         <button
           className="jr-search"
-          aria-label="Найти клиента или аренду"
+          aria-label={section ? "Найти клиента или сделку" : "Найти клиента или аренду"}
           onClick={() => setPanel("search")}
         >
           <Search size={19} />
-          <span>Имя, телефон или № аренды</span>
+          <span>{section ? "Сделка, клиент, VIN" : "Имя, телефон или № аренды"}</span>
         </button>
         <button
           className="jr-filter"
@@ -478,7 +524,7 @@ export function Journal({
   );
   return (
     <Modal
-      name="Журнал действий"
+      name={title}
       style={"jr-log" + (expanded ? " jr-full" : "")}
       close={() => {
         if (panel) setPanel(null);
@@ -489,6 +535,7 @@ export function Journal({
     >
       <div
         className="jr-frame"
+        data-section={section}
         data-reading={!!active && reading}
         onKeyDown={(e) => {
           if (panel) return;
@@ -602,13 +649,13 @@ export function Journal({
                 </button>
               </div>
               <div className="jr-shortcuts">
-                {categories.slice(0, 5).map(([v, label]) => (
+                {shortcuts.map(([v, label]) => (
                   <button
                     key={v}
                     aria-pressed={(f.category ?? "") === v}
                     onClick={() => update({ ...f, category: v || undefined })}
                   >
-                    {v === "rollback" ? "Откаты" : v ? label : "Все"}
+                    {section && v === "rollback" ? "Отмены" : v === "rollback" ? "Откаты" : v ? label : "Все"}
                   </button>
                 ))}
               </div>
@@ -648,6 +695,8 @@ export function Journal({
                       </h3>
                     )}
                     <Row
+                      section={section}
+                      deal={dealFor(item)}
                       item={item}
                       selected={active?.id === item.id}
                       parts={resolveContext(item)}
@@ -742,6 +791,8 @@ export function Journal({
                 <EventDetails
                   key={active.id}
                   item={active}
+                  section={section}
+                  deal={dealFor(active)}
                   parts={resolveContext(active)}
                   scope={n || f.from ? undefined : subject}
                   subject={(s) => pick(s, true)}
@@ -760,10 +811,11 @@ export function Journal({
           </aside>
         </div>
         {panel === "search" ? (
-          <SubjectPicker close={() => setPanel(null)} choose={(s) => pick(s)} />
+          <SubjectPicker section={section} deals={deals} close={() => setPanel(null)} choose={(s) => pick(s)} />
         ) : (
           panel && (
             <EditFilters
+              section={section}
               panel={panel}
               value={f}
               close={() => setPanel(null)}

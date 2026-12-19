@@ -5,6 +5,7 @@ import { ApiError } from "@/lib/api";
 import { queryClient } from "@/lib/queryClient";
 import { authKeys } from "@/lib/api/auth";
 import { Sidebar } from "./Sidebar";
+import { DealJournalProvider } from "@/pages/dashboard/DealJournalButton";
 import { Dashboard } from "@/pages/dashboard/Dashboard";
 import { Clients } from "@/pages/clients/Clients";
 import { Rentals } from "@/pages/rentals/Rentals";
@@ -176,30 +177,15 @@ export function App() {
     />
   ) : null;
 
-  // Мобильный слой — отдельная оболочка (нижний таб-бар + свои экраны).
-  // Десктоп-путь ниже не задействуется. Навигация общая (route/onSelect).
-  if (isMobile) {
-    return (
-      <DashboardDrawerProvider>
-        <MobileApp route={route} onSelect={onSelect} />
-        {/* 15.09: показ обновления — титул, карточки, подсказки на месте. */}
-        <ReleaseTour route={route} onSelect={onSelect} isMobile />
-        {updateToastNode}
-        <NewApplicationDetector />
-        <RentalCalculator />
-        <DirectorKeyGateProvider />
-        <ToastContainer />
-        <ConfirmContainer />
-        <PickContainer />
-        <PromptContainer />
-      </DashboardDrawerProvider>
-    );
-  }
-
+  // Журнал остаётся открытым, даже когда при повороте телефона меняется оболочка.
   return (
     <DashboardDrawerProvider>
-      <AppShell route={route} onSelect={onSelect} />
-      <ReleaseTour route={route} onSelect={onSelect} isMobile={false} />
+      <DealJournalProvider route={route}>
+        {isMobile
+          ? <MobileApp route={route} onSelect={onSelect} />
+          : <AppShell route={route} onSelect={onSelect} />}
+      </DealJournalProvider>
+      <ReleaseTour route={route} onSelect={onSelect} isMobile={isMobile} />
       {updateToastNode}
       <NewApplicationDetector />
       <RentalCalculator />
