@@ -16,7 +16,8 @@ export function FineDetail({ bill, days = bill?.days ?? 0, equipment = 0 }: {
   const { daily, perDay, carried, history, end } = bill;
   const charge = days * perDay;
   const current = Math.max(0, charge - (bill.charge - bill.current));
-  const sum = days * daily + current + carried;
+  const paid = Math.min(days*daily,bill.dayCredit ?? 0);
+  const sum = days * daily - paid + current + carried;
   if (!sum) return null;
   const row = (label: string, hint: string, amount: number) => (
     <div className="flex items-start justify-between gap-2 py-1.5">
@@ -38,7 +39,7 @@ export function FineDetail({ bill, days = bill?.days ?? 0, equipment = 0 }: {
           {span(plus(end, 1), plus(end, days))} · {days} дн.
           {equipment > 0 && equipment <= daily && <> · {rub(daily - equipment)} + {rub(equipment)} за экипировку в сутки</>}
         </div>
-        {row("Аренда", days + " × " + rub(daily), days * daily)}
+        {row("Аренда", days + " × " + rub(daily) + (paid ? " − " + rub(paid) + " внесено" : ""), days * daily - paid)}
         {row("Штраф за эти дни · 50%", days + " × " + rub(perDay) +
           (charge > current ? " − " + rub(charge - current) + " погашено" : ""), current)}
       </>}

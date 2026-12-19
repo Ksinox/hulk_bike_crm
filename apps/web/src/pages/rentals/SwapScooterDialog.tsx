@@ -1,3 +1,5 @@
+import { askRefund } from "./RefundChoice";
+import {ApiError as RefundApiError} from "@/lib/api";
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
@@ -293,7 +295,8 @@ export function SwapScooterDialog({
       });
     }
     try {
-      const updated = await swap.mutateAsync({
+      const applySwap = (refund?: {to:"cash"|"deposit"; amount:number}) => swap.mutateAsync({
+        refund,
         rentalId: rental.id,
         newScooterId: selectedId,
         oldScooterStatus: oldStatus,
@@ -305,6 +308,16 @@ export function SwapScooterDialog({
         prevScooterMileage: mileage.forApi,
         ...(mileage.correctionForApi ? { prevScooterMileageCorrection: true } : {}),
       });
+      let updated;
+      try {
+        updated=await applySwap();
+      } catch(e) {
+        const info = e instanceof RefundApiError ? e.body as {error?:string;amount?:number;offset?:number} : null;
+        if(info?.error!=="refund_required" || !info.amount) throw e;
+        const to=await askRefund(info.amount,info.offset,true);
+        if(!to) return;
+        updated=await applySwap({to,amount:info.amount});
+      }
       // Замена теперь in-place: API меняет scooterId в текущей аренде,
       // новой связки не создаётся. Возвращается обновлённый rental
       // с тем же id. Для совместимости с onSwapped (ожидает rentalId

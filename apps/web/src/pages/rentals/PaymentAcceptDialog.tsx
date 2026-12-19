@@ -1,3 +1,4 @@
+import { askRefund } from "./RefundChoice";
 import { FineDetail } from "./FineDetail";
 import { ResidenceSheet } from "../clients/ClientResidence";
 import { useResidence } from "../clients/useResidence";
@@ -313,7 +314,8 @@ export function PaymentAcceptDialog({
   const byDate = isBackdated || (completing && intake.dateValid);
   const overdueDaysCount = byDate ? effectiveOverdueDaysAsOf(rental.endPlanned, asOf)
     : debt?.overdueDays ?? 0;
-  const overdueDaysBalanceRaw = byDate ? overdueDaysCount * dailyRateBase
+  const partPaid = debt?.fineDetail?.dayCredit ?? 0;
+  const overdueDaysBalanceRaw = byDate ? Math.max(0,overdueDaysCount * dailyRateBase - partPaid)
     : debt?.overdueDaysBalance ?? 0;
   const bill = debt?.fineDetail;
   const carriedFine = bill?.carried ?? 0;
@@ -371,7 +373,7 @@ export function PaymentAcceptDialog({
   // 'all'     — оба = 0.
   const partialDaysAmount =
     forgiveChoice === "days-n"
-      ? Math.min(overdueDaysBalanceRaw, forgiveDaysN * dailyRateBase)
+      ? Math.min(overdueDaysBalanceRaw, forgiveDaysN * dailyRateBase - partPaid)
       : 0;
   const partialFineAmount =
     forgiveChoice === "days-n"
@@ -438,7 +440,7 @@ export function PaymentAcceptDialog({
   // через distribute(). Стейт сохранён для submit-логики, но всегда
   // равен "extend" в новом UI.
   type OverpayDest = "deposit" | "extend" | "security";
-  const [overpayDest, setOverpayDest] = useState<OverpayDest>("extend");
+  const [, setOverpayDest] = useState<OverpayDest>("extend");
 
   // v0.6.13: тариф продления — selectedTariff. По умолчанию = текущий
   // тариф аренды (rental.tariffPeriod). Оператор может переключить на
@@ -1214,6 +1216,13 @@ export function PaymentAcceptDialog({
     }
     setSaving(true);
     try {
+      // Подтверждаем только фактический излишек. При отмене проводок нет.
+      const change = depositToUse > 0 ? 0 : distribute(Math.max(0,accepted - topupAmount - parkingDue))
+        .find(op=>op.target==="deposit")?.amount ?? 0;
+      const destination = change ? await askRefund(change) : null;
+      if (change && !destination) return;
+      const changeMessage = destination === "cash" ? `Верните клиенту ${fmt(change)} ₽.`
+        : `На депозит клиента зачислено ${fmt(change)} ₽.`;
       // Ключ директора нужен до создания акта ущерба и любых иных проводок.
       const parkingPayNow = Math.min(parkingDue, Math.max(0, accepted - topupAmount));
       const cash = splitValid ? Math.min(splitCash, parkingPayNow) : payMethod === "transfer" ? 0 : parkingPayNow;
@@ -1433,42 +1442,10 @@ export function PaymentAcceptDialog({
             comment: `Оплата клиента (${methodLabel(op.method)})${debtNote}`,
           });
         } else if (op.target === "deposit") {
-          // v0.5.9: если оператор выбрал «В залог аренды», часть денег
-          // направляем в rental.deposit через /security-topup. Только
-          // shortage = depositOriginal − deposit. Сверх — в депозит
-          // клиента (clients.deposit_balance) как раньше.
-          if (overpayDest === "security") {
-            const original =
-              (rental as { depositOriginal?: number }).depositOriginal ?? 0;
-            const current = rental.deposit ?? 0;
-            const shortage = Math.max(0, original - current);
-            const toSecurity = Math.min(op.amount, shortage);
-            const toClient = op.amount - toSecurity;
-            if (toSecurity > 0) {
-              await api.post(
-                `/api/rentals/${rental.id}/security-topup`,
-                { amount: toSecurity, method: op.method },
-              );
-            }
-            if (toClient > 0) {
-              await api.post(
-                `/api/clients/${rental.clientId}/deposit/charge`,
-                {
-                  amount: toClient,
-                  comment: `Переплата по аренде #${rental.id} (сверх пополнения залога)`,
-                  rentalId: rental.id,
-                },
-              );
-            }
-          } else {
-            await api.post(
-              `/api/clients/${rental.clientId}/deposit/charge`,
-              {
-                amount: op.amount,
-                comment: `Переплата по аренде #${rental.id}`,
-                rentalId: rental.id,
-              },
-            );
+          if (destination === "deposit" && change === op.amount) {
+            await api.post(`/api/clients/${rental.clientId}/deposit/charge`, {
+              amount: op.amount, comment: `Переплата по аренде #${rental.id}`, rentalId:rental.id,
+            });
           }
         }
       }
@@ -1665,11 +1642,11 @@ export function PaymentAcceptDialog({
             `Принято ${fmt(totalReceived)} ₽. Остаток ${fmt(softLeft)} ₽ — в разделе «Должники».`,
             { kind: "info" },
           );
-        } else if (overpay > 0) {
+        } else if (change > 0) {
           toastRentalDone(
             doneRef,
             "Аренда завершена",
-            `Переплата ${fmt(overpay)} ₽ ушла в депозит клиента.`,
+            changeMessage,
           );
         } else {
           toastRentalDone(
@@ -1680,11 +1657,11 @@ export function PaymentAcceptDialog({
               : "Расчёт проведён, скутер оформлен.",
           );
         }
-      } else if (overpay > 0) {
+      } else if (change > 0) {
         toastRentalDone(
           rental,
           "Оплата принята",
-          `Переплата ${fmt(overpay)} ₽ ушла в депозит клиента.`,
+          changeMessage,
         );
       } else if (underpay > 0) {
         toastRentalDone(
@@ -1874,14 +1851,13 @@ export function PaymentAcceptDialog({
     parkIssue ? parkIssue :
     !quote || parkingQ.isFetching || debtQ.isFetching || paymentsQ.isFetching ? "Проверяем расчёт…" :
     quote.days > 0 && pendingRent > 0 ? "Сначала сверьте неоплаченные дни аренды" : null;
-  const paidDaysPart = Math.min(overdueDaysBalance, Math.max(0, totalReceived - parkingDue - periodTotal));
   const depositIssue = wallet.invalid ? "Проверьте сумму с депозита"
     : !depositToUse ? null
     : overpay > 0 ? "Уменьшите сумму оплаты до стоимости аренды"
     : (extEnabled && underpay > 0) || accepted < parkingDue ? "Укажите всю доплату или уменьшите период"
-    : paidDaysPart > 0 && paidDaysPart % dailyRateBase !== 0 ? "Оплатите целое число дней просрочки" : null;
-  const walletField = wallet.max > 0 ? <div className="my-2">
-    <DepositChoice value={wallet} disabled={saving} onChange={() => {
+    : null;
+  const walletField = wallet.max > 0 || wallet.interrupted ? <div className="my-2">
+    <DepositChoice sourceChoice value={wallet} disabled={saving} onChange={() => {
       setCashTouched(false); setUseSecurity(false); setSplitCashStr("");
     }}/>
     {depositIssue && !wallet.invalid && <div role="alert" className="mt-1 text-xs text-red-700">{depositIssue}</div>}
@@ -2686,7 +2662,7 @@ export function PaymentAcceptDialog({
                 <span className="font-bold tabular-nums">
                   {fmt(extLeftover)} ₽
                 </span>{" "}
-                не покрывает ещё день — вернуть клиенту (или оставить в депозит).
+                сверх целых дней. При подтверждении выберите возврат или депозит.
               </div>
             )}
             {/* v0.6.13: Тариф продления — pills + custom.

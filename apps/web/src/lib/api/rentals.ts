@@ -170,6 +170,7 @@ export function useSwapScooter() {
       newScooterId: number;
       oldScooterStatus?: ScooterBaseStatus;
       repairReady?: boolean;
+      refund?: {to:"cash"|"deposit";amount:number};
       reason?: string;
       reasonCategory?: "breakdown" | "client_request" | "maintenance" | "other";
       /** 22.10: что сломалось (причина «Поломка») — в ремонт снятого скутера. */
@@ -184,6 +185,7 @@ export function useSwapScooter() {
         expectedScooterId: args.expectedScooterId,
         oldScooterStatus: args.oldScooterStatus ?? "repair",
         repairReady: args.repairReady,
+        refund: args.refund,
         ...(args.reason ? { reason: args.reason } : {}),
         ...(args.reasonCategory ? { reasonCategory: args.reasonCategory } : {}),
         ...(args.breakdownReason ? { breakdownReason: args.breakdownReason } : {}),
@@ -195,6 +197,8 @@ export function useSwapScooter() {
           : {}),
       }),
     onSuccess: () => {
+      for(const key of ["clients","debt-aggregate","rental-debt","revenue","finance","debtors"])
+        qc.invalidateQueries({queryKey:[key]});
       qc.invalidateQueries({ queryKey: ["equipment"] });
       qc.invalidateQueries({ queryKey: rentalsKeys.all });
       qc.invalidateQueries({ queryKey: ["scooters"] });

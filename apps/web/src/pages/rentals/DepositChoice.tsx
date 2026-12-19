@@ -27,7 +27,7 @@ export function useDepositChoice(clientId: number | null, balance: number, total
   const max = Math.min(allowed?balance:0, Math.max(total, 0));
   const enabled = !!choice && choice.id === clientId && max > 0;
   const raw = enabled ? choice.value : "";
-  const amount = enabled ? (raw ? Math.min(Number(raw), max) : max) : 0;
+  const amount = enabled ? Math.min(Number(raw), max) : 0;
   const interrupted=!!choice&&choice.id===clientId&&!enabled&&total>0;
   const invalid = interrupted || enabled && (amount <= 0 || Number(raw) > max);
   const payload=clientId&&amount&&!invalid?{clientId,amount,expectedBalance:balance}:undefined;
@@ -36,7 +36,8 @@ export function useDepositChoice(clientId: number | null, balance: number, total
   };
 }
 
-export function DepositChoice({ value: v, onChange, disabled }: {
+export function DepositChoice({ value: v, onChange, disabled, sourceChoice }: {
+  sourceChoice?: boolean;
   value: ReturnType<typeof useDepositChoice>; onChange?: () => void; disabled?: boolean;
 }) {
   if(v.interrupted)return <button type="button" className="min-h-11 text-sm text-red-ink" onClick={()=>v.change(null)}>Депозит недоступен. Перейти к оплате деньгами</button>;
@@ -44,7 +45,22 @@ export function DepositChoice({ value: v, onChange, disabled }: {
   const change = (raw: string | null) => { v.change(raw); onChange?.(); };
   return <div data-deposit-choice className={cn("rounded-2xl border transition-colors motion-reduce:transition-none",
     v.enabled ? "border-blue-600 bg-blue-50" : "border-border bg-surface hover:border-blue-300")}>
-    <button type="button" disabled={disabled} aria-pressed={v.enabled} onClick={() => change(v.enabled ? null : "")}
+    {sourceChoice ? <div className="p-1">
+      <div role="group" aria-label="Источник оплаты" className="grid grid-cols-2 gap-1 rounded-xl bg-surface-soft p-1">
+        {([false,true] as const).map(deposit=>
+          <button type="button" disabled={disabled} key={String(deposit)}
+            aria-pressed={v.enabled===deposit}
+            onClick={()=>{ if(deposit!==v.enabled) change(deposit ? String(v.max) : null); }}
+            className={cn("min-h-12 rounded-lg px-1 text-[13px] font-semibold focus-visible:ring-2 focus-visible:ring-blue-600",
+              v.enabled===deposit ? "bg-surface text-blue-700 shadow-sm" : "text-muted")}>
+            {deposit ? "С депозита" : "От клиента"}
+          </button>)}
+      </div>
+      <div className="flex items-center justify-between gap-2 px-2 py-2 text-xs tabular-nums text-ink-2">
+        <span>На депозите {rub(v.balance)}</span>
+        {!v.enabled && <span>Списание 0 ₽</span>}
+      </div>
+    </div> : <button type="button" disabled={disabled} aria-pressed={v.enabled} onClick={() => change(v.enabled ? null : String(v.max))}
       className="flex min-h-14 w-full items-center gap-3 rounded-2xl px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-blue-600">
       <Wallet className="shrink-0 text-blue-700" size={21}/>
       <span className="flex-1 text-[14px] font-semibold text-ink">С депозита
@@ -54,13 +70,13 @@ export function DepositChoice({ value: v, onChange, disabled }: {
         v.enabled ? "border-blue-600 bg-blue-600 text-white" : "border-muted-2 bg-surface")}>
         {v.enabled && <Check size={16} strokeWidth={3}/>}
       </span>
-    </button>
+    </button>}
     {v.enabled && <div className="px-3 pb-3">
       <label className="flex items-center justify-between gap-2 text-sm text-ink">
         Списать
         <span className="flex min-h-11 items-center gap-1 rounded-xl border border-border bg-surface px-3 focus-within:ring-2 focus-within:ring-blue-600">
           <input type="text" inputMode="numeric" disabled={disabled} aria-label="Сумма с депозита" aria-invalid={v.invalid}
-            value={v.raw} placeholder={String(v.max)} onFocus={e => e.currentTarget.select()}
+            value={v.raw} placeholder="0" onFocus={e => e.currentTarget.select()}
             onChange={e => change(e.target.value.replace(/\D/g, "").slice(0, 9))}
             className="w-24 bg-transparent text-right text-base font-bold tabular-nums outline-none placeholder:text-ink"/>
           ₽
