@@ -4,6 +4,7 @@
  * никаких моков. Пустые состояния (0 скутеров, 0 аренд) — норма.
  */
 import { useMemo } from "react";
+import { moscowDay } from "@/lib/moscowDay";
 import {
   equipmentDailyOf,
   expectedExtensionSum,
@@ -221,8 +222,8 @@ export function useDashboardMetrics({ withActivity = false } = {}): DashboardMet
     const scooterById = new Map(scooters.map((s) => [s.id, s]));
 
     const now = new Date();
-    const todayKey = ymd(now);
-    const yesterdayKey = ymd(addDays(now, -1));
+    const todayKey = moscowDay(now);
+    const yesterdayKey = moscowDay(new Date(now.getTime() - 86400000));
     // v0.3.7: расчётный период бизнеса — 15→14 (см. lib/billingPeriod).
     // Все «месячные» KPI на дашборде считаются за период, а не за
     // календарный месяц. monthStart/monthEnd оставляем именами для
@@ -250,7 +251,7 @@ export function useDashboardMetrics({ withActivity = false } = {}): DashboardMet
     const returnsTodayRentals = rentals.filter(
       (r) =>
         r.status === "active" &&
-        r.endPlannedAt.slice(0, 10) === todayKey &&
+        moscowDay(r.endPlannedAt) === todayKey &&
         !r.endActualAt,
     );
     // Правка 2.1 (26.08): не история оплат (r.sum копит все продления),
@@ -273,7 +274,7 @@ export function useDashboardMetrics({ withActivity = false } = {}): DashboardMet
     // на вчерашний день: возвраты/продления по rental.sum, чьи
     // endPlannedAt = вчера. Это скорее тренд, чем строгое сравнение.
     const yesterdayRentals = rentals.filter(
-      (r) => r.endPlannedAt.slice(0, 10) === yesterdayKey,
+      (r) => moscowDay(r.endPlannedAt) === yesterdayKey,
     );
     const yesterdayIncoming = yesterdayRentals.reduce(
       (s, r) => s + expectedFor(r),
@@ -297,12 +298,13 @@ export function useDashboardMetrics({ withActivity = false } = {}): DashboardMet
     // по дате (endPlannedAt < today для active).
     const overdueRentals = rentals.filter(
       (r) =>
-        r.status === "active" && r.endPlannedAt.slice(0, 10) < todayKey,
+        r.status === "active" && moscowDay(r.endPlannedAt) < todayKey &&
+        (!debtByRentalId.has(r.id) || debtByRentalId.get(r.id)! > 0),
     );
     const overdueYesterday = rentals.filter(
       (r) =>
         r.status === "active" &&
-        r.endPlannedAt.slice(0, 10) < yesterdayKey &&
+        moscowDay(r.endPlannedAt) < yesterdayKey &&
         r.updatedAt &&
         r.updatedAt < todayKey,
     ).length;
@@ -317,7 +319,7 @@ export function useDashboardMetrics({ withActivity = false } = {}): DashboardMet
       if (fromAgg !== undefined) return fromAgg;
       // Fallback (агрегат ещё не пришёл) — старая формула чтобы не
       // показывать «Долг 0» до загрузки.
-      const endDateKey = r.endPlannedAt.slice(0, 10);
+      const endDateKey = moscowDay(r.endPlannedAt);
       const days = Math.max(0, daysBetweenYmd(endDateKey, todayKey));
       if (days <= 0) return 0;
       // v0.9: день просрочки + штраф считаются от аренда/сут + платная
@@ -339,7 +341,7 @@ export function useDashboardMetrics({ withActivity = false } = {}): DashboardMet
     const overdue: OverdueItem[] = overdueRentals.map((r) => {
       const sc = r.scooterId != null ? scooterById.get(r.scooterId) : null;
       const cl = clientById.get(r.clientId);
-      const endDateKey = r.endPlannedAt.slice(0, 10);
+      const endDateKey = moscowDay(r.endPlannedAt);
       const daysOverdue = Math.max(0, daysBetweenYmd(endDateKey, todayKey));
       return {
         rentalId: r.id,
@@ -500,7 +502,7 @@ export function useDashboardMetrics({ withActivity = false } = {}): DashboardMet
       .filter(
         (r) =>
           r.status === "active" &&
-          r.endPlannedAt.slice(0, 10) === todayKey,
+          moscowDay(r.endPlannedAt) === todayKey,
       )
       .map((r) => {
         const sc = r.scooterId != null ? scooterById.get(r.scooterId) : null;
@@ -625,7 +627,7 @@ export function useDashboardMetrics({ withActivity = false } = {}): DashboardMet
       }
       const isReturnToday =
         r.status === "active" &&
-        r.endPlannedAt.slice(0, 10) === todayKey;
+        moscowDay(r.endPlannedAt) === todayKey;
       if (isReturnToday) {
         returnsTodayScooterIds.add(r.scooterId);
         if (!returnsTodayRentalByScooter.has(r.scooterId)) {
@@ -772,17 +774,6 @@ export function useDashboardMetrics({ withActivity = false } = {}): DashboardMet
 }
 
 // utils
-function ymd(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-function addDays(d: Date, days: number): Date {
-  const x = new Date(d);
-  x.setDate(x.getDate() + days);
-  return x;
-}
 /**
  * Календарных дней между двумя YYYY-MM-DD строками (b - a, без учёта
  * времени). Положительное значение, если b позже a; 0 если та же дата.

@@ -54,7 +54,7 @@
 .an-pair b {color:var(--an-text);font-size:16px}
 .an-fleet>div {display:grid;grid-template-columns:58px 1fr 54px 38px;align-items:center;gap:6px}
 .an-fleet>div span:nth-child(3),.an-fleet b {text-align:right}
-.an-fleet {display:grid;gap:10px;padding:20px 0;color:var(--an-muted);font-size:12px}
+.an-fleet {display:grid;gap:8px;padding:14px 0;color:var(--an-muted);font-size:12px}
 .an-fleet b {color:hsl(var(--blue-700));padding-left:4px}
 .an-track {overflow:hidden;height:6px;border-radius:10px;background:var(--an-line);flex:1}
 .an-track span {display:block;height:100%;border-radius:inherit;background:var(--an-blue)}
@@ -153,7 +153,7 @@
 .an-step>span:first-child {grid-column:1/-1;color:var(--an-muted)}
 .an-step>span {justify-self:center}
 .an-mini {border-radius:16px;overflow:hidden;background:#070b14;padding-block:6px}
-@container (max-width:385px) {
+@container (max-width:465px) {
  .an-module>.an-pair>div {display:grid;gap:0}
 }
 .an-board-plan {min-width:145px}

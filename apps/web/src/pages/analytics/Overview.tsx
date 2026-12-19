@@ -53,8 +53,8 @@ export function Overview(props: ReportProps & { openPlans: () => void; user: str
       {section(0, "Аренда", <>
         <div className="an-key"><span>Выручка за прокат</span><strong>{val("rent.revenue")}</strong></div>
         <div className="an-pair">
-          <div><span>В аренде</span><b>{val("rent.active")}</b></div>
-          <div><span>Ждём сегодня</span><b>{val("rent.income_today")}</b></div>
+          <div><span>Договоры</span><b>{val("rent.active")}</b></div>
+          <div><span>Прогноз на сегодня</span><b>{val("rent.income_today")}</b></div>
         </div>
         <div className="an-fleet">
           {([["Бензин",park?.raw?.active,park?.raw?.rentable],["Электро",park?.raw?.electric,park?.raw?.electricFleet]] as const).map(([name,n,total]) => {
@@ -66,6 +66,7 @@ export function Overview(props: ReportProps & { openPlans: () => void; user: str
               <span>{n} из {total}</span><b>{pct}%</b>
             </div>;
           })}
+          {!!values["rent.active"]?.raw?.outside && <span>Вне арендного парка · {values["rent.active"]?.raw?.outside}</span>}
           {!park?.raw?.rentable && !park?.raw?.electricFleet && <span>Нет данных о загрузке парка</span>}
         </div>
         <table className="an-times">
@@ -118,7 +119,7 @@ export function Overview(props: ReportProps & { openPlans: () => void; user: str
         <details className="mt-auto pt-2">
           <summary className="an-link">Как считаем показатели <ChevronDown size={16}/></summary>
           <div className="an-notes">
-            {["rent.revenue","rent.new_clients","rent.returns","sales.urgent","sales.urgent_profit","buyout.new","buyout.collected","service.revenue","service.profit"].filter(allowed).map(id => {
+            {["rent.active","rent.income_today","rent.revenue","rent.new_clients","rent.returns","sales.urgent","sales.urgent_profit","buyout.new","buyout.collected","service.revenue","service.profit"].filter(allowed).map(id => {
               const def = METRIC_BY_ID.get(id)!;
               return <p key={id}><b>{def.title}.</b> {def.about}</p>;
             })}

@@ -114,7 +114,7 @@ export const METRICS: MetricDef[] = [
     id: "rent.active",
     group: "rent",
     title: "Активные аренды",
-    about: "Сколько аренд идёт прямо сейчас. План — например 50.",
+    about: "Действующие договоры со скутером. В загрузку входят только скутеры арендного парка.",
     planable: true,
     format: count,
   },
@@ -122,7 +122,7 @@ export const METRICS: MetricDef[] = [
     id: "rent.income_today",
     group: "rent",
     title: "Ожидаем сегодня",
-    about: "Сколько ждём от тех, кто сегодня возвращает или продлевает.",
+    about: "Прогноз продлений на прежний срок по текущему тарифу с платной экипировкой.",
     format: money,
   },
   {
@@ -392,10 +392,12 @@ export function useMetricValues(periodOf: (metricId: string) => BoardPeriod) {
         idle: Math.max(0, dash.rentableFleet - dash.activePetrolCount),
       },
     };
+    // Число договоров соответствует разделу аренд. Загрузка парка учитывает только прокатную технику.
+    const contracts = (live.data ?? []).filter(r => r.status === "active" && r.scooterId != null).length;
     out["rent.active"] = {
-      value: dash.activeRentalsCount,
-      display: count(dash.activeRentalsCount),
-      caption: "идут прямо сейчас",
+      value: contracts, display: count(contracts),
+      caption: "активных договоров",
+      raw: { outside: Math.max(0, contracts - dash.activeRentalsCount) },
       tone: "neutral",
     };
     out["rent.income_today"] = {
