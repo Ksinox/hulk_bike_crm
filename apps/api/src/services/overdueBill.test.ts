@@ -50,3 +50,11 @@ describe("Расчёт просрочки",()=>{
     expect(overdueBill(r,[],date(14))).toMatchObject({daily:429,perDay:215,total:644});
   });
 });
+
+it("часть суток уменьшает долг и доплата закрывает день один раз",()=>{
+  const first = {...event(1,"payment",600,19,{dayDelta:600}),kind:"overdue_days_payment"};
+  expect(overdueBill(rent(18,700),[first],date(19))).toMatchObject({daysCharge:100,current:350,total:450});
+  const rest = {...first,id:2,amount:100,fineBasis:{dayDelta:-600}};
+  const fine = event(3,"carry",350,19,{end:date(18),days:1,perDay:350});
+  expect(overdueBill(rent(19,700),[first,rest,fine],date(20))).toMatchObject({daysCharge:700,carried:350,total:1400});
+});

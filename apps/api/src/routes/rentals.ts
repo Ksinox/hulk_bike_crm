@@ -297,8 +297,8 @@ export async function rentalsRoutes(app: FastifyInstance) {
       const manual = events.reduce((s, e) => s + (e.kind === "manual_charge" ? e.amount : e.kind === "manual_forgive" ? -e.amount : 0), 0);
       const bill = overdueBill(old, events, localDay(paidAt));
       const {daily,days:overdue,perDay:fineRate,fine} = bill;
-      const days = d.daysDebt ? d.daysDebt / daily : 0;
-      if (d.manual > Math.max(0, manual) || d.fine > fine || days > overdue) paymentConflict();
+      const days = d.daysDebt ? Math.floor((d.daysDebt+bill.dayCredit) / daily) : 0;
+      if (d.manual > Math.max(0, manual) || d.fine > fine || d.daysDebt > bill.daysCharge || days > overdue) paymentConflict();
       if (!Number.isInteger(days)) paymentConflict("Погасите просрочку за целое число дней. Остаток можно доплатить наличными или переводом.");
       const extra = ext ? extensionCost(ext.rate, ext.unit === "week", ext.days, equipDailyFromJson(ext.equipment)) : 0;
       const charges: Charge[] = [
@@ -338,7 +338,8 @@ export async function rentalsRoutes(app: FastifyInstance) {
       ] as const) {
         if (!amount) continue;
         const [entry] = await tx.insert(debtEntries).values({ rentalId: id, amount, kind, comment,
-          fineBasis: kind === "overdue_fine_carry" ? {end:bill.end, days, perDay:fineRate}
+          fineBasis: kind === "overdue_days_payment" ? {dayDelta:d.daysDebt-days*daily}
+            : kind === "overdue_fine_carry" ? {end:bill.end, days, perDay:fineRate}
             : kind === "overdue_fine_payment" ? {asOf:localDay(paidAt)} : null,
           appliedToEndPlanned: kind === "overdue_days_payment" || kind === "overdue_fine_carry",
           createdByUserId: userId, createdByName: user?.name ?? "система" }).returning({ id: debtEntries.id });
@@ -347,7 +348,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       const added = days + (ext?.days ?? 0);
       const end = new Date(old.endPlannedAt.getTime() + added * 86_400_000);
       if (added) await tx.update(rentals).set({
-        endPlannedAt: end, sum: old.sum + d.daysDebt + extra, days: old.days + added, updatedAt: sql`now()`,
+        endPlannedAt: end, sum: old.sum + days * daily + extra, days: old.days + added, updatedAt: sql`now()`,
         ...(ext ? { rate: ext.rate, tariffPeriod: ext.period, rateUnit: ext.unit,
           equipmentJson: ext.equipment, equipment: ext.equipment.map(e => e.name) } : {}),
       }).where(eq(rentals.id, id));
@@ -1387,6 +1388,11 @@ export async function rentalsRoutes(app: FastifyInstance) {
         .limit(1);
       const isLatest = latest?.id === sid;
       let revertedTo: number | null = null;
+      const [refundLog] = await db.select({id:activityLog.id}).from(activityLog)
+        .where(and(eq(activityLog.entity,"rental"),eq(activityLog.entityId,row.rentalId),
+          eq(activityLog.action,"scooter_swapped"),sql`${activityLog.meta}->>'swapId' = ${String(sid)}`,
+          sql`coalesce((${activityLog.meta}->>'refundAmount')::integer,0)>0`)).limit(1);
+      if(refundLog) return reply.code(409).send({error:"swap_refund",message:"Отмените замену с возвратом через хронологию аренды."});
       if (isLatest && row.prevScooterId != null) {
         const [rental] = await db
           .select()
@@ -3815,6 +3821,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
             .max(1_000_000, "Пробег больше 1 000 000 км — проверьте, нет ли лишних цифр")
             .optional(),
           prevScooterMileageCorrection: z.boolean().optional(),
+          refund: z.object({to:z.enum(["cash","deposit"]), amount:z.number().int().positive()}).strict().optional(),
           expectedScooterId: z.number().int().positive().nullable().optional(),
           /** 22.10: что сломалось (причина «Поломка») — в ремонт скутера. */
           breakdownReason: z.string().trim().max(200).optional(),
@@ -3882,6 +3889,9 @@ export async function rentalsRoutes(app: FastifyInstance) {
           : head
         : comment;
 
+      class RefundRequired extends Error {
+        constructor(readonly amount:number, readonly offset:number) { super("Подтвердите остаток после замены"); }
+      }
       const result = await db.transaction(async (tx) => {
         const [old] = await tx.select().from(rentals).where(eq(rentals.id, id)).for("update");
         if (!old) throw new Error("not found");
@@ -4110,7 +4120,9 @@ export async function rentalsRoutes(app: FastifyInstance) {
         // уходит в депозит. Иначе обратная замена в тот же период
         // (Jog→Gear→Jog) плодила «долг 700 + депозит 700» вместо честного 0.
         let canceledFee = 0;
-        let refundToDeposit = refundAmount;
+        let refundToDeposit = 0;
+        let cashRefundId: number | null = null;
+        const reducedFees: {id:number; amount:number; reduced:number; createdAt:Date; method:typeof payments.$inferSelect.method; note:string|null}[] = [];
         if (refundAmount > 0) {
           const unpaidFees = await tx
             .select()
@@ -4126,6 +4138,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           let remaining = refundAmount;
           for (const f of unpaidFees) {
             if (remaining <= 0) break;
+            reducedFees.push({id:f.id,amount:f.amount,reduced:Math.min(f.amount,remaining),createdAt:f.createdAt,method:f.method,note:f.note});
             if (f.amount <= remaining) {
               await tx.delete(payments).where(eq(payments.id, f.id));
               remaining -= f.amount;
@@ -4139,7 +4152,14 @@ export async function rentalsRoutes(app: FastifyInstance) {
               remaining = 0;
             }
           }
-          refundToDeposit = remaining;
+          if (remaining > 0 && d.refund?.amount !== remaining) throw new RefundRequired(remaining,canceledFee);
+          if (d.refund?.to === "cash" && remaining > 0) {
+            const [out] = await tx.insert(payments).values({
+              rentalId:id,type:"refund",amount:remaining,method:"cash",paid:true,paidAt:now,
+              receivedByUserId:req.user.userId,note:"Возврат разницы при замене скутера",
+            }).returning({id:payments.id});
+            cashRefundId=out!.id;
+          } else refundToDeposit = remaining;
           if (refundToDeposit > 0 && old.clientId) {
             await tx
               .update(clients)
@@ -4150,6 +4170,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           }
         }
 
+        if (d.refund && d.refund.amount !== refundAmount - canceledFee) throw new RefundRequired(refundAmount - canceledFee,canceledFee);
         // Note аренды — для отображения в карточке.
         await tx
           .update(rentals)
@@ -4166,7 +4187,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           feeAmount,
           refundAmount,
           canceledFee,
-          refundToDeposit,
+          refundToDeposit, cashRefundId, reducedFees,
           prevScooterId,
           swapId: swapRow?.id ?? null,
           feePaymentId,
@@ -4177,8 +4198,13 @@ export async function rentalsRoutes(app: FastifyInstance) {
           prevMileageBefore,
           prevMileageAfter,
         };
+      }).catch((e:unknown)=>{
+        if (!(e instanceof RefundRequired)) throw e;
+        return e;
       });
-
+      if (result instanceof RefundRequired) return reply.code(409).send({
+        error:"refund_required",message:result.message,amount:result.amount,offset:result.offset,
+      });
       if (!result) return reply.code(409).send({
         error: "scooter_changed", message: "Скутер уже заменён. Откройте аренду заново и проверьте пробег.",
       });
@@ -4210,7 +4236,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
          * ремонт и выбыл из парка аренды. Именно так у заказчика «пропала»
          * единица из 62.
          */
-        summary: `Замена скутера в аренде #${String(id).padStart(4, "0")}: ${prevScooterName} → ${newScooterName}${result.fromRepair ? " · ремонт завершён, возвращён в аренду" : ""}${head ? ` · причина: ${head}` : ""}${d.oldScooterStatus ? ` · снятый переведён в «${scooterStatusLabel(d.oldScooterStatus)}»` : ""}${result.prevMileageAfter != null ? ` · пробег снятого ${result.prevMileageAfter.toLocaleString("ru-RU")} км` : ""}${result.feeAmount > 0 ? ` · доплата ${result.feeAmount} ₽` : ""}${result.canceledFee > 0 ? ` · погашен долг по замене ${result.canceledFee} ₽` : ""}${result.refundToDeposit > 0 ? ` · возврат ${result.refundToDeposit} ₽ в депозит` : ""}`,
+        summary: `Замена скутера в аренде #${String(id).padStart(4, "0")}: ${prevScooterName} → ${newScooterName}${result.fromRepair ? " · ремонт завершён, возвращён в аренду" : ""}${head ? ` · причина: ${head}` : ""}${d.oldScooterStatus ? ` · снятый переведён в «${scooterStatusLabel(d.oldScooterStatus)}»` : ""}${result.prevMileageAfter != null ? ` · пробег снятого ${result.prevMileageAfter.toLocaleString("ru-RU")} км` : ""}${result.feeAmount > 0 ? ` · доплата ${result.feeAmount} ₽` : ""}${result.canceledFee > 0 ? ` · погашен долг по замене ${result.canceledFee} ₽` : ""}${result.cashRefundId ? ` · выдано клиенту ${result.refundAmount-result.canceledFee} ₽ наличными` : ""}${result.refundToDeposit > 0 ? ` · возврат ${result.refundToDeposit} ₽ в депозит` : ""}`,
         // v0.8.14: «ревизорские» поля — кто на кого заменён, причина и куда
         // ушёл старый скутер (в ремонт / обратно в парк) на момент замены.
         meta: {
@@ -4222,6 +4248,8 @@ export async function rentalsRoutes(app: FastifyInstance) {
           refundAmount: result.refundAmount,
           canceledFee: result.canceledFee,
           refundToDeposit: result.refundToDeposit,
+          cashRefundId: result.cashRefundId,
+          reducedFees: result.reducedFees,
           reason: comment,
           reasonCategory: d.reasonCategory ?? null,
           reasonLabel: catLabel,
@@ -4750,7 +4778,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       const before = await tx.select().from(debtEntries).where(eq(debtEntries.rentalId,id));
       const bill = overdueBill(locked,before,localDay(payPaidAt));
       if (input.kind === "overdue_fine_payment" && input.amount>bill.fine ||
-          input.kind === "overdue_days_payment" && (!bill.days || input.amount>bill.total))
+          input.kind === "overdue_days_payment" && (!bill.days || input.amount>bill.daysCharge))
         paymentConflict("Сумма превышает задолженность на дату платежа. Обновите расчёт.");
       if (input.parts && (input.kind !== "overdue_days_payment" ||
         input.parts.reduce((n,p) => n+p.amount,0) !== input.amount)) paymentConflict("Проверьте части оплаты.");
@@ -4763,7 +4791,10 @@ export async function rentalsRoutes(app: FastifyInstance) {
         .values({
           rentalId: id,
           kind: dbKind,
-          fineBasis: dbKind==="overdue_fine_payment" ? {asOf:localDay(payPaidAt)} : null,
+          fineBasis: dbKind==="overdue_fine_payment" ? {asOf:localDay(payPaidAt)}
+            : dbKind==="overdue_days_payment" ? {
+              dayDelta: input.amount - Math.floor((bill.dayCredit + input.amount) / bill.daily) * bill.daily,
+            } : null,
           amount: input.amount,
           comment: input.comment ?? "Оплата клиента",
           createdByUserId: userId,
@@ -4782,22 +4813,13 @@ export async function rentalsRoutes(app: FastifyInstance) {
       // время не влияет. manual_payment — тоже не сдвигает.
       let endPlannedShift = 0;
       let newStatus: string | null = null;
-      let residualToDeposit = 0;
+      const residualToDeposit = 0;
       if (input.kind === "overdue_days_payment") {
         const r=locked;
         {
           const dailyRate = bill.daily;
           if (dailyRate > 0) {
-            const overdueDays = bill.days;
-            const daysAdded = Math.min(
-              overdueDays,
-              Math.floor(input.amount / dailyRate),
-            );
-            // v0.4.81: остаток (amount > daysAdded × dailyRate) уходит в депозит
-            // клиента — иначе деньги «терялись». Например, оплачено 600 при
-            // dailyRate=500 — 1 день shift (500 ₽), 100 ₽ уходило в воздух.
-            residualToDeposit = input.amount - daysAdded * dailyRate;
-
+            const daysAdded = Math.floor((bill.dayCredit + input.amount) / dailyRate);
             // День, оплаченный двумя способами, сдвигает срок один раз.
             // Для кассы сохраняем части отдельно, с единым откатом по назначению.
             const postParts = async (type:"rent"|"fine", start:number, amount:number, note:string, snapshot:object) => {
@@ -4844,34 +4866,6 @@ export async function rentalsRoutes(app: FastifyInstance) {
               carryEntryId = carryRow?.id ?? null;
             }
 
-            // Остаток идёт в счёт ШТРАФА (а не в депозит), пока штраф не
-            // погашен — так факт после оплаты сходится с обещанием диалога
-            // («останется долгом N ₽»). Излишек сверх штрафа — в депозит.
-            let residualToFine = 0;
-            let fineEntryId: number | null = null;
-            if (residualToDeposit > 0) {
-              const fineOutstanding = bill.fine;
-              residualToFine = Math.min(residualToDeposit, fineOutstanding);
-              if (residualToFine > 0) {
-                residualToDeposit -= residualToFine;
-                const [fineRow] = await tx
-                  .insert(debtEntries)
-                  .values({
-                    rentalId: id,
-                    kind: "overdue_fine_payment",
-                    amount: residualToFine,
-                    fineBasis:{asOf:localDay(payPaidAt)},
-                    comment: "Оплата штрафа просрочки (остаток от оплаты дней)",
-                    createdByUserId: userId,
-                    createdByName: userName,
-                  })
-                  .returning();
-                fineEntryId = fineRow?.id ?? null;
-                await postParts("fine",daysAdded*dailyRate,residualToFine,"Оплата штрафа просрочки (остаток от оплаты дней)", {
-                  kind:"payment",payKind:"overdue_fine",debtEntryId:fineEntryId,
-                });
-              }
-            }
             if (daysAdded > 0) {
               endPlannedShift = daysAdded;
               const newEnd = new Date(
@@ -4898,28 +4892,14 @@ export async function rentalsRoutes(app: FastifyInstance) {
                   updatedAt: sql`now()`,
                 })
                 .where(eq(rentals.id, id));
-              // v0.4.89: создаём payment(type='rent', paid=true) для тех
-              // дней которые клиент «купил». Без этого деньги клиента
-              // не учитывались в paidIn ("За всё время аренды") и
-              // в выручке. Сумма = daysAdded × dailyRate (целое × ставку),
-              // остаток amount → в депозит отдельно.
-              const dayCoverAmount = daysAdded * dailyRate;
-              if (dayCoverAmount > 0) {
-                await postParts("rent",0,dayCoverAmount,`Оплата ${daysAdded} дн просрочки (продление срока)`, {
-                  kind:"payment",payKind:"overdue_days",debtEntryId:row?.id,
-                  endPlannedAt:r.endPlannedAt.toISOString(),days:r.days,sum:r.sum,
-                  residualToDeposit,clientId:r.clientId,carryEntryId,
-                });
-              }
             }
-            // Зачисляем остаток в депозит клиента
-            if (residualToDeposit > 0 && r.clientId) {
-              await tx.execute(sql`
-                UPDATE clients
-                   SET deposit_balance = deposit_balance + ${residualToDeposit}
-                 WHERE id = ${r.clientId}
-              `);
-            }
+            const partial = bill.dayCredit + input.amount - daysAdded*dailyRate;
+            const note = daysAdded ? `Оплата ${daysAdded} дн просрочки` : "Частичная оплата дня просрочки";
+            await postParts("rent",0,input.amount, note + (partial ? ` · за следующие сутки внесено ${partial} ₽` : ""), {
+              kind:"payment",payKind:"overdue_days",debtEntryId:row?.id,
+              endPlannedAt:r.endPlannedAt.toISOString(),days:r.days,sum:r.sum,
+              residualToDeposit,clientId:r.clientId,carryEntryId,
+            });
           }
         }
       } else if (input.kind === "overdue_fine_payment") {
@@ -4982,6 +4962,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         amount: parsed.data.amount,
         method: payMethod,
         parts: parsed.data.parts,
+        paidAt: payPaidAt.toISOString(),
       },
       diff: {
         payment: {
@@ -5345,10 +5326,10 @@ export async function rentalsRoutes(app: FastifyInstance) {
         parsed.data.daysCount && parsed.data.daysCount > 0
           ? Math.min(
               daysRemaining,
-              parsed.data.daysCount * Math.max(1, dailyRate),
+              parsed.data.daysCount * Math.max(1, dailyRate) - bill.dayCredit,
             )
           : daysRemaining;
-      const daysToShift = Math.floor(requestedAmount / Math.max(1, dailyRate));
+      const daysToShift = Math.floor((requestedAmount + bill.dayCredit) / Math.max(1, dailyRate));
       // v0.4.73: при прощении дней автоматически прощаем штраф за эти
       // же дни. Бизнес-логика: «снять день» = «этот день не считать»,
       // включая и штраф. Иначе абсурд: оператор «снял 1 день», а в долге
@@ -5366,6 +5347,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         .values({
           rentalId: id,
           kind: "overdue_days_forgive",
+          fineBasis:{dayDelta:-bill.dayCredit},
           amount: requestedAmount,
           comment: parsed.data.comment ?? null,
           createdByUserId: userId,
@@ -5459,6 +5441,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         .values({
           rentalId: id,
           kind: "overdue_days_forgive",
+          fineBasis:{dayDelta:-bill.dayCredit},
           amount: daysRemaining,
           comment: parsed.data.comment ?? null,
           createdByUserId: userId,
@@ -5485,7 +5468,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       if (row) inserted.push(row);
     }
     // v0.4.55: при target='all' сдвигаем endPlanned на дни-часть.
-    const daysToShiftAll = Math.floor(daysRemaining / Math.max(1, dailyRate));
+    const daysToShiftAll = bill.days;
     const shiftResAll = await shiftEndPlanned(daysToShiftAll);
     // v0.4.68: после всех списаний остатки = 0 (мы только что списали
     // daysRemaining + fineRemaining). Если shift не сбросил status
@@ -5670,6 +5653,9 @@ export async function rentalsRoutes(app: FastifyInstance) {
           mileageAtStartBefore?: number | null;
           noteBefore?: string | null;
           refundAmount?: number;
+          refundToDeposit?: number;
+          cashRefundId?: number;
+          reducedFees?: {id:number; amount:number; reduced:number; createdAt:string; method:typeof payments.$inferSelect.method; note:string|null}[];
           clientId?: number | null;
           prevMileageBefore?: number | null;
           prevMileageAfter?: number | null;
@@ -5758,16 +5744,22 @@ export async function rentalsRoutes(app: FastifyInstance) {
                 );
             }
           }
-          // Возврат разницы (даунгрейд) уходил в депозит клиента — снимаем.
-          if (
-            typeof meta.refundAmount === "number" &&
-            meta.refundAmount > 0 &&
-            meta.clientId
-          ) {
-            await tx.execute(sql`
-              UPDATE clients SET deposit_balance = deposit_balance - ${meta.refundAmount}
-               WHERE id = ${meta.clientId}
-            `);
+          const credit=meta.refundToDeposit ?? meta.refundAmount ?? 0;
+          if (credit && meta.clientId) await spendBalance(tx,meta.clientId,credit);
+          if (meta.cashRefundId) {
+            const gone = await tx.delete(payments).where(and(eq(payments.rentalId,id),eq(payments.id,meta.cashRefundId),
+              eq(payments.type,"refund"))).returning({id:payments.id});
+            if (!gone.length) paymentConflict("Возврат уже изменён. Проверьте кассу.");
+          }
+          for (const fee of meta.reducedFees ?? []) {
+            if(fee.amount===fee.reduced){
+              await tx.insert(payments).values({id:fee.id,rentalId:id,amount:fee.amount,createdAt:new Date(fee.createdAt),
+                type:"swap_fee",paid:false,method:fee.method,note:fee.note});
+            } else {
+              const restored=await tx.update(payments).set({amount:fee.amount}).where(and(eq(payments.id,fee.id),
+                eq(payments.rentalId,id),eq(payments.paid,false),eq(payments.amount,fee.amount-fee.reduced))).returning({id:payments.id});
+              if(!restored.length) paymentConflict("Доплата уже изменена.");
+            }
           }
           await tx.delete(scooterSwaps).where(eq(scooterSwaps.id, swapRow.id));
           return {
@@ -5779,7 +5771,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
             swapInfo: {
               prevScooterId: swapRow.prevScooterId,
               newScooterId: swapRow.newScooterId,
-              refundAmount: meta.refundAmount ?? 0,
+              refundAmount: credit, cashRefundId:meta.cashRefundId,
             },
             parkingInfo: undefined,
           };
@@ -6009,7 +6001,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           : [];
         const nameOf = (sid: number | null | undefined) =>
           named.find((s) => s.id === sid)?.name ?? (sid ? `#${sid}` : "—");
-        logSummary = `Откат замены скутера ${summary} — вернулся ${nameOf(out.swapInfo?.prevScooterId)}${(out.swapInfo?.refundAmount ?? 0) > 0 ? `, возврат ${out.swapInfo!.refundAmount.toLocaleString("ru-RU")} ₽ снят с депозита` : ""}${out.restoredTotal > 0 ? `, доплата ${out.restoredTotal.toLocaleString("ru-RU")} ₽ отменена` : ""}`;
+        logSummary = `Откат замены скутера ${summary} — вернулся ${nameOf(out.swapInfo?.prevScooterId)}${out.swapInfo?.cashRefundId ? ", отменён возврат наличными" : ""}${(out.swapInfo?.refundAmount ?? 0) > 0 ? `, возврат ${out.swapInfo!.refundAmount.toLocaleString("ru-RU")} ₽ снят с депозита` : ""}${out.restoredTotal > 0 ? `, доплата ${out.restoredTotal.toLocaleString("ru-RU")} ₽ отменена` : ""}`;
         logDiff = {
           scooter: {
             label: "Скутер",

@@ -6,7 +6,7 @@ const date = new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Moscow",year:"num
 export const localDay = (d: Date) => date.format(d);
 const plus = (d:string,n:number)=>new Date(Date.parse(d)+n*day).toISOString().slice(0,10);
 
-export type FineBasis = { end?: string; days?: number; perDay?: number; asOf?: string; clear?: boolean };
+export type FineBasis = { end?: string; days?: number; perDay?: number; asOf?: string; clear?: boolean; dayDelta?: number };
 type Entry = { id:number; kind:string; amount:number; createdAt:Date; appliedToEndPlanned:boolean; fineBasis?:FineBasis|null };
 type Rental = { status:string; rate:number; rateUnit:string; equipmentJson:unknown; endPlannedAt:Date };
 type Portion = { id:number; recorded:string; from?:string; to?:string; days?:number; perDay?:number; charge:number; balance:number };
@@ -58,8 +58,13 @@ export function overdueBill(r:Rental, entries:Entry[], asOf = localDay(new Date(
   // При завершении остаток фиксируется в ручном долге. Архив не открываем повторно.
   const history = active ? portions.filter(p=>p.balance>0) : [];
   const carried = history.reduce((s,p)=>s+p.balance,0);
+  // День продлевает срок только после полной оплаты. Неиспользованная
+  // часть остаётся оплатой проката, а не деньгами в кошельке.
+  const dayCredit = Math.min(days*daily, Math.max(0,
+    entries.reduce((sum,e)=>sum+(e.fineBasis?.dayDelta ?? 0),0)));
+  const daysCharge = days*daily - dayCredit;
   const charge = days*perDay;
   const current = offset(end,charge);
   const fine = current+carried;
-  return {end,days,daily,perDay,charge,current,carried,history,fine,daysCharge:days*daily,total:days*daily+fine};
+  return {end,days,daily,perDay,charge,current,carried,history,fine,dayCredit,daysCharge,total:daysCharge+fine};
 }
