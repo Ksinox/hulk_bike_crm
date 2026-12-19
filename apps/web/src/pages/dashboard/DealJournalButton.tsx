@@ -1,5 +1,5 @@
 import { History } from "lucide-react";
-import { useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useApiClients } from "@/lib/api/clients";
 import { useSaleDeals } from "@/lib/api/sales";
 import { useBuyoutDeals } from "@/lib/api/buyout";
@@ -26,17 +26,32 @@ function DealLog({section,deals,close}: {section: Section; deals?: DealInfo[]; c
   }}/>;
 }
 
-export function DealJournalButton({ section, compact }: { section: "sales" | "buyout"; compact?: boolean }) {
-  const [open, setOpen] = useState(false);
+const OpenJournal = createContext<((section: Section) => void) | null>(null);
+
+export function DealJournalProvider({route, children}: {route: string; children: ReactNode}) {
+  const [section, open] = useState<Section | null>(null);
+  useEffect(() => open(null), [route]);
+  const close = () => open(null);
+  return (
+    <OpenJournal.Provider value={open}>
+      {children}
+      {section === "sales" && <SalesLog close={close} />}
+      {section === "buyout" && <BuyoutLog close={close} />}
+    </OpenJournal.Provider>
+  );
+}
+
+export function DealJournalButton({ section, compact }: { section: Section; compact?: boolean }) {
+  const open = useContext(OpenJournal);
+  if (!open) throw new Error("Для журнала сделок нужен DealJournalProvider");
   const title = section === "sales" ? "Журнал продаж" : "Журнал выкупов";
-  return <>
+  return (
     <button type="button" aria-label={title} title={title} aria-haspopup="dialog"
       className={compact
         ? "grid size-11 shrink-0 place-items-center rounded-full text-muted active:bg-surface-soft"
         : "flex min-h-11 items-center gap-2 rounded-2xl border border-border bg-surface px-4 text-sm font-semibold text-ink hover:bg-surface-soft"}
-      onClick={() => setOpen(true)}>
+      onClick={() => open(section)}>
       <History size={compact ? 20 : 17}/>{!compact && "Журнал"}
     </button>
-    {open && (section === "sales" ? <SalesLog close={() => setOpen(false)}/> : <BuyoutLog close={() => setOpen(false)}/>)}
-  </>;
+  );
 }
