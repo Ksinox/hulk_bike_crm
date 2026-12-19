@@ -181,3 +181,16 @@
 @media(max-width:480px) {
   .nr-payment-summary span:last-child b {font-size:18px}
 }
+
+.nr-stage [data-rental-split] {grid-template-columns:repeat(2,minmax(0,1fr))}
+.nr-stage [data-rental-split] input {width:100%;font-weight:650;font-variant-numeric:tabular-nums}
+.nr-stage [data-rental-split] small {grid-column:1/-1;color:hsl(var(--red))}
+@media (min-width:1024px) {
+  .nr-vehicles {grid-template-columns:repeat(auto-fill,minmax(152px,1fr));gap:7px}
+  .nr-vehicles .nr-photo {display:none}
+  .nr-vehicles button {grid-template-columns:auto minmax(0,1fr);align-items:center;align-content:center;gap:2px 7px;padding:8px;border-radius:12px}
+  .nr-vehicles .nr-slot {position:static;grid-row:1/3;max-width:60px;padding:4px 6px;font-size:12px}
+  .nr-vehicles b {font-size:13px}
+  .nr-vehicles small {font-size:11px;line-height:1.2}
+  .nr-vehicles button[aria-pressed=true] .nr-slot {background:var(--nr-blue)}
+}
