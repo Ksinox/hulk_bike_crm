@@ -73,7 +73,7 @@ export function PlanSummaryTile({
         title: def.title,
         fact: pair.fact,
         plan: pair.plan,
-        state: planState(v.value, plan, !!def.periodic, periodOf(t.metric)),
+        state: planState(def.sensitive && !revealed ? 0 : v.value, plan, !!def.periodic, periodOf(t.metric)),
         hidden: !!def.sensitive && !revealed,
         bonus: t.bonus != null && t.bonus > 0 ? t.bonus : null,
       };
@@ -211,7 +211,7 @@ export function PlanSummaryTile({
               <div key={r.id} style={{ fontSize: line }} className="flex min-h-0 items-center gap-[0.7em]">
                 <span title={r.title} className={cn("min-w-0 flex-1 truncate font-bold", wall ? "text-white/85" : "text-ink")}>
                   {r.title}
-                  {r.bonus != null && (
+                  {!r.hidden && r.bonus != null && (
                     // Премия за план — рядом с названием (правки 7.0).
                     <span
                       className={cn(
@@ -245,14 +245,14 @@ export function PlanSummaryTile({
                 <span
                   className={cn(
                     "shrink-0 whitespace-nowrap text-right font-display font-extrabold leading-none tabular-nums",
-                    wall ? ui.inkWall : ui.ink,
+                    r.hidden ? (wall ? "text-white/75" : "text-muted") : wall ? ui.inkWall : ui.ink,
                   )}
                   style={{ fontSize: "1.2em", minWidth: "3.4em" }}
-                  data-plan-fact={r.state.status}
+                  data-plan-fact={r.hidden ? undefined : r.state.status}
                 >
                   {r.hidden ? (
                     <>
-                      <Sensitive dark={wall}>{r.fact}</Sensitive>/{r.plan}
+                      <Sensitive dark={wall}>•••••</Sensitive>/{r.plan}
                     </>
                   ) : (
                     <span className="inline-flex items-center justify-end gap-[0.3em]">

@@ -55,7 +55,7 @@ export type RevenueResult = {
  *  • тип НЕ deposit (залог возвратный) и НЕ refund (это вывод);
  *  • paidAt попадает в период [start, end).
  */
-function shouldCount(p: ApiPayment, period: BillingPeriod): boolean {
+export function revenuePayment(p: ApiPayment, start: number, endExclusive: number): boolean {
   if (!p.paid) return false;
   if (!p.paidAt) return false;
   if (p.excludedFromRevenue) return false; // пункт 2: аренда удалена
@@ -65,7 +65,7 @@ function shouldCount(p: ApiPayment, period: BillingPeriod): boolean {
   // deposit_forfeit — удержанный в счёт ущерба залог = доход.
   if (p.method === "deposit" && p.type !== "deposit_forfeit") return false;
   const t = new Date(p.paidAt).getTime();
-  return t >= period.start.getTime() && t < period.end.getTime();
+  return t >= start && t < endExclusive;
 }
 
 /**
@@ -100,7 +100,7 @@ export function useBillingPeriodRevenue(
   return useMemo(() => {
     const list = payments ?? [];
     // Базовый фильтр — общий для обоих scope.
-    const inPeriod = list.filter((p) => shouldCount(p, period));
+    const inPeriod = list.filter((p) => revenuePayment(p, period.start.getTime(), period.end.getTime()));
     // Сейчас 'all' и 'rentals' дают одно и то же — все наши платежи
     // привязаны к арендам. Когда появятся другие модули, добавим
     // отдельный источник для 'all' и оставим 'rentals' как фильтр

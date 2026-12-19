@@ -53,10 +53,8 @@ export function buildAdvice(
   if (overdue && overdue.value > 0) {
     out.push({
       tone: "bad",
-      title: `${overdue.display} просроч. аренд — обзвонить сегодня`,
-      text: overdue.raw?.debt
-        ? `Под риском ${money(overdue.raw.debt)}. Каждый день просрочки — минус к загрузке и к сумме, которую реально вернут.`
-        : "Чем раньше звонок, тем выше шанс вернуть технику и деньги без досудебки.",
+      title: "Связаться с арендаторами",
+      text: `Проверить дату возврата и договориться о продлении. Просроченных аренд — ${overdue.display}.`,
     });
   }
 
@@ -64,10 +62,8 @@ export function buildAdvice(
   if (bOverdue && bOverdue.value > 0) {
     out.push({
       tone: "bad",
-      title: `${bOverdue.display} выкупа с просрочкой платежа`,
-      text: bOverdue.raw?.amount
-        ? `Не пришло ${money(bOverdue.raw.amount)} по графику. Напомнить о платеже — обычно хватает одного звонка.`
-        : "Напомнить о платеже по графику.",
+      title: "Сверить графики выкупа",
+      text: `Договоров с пропущенными платежами — ${bOverdue.display}. Уточните дату следующего взноса.`,
     });
   }
 
@@ -113,7 +109,7 @@ export function buildAdvice(
       continue;
     }
     if (st.pct < GOOD_FROM_PCT && left > 0) {
-      const perDay = remaining / left;
+      const perDay = Math.ceil(remaining / left);
       out.push({
         tone: st.pct < 25 ? "bad" : "warn",
         title: `${def.title}: ${st.pct}% плана`,
@@ -129,14 +125,6 @@ export function buildAdvice(
       tone: "warn",
       title: `${svc.raw.unpaid} ${plural(svc.raw.unpaid, "ремонт", "ремонта", "ремонтов")} ждут оплату`,
       text: `Остаток к оплате ${money(svc.raw.unpaidSum ?? 0)}. В выручку деньги попадут в день оплаты — примите их при выдаче.`,
-    });
-  }
-
-  if (out.length === 0) {
-    out.push({
-      tone: "good",
-      title: "Всё по плану",
-      text: "Просрочек нет, планы наполняются. Хороший момент проверить, не пора ли поднять планку.",
     });
   }
 

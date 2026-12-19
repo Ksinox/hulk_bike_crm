@@ -4,8 +4,8 @@ import type { BuyoutDeal } from "@/lib/api/buyout";
 
 type Sale = Pick<SaleDeal, "urgent" | "status" | "createdAt" | "soldAt" | "signedAt" | "profit" | "price" | "purchasePrice">;
 type Buyout = Pick<BuyoutDeal, "status" | "signedAt" | "createdAt">;
-const DAY = 86_400_000;
-const MOSCOW = 3 * 3_600_000;
+export const DAY = 86_400_000;
+export const MOSCOW = 3 * 3_600_000;
 
 export function reportWindows(now: Date) {
   const end = now.getTime();
@@ -34,18 +34,13 @@ export function dealPeriods(sales: Sale[], buyouts: Buyout[], now: Date) {
   }).length;
   // Закупка относится к дню создания СВ, прибыль — к дню его продажи.
   // purchasePrice уже включает вложения, повторно их не вычитаем.
-  const sold = urgent.filter(s => {
-    const t = Date.parse(s.soldAt ?? s.signedAt ?? s.createdAt);
-    return s.status === "signed" && t >= month && t <= end;
-  });
-  const profit = sold.some(s => s.profit == null && s.purchasePrice == null) ? null :
-    sold.reduce((sum, s) => sum + (s.profit ?? s.price - s.purchasePrice!), 0);
+  const sold = soldStats(urgent, month, end);
   const signed = buyouts.filter(b => {
     if (b.status !== "active" && b.status !== "closed" && b.status !== "defaulted") return false;
     const t = Date.parse(b.signedAt ?? b.createdAt);
     return t >= month && t <= end;
   });
-  return { week: boughtSince(week), month: boughtSince(month), sold: sold.length, profit, signed: signed.length };
+  return { week: boughtSince(week), month: boughtSince(month), sold: sold.count, profit: sold.profit, signed: signed.length };
 }
 
 type RentalEvent = Pick<ApiRental, "id" | "clientId" | "startAt" | "endActualAt" | "status" | "archivedBy" | "parentRentalId">;
@@ -68,4 +63,37 @@ export function rentalEvents(live: RentalEvent[], archive: RentalEvent[]) {
     }
   }
   return { first: [...first.values()], returned };
+}
+
+type Receipt = { id: number; paidAt: string; amount: number; depositSpent?: number };
+
+// Платёж может закрыть несколько строк, а строку могут закрывать частями.
+// Начальный взнос и досрочное погашение учитываются по дате чека.
+export function buyoutReceipts(receipts: Receipt[], from: number, to: number) {
+  let total = 0, deposit = 0, count = 0;
+  let complete = true;
+  const seen = new Set<number>();
+  for (const p of receipts) {
+    const t = Date.parse(p.paidAt);
+    if (!(t >= from && t <= to) || seen.has(p.id)) continue;
+    seen.add(p.id);
+    total += p.amount;
+    if (p.depositSpent == null) complete = false;
+    deposit += p.depositSpent ?? 0;
+    count++;
+  }
+  return { total, count, deposit: complete ? deposit : null, money: complete ? total - deposit : null };
+}
+
+export function soldStats(sales: Sale[], from: number, to: number) {
+  const sold = sales.filter(s => {
+    const at = Date.parse(s.soldAt ?? s.signedAt ?? s.createdAt);
+    return s.status === "signed" && at >= from && at <= to;
+  });
+  const sum = (pick: (s: Sale) => number) => sold.reduce((total, s) => total + pick(s), 0);
+  return {
+    count: sold.length, total: sum(s => s.price),
+    profit: sold.some(s => s.profit == null && s.purchasePrice == null)
+      ? null : sum(s => s.profit ?? s.price - s.purchasePrice!),
+  };
 }

@@ -58,7 +58,7 @@ export type Board = {
 
 export const PERIOD_LABEL: Record<BoardPeriod, string> = {
   today: "Сегодня",
-  week: "Неделя",
+  week: "7 дней",
   month: "Месяц",
   billing: "Расчётный период",
   year: "Год",

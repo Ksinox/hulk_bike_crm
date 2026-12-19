@@ -77,7 +77,14 @@ export function AnalyticsWall() {
     return (metricId: string): BoardPeriod =>
       ["sales.urgent", "sales.urgent_profit", "buyout.new"].includes(metricId) ? "month" : map.get(metricId) ?? board.period;
   }, [board]);
-  const values = useMetricValues(periodOf);
+  const report = useMetricValues(periodOf);
+  const { values } = report;
+  const refresh = useRef(report.refresh);
+  refresh.current = report.refresh;
+  useEffect(() => {
+    const interval = window.setInterval(() => { if (!document.hidden) void refresh.current(); }, 60000);
+    return () => clearInterval(interval);
+  }, []);
   const range = periodRange(board.period, now);
 
   const allowed = useMetricAllowed();
@@ -117,7 +124,7 @@ export function AnalyticsWall() {
         <div className="ml-auto flex items-center gap-[1.6vmin]">
           <div className="text-right">
             <div className="font-display text-[min(4.4vmin,52px)] font-extrabold leading-none tabular-nums">
-              {now.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}
+              {report.failed && "Нет части данных · "}{now.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}
             </div>
             <div className="mt-[0.5vmin] text-[min(1.8vmin,20px)] text-white/35">
               {now.toLocaleDateString("ru-RU", {
@@ -129,7 +136,7 @@ export function AnalyticsWall() {
           </div>
           <button
             type="button"
-            onClick={() => boardQ.refetch()}
+            onClick={() => { void boardQ.refetch(); void report.refresh(); }}
             title="Обновить"
             className="flex h-[max(32px,4vmin)] w-[max(32px,4vmin)] items-center justify-center rounded-full bg-white/[0.07] text-white/60 transition-colors hover:bg-white/15 hover:text-white"
           >

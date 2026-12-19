@@ -1,5 +1,5 @@
 import { MetricPeriods } from "./MetricPeriods";
-import { useState } from "react";
+
 import {
   Bike,
   Gift,
@@ -74,18 +74,11 @@ export function AnalyticsTile({
   editing?: boolean;
   onResize?: (w: number, h: number) => void;
   onRemove?: () => void;
-  onPlan?: (plan: number | null, bonus?: number | null) => void;
+  onPlan?: () => void;
   onDragStart?: (e: React.PointerEvent) => void;
   ghost?: boolean;
   index?: number;
 }) {
-  const [planOpen, setPlanOpen] = useState(false);
-  const [planDraft, setPlanDraft] = useState(
-    tile.plan != null ? String(tile.plan) : "",
-  );
-  const [bonusDraft, setBonusDraft] = useState(
-    tile.bonus != null && tile.bonus > 0 ? String(tile.bonus) : "",
-  );
   const w = Math.min(tile.w, cols);
   const h = compact ? 1 : tile.h;
   const hero = primary && !wall;
@@ -96,13 +89,13 @@ export function AnalyticsTile({
   const planValue =
     !def.comingSoon && tile.plan != null && tile.plan > 0 ? tile.plan : null;
   const state =
-    planValue != null
-      ? planState(value?.value ?? 0, planValue, !!def.periodic, period)
+    planValue != null && value && !hidden
+      ? planState(value.value, planValue, !!def.periodic, period)
       : null;
-  const tone = value?.tone ?? "neutral";
+  const tone = hidden ? "neutral" : value?.tone ?? "neutral";
   const ui = state ? STATUS_UI[state.status] : null;
   // Правки 7.0 (п.12): премия за выполнение плана — видна в самой плитке.
-  const bonus = planValue != null && tile.bonus != null && tile.bonus > 0 ? tile.bonus : null;
+  const bonus = !hidden && planValue != null && tile.bonus != null && tile.bonus > 0 ? tile.bonus : null;
   const group = METRIC_GROUP_UI[def.group];
   const GroupIcon = GROUP_ICON[group.icon];
 
@@ -221,7 +214,7 @@ export function AnalyticsTile({
               <button
                 type="button"
                 title="План"
-                onClick={() => setPlanOpen((v) => !v)}
+                onClick={() => onPlan?.()}
                 className={cn(
                   "flex h-7 w-7 items-center justify-center rounded-md",
                   dark
@@ -252,8 +245,8 @@ export function AnalyticsTile({
       </div>
 
       {/* ---- Тело ---- */}
-      {value?.periods && (!planValue || value.periods.some(p => p.primary)) ? (
-        <MetricPeriods periods={value.periods} dark={dark} compact={compact} plan={planValue} />
+      {value?.periods ? (
+        <MetricPeriods periods={planValue && !value.periods.some(p => p.primary) ? [...value.periods, {label: "Факт", value: value.value, primary: true}] : value.periods} dark={dark} compact={compact} plan={planValue} />
       ) : gaugeMode && gaugeState ? (
         /* Процент: гейдж до нормы занимает всё, что осталось */
         <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center">
@@ -285,7 +278,7 @@ export function AnalyticsTile({
             )}
             data-plan-fact={state ? state.status : undefined}
           >
-            {def.sensitive ? <Sensitive dark={dark}>{display}</Sensitive> : display}
+            {def.sensitive ? <Sensitive dark={dark}>{hidden ? "•••••" : display}</Sensitive> : display}
             {planValue != null && (
               // План сразу за цифрой: «4 /50» читается как «4 из 50» с одного взгляда.
               <span className={cn("ml-[0.12em] font-bold", dark ? "text-white/40" : "text-muted-2")} style={{ fontSize: "0.46em" }}>
@@ -341,95 +334,12 @@ export function AnalyticsTile({
         <ResizeHandle w={tile.w} h={tile.h} cols={cols} onChange={onResize} dark={dark} />
       )}
 
-      {editing && planOpen && (
-        <div
-          className="absolute inset-x-3 bottom-3 z-20 flex flex-col gap-1.5 rounded-xl border border-border bg-surface p-2.5 shadow-card"
-          onPointerDown={(e) => e.stopPropagation()}
-        >
-          <div className="text-[11.5px] leading-snug text-muted">
-            <b className="text-ink">План — {planHint(def)}.</b>{" "}
-            {def.id === "sales.urgent" || def.id === "buyout.new" ? "За текущий месяц." :
-              def.periodic ? "Сколько должно быть за выбранный период." : "Сколько должно быть сейчас."}
-          </div>
-          <div className="relative">
-            <input
-              inputMode="numeric"
-              value={bonusDraft}
-              onChange={(e) => setBonusDraft(e.target.value.replace(/[^\d]/g, "").slice(0, 8))}
-              placeholder="Премия за 100% — необязательно"
-              aria-label="Премия за выполнение плана"
-              className="h-8 w-full rounded-lg border border-border bg-surface pl-2 pr-9 text-[13px] font-bold tabular-nums outline-none focus:border-blue-600"
-            />
-            <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[12px] font-bold text-muted-2">₽</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-          <div className="relative min-w-0 flex-1">
-            <input
-              autoFocus
-              inputMode="numeric"
-              aria-label={"План · " + def.title}
-              value={planDraft}
-              onChange={(e) => {
-                let v = e.target.value.replace(/[^\d]/g, "");
-                if (def.percentValue && Number(v) > 100) v = "100";
-                setPlanDraft(v);
-              }}
-              placeholder={def.percentValue ? "например, 90" : def.format(1).includes("₽") ? "например, 300000" : "например, 10"}
-              className="h-8 w-full rounded-lg border border-border bg-surface pl-2 pr-9 text-[13px] font-bold tabular-nums outline-none focus:border-blue-600"
-            />
-            <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[12px] font-bold text-muted-2">
-              {planUnit(def)}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              const plan = planDraft ? Number(planDraft) : null;
-              onPlan?.(plan, plan != null && bonusDraft ? Number(bonusDraft) : null);
-              setPlanOpen(false);
-            }}
-            className="h-8 rounded-lg bg-ink px-3 text-[12px] font-bold text-white"
-          >
-            ОК
-          </button>
-          {planValue != null && (
-            <button
-              type="button"
-              title="Убрать план"
-              onClick={() => {
-                setPlanDraft("");
-                setBonusDraft("");
-                onPlan?.(null, null);
-                setPlanOpen(false);
-              }}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-2 hover:bg-red-soft hover:text-red-ink"
-            >
-              <X size={13} />
-            </button>
-          )}
-          </div>
-        </div>
-      )}
+
     </div>
   );
 }
 
 const fmtRub = (n: number) => `${Math.round(n).toLocaleString("ru-RU")} ₽`;
-
-/** Единица плана: %, ₽ или штуки — чтобы было понятно, что вбивать. */
-function planUnit(def: MetricDef): string {
-  if (def.percentValue) return "%";
-  if (def.format(1).includes("₽")) return "₽";
-  return "шт";
-}
-
-function planHint(def: MetricDef): string {
-  if (def.percentValue) return "в процентах, норма загрузки (например, 90)";
-  if (def.format(1).includes("₽")) return "сумма в рублях";
-  return "количество, штук";
-}
-
-/* ------------------------------------------------------------------ */
 
 /** Заголовок ≈ 13% высоты плитки, но не шире плитки. */
 function titleSize(compact: boolean): string {
