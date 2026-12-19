@@ -38,6 +38,15 @@ export type DebtEntry = {
 };
 
 export type DebtSummary = {
+  pendingRent?: number;
+  fineDetail?: {
+    end: string; days: number; daily: number; perDay: number; charge: number;
+    current: number; carried: number; fine: number; daysCharge: number; total: number;
+    history: Array<{
+      id: number; recorded: string; from?: string; to?: string;
+      days?: number; perDay?: number; charge: number; balance: number;
+    }>;
+  };
   /** Дней просрочки на момент запроса. 0 если не просрочена. */
   overdueDays: number;
   /** Дневная ставка аренды (для подсказок UI). */
@@ -64,7 +73,7 @@ export type DebtSummary = {
   damageBalance: number;
   /** v0.8.0: неоплаченный остаток паркинга. */
   parkingBalance?: number;
-  /** Итого: overdueBalance + manualBalance + damageBalance + parkingBalance. */
+  /** Итого: pendingRent + overdueBalance + manualBalance + damageBalance + parkingBalance. */
   total: number;
   /** Лента событий долга (последние сверху). */
   events: DebtEntry[];

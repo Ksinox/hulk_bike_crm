@@ -4716,6 +4716,10 @@ export async function rentalsRoutes(app: FastifyInstance) {
       // чтобы выручка датировалась реальным днём оплаты, а не днём фиксации.
       method: z.enum(["cash", "card", "transfer", "deposit"]).optional(),
       paidAt: z.string().datetime().optional(),
+      parts: z.array(z.object({
+        amount: z.number().int().positive(),
+        method: z.enum(["cash", "card", "transfer", "deposit"]),
+      })).min(2).max(4).optional(),
     });
     const parsed = Body.safeParse(req.body);
     if (!parsed.success) {
@@ -4748,6 +4752,8 @@ export async function rentalsRoutes(app: FastifyInstance) {
       if (input.kind === "overdue_fine_payment" && input.amount>bill.fine ||
           input.kind === "overdue_days_payment" && (!bill.days || input.amount>bill.total))
         paymentConflict("Сумма превышает задолженность на дату платежа. Обновите расчёт.");
+      if (input.parts && (input.kind !== "overdue_days_payment" ||
+        input.parts.reduce((n,p) => n+p.amount,0) !== input.amount)) paymentConflict("Проверьте части оплаты.");
       const dbKind =
         input.kind === "manual_payment"
           ? "manual_forgive"
@@ -4791,6 +4797,25 @@ export async function rentalsRoutes(app: FastifyInstance) {
             // клиента — иначе деньги «терялись». Например, оплачено 600 при
             // dailyRate=500 — 1 день shift (500 ₽), 100 ₽ уходило в воздух.
             residualToDeposit = input.amount - daysAdded * dailyRate;
+
+            // День, оплаченный двумя способами, сдвигает срок один раз.
+            // Для кассы сохраняем части отдельно, с единым откатом по назначению.
+            const postParts = async (type:"rent"|"fine", start:number, amount:number, note:string, snapshot:object) => {
+              let cursor = 0;
+              const ids:number[] = [];
+              for (const part of input.parts ?? [{amount:input.amount,method:payMethod}]) {
+                const end = cursor + part.amount;
+                const portion = Math.min(end,start+amount) - Math.max(start,cursor);
+                cursor = end;
+                if (portion <= 0) continue;
+                const [paid] = await tx.insert(payments).values({
+                  rentalId:id, type, amount:portion, method:part.method, paid:true, paidAt:payPaidAt,
+                  receivedByUserId:userId, note,
+                  rollbackSnapshot:end >= start+amount ? {...snapshot, pairedPaymentIds:ids} : null,
+                }).returning({id:payments.id});
+                ids.push(paid!.id);
+              }
+            };
 
             // ═══ Пункт 9 (Волков/Свидзинский): штраф за выкупленные дни НЕ
             // должен исчезать. Сдвиг endPlanned уменьшает overdueDays, и
@@ -4842,19 +4867,8 @@ export async function rentalsRoutes(app: FastifyInstance) {
                   })
                   .returning();
                 fineEntryId = fineRow?.id ?? null;
-                await tx.insert(payments).values({
-                  rentalId: id,
-                  type: "fine",
-                  amount: residualToFine,
-                  method: payMethod,
-                  paid: true,
-                  paidAt: payPaidAt,
-                  note: "Оплата штрафа просрочки (остаток от оплаты дней)",
-                  rollbackSnapshot: {
-                    kind: "payment",
-                    payKind: "overdue_fine",
-                    debtEntryId: fineEntryId,
-                  } as unknown as object,
+                await postParts("fine",daysAdded*dailyRate,residualToFine,"Оплата штрафа просрочки (остаток от оплаты дней)", {
+                  kind:"payment",payKind:"overdue_fine",debtEntryId:fineEntryId,
                 });
               }
             }
@@ -4891,30 +4905,10 @@ export async function rentalsRoutes(app: FastifyInstance) {
               // остаток amount → в депозит отдельно.
               const dayCoverAmount = daysAdded * dailyRate;
               if (dayCoverAmount > 0) {
-                await tx.insert(payments).values({
-                  rentalId: id,
-                  type: "rent",
-                  amount: dayCoverAmount,
-                  method: payMethod,
-                  paid: true,
-                  paidAt: payPaidAt,
-                  note: `Оплата ${daysAdded} дн просрочки (продление endPlanned)`,
-                  // Снимок для «отката оплаты в день»: вернуть период/дни/сумму
-                  // аренды до сдвига, списать остаток с депозита, удалить долговую
-                  // запись и сам платёж.
-                  rollbackSnapshot: {
-                    kind: "payment",
-                    payKind: "overdue_days",
-                    debtEntryId: row?.id,
-                    endPlannedAt: r.endPlannedAt.toISOString(),
-                    days: r.days,
-                    sum: r.sum,
-                    residualToDeposit,
-                    clientId: r.clientId,
-                    // Пункт 9: при откате удаляем и зафиксированный штраф
-                    // за выкупленные дни (carry) — иначе он задвоится.
-                    carryEntryId,
-                  } as unknown as object,
+                await postParts("rent",0,dayCoverAmount,`Оплата ${daysAdded} дн просрочки (продление срока)`, {
+                  kind:"payment",payKind:"overdue_days",debtEntryId:row?.id,
+                  endPlannedAt:r.endPlannedAt.toISOString(),days:r.days,sum:r.sum,
+                  residualToDeposit,clientId:r.clientId,carryEntryId,
                 });
               }
             }
@@ -4975,7 +4969,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       action: "debt_payment",
       summary:
         endPlannedShift > 0
-          ? `Оплата ${parsed.data.amount} ₽ по аренде #${id} (${parsed.data.kind}) — endPlanned сдвинут на ${endPlannedShift} дн${newStatus ? ", статус → active" : ""}${residualToDeposit > 0 ? `, остаток ${residualToDeposit} ₽ → депозит клиента` : ""}`
+          ? `Оплата ${parsed.data.amount} ₽ по аренде #${id} (${parsed.data.kind}) — срок сдвинут на ${endPlannedShift} дн${newStatus ? ", статус → active" : ""}${residualToDeposit > 0 ? `, остаток ${residualToDeposit} ₽ → депозит клиента` : ""}`
           : `Оплата ${parsed.data.amount} ₽ по аренде #${id} (${parsed.data.kind})`,
       // v0.8.25 (F9): фиксируем НАЗНАЧЕНИЕ платежа (за что) + комментарий +
       // сдвиг/депозит — чтобы в ленте было понятно, что оплачивалось.
@@ -4987,6 +4981,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         comment: parsed.data.comment ?? null,
         amount: parsed.data.amount,
         method: payMethod,
+        parts: parsed.data.parts,
       },
       diff: {
         payment: {

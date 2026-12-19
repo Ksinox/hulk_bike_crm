@@ -70,8 +70,10 @@ export function FinanceGrid({
   const overdueFineBalance = debtSummary?.overdueFineBalance ?? 0;
   const manualBalance = debtSummary?.manualBalance ?? 0;
   const damageBalance = debtSummary?.damageBalance ?? totalDamageDebt;
-  const totalDebt = pending + overdueBalance + damageBalance + manualBalance;
+  const parking = debtSummary?.parkingBalance ?? 0;
+  const totalDebt = pending + overdueBalance + damageBalance + manualBalance + parking;
   const debtParts = [
+    parking > 0 ? `паркинг ${fmt(parking)} ₽` : null,
     overdueDaysBalance > 0 ? `дни ${fmt(overdueDaysBalance)} ₽` : null,
     overdueFineBalance > 0 ? `штраф ${fmt(overdueFineBalance)} ₽` : null,
     damageBalance > 0 ? `ущерб ${fmt(damageBalance)} ₽` : null,
