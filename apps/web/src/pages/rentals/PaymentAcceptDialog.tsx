@@ -302,11 +302,11 @@ export function PaymentAcceptDialog({
     (s, e) => s + (e.free ? 0 : e.price),
     0,
   );
-  const dailyRateBase =
+  const dailyRateBase = debt?.fineDetail?.daily ??
     (rental.rateUnit === "week"
       ? Math.max(1, Math.round(rental.rate / 7))
       : Math.max(1, rental.rate)) + equipDailyForOverdue;
-  const fineDailyRate = Math.round(dailyRateBase * 0.5);
+  const fineDailyRate = debt?.fineDetail?.perDay ?? Math.round(dailyRateBase * 0.5);
 
   // Компоненты долга. На СЕГОДНЯ берём из API (учитывают частичные
   // оплаты/прощения). При back-date — пересчитываем просрочку НА дату
@@ -1721,8 +1721,17 @@ export function PaymentAcceptDialog({
 
   // «Умное пустое» (мобила): у клиента нет долгов → принимаем как ПРЕДОПЛАТУ —
   // пополняем депозит клиента (его «кошелёк»), не трогая долги/аренду.
+  const unavailable = !debt || !paymentsQ.data || parkingQ.isPending ||
+    debtQ.isError || parkingQ.isError || paymentsQ.isError;
+  const canPrepay = !unavailable && !forgiveDebt && !ignoring && totalDebt + unpaidParking === 0 &&
+    !periodTotal && !topupAmount && !hasOverdue;
   const submitDepositTopup = async () => {
-    if (saving || accepted <= 0 || method === null) return;
+    if (!canPrepay || saving || accepted <= 0 || method === null) return;
+    if (!await confirmDialog({
+      title: "Зачислить на депозит?",
+      message: `${fmt(accepted)} ₽ останутся у клиента на балансе. Срок аренды не изменится, долг не уменьшится.`,
+      confirmText: "На депозит",
+    })) return;
     setSaving(true);
     try {
       await api.post(`/api/clients/${rental.clientId}/deposit/charge`, {
@@ -1867,7 +1876,8 @@ export function PaymentAcceptDialog({
     parkIssue ? parkIssue :
     !quote || parkingQ.isFetching || debtQ.isFetching || paymentsQ.isFetching ? "Проверяем расчёт…" :
     quote.days > 0 && pendingRent > 0 ? "Сначала сверьте неоплаченные дни аренды" : null;
-  const depositIssue = invalidParking ? "Проверьте сумму за паркинг"
+  const depositIssue = unavailable ? "Дождитесь загрузки расчёта или обновите карточку"
+    : invalidParking ? "Проверьте сумму за паркинг"
     : wallet.invalid ? "Проверьте сумму с депозита"
     : !depositToUse ? null
     : overpay > 0 ? "Уменьшите сумму оплаты до стоимости аренды"
@@ -1879,6 +1889,18 @@ export function PaymentAcceptDialog({
     }}/>
     {depositIssue && !wallet.invalid && <div role="alert" className="mt-1 text-xs text-red-700">{depositIssue}</div>}
   </div> : null;
+  // Тот же приоритет, что в distribute. Паркинг и пополнение залога проходят отдельно.
+  const cashForDebt = Math.max(0, accepted - parkingDue - topupAmount);
+  const applied = Math.min(paidDebtNow, cashForDebt + securityToUse + (parkingOnly ? 0 : depositToUse));
+  const toRent = Math.min(applied, overdueDaysBalance);
+  const toFine = Math.min(applied - toRent, overdueFineBalance);
+  const allocation = !completing && (overdueDaysBalance + overdueFineBalance > 0) && (
+    <div data-debt-allocation className="space-y-1 text-[13px] tabular-nums text-ink-2">
+      {overdueDaysBalance > 0 && <div className="flex justify-between gap-2"><span>В счёт аренды</span><b>{fmt(toRent)} ₽</b></div>}
+      {overdueFineBalance > 0 && <div className="flex justify-between gap-2"><span>В счёт штрафа</span><b>{fmt(toFine)} ₽</b></div>}
+      {overdueFineBalance > toFine && <div className="flex justify-between gap-2 text-orange-ink"><span>Останется штрафа</span><b>{fmt(overdueFineBalance - toFine)} ₽</b></div>}
+    </div>
+  );
   const parkingField = collectingParking && !completing ? (
     <ParkingAmount value={parkingPart} disabled={saving} onEdit={() => {
       setCashTouched(false); setSplitCashStr(""); parkingWallet.change(null);
@@ -2968,7 +2990,7 @@ export function PaymentAcceptDialog({
                       </button>
                     </>
                   ) : (
-                    "полное закрытие долга"
+                    unpaidAfterParking ? "без остатка за паркинг" : "полное закрытие долга"
                   )}
                 </span>
                 {isPartialDebt && (
@@ -3013,13 +3035,6 @@ export function PaymentAcceptDialog({
                     </>
                   ) : (
                     <>
-                      {overdueAfterForgive > 0 && (
-                        <FooterRow
-                          label={`Закрытие просрочки${overdueDaysHeader > 0 ? ` · ${overdueDaysHeader} дн` : ""}`}
-                          value={`${fmt(overdueAfterForgive)} ₽`}
-                          tone="red"
-                        />
-                      )}
                       {overdueForgiven > 0 && (
                         <FooterRow
                           label="Просрочка прощена"
@@ -3147,6 +3162,7 @@ export function PaymentAcceptDialog({
                 )}
               </div>
             )}
+            {allocation}
             {walletField}
           </div>
 
@@ -4381,7 +4397,7 @@ export function PaymentAcceptDialog({
     // Долг показываем весь, даже если паркинг или прочее сейчас не берём.
     const noDebt = totalDebt + unpaidParking <= 0;
     // Предоплата = нечего гасить И не продлеваем (клиент просто кладёт на депозит).
-    const isPrepay = totalDebt + unpaidParking <= 0 && periodTotal <= 0 && !ignoring;
+    const isPrepay = canPrepay;
     // Всё к сбору = долг(+паркинг) + продление; наличные = это минус источники.
     const cashMax = Math.max(0, grossTotal - securityToUse - depositToUse);
     // Сколько всего закрываем сейчас и сколько останется (долг/недобор продления).
@@ -4864,7 +4880,7 @@ export function PaymentAcceptDialog({
             {/* ----- ШАГ «ОПЛАТА» ----- */}
             {curStep === "pay" && (
               <div className="flex flex-col gap-3 pt-1">
-                {isPrepay ? (
+                {unavailable ? <p role="status">{depositIssue}</p> : isPrepay ? (
                   <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 px-4 py-5 text-center text-[13px] text-emerald-700">
                     Долгов и продления нет — принимаем как <b>предоплату</b>:
                     сумма ниже пойдёт на депозит клиента.
@@ -4911,6 +4927,7 @@ export function PaymentAcceptDialog({
                 {parkingDue > 0 && <div className="flex justify-between gap-2 px-2 text-sm">
                   <span>В счёт паркинга</span><b>{money(Math.min(parkingDue, coveredNow))}</b>
                 </div>}
+                {allocation}
                 {walletField}
                 {/* Сводка: сколько закрываем сейчас / останется долгом.
                     Наличные («принимаем») вынесены ВНИЗ к кнопке — без дублей. */}

@@ -999,21 +999,8 @@ export function RentalCard({
   // v0.7.8: состав долга/просрочки — единый источник для KPI-плашек,
   // их hover-поповеров и accordion-секции «Финансовая информация».
   // Логика НЕ меняется: те же поля debtSummary что и в KPI-плашке ниже.
-  const overdueLocalCalc =
-    rental.status === "overdue"
-      ? Math.max(1, daysLeft !== null ? Math.abs(daysLeft) : 1) *
-        Math.round(
-          (rental.rateUnit === "week" ? rental.rate / 7 : rental.rate) * 1.5,
-        )
-      : 0;
-  const overdueBalance = debtSummary?.overdueBalance ?? overdueLocalCalc;
-  const overdueDaysBalance = debtSummary?.overdueDaysBalance ?? 0;
-  const overdueFineBalance = debtSummary?.overdueFineBalance ?? 0;
-  // v0.9: кол-во дней просрочки + дневные ставки. Считаем здесь (выше
-  // debtParts), чтобы разложить «дни» на аренду и экипировку и в составе
-  // долга, и в коротком хинте под KPI «Долг».
-  const overdueDaysCount =
-    daysLeft !== null && daysLeft < 0 ? Math.abs(daysLeft) : 0;
+  const overdueBalance = debtSummary?.overdueBalance ?? 0;
+  const overdueDaysCount = debtSummary?.overdueDays ?? 0;
   const dailyRateForHint =
     rental.rateUnit === "week" ? Math.round(rental.rate / 7) : rental.rate;
   // Платная экипировка/сут (как overdueDailyRate на бэке: ставка/сут +
@@ -1023,17 +1010,6 @@ export function RentalCard({
     0,
   );
   const fullDailyForOverdue = dailyRateForHint + equipDailyForOverdue;
-  // Раскладка ТЕКУЩЕГО остатка «дни просрочки» (из API) на экипировку и
-  // аренду. Экипировка не превышает остаток; аренда — остаток за вычетом
-  // экипировки. Так аренда + экипировка всегда равны overdueDaysBalance.
-  const overdueEquipBalance = Math.min(
-    overdueDaysBalance,
-    equipDailyForOverdue * overdueDaysCount,
-  );
-  const overdueRentBalance = Math.max(
-    0,
-    overdueDaysBalance - overdueEquipBalance,
-  );
   const manualBalance = debtSummary?.manualBalance ?? 0;
   // #179: у каждого долга — понятная подпись «за что». Экипировочную доплату
   // (manual_charge с комментарием «Изменение экипировки …») отделяем от
@@ -1053,10 +1029,9 @@ export function RentalCard({
     .join(" · ");
   // v0.8.0: неоплаченный паркинг — часть долга (с подписью «паркинг»).
   const parkingBalance = debtSummary?.parkingBalance ?? 0;
-  // Кол-во неоплаченных дней паркинга — для подписи «за N дн».
-  const unpaidParkingDays = parkingList
-    .filter((s) => s.amount > s.paidAmount)
-    .reduce((sum, s) => sum + s.days, 0);
+  const unpaidSessions = parkingList.filter(s => s.amount > s.paidAmount);
+  const uncollected = chainPayments.filter(p => !p.paid && p.type !== "deposit" && p.type !== "swap_fee" &&
+    activeRentalIdsForPending.has(p.rentalId));
   // Партия 23.10: долг аренды — без ущерба (ущерб ведётся в «Должниках»).
   const debtTotal = pending + overdueBalance + manualBalance + parkingBalance;
   // C4: длинная строка-состав долга (debtParts/debtHint) убрана из KPI —
@@ -1933,10 +1908,9 @@ export function RentalCard({
               }
             : undefined
         }
-        // Подмешиваем сквозной долг: значение = долг этой аренды + с прошлых.
-        // Звёздочка сигналит, что в сумме есть долг с других аренд.
+
         value={
-          combinedDebt > 0
+          !debtSummary ? "—" : combinedDebt > 0
             ? `${fmt(combinedDebt)} ₽`
             : "0 ₽"
         }
@@ -1944,7 +1918,7 @@ export function RentalCard({
         // она растягивала карточку). Состав — в hover-поповере / нижнем
         // сниппете на мобиле. Когда долга нет — короткий «нет долгов».
         hint={
-          combinedDebt > 0
+          !debtSummary ? (debtQ.isError ? "нет данных" : "расчёт…") : combinedDebt > 0
             ? undefined
             : "нет долгов"
         }
@@ -1965,34 +1939,9 @@ export function RentalCard({
               {pendingOther > 0 && (
                 <div>не оплачено: <b>{fmt(pendingOther)} ₽</b></div>
               )}
-              {/* Правка 24.08: в составе долга видно, ЗА СКОЛЬКО ДНЕЙ
-                  начислено — иначе непонятно, откуда сумма. */}
-              {overdueRentBalance > 0 && (
-                <div>
-                  аренда за {overdueDaysCount > 0 ? `${overdueDaysCount} ` : ""}
-                  {overdueDaysCount === 1 ? "день" : "дн"} просрочки:{" "}
-                  <b>{fmt(overdueRentBalance)} ₽</b>
-                </div>
-              )}
-              {overdueEquipBalance > 0 && (
-                <div>
-                  экипировка за{" "}
-                  {overdueDaysCount > 0 ? `${overdueDaysCount} ` : ""}
-                  {overdueDaysCount === 1 ? "день" : "дн"}:{" "}
-                  <b>{fmt(overdueEquipBalance)} ₽</b>
-                </div>
-              )}
-              {overdueFineBalance > 0 && (
-                <div>
-                  штрафы за текущие и прошлые дни:{" "}
-                  <b>{fmt(overdueFineBalance)} ₽</b>
-                </div>
-              )}
-              {overdueBalance > 0 &&
-                overdueDaysBalance + overdueFineBalance === 0 && (
-                  <div>просрочка: <b>{fmt(overdueBalance)} ₽</b></div>
-                )}
-
+              {debtSummary?.fineDetail
+                ? <FineDetail bill={debtSummary.fineDetail} equipment={equipDailyForOverdue} layout="hint" />
+                : overdueBalance > 0 && <div>Просрочка <b>{fmt(overdueBalance)} ₽</b></div>}
               {equipmentManualBalance > 0 && (
                 <div>за экипировку: <b>{fmt(equipmentManualBalance)} ₽</b></div>
               )}
@@ -2425,74 +2374,6 @@ export function RentalCard({
         лишний шаг подтверждения. Если позже нужно вернуть учёт «договор
         получен» — это будет отдельный лёгкий чекбокс, не блокирующий поток.
       */}
-      {debtSummary?.fineDetail ? <FineDetail bill={debtSummary.fineDetail} equipment={equipDailyForOverdue} /> : rental.status === "overdue" && endDate && (() => {
-        // v0.4.3: просрочка раскладывается на «дни» (rate × days) и
-        // «штраф 50%» (round(rate*0.5) × days). В баннере показываем
-        // ТЕКУЩИЕ остатки из API (с учётом списаний и оплат).
-        // v0.4.53: если фактический долг просрочки 0 (всё погашено или
-        // прощено) — баннер не показываем, оператор видит «нет долгов»
-        // в KPI и больше его ничего не сбивает с толку.
-        if ((debtSummary?.overdueBalance ?? -1) === 0) return null;
-        const d = Math.max(1, daysLeft !== null ? Math.abs(daysLeft) : 1);
-        // v0.4.25: dailyRate учитывает rateUnit. При week-тарифе
-        // dailyRate = round(rate/7), штраф = round(dailyRate × 0.5).
-        // v0.9: dailyRate включает платную экипировку/сут (как overdueDailyRate
-        // на бэке) — иначе формула «дни» не сходится с балансом, в который
-        // экипировка уже включена. Единый источник: fullDailyForOverdue.
-        const dailyRate = fullDailyForOverdue;
-        const fineDaily = Math.round(dailyRate * 0.5);
-        const fallbackDays = dailyRate * d;
-        const fallbackFine = fineDaily * d;
-        const daysBalance =
-          debtSummary?.overdueDaysBalance ?? fallbackDays;
-        const fineBalance =
-          debtSummary?.overdueFineBalance ?? fallbackFine;
-        const totalBalance = daysBalance + fineBalance;
-        // v0.4.73: показываем расчёт в ДНЯХ, как мыслит оператор:
-        // «10 дней просрочки, 1 простили, осталось 9 × 500 = 4500».
-        // forgivenDays = forgive рублях / ставку (округление вниз).
-        const daysCharge = dailyRate * d;
-        const fineCharge = fineDaily * d;
-        const daysForgivenRub = Math.max(0, daysCharge - daysBalance);
-        const fineForgivenRub = Math.max(0, fineCharge - fineBalance);
-        const forgivenDays = dailyRate > 0 ? Math.floor(daysForgivenRub / dailyRate) : 0;
-        const payDays = Math.max(0, d - forgivenDays); // дни к оплате
-        const hasForgive = daysForgivenRub > 0 || fineForgivenRub > 0;
-        return (
-          <div className="flex flex-wrap items-start gap-2 rounded-[12px] bg-red-soft/70 px-3 py-2 text-[12px] text-red-ink">
-            <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-            <div className="min-w-0 flex-1">
-              <div className="font-semibold">
-                Просрочка {d} дн.
-                {forgivenDays > 0 && (
-                  <span className="font-normal opacity-80">
-                    {" "}(прощено {forgivenDays} дн → к оплате {payDays} дн)
-                  </span>
-                )}
-                {" "}— {fmt(totalBalance)} ₽
-              </div>
-              {hasForgive ? (
-                <div className="text-[11px] opacity-90 leading-snug">
-                  дни: <b>{fmt(daysBalance)} ₽</b>
-                  {" "}({fmt(dailyRate)} × {payDays} дн)
-                  <br />
-                  штраф: <b>{fmt(fineBalance)} ₽</b>
-                  {" "}(начислено {fmt(fineCharge)} ₽
-                  {fineForgivenRub > 0 && <> − прощено {fmt(fineForgivenRub)} ₽</>})
-                </div>
-              ) : (
-                <div className="text-[11px] opacity-90">
-                  дни {fmt(daysBalance)} ₽ ({fmt(dailyRate)} ₽ × {d}) ·
-                  штраф {fmt(fineBalance)} ₽ ({fmt(fineDaily)} ₽/день × {d})
-                </div>
-              )}
-              <div className="text-[11px] opacity-80">
-                Плановый возврат — {rental.endPlanned} {rental.startTime || "12:00"}
-              </div>
-            </div>
-          </div>
-        );
-      })()}
       {rental.status === "police" && (
         <div className="flex items-center gap-2 rounded-[12px] bg-red-soft/70 px-3 py-2 text-[12px] text-red-ink">
           <ShieldAlert size={14} className="shrink-0" />
@@ -2701,6 +2582,62 @@ export function RentalCard({
             }
           >
             <div className="flex flex-col gap-3">
+              {/* v0.7.13: детальный «бухгалтерский» состав долга — каждая
+                  строка с формулой расчёта (слева мелким серым), чтобы
+                  объяснить клиенту из чего сложился долг. Цифры берём из
+                  тех же debtSummary-полей (НЕ пересчитываем) — формула в
+                  подписи лишь иллюстрирует фактический баланс. Штраф-ставка
+                  = round(dailyRate × 0.5) (как overdueComponents на бэке). */}
+              <div className="rounded-[12px] border border-border bg-surface-soft/40 px-4 py-3">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-2">
+                  Состав долга
+                </div>
+                {!debtSummary ? <div role="status">{debtQ.isError ? "Не удалось получить долг" : "Проверяем долг…"}</div> : debtTotal > 0 ? (
+                  <div className="mt-2 space-y-2 text-[13px] text-ink-2">
+                    {debtSummary?.fineDetail
+                      ? <FineDetail bill={debtSummary.fineDetail} equipment={equipDailyForOverdue} layout="finance" />
+                      : overdueBalance > 0 && <DebtRow label="Просрочка" value={overdueBalance} />}
+                    {equipmentManualBalance > 0 && (
+                      <DebtRow
+                        label="За экипировку"
+                        formula="доплата за изменение экипировки на аренде"
+                        value={equipmentManualBalance}
+                      />
+                    )}
+                    {otherManualBalance > 0 && (
+                      <DebtRow
+                        label="Ручное начисление"
+                        formula={
+                          otherManualComment || "начислено оператором вручную"
+                        }
+                        value={otherManualBalance}
+                      />
+                    )}
+                    {swapFeePending > 0 && (
+                      <DebtRow
+                        label="Пересчёт по замене модели"
+                        formula="разница ставок × остаток дней"
+                        value={swapFeePending}
+                      />
+                    )}
+                    {uncollected.map(p => (
+                      <DebtRow key={p.id} label={"Не оплачено · " + p.date}
+                        formula={p.note?.split(" (ожидает оплаты)")[0] || "Платёж за аренду"} value={p.amount} />
+                    ))}
+                    {parkingBalance > 0 && (unpaidSessions.reduce((total,s) => total + s.amount - s.paidAmount,0) === parkingBalance
+                      ? unpaidSessions.map(s => <DebtRow key={"park"+s.id}
+                          label={"Паркинг · " + s.startDate.slice(5).split("-").reverse().join(".") + " – " + s.endDate.slice(5).split("-").reverse().join(".")}
+                          formula={`Начислено ${fmt(s.amount)} ₽ · оплачено ${fmt(s.paidAmount)} ₽`} value={s.amount-s.paidAmount} />)
+                      : <DebtRow label="Паркинг" value={parkingBalance} />)}
+                    <div className="mt-1.5 flex items-center justify-between border-t border-border pt-2 text-[15px] font-extrabold text-red-ink">
+                      <span>Итого долг</span>
+                      <span className="tabular-nums">{fmt(debtTotal)} ₽</span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-1 text-[13px] text-muted">Долгов нет</div>
+                )}
+              </div>
               <MasterBlock
                 section="deposit"
                 rental={rental}
@@ -2781,114 +2718,6 @@ export function RentalCard({
                   </div>
                 </div>
               )}
-              {/* v0.7.13: детальный «бухгалтерский» состав долга — каждая
-                  строка с формулой расчёта (слева мелким серым), чтобы
-                  объяснить клиенту из чего сложился долг. Цифры берём из
-                  тех же debtSummary-полей (НЕ пересчитываем) — формула в
-                  подписи лишь иллюстрирует фактический баланс. Штраф-ставка
-                  = round(dailyRate × 0.5) (как overdueComponents на бэке). */}
-              <div className="rounded-[12px] border border-border bg-surface-soft/40 px-4 py-3">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-2">
-                  Состав долга
-                </div>
-                {debtTotal > 0 ? (
-                  <div className="mt-2 space-y-2 text-[13px] text-ink-2">
-                    {/* v0.9: «дни просрочки» раскладываем на аренду и
-                        платную экипировку — три отдельные суммы (аренда /
-                        экипировка / штраф), а не сливаем экип в «дни». */}
-                    {overdueRentBalance > 0 && (
-                      <DebtRow
-                        label="Аренда за дни просрочки"
-                        formula={
-                          overdueDaysCount > 0
-                            ? `${overdueDaysCount} ${overdueDaysCount === 1 ? "день" : "дн"} × ${fmt(dailyRateForHint)} ₽/день`
-                            : undefined
-                        }
-                        value={overdueRentBalance}
-                      />
-                    )}
-                    {overdueEquipBalance > 0 && (
-                      <DebtRow
-                        label="Экипировка за дни просрочки"
-                        formula={
-                          overdueDaysCount > 0
-                            ? `${overdueDaysCount} ${overdueDaysCount === 1 ? "день" : "дн"} × ${fmt(equipDailyForOverdue)} ₽/день`
-                            : undefined
-                        }
-                        value={overdueEquipBalance}
-                      />
-                    )}
-                    {overdueFineBalance > 0 && (
-                      <DebtRow
-                        label="Штраф за просрочку"
-                        formula={debtSummary?.fineDetail
-                          ? `За текущие дни ${fmt(debtSummary.fineDetail.current)} ₽ · за прошлые ${fmt(debtSummary.fineDetail.carried)} ₽`
-                          : "50% суточной ставки"}
-                        value={overdueFineBalance}
-                      />
-                    )}
-                    {overdueBalance > 0 &&
-                      overdueDaysBalance + overdueFineBalance === 0 && (
-                        <DebtRow
-                          label="Просрочка"
-                          formula={
-                            overdueDaysCount > 0
-                              ? `${overdueDaysCount} ${overdueDaysCount === 1 ? "день" : "дн"} просрочки`
-                              : undefined
-                          }
-                          value={overdueBalance}
-                        />
-                      )}
-                    {equipmentManualBalance > 0 && (
-                      <DebtRow
-                        label="За экипировку"
-                        formula="доплата за изменение экипировки на аренде"
-                        value={equipmentManualBalance}
-                      />
-                    )}
-                    {otherManualBalance > 0 && (
-                      <DebtRow
-                        label="Ручное начисление"
-                        formula={
-                          otherManualComment || "начислено оператором вручную"
-                        }
-                        value={otherManualBalance}
-                      />
-                    )}
-                    {swapFeePending > 0 && (
-                      <DebtRow
-                        label="Пересчёт по замене модели"
-                        formula="разница ставок × остаток дней"
-                        value={swapFeePending}
-                      />
-                    )}
-                    {pendingOther > 0 && (
-                      <DebtRow
-                        label="Не оплачено по аренде"
-                        formula="плановая оплата аренды"
-                        value={pendingOther}
-                      />
-                    )}
-                    {parkingBalance > 0 && (
-                      <DebtRow
-                        label={
-                          unpaidParkingDays > 0
-                            ? `Паркинг · ${unpaidParkingDays} ${unpaidParkingDays === 1 ? "день" : "дн"}`
-                            : "Паркинг"
-                        }
-                        formula="1-е сутки беспл., далее 250 ₽/сут"
-                        value={parkingBalance}
-                      />
-                    )}
-                    <div className="mt-1.5 flex items-center justify-between border-t border-border pt-2 text-[15px] font-extrabold text-red-ink">
-                      <span>Итого долг</span>
-                      <span className="tabular-nums">{fmt(debtTotal)} ₽</span>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="mt-1 text-[13px] text-muted">Долгов нет</div>
-                )}
-              </div>
               {/* Партия 23.10: ущерб — отдельно от долга аренды, ведётся делом
                   в «Должниках». Строка ведёт прямо в дело. */}
               {damageLeft > 0 && (
