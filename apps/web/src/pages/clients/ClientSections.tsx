@@ -56,7 +56,8 @@ function ClientEvent({item}:{item:ApiActivityItem}) {
   const rentalId = item.links?.rentalId ?? (item.entity==="rental"?item.entityId:null);
   const ref = rentalId ? "Аренда №"+String(rentalId).padStart(4,"0") : item.links?.caseNumber;
   const [action,...context] = title.split(" · ");
-  const lead = item.action === "note_pinned" ? "Заметка снова на доске" : action;
+  const lead = item.action === "note_moved" ? (item.summary.split(" · ")[0] || action)
+    : item.action === "note_pinned" ? "Заметка снова на доске" : action;
   const isNote = item.action.startsWith("note_");
   const meta = isNote && item.meta && typeof item.meta === "object" ? item.meta : null;
   const note = meta && "text" in meta && typeof meta.text === "string" ? meta.text
