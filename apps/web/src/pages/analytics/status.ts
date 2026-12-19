@@ -59,7 +59,10 @@ export function planState(
   _periodic = false,
   _period: BoardPeriod = "month",
 ): PlanState {
-  const pct = plan > 0 ? Math.min(999, Math.round((fact / plan) * 100)) : 0;
+  // Не округляем через границу статуса, особенно при 99 999 из 100 000.
+  const raw = plan > 0 ? fact / plan * 100 : 0;
+  const ceiling = raw < 50 ? 49 : raw < 90 ? 89 : raw < 100 ? 99 : 999;
+  const pct = Math.max(0, Math.min(ceiling, Math.round(raw)));
   const status: PlanStatus =
     pct >= 100
       ? "done"

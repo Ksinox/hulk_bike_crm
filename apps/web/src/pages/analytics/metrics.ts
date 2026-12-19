@@ -1,16 +1,20 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePerms, type PermissionKey } from "@/lib/permissions";
-import { useApiClients } from "@/lib/api/clients";
+import { useApiRentals, useApiRentalsArchived } from "@/lib/api/rentals";
+import { useDebtAggregate } from "@/lib/api/debt";
 import { useApiPayments } from "@/lib/api/payments";
 import { useRepairJobs } from "@/lib/api/repair-jobs";
 import { useServiceOrders } from "@/lib/api/service-orders";
 import { serviceMoney } from "@/lib/serviceMoney";
+import { revenuePayment } from "@/lib/useRevenue";
+import { useApiScooters } from "@/lib/api/scooters";
+import { useApiScooterModels } from "@/lib/api/scooter-models";
+import { useBillingPeriodAnchors } from "@/lib/api/billing-period";
+import { buyoutReceipts, dealPeriods, recentCounts, rentalEvents, reportWindows, MOSCOW, soldStats } from "./dealPeriods";
 import { useSaleDeals } from "@/lib/api/sales";
-import { useBuyoutDeals } from "@/lib/api/buyout";
+import { useAllBuyoutPayments, useBuyoutDeals } from "@/lib/api/buyout";
 import { usePartnerInfo } from "@/lib/partner";
-import { useRentals } from "@/pages/rentals/rentalsStore";
 import { currentBillingPeriod } from "@/lib/billingPeriod";
-import { useArchivedRentals } from "@/pages/rentals/rentalsStore";
 import { useDashboardMetrics } from "@/pages/dashboard/useDashboardMetrics";
 import type { BoardPeriod } from "./board";
 
@@ -59,6 +63,7 @@ export type MetricValue = {
   value: number;
   display: string;
   caption?: string;
+  periods?: { label: string; value: number; primary: boolean }[];
   extra?: string;
   tone?: "good" | "warn" | "bad" | "neutral";
   /** Сырые числа для советов на «Обзоре» (07.09): простой, долг, неоплата. */
@@ -109,15 +114,15 @@ export const METRICS: MetricDef[] = [
     id: "rent.active",
     group: "rent",
     title: "Активные аренды",
-    about: "Сколько аренд идёт прямо сейчас. План — например 50.",
+    about: "Действующие договоры со скутером. В загрузку входят только скутеры арендного парка.",
     planable: true,
     format: count,
   },
   {
     id: "rent.income_today",
     group: "rent",
-    title: "Поступит сегодня",
-    about: "Сколько ждём от тех, кто сегодня возвращает или продлевает.",
+    title: "Ожидаем сегодня",
+    about: "Прогноз продлений на прежний срок по текущему тарифу с платной экипировкой.",
     format: money,
   },
   {
@@ -131,7 +136,7 @@ export const METRICS: MetricDef[] = [
     id: "rent.revenue",
     group: "rent",
     title: "Выручка с аренды",
-    about: "Деньги, поступившие за период по арендам (без электро и доли инвестора).",
+    about: "Деньги, поступившие за период по арендам (без электро и партнёрской техники).",
     planable: true,
     periodic: true,
     defaultPeriod: "week",
@@ -141,7 +146,7 @@ export const METRICS: MetricDef[] = [
     id: "rent.new_clients",
     group: "rent",
     title: "Новые клиенты",
-    about: "Сколько клиентов завели за период.",
+    about: "Клиенты в день первой выдачи скутера. Повторные выдачи и продления не учитываются.",
     planable: true,
     periodic: true,
     defaultPeriod: "week",
@@ -192,6 +197,17 @@ export const METRICS: MetricDef[] = [
     format: money,
   },
 
+  {
+    id: "sales.urgent", group: "sales", title: "Срочные выкупы",
+    about: "Закуплено с понедельника и с начала месяца. Отменённые сделки исключены. План на месяц.",
+    planable: true, periodic: true, defaultPeriod: "month", format: count,
+  },
+  {
+    id: "sales.urgent_profit", group: "sales", title: "Прибыль СВ за месяц",
+    about: "Срочные выкупы, проданные в этом месяце. Цена продажи за вычетом закупки и вложений.",
+    periodic: true, defaultPeriod: "month", sensitive: true, perm: "data.profit", format: money,
+  },
+
   /* ---------------- Ремонты ---------------- */
   {
     id: "service.jobs",
@@ -227,7 +243,7 @@ export const METRICS: MetricDef[] = [
     id: "service.profit",
     group: "service",
     title: "Прибыль с ремонтов",
-    about: "По ремонтам, оплаченным полностью в периоде: к оплате минус закуп запчастей.",
+    about: "По полностью оплаченным ремонтам за вычетом запчастей и доли механика.",
     perm: "data.repairProfit",
     planable: true,
     periodic: true,
@@ -236,6 +252,11 @@ export const METRICS: MetricDef[] = [
   },
 
   /* ---------------- Выкуп ---------------- */
+  {
+    id: "buyout.new", group: "buyout", title: "Новые договоры выкупа",
+    about: "Новые сделки аренды с выкупом по дате подписания за текущий месяц.",
+    planable: true, periodic: true, defaultPeriod: "month", format: count,
+  },
   {
     id: "buyout.active",
     group: "buyout",
@@ -255,7 +276,7 @@ export const METRICS: MetricDef[] = [
     id: "buyout.collected",
     group: "buyout",
     title: "Собрано по выкупам",
-    about: "Сколько внесли по графикам выкупа за период.",
+    about: "Все платежи по дате внесения, включая первый взнос, частичные оплаты и депозит.",
     planable: true,
     periodic: true,
     defaultPeriod: "month",
@@ -279,47 +300,22 @@ export const METRIC_BY_ID = new Map(METRICS.map((m) => [m.id, m]));
 export type Range = { from: Date; to: Date; label: string };
 
 export function periodRange(period: BoardPeriod, now = new Date()): Range {
-  const end = new Date(now);
-  const startOfDay = (d: Date) =>
-    new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  if (period === "today") {
-    return { from: startOfDay(now), to: end, label: "сегодня" };
-  }
-  if (period === "week") {
-    const from = startOfDay(new Date(now.getTime() - 6 * 86_400_000));
-    return { from, to: end, label: "за 7 дней" };
-  }
-  if (period === "month") {
-    return {
-      from: new Date(now.getFullYear(), now.getMonth(), 1),
-      to: end,
-      label: now.toLocaleDateString("ru-RU", { month: "long" }),
-    };
-  }
+  const { day, seven, month } = reportWindows(now);
+  const local = new Date(day + MOSCOW);
+  const year = local.getUTCFullYear();
   if (period === "billing") {
-    const bp = currentBillingPeriod(now);
-    return { from: bp.start, to: end, label: bp.label };
+    // Календарные границы из настроек CRM интерпретируем в Москве.
+    const bp = currentBillingPeriod(new Date(year, local.getUTCMonth(), local.getUTCDate(), 12));
+    const d = bp.start;
+    const start = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - MOSCOW;
+    return { from: new Date(start), to: now, label: bp.label };
   }
-  return {
-    from: new Date(now.getFullYear(), 0, 1),
-    to: end,
-    label: `${now.getFullYear()} год`,
-  };
+  const start = { today: day, week: seven, month, year: Date.UTC(year, 0, 1) - MOSCOW }[period];
+  const label = { today: "сегодня", week: "за 7 дней", month: local.toLocaleDateString("ru-RU", { timeZone:"UTC", month:"long" }), year: year + " год" }[period];
+  return { from: new Date(start), to: now, label };
 }
 
-/** «DD.MM.YYYY» → Date. */
-function parseRu(d: string | null | undefined): Date | null {
-  if (!d) return null;
-  const [dd, mm, yy] = d.split(".").map(Number);
-  if (!dd || !mm || !yy) return null;
-  return new Date(yy, mm - 1, dd);
-}
-
-function inRange(d: Date | null, r: Range): boolean {
-  if (!d) return false;
-  const t = d.getTime();
-  return t >= r.from.getTime() && t <= r.to.getTime();
-}
+export const fixedMonth = (id: string) => ["sales.urgent", "sales.urgent_profit", "buyout.new"].includes(id);
 
 /* ==================== значения ==================== */
 
@@ -350,19 +346,33 @@ export function useMetricAllowed(): (metricId: string) => boolean {
 export function useMetricValues(periodOf: (metricId: string) => BoardPeriod) {
   const allowed = useMetricAllowed();
   const dash = useDashboardMetrics();
-  const clientsQ = useApiClients();
+  const debts = useDebtAggregate();
   const paymentsQ = useApiPayments();
   const repairsQ = useRepairJobs({ status: "all" });
   const serviceQ = useServiceOrders();
   const salesQ = useSaleDeals();
   const buyoutQ = useBuyoutDeals();
-  const rentals = useRentals();
-  const archived = useArchivedRentals();
+  const receiptsQ = useAllBuyoutPayments();
+  const scooters = useApiScooters();
+  const models = useApiScooterModels();
+  const anchors = useBillingPeriodAnchors();
+  const live = useApiRentals();
+  const archive = useApiRentalsArchived();
   const { excludedRentals } = usePartnerInfo();
+  const [minute, setMinute] = useState(0);
+  useEffect(() => {
+    const t = window.setInterval(() => setMinute(x => x + 1), 30_000);
+    return () => window.clearInterval(t);
+  }, []);
+  const sources = [debts, paymentsQ, repairsQ, serviceQ, salesQ, buyoutQ, receiptsQ, live, archive, models, scooters, anchors];
+  const needsBilling = METRICS.some(m => m.periodic && periodOf(m.id) === "billing");
+  const failed = sources.filter(q => q.isError && (q !== anchors || needsBilling));
+  const refresh = () => Promise.all((failed.length ? failed : sources).map(q => q.refetch()));
 
-  return useMemo(() => {
+  const values = useMemo(() => {
+    const now = new Date();
     const out: Record<string, MetricValue> = {};
-    const rangeFor = (id: string) => periodRange(periodOf(id));
+    const rangeFor = (id: string) => periodRange(periodOf(id), now);
 
     /* ---- Аренда ---- */
     out["rent.park_load"] = {
@@ -378,13 +388,16 @@ export function useMetricValues(periodOf: (metricId: string) => BoardPeriod) {
       raw: {
         active: dash.activePetrolCount,
         rentable: dash.rentableFleet,
+        electric: dash.activeElectroCount, electricFleet: dash.rentableElectro,
         idle: Math.max(0, dash.rentableFleet - dash.activePetrolCount),
       },
     };
+    // Число договоров соответствует разделу аренд. Загрузка парка учитывает только прокатную технику.
+    const contracts = (live.data ?? []).filter(r => r.status === "active" && r.scooterId != null).length;
     out["rent.active"] = {
-      value: dash.activeRentalsCount,
-      display: count(dash.activeRentalsCount),
-      caption: "идут прямо сейчас",
+      value: contracts, display: count(contracts),
+      caption: "активных договоров",
+      raw: { outside: Math.max(0, contracts - dash.activeRentalsCount) },
       tone: "neutral",
     };
     out["rent.income_today"] = {
@@ -410,18 +423,14 @@ export function useMetricValues(periodOf: (metricId: string) => BoardPeriod) {
       const r = rangeFor("rent.revenue");
       const payments = paymentsQ.data ?? [];
       let sum = 0;
-      let n = 0;
+      const receipts = new Set<string | number>();
       for (const p of payments) {
-        if (!p.paid || !p.paidAt) continue;
-        if (p.excludedFromRevenue) continue;
-        if (p.type === "deposit" || p.type === "refund") continue;
-        if (p.method === "deposit" && p.type !== "deposit_forfeit") continue;
-        if (p.rentalId != null && excludedRentals.has(p.rentalId)) continue;
-        const t = new Date(p.paidAt).getTime();
-        if (t < r.from.getTime() || t > r.to.getTime()) continue;
-        sum += p.amount ?? 0;
-        n++;
+        if (p.rentalId == null || excludedRentals.has(p.rentalId)) continue;
+        if (!revenuePayment(p, r.from.getTime(), r.to.getTime() + 1)) continue;
+        sum += p.amount;
+        receipts.add(p.debtorReceiptId ?? p.id);
       }
+      const n = receipts.size;
       out["rent.revenue"] = {
         value: sum,
         display: money(sum),
@@ -430,78 +439,52 @@ export function useMetricValues(periodOf: (metricId: string) => BoardPeriod) {
       };
     }
 
-    // Новые клиенты за период.
-    {
-      const r = rangeFor("rent.new_clients");
-      const clients = clientsQ.data ?? [];
-      const n = clients.filter((c) => {
-        const added = c.addedOn ? new Date(c.addedOn) : null;
-        return inRange(added, r);
-      }).length;
-      out["rent.new_clients"] = {
-        value: n,
-        display: count(n),
-        caption: r.label,
-        tone: n > 0 ? "good" : "neutral",
-      };
+    // 1, 7 и 30 дней — скользящие окна. План по-прежнему относится к периоду плитки.
+    const counts = (id: string, times: number[]) => {
+      const r = rangeFor(id);
+      const n = times.filter(t => t >= r.from.getTime() && t <= r.to.getTime()).length;
+      const recent = recentCounts(times, now);
+      const periods = recent.map((value, i) => ({
+        label: ["Сегодня", "7 дней", "30 дней"][i]!, value,
+        primary: (i === 0 && periodOf(id) === "today") || (i === 1 && periodOf(id) === "week"),
+      }));
+      out[id] = { value: n, display: count(n), caption: r.label, periods };
+    };
+    if (live.isSuccess && archive.isSuccess) {
+      const events = rentalEvents(live.data, archive.data);
+      counts("rent.new_clients", events.first);
+      counts("rent.returns", events.returned);
     }
 
-    // Возвраты за период — по фактической дате возврата, живые + архив.
-    {
-      const r = rangeFor("rent.returns");
-      const seen = new Set<number>();
-      let n = 0;
-      for (const rent of [...rentals, ...archived]) {
-        if (seen.has(rent.id)) continue;
-        seen.add(rent.id);
-        if (rent.status !== "completed") continue;
-        if (inRange(parseRu(rent.endActual), r)) n++;
-      }
-      out["rent.returns"] = {
-        value: n,
-        display: count(n),
-        caption: r.label,
-        tone: "neutral",
+    // Срочный выкуп проходит в продажах, аренда с выкупом — по подписанным договорам.
+    const stats = dealPeriods(salesQ.data?.items ?? [], buyoutQ.data?.items ?? [], now);
+    if (salesQ.isSuccess) {
+      out["sales.urgent"] = {
+        value: stats.month, display: count(stats.month), caption: "за месяц",
+        periods: [
+          { label: "С пн", value: stats.week, primary: false },
+          { label: "Месяц", value: stats.month, primary: true },
+        ],
+      };
+      if (stats.profit != null) out["sales.urgent_profit"] = {
+        value: stats.profit, display: money(stats.profit), caption: "за месяц", raw: { sold: stats.sold },
+        tone: stats.profit < 0 ? "bad" : stats.profit > 0 ? "good" : "neutral",
       };
     }
+    if (buyoutQ.isSuccess) out["buyout.new"] = {
+      value: stats.signed, display: count(stats.signed), caption: "новых за месяц",
+    };
 
     /* ---- Продажи ---- */
     {
-      const deals = (salesQ.data?.items ?? []).filter((d) => d.status === "signed");
-      const pick = (id: string) => {
+      for (const id of ["sales.count", "sales.revenue", "sales.profit"]) {
         const r = rangeFor(id);
-        return deals.filter((d) => {
-          const when = d.soldAt ?? d.createdAt;
-          const t = when ? new Date(when).getTime() : 0;
-          return t >= r.from.getTime() && t <= r.to.getTime();
-        });
-      };
-      const cntDeals = pick("sales.count");
-      out["sales.count"] = {
-        value: cntDeals.length,
-        display: count(cntDeals.length),
-        caption: rangeFor("sales.count").label,
-        tone: cntDeals.length > 0 ? "good" : "neutral",
-      };
-      const revDeals = pick("sales.revenue");
-      const revenue = revDeals.reduce((s, d) => s + (d.price ?? 0), 0);
-      out["sales.revenue"] = {
-        value: revenue,
-        display: money(revenue),
-        caption: `${rangeFor("sales.revenue").label} · ${revDeals.length} сделок`,
-        tone: revenue > 0 ? "good" : "neutral",
-      };
-      const profDeals = pick("sales.profit");
-      const profit = profDeals.reduce(
-        (s, d) => s + ((d.price ?? 0) - (d.purchasePrice ?? 0)),
-        0,
-      );
-      out["sales.profit"] = {
-        value: profit,
-        display: money(profit),
-        caption: rangeFor("sales.profit").label,
-        tone: profit > 0 ? "good" : "neutral",
-      };
+        const stats = soldStats(salesQ.data?.items ?? [], r.from.getTime(), r.to.getTime());
+        const value = id === "sales.profit" ? stats.profit : id === "sales.count" ? stats.count : stats.total;
+        if (value == null) continue;
+        out[id] = { value, display: METRIC_BY_ID.get(id)!.format(value), caption: r.label,
+          tone: value < 0 ? "bad" : value > 0 ? "good" : "neutral" };
+      }
     }
 
     /* ---- Ремонты ---- */
@@ -587,23 +570,22 @@ export function useMetricValues(periodOf: (metricId: string) => BoardPeriod) {
         raw: { amount: overdue.reduce((s, d) => s + d.progress.overdueAmount, 0) },
       };
       const r = rangeFor("buyout.collected");
-      // Считаем по закрытым строкам графика: дата закрытия = дата платежа.
-      let collected = 0;
-      for (const d of deals) {
-        for (const row of d.schedule ?? []) {
-          if (!row.paidAt) continue;
-          const t = new Date(row.paidAt).getTime();
-          if (t >= r.from.getTime() && t <= r.to.getTime()) {
-            collected += row.paidAmount ?? 0;
-          }
-        }
-      }
+      const paid = buyoutReceipts(receiptsQ.data?.items ?? [], r.from.getTime(), r.to.getTime());
       out["buyout.collected"] = {
-        value: collected,
-        display: money(collected),
-        caption: r.label,
-        tone: collected > 0 ? "good" : "neutral",
+        value: paid.total, display: money(paid.total), caption: r.label,
+        raw: { count: paid.count, ...(paid.money == null ? {} : { money: paid.money, deposit: paid.deposit! }) },
       };
+    }
+
+    // Не выдаём временные нули за факт при загрузке или недоступном источнике.
+    for (const id of Object.keys(out)) {
+      if ((id.startsWith("sales.") && !salesQ.isSuccess)
+        || (id.startsWith("buyout.") && !(id === "buyout.collected" ? receiptsQ : buyoutQ).isSuccess)
+        || (id.startsWith("service.") && !(id === "service.jobs" ? repairsQ : serviceQ).isSuccess)
+        || (id.startsWith("rent.") && (!live.isSuccess || !models.isSuccess || !scooters.isSuccess))
+        || (id === "rent.overdue" && !debts.isSuccess)
+        || (id === "rent.revenue" && (!paymentsQ.isSuccess || !archive.isSuccess))
+        || (METRIC_BY_ID.get(id)?.periodic && periodOf(id) === "billing" && !anchors.isSuccess)) delete out[id];
     }
 
     // Нет права — нет значения: обзор, советы и сводка плана его не увидят.
@@ -613,15 +595,11 @@ export function useMetricValues(periodOf: (metricId: string) => BoardPeriod) {
     return out;
   }, [
     allowed,
-    dash,
-    clientsQ.data,
-    paymentsQ.data,
-    repairsQ.data,
-    salesQ.data,
-    buyoutQ.data,
-    rentals,
-    archived,
-    excludedRentals,
-    periodOf,
+    dash, debts.isSuccess,
+    paymentsQ.data, paymentsQ.isSuccess, repairsQ.data, repairsQ.isSuccess, serviceQ.data, serviceQ.isSuccess,
+    salesQ.isSuccess, buyoutQ.isSuccess, salesQ.data, buyoutQ.data, receiptsQ.data, receiptsQ.isSuccess,
+    scooters.isSuccess, models.isSuccess, anchors.data, anchors.isSuccess,
+    live.data, live.isSuccess, archive.data, archive.isSuccess, excludedRentals, periodOf, minute,
   ]);
+  return { values, refresh, failed: failed.length > 0, pending: sources.some(q => q.isPending && (q !== anchors || needsBilling)) };
 }

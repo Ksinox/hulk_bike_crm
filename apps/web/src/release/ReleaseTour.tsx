@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Maximize2, X } from "lucide-react";
 import logoUrl from "@/assets/hulk-logo.png";
 import type { RouteId } from "@/app/route";
@@ -438,7 +439,12 @@ export function ReleaseTour({
         />
       )}
 
-      {showResume && (
+      {showResume && route === "analytics" ? (
+        <AnalyticsResume key={device} label={cfg.label} resume={resume} hide={() => {
+          writeSession(resumeHiddenKey("all"));
+          setResumeHidden(true);
+        }} />
+      ) : showResume && (
         <button type="button" className="rt-resume" onClick={resume}>
           Продолжить знакомство с {cfg.label}
           <span
@@ -1001,4 +1007,19 @@ export function useNewSections(): (id: string) => boolean {
     }
     return (id: string) => fresh.has(id as RouteId);
   }, [q.data]);
+}
+
+// На аналитике фиксированная кнопка закрывала нижнюю навигацию и уезжала за край телефона.
+function AnalyticsResume({label, resume, hide}: {label: string; resume: () => void; hide: () => void}) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { setSlot(document.getElementById("analytics-release-notice")); }, []);
+  return slot ? createPortal(
+    <div className="flex items-center rounded-xl bg-surface shadow-card-sm">
+      <button type="button" className="min-h-11 flex-1 px-3 text-left text-[13px] font-semibold text-blue-700" onClick={resume}>
+        Продолжить знакомство с {label}
+      </button>
+      <button type="button" aria-label="Скрыть до следующего входа" className="an-tool shrink-0" onClick={hide}>
+        <X size={15}/>
+      </button>
+    </div>, slot) : null;
 }

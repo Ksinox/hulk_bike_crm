@@ -58,7 +58,7 @@ export type Board = {
 
 export const PERIOD_LABEL: Record<BoardPeriod, string> = {
   today: "Сегодня",
-  week: "Неделя",
+  week: "7 дней",
   month: "Месяц",
   billing: "Расчётный период",
   year: "Год",
@@ -79,6 +79,9 @@ export const DEFAULT_BOARD: Board = {
     { metric: "rent.active", w: 1, h: 1, plan: null },
     { metric: "rent.new_clients", w: 1, h: 1, plan: null, period: "week" },
     { metric: "rent.returns", w: 1, h: 1, plan: null, period: "week" },
+    { metric: "sales.urgent", w: 1, h: 1, plan: null, period: "month" },
+    { metric: "sales.urgent_profit", w: 1, h: 1, plan: null, period: "month" },
+    { metric: "buyout.new", w: 1, h: 1, plan: null, period: "month" },
     { metric: "sales.count", w: 1, h: 1, plan: null },
     { metric: "sales.revenue", w: 2, h: 1, plan: null },
     { metric: "sales.profit", w: 2, h: 1, plan: null },

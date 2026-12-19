@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Gift, Minus, Plus, Target, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Minus, Plus, Target, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Board } from "./board";
 import { METRIC_BY_ID, METRIC_GROUP_UI } from "./metrics";
@@ -16,16 +16,14 @@ export function MobileBoardEditor({
   onMove,
   onResize,
   onPlan,
-  onBonus,
+
   onRemove,
   cols,
 }: {
   board: Board;
   onMove: (from: number, to: number) => void;
   onResize: (index: number, w: number, h: number) => void;
-  onPlan: (index: number, plan: number | null) => void;
-  /** Премия за выполнение плана (правки 7.0, п.12). */
-  onBonus: (index: number, bonus: number | null) => void;
+  onPlan: (metric: string) => void;
   onRemove: (index: number) => void;
   /** Сколько колонок будет на стене — предел ширины плитки. */
   cols: number;
@@ -50,7 +48,7 @@ export function MobileBoardEditor({
               >
                 {i + 1}
               </span>
-              <span className="min-w-0 flex-1 truncate text-[14px] font-bold text-ink">
+              <span className="min-w-0 flex-1 leading-tight text-[14px] font-bold text-ink">
                 {def.title}
               </span>
               <button
@@ -58,7 +56,7 @@ export function MobileBoardEditor({
                 title="Выше"
                 disabled={i === 0}
                 onClick={() => onMove(i, i - 1)}
-                className="flex h-9 w-9 items-center justify-center rounded-lg bg-surface-soft text-muted disabled:opacity-30"
+                className="flex h-10 w-10 items-center justify-center rounded-lg bg-surface-soft text-muted disabled:opacity-30"
               >
                 <ArrowUp size={16} />
               </button>
@@ -67,7 +65,7 @@ export function MobileBoardEditor({
                 title="Ниже"
                 disabled={i === board.tiles.length - 1}
                 onClick={() => onMove(i, i + 1)}
-                className="flex h-9 w-9 items-center justify-center rounded-lg bg-surface-soft text-muted disabled:opacity-30"
+                className="flex h-10 w-10 items-center justify-center rounded-lg bg-surface-soft text-muted disabled:opacity-30"
               >
                 <ArrowDown size={16} />
               </button>
@@ -75,7 +73,7 @@ export function MobileBoardEditor({
                 type="button"
                 title="Убрать с доски"
                 onClick={() => onRemove(i)}
-                className="flex h-9 w-9 items-center justify-center rounded-lg bg-surface-soft text-muted-2 active:bg-red-soft active:text-red-ink"
+                className="flex h-10 w-10 items-center justify-center rounded-lg bg-surface-soft text-muted-2 active:bg-red-soft active:text-red-ink"
               >
                 <X size={16} />
               </button>
@@ -93,51 +91,12 @@ export function MobileBoardEditor({
                 label="Высота"
                 value={tile.h}
                 min={1}
-                max={3}
+                max={6}
                 onChange={(v) => onResize(i, tile.w, v)}
               />
-              {def.planable && !def.comingSoon && (
-                <label className="flex min-w-[150px] flex-1 items-center gap-1.5 rounded-xl bg-surface-soft px-2.5 py-1.5">
-                  <Target size={14} className="shrink-0 text-muted-2" />
-                  <span className="shrink-0 text-[11px] font-bold uppercase tracking-wider text-muted-2">
-                    План
-                  </span>
-                  <input
-                    inputMode="numeric"
-                    value={tile.plan != null ? String(tile.plan) : ""}
-                    placeholder={def.percentValue ? "90" : "—"}
-                    onChange={(e) => {
-                      let v = e.target.value.replace(/[^\d]/g, "");
-                      if (def.percentValue && Number(v) > 100) v = "100";
-                      onPlan(i, v ? Number(v) : null);
-                    }}
-                    className="h-8 min-w-0 flex-1 rounded-lg border border-border bg-surface px-2 text-right text-[13px] font-bold tabular-nums outline-none focus:border-blue-600"
-                  />
-                  <span className="shrink-0 text-[12px] font-bold text-muted-2">
-                    {def.percentValue ? "%" : def.format(1).includes("₽") ? "₽" : "шт"}
-                  </span>
-                </label>
-              )}
-              {def.planable && !def.comingSoon && tile.plan != null && tile.plan > 0 && (
-                <label className="flex min-w-[150px] flex-1 items-center gap-1.5 rounded-xl bg-surface-soft px-2.5 py-1.5">
-                  <Gift size={14} className="shrink-0 text-amber-600" />
-                  <span className="shrink-0 text-[11px] font-bold uppercase tracking-wider text-muted-2">
-                    Премия
-                  </span>
-                  <input
-                    inputMode="numeric"
-                    value={tile.bonus != null && tile.bonus > 0 ? String(tile.bonus) : ""}
-                    placeholder="—"
-                    onChange={(e) => {
-                      const v = e.target.value.replace(/[^\d]/g, "").slice(0, 8);
-                      onBonus(i, v ? Number(v) : null);
-                    }}
-                    aria-label="Премия за выполнение плана"
-                    className="h-8 min-w-0 flex-1 rounded-lg border border-border bg-surface px-2 text-right text-[13px] font-bold tabular-nums outline-none focus:border-blue-600"
-                  />
-                  <span className="shrink-0 text-[12px] font-bold text-muted-2">₽</span>
-                </label>
-              )}
+              {def.planable && !def.comingSoon && <button className="an-tool an-board-plan flex-1" onClick={() => onPlan(tile.metric)}>
+                <Target size={16}/> {tile.plan ? "План · " + def.format(tile.plan) : "Задать план"}
+              </button>}
             </div>
           </div>
         );
@@ -160,15 +119,15 @@ function Stepper({
   onChange: (v: number) => void;
 }) {
   return (
-    <div className="flex items-center gap-1.5 rounded-xl bg-surface-soft px-2.5 py-1.5">
+    <div className="an-step">
       <span className="text-[11px] font-bold uppercase tracking-wider text-muted-2">
         {label}
       </span>
       <button
         type="button"
-        disabled={value <= min}
+        aria-label={label + " · уменьшить"} disabled={value <= min}
         onClick={() => onChange(value - 1)}
-        className="flex h-8 w-8 items-center justify-center rounded-lg bg-surface text-ink shadow-card-sm disabled:opacity-30"
+        className="flex h-10 w-10 items-center justify-center rounded-lg bg-surface text-ink shadow-card-sm disabled:opacity-30"
       >
         <Minus size={15} />
       </button>
@@ -177,9 +136,9 @@ function Stepper({
       </span>
       <button
         type="button"
-        disabled={value >= max}
+        aria-label={label + " · увеличить"} disabled={value >= max}
         onClick={() => onChange(value + 1)}
-        className="flex h-8 w-8 items-center justify-center rounded-lg bg-surface text-ink shadow-card-sm disabled:opacity-30"
+        className="flex h-10 w-10 items-center justify-center rounded-lg bg-surface text-ink shadow-card-sm disabled:opacity-30"
       >
         <Plus size={15} />
       </button>
