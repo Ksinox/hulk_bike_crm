@@ -1,5 +1,5 @@
 /* Светлая подложка из макета только на экранах клиентов. */
-body:has(.clients-workspace),.cp-drawer,.cp-mobile{background:#e6ebf4}
+body:has(.clients-workspace),.cp-drawer:not(.cp-inline),.cp-mobile{background:#e6ebf4}
 @media(max-width:520px){.cp-mobile{background:#f1f4fa}}
 .cp,.cp-history{container:profile / inline-size;color:hsl(var(--ink));font-size:14px;min-width:0;font-variant-numeric:tabular-nums}
 .cp-history{container-name:history}

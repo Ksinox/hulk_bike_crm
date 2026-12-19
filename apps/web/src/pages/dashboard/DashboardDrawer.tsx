@@ -917,8 +917,8 @@ function ClientDrawerContent({
         onClose={onClose}
         onOpenFull={openFull}
       />}
-      <div className={cn("flex-1 min-h-0 overflow-y-auto",
-        inline ? "rounded-2xl [scrollbar-width:thin]" : "cp-drawer p-3")}>
+      <div className={cn("cp-drawer flex-1 min-h-0 overflow-y-auto",
+        inline ? "cp-inline rounded-2xl [scrollbar-width:thin]" : "p-3")}>
         {client ? (
           <ClientCard client={client} panelActions={inline && (
             <div className="cp-panel-actions">
