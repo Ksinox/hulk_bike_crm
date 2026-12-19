@@ -358,6 +358,7 @@ export const BUYOUT_STATUS_CLASS: Record<BuyoutStatus, string> = {
 
 /** Платёж по любому выкупу — для «Динамики платежей» в обзоре (01.09). */
 export type BuyoutPaymentRow = {
+  depositSpent: number;
   id: number;
   dealId: number;
   amount: number;
