@@ -217,7 +217,7 @@ function ClientRow({
           </div>
         )}
       </button>
-      {missing && <ResidenceAlert id={c.id}/>}
+      {missing && <ResidenceAlert id={client.id}/>}
       {/* Звонок — основное быстрое действие; если телефона нет, оставляем
           шеврон как намёк «тап откроет карточку». */}
       {hasPhone ? (
