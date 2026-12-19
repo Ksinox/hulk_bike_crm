@@ -12,6 +12,7 @@ import "./clientStickers.css";
 
 const colorNames:Record<string,string>={yellow:"Жёлтый",orange:"Оранжевый",pink:"Розовый",green:"Зелёный",blue:"Голубой",purple:"Сиреневый"};
 const date=new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Moscow"});
+const shortDate=new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"short",timeZone:"Europe/Moscow"});
 const tone=(n:NoteSticker)=>n.kind==="contact"&&n.color==="yellow"?"orange":n.color;
 type Location={note?:NoteSticker;position:StickerPlacement};
 type Board={
@@ -232,6 +233,20 @@ export function ClientStickerBoard({clientId,children}:{clientId:number;children
     {!!floating.length&&<button type="button" aria-label={hidden?"Показать стикеры":"Скрыть стикеры"} title={hidden?"Показать стикеры":"Скрыть стикеры"}
       onClick={()=>setHidden(!hidden)}>{hidden?<EyeOff size={17}/>:<Eye size={17}/>}</button>}
   </div>;
+  const preview=(note:NoteSticker)=>{
+    const created=new Date(note.createdAt);
+    const by=note.createdByName||"Сотрудник";
+    return <article key={note.id} data-id={note.id} className="cs-paper cs-tile" data-color={tone(note)}>
+      <button type="button" className="cs-preview" aria-haspopup="dialog" onClick={()=>open(note)}
+        aria-label={"Открыть заметку: "+note.text}>
+        <span className="cs-abstract">{note.text}</span>
+        {note.sourceRentalId!=null&&<span className="cs-origin">Аренда №{String(note.sourceRentalId).padStart(4,"0")}</span>}
+        <span className="cs-stamp" title={by+" · "+date.format(created)}>
+          <span>{by}</span><time dateTime={note.createdAt}>{shortDate.format(created)}</time><ChevronRight size={14}/>
+        </span>
+      </button>
+    </article>;
+  };
   const history=<div className="cs-history">
     <div className="cs-filter" role="group" aria-label="Статус заметки">
       <button type="button" aria-pressed={!archive} onClick={()=>setArchive(false)}>Прикреплённые <span>{active.length}</span></button>
@@ -240,14 +255,14 @@ export function ClientStickerBoard({clientId,children}:{clientId:number;children
     {isError?<button type="button" onClick={()=>void refetch()}>Загрузить ещё раз</button>:
       isLoading?<p role="status">Загружаем заметки…</p>:
       !list.length?<p>{archive?"Нет откреплённых заметок":"Нет прикреплённых заметок"}</p>:
-      <div className="cs-entries">{list.map(entry)}</div>}
+      <div className="cs-entries">{list.map(preview)}</div>}
   </div>;
   return <BoardContext.Provider value={{bind:setRoot,launch,history,count:notes.length}}>
     {children}
     {root&&(!hidden&&floating.length>0||locate)&&createPortal(<PinLayer root={root} notes={floating} busy={busy} edit={open} move={move}
       locate={locate} cancel={()=>{setPanel(locate?.note?.id??"draft");setLocate(null)}}
       commit={pos=>locate?.note?move(locate.note,pos):save(pos)} draft={draft} color={color}/>,root)}
-    {detail&&<ClientSheet title="Заметка" variant="cs-list" close={close}>{entry(detail)}</ClientSheet>}
+    {detail&&<ClientSheet title={detail.dismissedAt?"Откреплённая заметка":"Прикреплённая заметка"} variant="cs-list" close={close}>{entry(detail)}</ClientSheet>}
     {panel==="draft"&&<ClientSheet title="Новый стикер" variant="cs-compose" close={close}>
       <div className="cs-paper cs-write" data-color={color}>
         <textarea autoFocus aria-label="Текст стикера" maxLength={2000} rows={5} placeholder="Что важно помнить о клиенте?" value={draft}
