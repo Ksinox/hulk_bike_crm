@@ -145,11 +145,7 @@ export async function stickersRoutes(app: FastifyInstance) {
       isNull(noteStickers.dismissedAt),
     )).returning();
     if (!row) return reply.code(404).send({ error:"Стикер не найден или уже снят" });
-    await logActivity(req,{
-      entity:"client",entityId:clientId,action:"note_moved",
-      summary:(placement ? "Стикер перемещён" : "Стикер возвращён в список") + " · «" + row.text + "»",
-      meta:{ stickerId:id,placement,text:row.text },
-    });
+    // Раскладка карточки не меняет содержание или статус заметки.
     return row;
   });
 

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, ne, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.js";
 import { activityLog, saleDeals, buyoutDeals, serviceOrders, rentals, damageReports, debtors } from "../db/schema.js";
@@ -48,7 +48,8 @@ export async function activityRoutes(app: FastifyInstance) {
     const parsed=journalQuery.safeParse(req.query);
     if(!parsed.success) return reply.code(400).send({error:"invalid_activity_filters"});
     const q=parsed.data;
-    const conds:SQL[]=[];
+    // Старые перемещения оставляем в базе, но не включаем в журнал и счётчики.
+    const conds:SQL[]=[ne(activityLog.action,"note_moved")];
     if (q.section) conds.push(dealSection(q.section, q.subject === "deal" ? q.subjectId : undefined));
     if(q.subject && q.subject !== "deal" && q.subjectId) conds.push(journalSubject(q.subject,q.subjectId));
     if(q.from) conds.push(gte(activityLog.createdAt,new Date(q.from+"T00:00:00+03:00")));
@@ -252,7 +253,7 @@ export async function activityRoutes(app: FastifyInstance) {
       const rows = await db
         .select()
         .from(activityLog)
-        .where(and(or(...orParts), isNotNull(activityLog.entityId)))
+        .where(and(or(...orParts), isNotNull(activityLog.entityId), ne(activityLog.action,"note_moved")))
         // Постановка и оплата в одной транзакции имеют одинаковое время.
         // При откате последним должен идти платёж, как при проверке по id в rentals.
         .orderBy(desc(activityLog.createdAt), desc(activityLog.id))

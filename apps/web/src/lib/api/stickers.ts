@@ -107,11 +107,14 @@ function useInvalidateStickers() {
 }
 
 export function usePlaceSticker() {
-  const invalidate = useInvalidateStickers();
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: ({id,...body}:{id:number;clientId:number;placement:StickerPlacement|null}) =>
       api.patch<NoteSticker>('/api/stickers/'+id+'/placement',body),
-    onSuccess: invalidate,
+    onSuccess: row => {
+      qc.setQueriesData<NoteSticker[]>({queryKey:stickerKeys.list("client",row.entityId)},
+        list=>list?.map(note=>note.id===row.id?{...note,placement:row.placement}:note));
+    },
     onError: invalidate,
   });
 }
