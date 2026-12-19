@@ -1,3 +1,5 @@
+import { ResidenceAlert } from "./ClientResidence";
+import { useMissingResidences } from "./useResidence";
 import { AlertTriangle, Ban, SearchX } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -19,6 +21,7 @@ export function ClientsList({
   onSelect: (id: number) => void;
   viewMode?: ViewMode;
 }) {
+  const missing = new Set(useMissingResidences().data?.map(x=>x.id));
   if (items.length === 0 && viewMode === "list") {
     return (
       <div className="flex h-full min-h-[240px] flex-col items-center justify-center gap-2 rounded-2xl bg-surface p-8 text-center shadow-card-sm">
@@ -44,12 +47,14 @@ export function ClientsList({
         ) : (
           <div className="flex flex-wrap content-start justify-start gap-3">
             {items.map((c) => (
-              <ClientTile
-                key={c.id}
+              <div key={c.id} className="relative"><ClientTile
+
                 client={c}
                 active={c.id === selectedId}
                 onSelect={onSelect}
               />
+              {missing.has(c.id) && <div className="absolute right-1 top-1"><ResidenceAlert id={c.id}/></div>}
+            </div>
             ))}
           </div>
         )}
@@ -61,42 +66,18 @@ export function ClientsList({
     <div className="relative overflow-hidden rounded-2xl bg-surface shadow-card-sm">
       <div className="scrollbar-thin max-h-[calc(100vh-260px)] overflow-y-auto overflow-x-hidden px-1.5 py-2">
         {items.map((c) => (
-          <ClientRow
-            key={c.id}
+          <div key={c.id} className="flex items-center gap-1">
+            <div className="min-w-0 flex-1"><ClientRow
+
             client={c}
             active={c.id === selectedId}
             onSelect={onSelect}
-          />
+          /></div>
+            {missing.has(c.id) && <ResidenceAlert id={c.id}/>}
+          </div>
         ))}
       </div>
 
-      {/* Top fade + blur */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-14 z-10 backdrop-blur-[3px]"
-        style={{
-          background:
-            "linear-gradient(to bottom, hsl(var(--surface)) 0%, hsl(var(--surface) / 0.85) 40%, transparent 100%)",
-          WebkitMaskImage:
-            "linear-gradient(to bottom, black 0%, black 50%, transparent 100%)",
-          maskImage:
-            "linear-gradient(to bottom, black 0%, black 50%, transparent 100%)",
-        }}
-      />
-
-      {/* Bottom fade + blur */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-14 z-10 backdrop-blur-[3px]"
-        style={{
-          background:
-            "linear-gradient(to top, hsl(var(--surface)) 0%, hsl(var(--surface) / 0.85) 40%, transparent 100%)",
-          WebkitMaskImage:
-            "linear-gradient(to top, black 0%, black 50%, transparent 100%)",
-          maskImage:
-            "linear-gradient(to top, black 0%, black 50%, transparent 100%)",
-        }}
-      />
     </div>
   );
 }

@@ -1,3 +1,5 @@
+import { ResidenceAlert } from "@/pages/clients/ClientResidence";
+import { useMissingResidences } from "@/pages/clients/useResidence";
 import { useEffect, useMemo, useState } from "react";
 import { useReloadRestoredState } from "@/lib/usePersistedState";
 import { Users, ChevronRight, Ban } from "lucide-react";
@@ -28,6 +30,7 @@ function rub(n: number): string {
 }
 
 export function MobileClients() {
+  const missing = new Set(useMissingResidences().data?.map(x=>x.id));
   const { items: clients, request } = useClientDirectory();
   const rentals = useRentals();
   const [filter, setFilter] = useState<Filter>("all");
@@ -122,6 +125,7 @@ export function MobileClients() {
         <div className={TABLET_LIST_2}>
           {filtered.map((c) => (
             <ClientRow
+              missing={missing.has(c.id)}
               key={c.id}
               client={c}
               active={activeSet.has(c.id)}
@@ -154,11 +158,13 @@ export function MobileClients() {
 }
 
 function ClientRow({
+  missing,
   client,
   active,
   onClick,
   onCall,
 }: {
+  missing:boolean;
   client: Client;
   active: boolean;
   onClick: () => void;
@@ -211,6 +217,7 @@ function ClientRow({
           </div>
         )}
       </button>
+      {missing && <ResidenceAlert id={c.id}/>}
       {/* Звонок — основное быстрое действие; если телефона нет, оставляем
           шеврон как намёк «тап откроет карточку». */}
       {hasPhone ? (
