@@ -1,3 +1,4 @@
+import type {WalletPayment} from "@/pages/rentals/DepositChoice";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
@@ -31,6 +32,7 @@ export type ServiceOrderPayment = {
   /** У возврата — отрицательная. */
   amount: number;
   method: "cash" | "transfer" | "mixed";
+  depositSpent?:number;
   cashAmount: number;
   transferAmount: number;
   discount: number;
@@ -133,6 +135,8 @@ function useSettle() {
       });
     }
     void qc.invalidateQueries({ queryKey: key });
+    void qc.invalidateQueries({ queryKey: ["clients"] });
+    void qc.invalidateQueries({ queryKey: ["activity"] });
     // Аналитика считает ремонты за период — обновим и её.
     void qc.invalidateQueries({ queryKey: ["analytics"] });
   };
@@ -162,7 +166,7 @@ export type NewServiceOrder = {
   masterUserId?: number | null;
   mechanicId?: number | null;
   items?: NewServiceItem[];
-  advance?: { amount: number; method: PayMethodValue; cashAmount?: number };
+  advance?: { amount: number; method: PayMethodValue; wallet?:WalletPayment; cashAmount?: number };
 };
 
 export type SavedToPrice = { name: string; kind: "service" | "part"; created: boolean };
@@ -295,7 +299,7 @@ export function useServiceAdvance() {
       id: number;
       amount: number;
       method: PayMethodValue;
-      cashAmount?: number;
+      wallet?:WalletPayment; cashAmount?: number;
     }) => api.post<OrderResp>(`/api/service-orders/${id}/advance`, body),
     onSuccess: (r) => settle(r.order),
   });
@@ -311,7 +315,7 @@ export function useSettleServiceOrder() {
     }: {
       id: number;
       method: PayMethodValue;
-      cashAmount?: number;
+      wallet?:WalletPayment; cashAmount?: number;
       discount: number;
       /** Остаток, который видел оператор. */
       expected: number;
@@ -331,7 +335,7 @@ export function useServiceRefund() {
       id: number;
       amount: number;
       method: PayMethodValue;
-      cashAmount?: number;
+      wallet?:WalletPayment; cashAmount?: number;
     }) => api.post<OrderResp>(`/api/service-orders/${id}/refund`, body),
     onSuccess: (r) => settle(r.order),
   });

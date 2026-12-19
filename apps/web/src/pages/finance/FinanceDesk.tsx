@@ -10,14 +10,12 @@ import { ChartNoAxesCombined, Repeat, Tags } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, ChartPie, CalendarDays, ChevronLeft, ChevronRight, Ellipsis, Gauge, List, Plus, Search, SlidersHorizontal, UsersRound, X } from "lucide-react";
-import { navigate } from "@/app/navigationStore";
 import { useUpdateFinanceCategory, type FinanceEntry, type FinanceCategory, type FinanceKind, type FinancePayrollRow } from "@/lib/api/finance";
 import { toast } from "@/lib/toast";
 import { BottomTabs } from "@/mobile/BottomTabs";
 import { fmtMoney, type FinanceTab } from "./Finance";
 import { plural } from "./EntryDialog";
 import { FinanceFlows } from "./FinanceFlows";
-import { IncomeDeal } from "./SaleIncome";
 import { operations, budgetUse, total, type Operation } from "./financeReport";
 import { Bill, FlowTotals, Chart, BudgetMeter, Journal, signed } from "./FinanceWidgets";
 import { FinanceDialog } from "./FinanceDialog";
@@ -50,7 +48,6 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
   }, [embedded]);
   const [dialog, show] = useState<"period"|"tools"|"bill"|"limit"|null>(null);
   const [editor, edit] = useState<{kind:FinanceKind; entry?:FinanceEntry; initialCategory?:number}>();
-  const [sale, setSale] = useState<number>();
   const [budgetId, setBudgetId] = useState<number>();
   const [query, search] = useState<string>();
   const [filter, select] = useState<{name:string; key:"group"|"category"}>();
@@ -62,7 +59,6 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
   const incomes = rows.filter(r=>r.kind==="income");
   const expenses = rows.filter(r=>r.kind==="expense");
   const income = total(incomes), expense=total(expenses);
-  const sales = total(incomes.filter(r=>r.entry?.source==="sale"));
   const approved = total(expenses.filter(r=>r.key.startsWith("bonus-")));
   const value = income-expense;
   const isJournal = tab==="operations" || tab==="income" || tab==="expense";
@@ -84,11 +80,7 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
   const open = (row:Operation) => {
     const e = row.entry;
     if (!e) return change("payroll");
-    if (e.sale) return setSale(e.sale.id);
-    if (e.debtorId) return navigate({route:"debtors",debtorId:e.debtorId});
-    if (e.buyoutDealId) return navigate({route:"rassrochki",buyoutDealId:e.buyoutDealId});
-    if (e.source === "manual" || e.source === "recurring") edit({kind:e.kind,entry:e});
-    else toast.error("Исходная операция недоступна");
+    edit({kind:e.kind,entry:e});
   };
   const actions = <div className="fd-actions">
     <button onClick={()=>edit({kind:"income"})}><Plus size={18}/>Приход</button>
@@ -122,7 +114,7 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
     </> : tab==="overview" ? <>
       <section className="fd-summary fd-card">
         <Bill caption="Итог периода" value={value} line={<>До вычета зарплат <b>{signed(value+payrollTotal)}</b></>} onClick={()=>show("bill")}/>
-        <FlowTotals income={income} expense={expense} sales={sales} salaries={payrollTotal} onSelect={k=>change(k)}/>
+        <FlowTotals income={income} expense={expense} incomeCount={incomes.length} salaries={payrollTotal} onSelect={k=>change(k)}/>
       </section>
       <div className="fd-duo">
         <section className="fd-card fd-structure">
@@ -160,7 +152,7 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
           <small>{visible.length} {plural(visible.length,"операция","операции","операций")}</small></div>
         <strong className={plus>minus?"fd-plus":plus<minus?"fd-minus":""}>{signed(plus-minus)}</strong>
         {tab==="operations" ? <FlowTotals income={plus} expense={minus}
-          sales={total(visible.filter(r=>r.entry?.source==="sale"))} salaries={total(visible.filter(r=>!r.entry))} onSelect={k=>setTab(k)}/> :
+          incomeCount={visible.filter(r=>r.kind==="income").length} salaries={total(visible.filter(r=>!r.entry))} onSelect={k=>setTab(k)}/> :
           !!visible.length && <Chart compact rows={visible} onFilter={name=>select(filter?.name===name ? undefined : {name,key:"group"})}/>}
       </section>
       <section className="fd-card fd-list"><Journal rows={visible} onOpen={open} byDay/></section>
@@ -206,7 +198,6 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
     </FinanceDialog>}
     {dialog==="limit"&&budget&&<Limit budget={budget} onClose={()=>show(null)}/>}
     {editor&&<FinanceFlows {...editor} categories={categories} bounds={range} entries={entries} onClose={()=>edit(undefined)}/>}
-    {sale!=null&&<IncomeDeal id={sale} onClose={()=>setSale(undefined)}/>}
   </div>;
 }
 

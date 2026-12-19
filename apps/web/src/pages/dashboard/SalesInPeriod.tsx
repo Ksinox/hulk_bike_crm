@@ -9,7 +9,7 @@ export function SalesInPeriod({start,end,method,compact=false,onDetails}:{
   const {data}=useSaleDeals();
   const canProfit=useSaleAccess();
   const sold=data?.items.filter(d=>d.status==="signed" && d.soldAt && new Date(d.soldAt)>=start && new Date(d.soldAt)<end)??[];
-  const items=sold.map(d=>({...d,amount:method==="cash"?d.payCash:method==="cashless"?d.payTransfer:d.price})).filter(d=>d.amount);
+  const items=sold.map(d=>({...d,amount:method==="cash"?d.payCash:method==="cashless"?d.payTransfer:d.price-(d.depositSpent??0)})).filter(d=>d.amount);
   if (!items.length) return null;
   const total=items.reduce((s,d)=>s+(d.amount??0),0);
   const profit=items.reduce((s,d)=>s+dealProfit(d),0);

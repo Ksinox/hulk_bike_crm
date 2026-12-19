@@ -1,6 +1,7 @@
+import { WalletMethods, useWallet, walletError } from "../rentals/DepositChoice";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Bike, Check, ChevronRight, Download, Printer, X } from "lucide-react";
-import { PayMethodPicker, type PayMethod } from "@/components/PayMethodPicker";
+import { type PayMethod } from "@/components/PayMethodPicker";
 import { ApiError } from "@/lib/api";
 import { useConvertApplication, type ApiApplication } from "@/lib/api/clientApplications";
 import { useApiScooters } from "@/lib/api/scooters";
@@ -65,7 +66,8 @@ function Wizard({initial,application,presetScooterId,presetClientId,onClose}:Pro
   const canReward=useSaleAccess("showCommission"), hideReward=useSaleMasked("showCommission");
   const base=revenue?price:scooter?.purchasePrice!=null?Math.max(0,price-scooter.purchasePrice):null;
   const latest=deals?.items.find(d=>d.id===deal?.id);
-  const splitError=method==="mixed" && (cash<=0 || cash>=price);
+  const wallet=useWallet(deal?.manualBuyer?null:deal?.clientId,deal?.price??0,"sale");
+  const splitError=walletError(wallet,method,cash);
   const unavailable=!!scooterId && !!scooter && (scooter.baseStatus!=="for_sale" || !!scooter.archivedAt);
   const validBuyer=buyer.mode==="paper" || (buyer.mode==="application"?!!buyer.form:!!clientId);
   const canContinue=step===1?validBuyer:step===2?price>0 && (!!seller||manager==="none"):!splitError;
@@ -98,8 +100,9 @@ function Wizard({initial,application,presetScooterId,presetClientId,onClose}:Pro
     setError("");setBusy(true);
     try{
       if(step===3 && deal){
-        await sign.mutateAsync({id:deal.id,expectedUpdatedAt:deal.updatedAt,payMethod:method,payCash:cash});
-        toast.success("Продано. В финансах учтено "+rub(deal.price));
+        if(splitError)return;
+        await sign.mutateAsync({id:deal.id,expectedUpdatedAt:deal.updatedAt,payMethod:wallet.due?method:"cash",payCash:cash,wallet:wallet.payload});
+        toast.success(wallet.due?"Продано. Внесите приход вручную в «Финансах» · "+rub(wallet.due):"Продано. Полностью оплачено с депозита.");
         onClose();return;
       }
       let id=clientId??null;
@@ -137,7 +140,7 @@ function Wizard({initial,application,presetScooterId,presetClientId,onClose}:Pro
     </header>
     <ol className="rs-steps">{steps.map((s,i)=><li key={s} aria-current={i===step?"step":undefined} data-done={step>i}>
       <span>{step>i?<Check size={14}/>:i+1}</span>{s}</li>)}</ol>
-    <div className="rs-scroll" tabIndex={-1} ref={body}>
+    <div className="rs-scroll" data-checkout={step===3||undefined} tabIndex={-1} ref={body}>
       {!step?<SalesStock picker onOpenScooter={pick} onSell={pick}/>:<>
         <aside>
           <button className="rs-unit" disabled={busy} onClick={()=>go(0)}>
@@ -152,8 +155,18 @@ function Wizard({initial,application,presetScooterId,presetClientId,onClose}:Pro
             {scooter?.exRentalSlot!=null&&<div><dt>Был в аренде</dt><dd>№{scooter.exRentalSlot}</dd></div>}
             {step>1&&<div><dt>Покупатель</dt><dd>{name}</dd></div>}
             {step===3&&<div><dt>Менеджер</dt><dd>{seller?.name??"Без менеджера"}</dd></div>}
-            <div><dt>Цена продажи</dt><dd>{price?rub(price):"Не указана"}</dd></div>
+            {step!==3&&<div><dt>Цена продажи</dt><dd>{price?rub(price):"Не указана"}</dd></div>}
           </dl>
+          {step===3&&deal&&<div className="rs-docs">
+            <h3>Договор купли-продажи</h3>
+            <p className="rs-mobile rs-note">{name} · {seller?.name??"Без менеджера"}</p>
+            <div className="rs-inline">
+              <a className="rs-doc" target="_blank" rel="noopener" href={saleContractUrl(deal.id)}><Printer size={18}/>Печать договора</a>
+              <a className="rs-link" href={saleContractUrl(deal.id,"docx")}><Download size={17}/>Word</a>
+            </div>
+            {deal.manualBuyer && <small>Покупатель вписывает данные от руки до подписания.</small>}
+            <div className="ur"><Copies id={deal.id} docs={latest?.documents??[]} busy={busy} setBusy={setBusy}/></div>
+          </div>}
         </aside>
         <section key={step}>
           {step===1 && <><h2>Покупатель</h2><SaleBuyer value={buyer} choose={choose} add={()=>setAdd(true)}/></>}
@@ -182,17 +195,10 @@ function Wizard({initial,application,presetScooterId,presetClientId,onClose}:Pro
             </details>
           </>}
           {step===3 && deal && <>
-            <div className="rs-total"><small>К оплате</small><h2>{rub(deal.price)}</h2></div>
-            <p className="rs-mobile rs-note">{name} · {seller?.name??"Без менеджера"}</p>
-            <div className="rs-inline">
-              <a className="rs-doc" target="_blank" rel="noopener" href={saleContractUrl(deal.id)}><Printer size={18}/>Печать договора</a>
-              <a className="rs-link" href={saleContractUrl(deal.id,"docx")}><Download size={17}/>Word</a>
-            </div>
-            {deal.manualBuyer && <small>Покупатель вписывает данные от руки до подписания.</small>}
-            <h3>Способ оплаты</h3>
-            <PayMethodPicker total={deal.price} method={method} onMethod={setMethod} cash={cash} onCash={setCash} touch/>
-            {splitError && <p role="alert">Обе части платежа должны быть больше нуля.</p>}
-            <div className="ur"><Copies id={deal.id} docs={latest?.documents??[]} busy={busy} setBusy={setBusy}/></div>
+            <div className="flex flex-wrap items-baseline justify-between gap-1"><h3>Способ оплаты</h3>{wallet.enabled&&<b>Цена {rub(deal.price)}</b>}</div>
+            <WalletMethods showSummary={false} wallet={wallet} method={method} cash={cash} onMethod={setMethod} onCash={setCash} busy={busy}/>
+              {splitError&&!wallet.invalid && <p role="alert">Укажите обе части доплаты или выберите один способ.</p>}
+            <div className="rs-total"><small>{wallet.enabled?"К доплате":"К оплате"}</small><h2>{rub(wallet.due)}</h2></div>
           </>}
         </section>
       </>}
@@ -206,7 +212,7 @@ function Wizard({initial,application,presetScooterId,presetClientId,onClose}:Pro
       {step===2 && <button className="rs-draft" onClick={()=>void advance(true)} disabled={busy}>В черновики</button>}
       <button className="rs-action" data-pay={step===3} disabled={!canContinue||busy||unavailable||!scooter||!!error?.startsWith("Введите")}
         onClick={()=>void advance()}>
-        {busy?"Сохраняем…":step===3?"Принять "+rub(price):step===2?"Создать договор":"Далее"}
+        {busy?"Сохраняем…":step===3?wallet.due?"Принять "+rub(wallet.due):"С депозита "+rub(wallet.amount):step===2?"Создать договор":"Далее"}
         {step===3?<Check size={18}/>:<ArrowRight size={18}/>}
       </button>
     </footer>}

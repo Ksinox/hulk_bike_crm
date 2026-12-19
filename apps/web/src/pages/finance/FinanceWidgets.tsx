@@ -1,3 +1,4 @@
+import { plural } from "./EntryDialog";
 import { ArrowDownRight, ArrowUpRight, Bike, Building2, ChevronRight, CircleDollarSign, Megaphone, Repeat, UsersRound, Wallet, Wrench, Wifi, type LucideIcon } from "lucide-react";
 import { fmtMoney } from "./Finance";
 import { breakdown, total, type Operation } from "./financeReport";
@@ -22,8 +23,8 @@ export function Bill({ value, caption, line, onClick, salary }: {
   </section>;
 }
 
-export function FlowTotals({ income, expense, sales, salaries, onSelect }: {
-  income:number; expense:number; sales:number; salaries:number; onSelect:(kind:"income"|"expense")=>void;
+export function FlowTotals({ income, expense, incomeCount, salaries, onSelect }: {
+  income:number; expense:number; incomeCount:number; salaries:number; onSelect:(kind:"income"|"expense")=>void;
 }) {
   return <div className="fd-totals">{(["income","expense"] as const).map(kind => {
     const plus = kind === "income", Icon = plus ? ArrowUpRight : ArrowDownRight;
@@ -31,7 +32,7 @@ export function FlowTotals({ income, expense, sales, salaries, onSelect }: {
     return <button key={kind} onClick={() => onSelect(kind)} className={plus ? "fd-plus" : "fd-minus"}>
       <span><Icon size={18}/>{plus ? "Приход" : "Расход"}<b data-wide={value>=1000000}>{fmtMoney(value)}</b><ChevronRight size={16}/></span>
       <span className="fd-gauge"><i style={{width: value / Math.max(income,expense,1)*100+"%"}}/></span>
-      <small>{plus ? "Продажи техники · " + fmtMoney(sales) : "В том числе зарплаты · " + fmtMoney(salaries)}</small>
+      <small>{plus ? (incomeCount ? "Вручную · " + incomeCount + " " + plural(incomeCount,"операция","операции","операций") : "Добавьте приход вручную") : "В том числе зарплаты · " + fmtMoney(salaries)}</small>
     </button>;
   })}</div>;
 }
@@ -87,9 +88,9 @@ export function Chart({rows, onFilter, compact = false}: {
 
 function operationIcon(row: Operation): LucideIcon {
   if (!row.entry) return UsersRound;
-  if (row.entry.sale || row.entry.buyoutDealId) return Bike;
-  if (row.entry.debtorId) return CircleDollarSign;
   const text = row.name+" "+row.category;
+  if (/продажа техники|выкуп/i.test(row.category)) return Bike;
+  if (/погашение долгов/i.test(row.category)) return CircleDollarSign;
   if (/авито|реклам|продвиж/i.test(text)) return Megaphone;
   if (/обслуж|ремонт|масло/i.test(text)) return Wrench;
   if (/связь|интернет/i.test(text)) return Wifi;

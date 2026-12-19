@@ -1,3 +1,4 @@
+import type {WalletPayment} from "@/pages/rentals/DepositChoice";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 
@@ -110,6 +111,7 @@ export type BuyoutDeal = {
 };
 
 export type BuyoutPaymentRecord = {
+  depositSpent?:number;
   id: number;
   dealId: number;
   amount: number;
@@ -193,8 +195,8 @@ export function useBuyoutContract() {
 export function useSignBuyoutDeal() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) =>
-      api.post<BuyoutDeal>(`/api/buyout/deals/${id}/sign`, {}),
+    mutationFn: ({id,...body}:{id:number;wallet?:WalletPayment;method:string;cashAmount:number}) =>
+      api.post<BuyoutDeal>(`/api/buyout/deals/${id}/sign`, body),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: buyoutKeys.all });
       qc.invalidateQueries({ queryKey: ["scooters"] });
@@ -214,6 +216,7 @@ export function useBuyoutPayment() {
     }: {
       id: number;
       amount: number;
+      wallet?:WalletPayment;
       method?: "cash" | "transfer" | "mixed";
       /** Доли смешанной оплаты — нужны для сведения с кассой. */
       cashAmount?: number;
@@ -231,6 +234,7 @@ export function useBuyoutPayment() {
         body,
       ),
     onSuccess: () => {
+      qc.invalidateQueries({queryKey:["clients"]});
       qc.invalidateQueries({ queryKey: buyoutKeys.all });
       qc.invalidateQueries({ queryKey: ["scooters"] });
       qc.invalidateQueries({ queryKey: ["finance"] });

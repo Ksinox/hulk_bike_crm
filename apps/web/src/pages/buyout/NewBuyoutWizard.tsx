@@ -1,3 +1,5 @@
+import { WalletMethods, useWallet, walletError } from "../rentals/DepositChoice";
+import type {PayMethod} from "@/components/PayMethodPicker";
 import { installmentPlan, periodDate } from "../../../../api/src/services/buyoutPlan";
 import {localDay} from "./portfolio";
 import "./buyoutWizard.css";
@@ -309,11 +311,15 @@ export function NewBuyoutWizard({
     }
   };
 
+  const [downMethod,setDownMethod]=useState<PayMethod>("cash");
+  const [downCash,setDownCash]=useState(0);
+  const wallet=useWallet(clientId,calc.downNum,"buyout");
   const finish = async () => {
+    if(walletError(wallet,downMethod,downCash))return toast.error("Проверьте сумму первоначального взноса");
     if (dealId == null) return;
     setBusy(true);
     try {
-      const signedDeal=await signDeal.mutateAsync(dealId);
+      const signedDeal=await signDeal.mutateAsync({id:dealId,wallet:wallet.payload,method:wallet.due?downMethod:"cash",cashAmount:downCash});
       toast.success(signedDeal.status==="closed"?"Договор оплачен полностью":"Договор подписан");
       onSigned?.(dealId);
       onClose();
@@ -742,7 +748,9 @@ export function NewBuyoutWizard({
               </div>
               {summary}
               <div className="text-sm text-muted">
-                {calc.downNum+customPaid>0?"При подписании запишем наличными "+fmt(calc.downNum+customPaid)+" ₽"+(first<localDay()?" · взнос от "+ruDate(first):""):"Без первоначального взноса"}
+                {calc.downNum>0?<><h3 className="mb-2 font-semibold text-ink">Первый взнос · {fmt(calc.downNum)} ₽</h3>
+                <WalletMethods wallet={wallet} method={downMethod} cash={downCash} onMethod={setDownMethod} onCash={setDownCash} busy={busy}/></>:"Без первоначального взноса"}
+              {customOn&&customPaid>0&&<p>Ранее оплачено по графику наличными {fmt(customPaid)} ₽</p>}
               </div>
               <div className="flex flex-wrap gap-2">
                 <button

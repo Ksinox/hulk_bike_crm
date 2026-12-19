@@ -1,3 +1,4 @@
+import type { WalletPayment } from "@/pages/rentals/DepositChoice";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
 
@@ -45,6 +46,7 @@ export type SaleDeal = {
   managerCommission: number | null;
   /** Чем рассчитались за технику — фиксируется при подписании (01.09). */
   payMethod?: "cash" | "transfer" | "mixed";
+  depositSpent?:number;
   payCash?: number;
   payTransfer?: number;
   scooterName: string | null;
@@ -178,7 +180,7 @@ export function useGenerateSaleContract() {
 }
 
 function invalidateSaleReports(qc: ReturnType<typeof useQueryClient>) {
-  return Promise.all(["sales", "finance", "analytics", "scooters", "activity"].map(key =>
+  return Promise.all(["sales", "finance", "analytics", "scooters", "activity", "clients"].map(key =>
     qc.invalidateQueries({ queryKey: [key] })
   ));
 }
@@ -190,18 +192,18 @@ export function useSignSaleDeal() {
     mutationFn: ({
       id,
       payMethod,
-      payCash,
+      payCash, wallet,
       expectedUpdatedAt,
     }: {
       id: number;
       expectedUpdatedAt?: string;
       /** Чем рассчитались за технику (01.09). */
       payMethod?: "cash" | "transfer" | "mixed";
-      payCash?: number;
+      payCash?: number; wallet?:WalletPayment;
     }) =>
       api.post<SaleDeal>(`/api/sales/deals/${id}/sign`, {
         ...(expectedUpdatedAt ? {expectedUpdatedAt} : {}),
-        ...(payMethod ? { payMethod } : {}),
+        wallet, ...(payMethod ? { payMethod } : {}),
         ...(payMethod === "mixed" ? { payCash: payCash ?? 0 } : {}),
       }),
     onSuccess: () => invalidateSaleReports(qc),

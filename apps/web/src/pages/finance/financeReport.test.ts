@@ -26,25 +26,22 @@ describe("Финансы — журнал и сводка",()=>{
   });
   it("сверяет суммы из макета, не добавляя зарплату в каждую категорию",()=>{
     const rows = operations([
-      entry(1,"manual",7600),entry(2,"sale",60000),entry(3,"sale",62000),
+      entry(1,"manual",7600),{...entry(2,"manual",60000),categoryId:3},{...entry(3,"manual",62000),categoryId:3},
       entry(4,"manual",16600,"expense"),entry(5,"recurring",59000,"expense"),
-    ], [category],{"2026-12-15":{salary:150000,bonus:0}});
+    ], [category,{...category,id:3,name:"Продажа техники",kind:"income",systemKey:"sale"}],{"2026-12-15":{salary:150000,bonus:0}});
     const income = rows.filter(r=>r.kind==="income"), expense = rows.filter(r=>r.kind==="expense");
     expect(total(income)).toBe(129600);
     expect(total(expense)).toBe(225600);
     expect(total(income)-total(expense)).toBe(-96000);
-    expect(breakdown(income,"group")[0]).toEqual({name:"Продажи техники",amount:122000});
+    expect(breakdown(income,"group")[0]).toEqual({name:"Продажа техники",amount:122000});
     expect(breakdown(expense,"group").map(e=>e.amount)).toEqual([150000,59000,16600]);
   });
-  it("сохраняет ссылки на первичные документы и не дробит смешанный платёж",()=>{
-    const rows = operations([
-      {...entry(-1,"sale",60000),sale:{id:123,cash:40000,transfer:20000,urgent:false}},
-      {...entry(-2,"debtor",3000),debtorId:119},
-      {...entry(-3,"buyout",57836),buyoutDealId:15,cash:20000,transfer:37836},
-    ],[],{"2026-12-15":{salary:0,bonus:0}});
-    expect(rows).toHaveLength(3);
-    expect(total(rows)).toBe(120836);
-    expect(rows.map(r=>r.entry?.sale?.id ?? r.entry?.debtorId ?? r.entry?.buyoutDealId)).toEqual([123,119,15]);
+  it("учитывает только ручной приход, даже если в кэше остались старые движения",()=>{
+    const stale = ["sale","debtor","buyout","recurring"].map((source,i)=>
+      ({...entry(-1-i,"manual",60000),source}) as FinanceEntry);
+    const rows = operations([...stale,entry(1,"manual",60000)], [], {});
+    expect(rows.map(r=>r.entry?.id)).toEqual([1]);
+    expect(total(rows)).toBe(60000);
   });
   it("сравнивает с лимитом каждый месяц отдельно, в том числе при нулевом лимите",()=>{
     const rows = operations([entry(1,"manual",12000,"expense"),entry(2,"manual",3000,"expense","2027-01-15")],
@@ -67,7 +64,7 @@ describe("Вложенные разделы",()=>{
     expect(previousRange("2026-12-14","2026-12-16")).toEqual({from:"2026-12-11",to:"2026-12-13"});
   });
   it("в списке сходятся зарплаты, архивные категории и повторения",()=>{
-    const rows=operations([entry(1,"manual",80,"expense"),{...entry(2,"recurring",20,"expense"),categoryId:99},entry(3,"sale",500)], [category],{"2026-12-15":{salary:300,bonus:0}});
+    const rows=operations([entry(1,"manual",80,"expense"),{...entry(2,"recurring",20,"expense"),categoryId:99},entry(3,"manual",500)], [category],{"2026-12-15":{salary:300,bonus:0}});
     const result=categoryRows("expense",[category],rows);
     expect(result.map(r=>[r.name,r.amount])).toEqual([["Зарплаты",300],["Реклама",80],["Без категории",20]]);
     expect(result.flatMap(r=>r.list)).toHaveLength(3);

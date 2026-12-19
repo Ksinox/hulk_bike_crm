@@ -1,8 +1,9 @@
+import { WalletMethods, useWallet, walletError } from "../rentals/DepositChoice";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, KeyRound, X } from "lucide-react";
 import { DatePicker } from "@/components/ui/date-picker";
-import { PayMethodPicker, splitByMethod, type PayMethod } from "@/components/PayMethodPicker";
+import { splitByMethod, type PayMethod } from "@/components/PayMethodPicker";
 import { ApiError } from "@/lib/api";
 import { useBuyoutPayment, useBuyoutPayments, usePayoffQuote, type BuyoutDeal } from "@/lib/api/buyout";
 import { toast } from "@/lib/toast";
@@ -44,8 +45,9 @@ export function PaymentDialog({ deal, closeInitially, onClose }: {
   const discount = agreed ? (amountError ? 0 : balance - agreedValue) : reduce ? q?.reduction ?? 0 : 0;
   const sum = agreed ? (amountError ? 0 : agreedValue) : closing ? balance - discount : Number(amount);
   const needsKey = agreed && q?.agreementKey !== false;
-  const { cash, transfer } = splitByMethod(sum, method, cashPart);
-  const invalidSplit = sum > 0 && method === "mixed" && (cash <= 0 || transfer <= 0);
+  const wallet=useWallet(deal.clientId,sum,"buyout");
+  const { cash, transfer } = splitByMethod(wallet.due, method, cashPart);
+  const invalidSplit = walletError(wallet,method,cashPart);
   const invalid = !dateValid || !date || date > today || !p.left || sum > p.left || (!sum && !discount) ||
     invalidSplit || (agreed && (!!amountError || !reason.trim())) || (closing && (!q || quote.isFetching || changed || tooEarly || (reduce && !discount)));
 
@@ -83,7 +85,7 @@ export function PaymentDialog({ deal, closeInitially, onClose }: {
         id: deal.id, amount: sum, payoff: closing, paidAt: date,
         reduction: discount || undefined,
         agreement: agreed ? { reason: reason.trim() } : undefined,
-        method: !sum ? undefined : method,
+        wallet:wallet.payload, method: !sum ? undefined : wallet.due?method:"cash",
         cashAmount: method === "mixed" && sum ? cash : undefined,
         transferAmount: method === "mixed" && sum ? transfer : undefined,
       });
@@ -178,9 +180,9 @@ export function PaymentDialog({ deal, closeInitially, onClose }: {
                   {label} · {money(v)}</button>)}</div>
             </div>}
             {sum > 0 && !tooEarly && <div ref={paymentArea}>
-              <PayMethodPicker total={sum} method={method} onMethod={setMethod} cash={cashPart} onCash={setCashPart} touch />
+              <WalletMethods wallet={wallet} method={method} onMethod={setMethod} cash={cashPart} onCash={setCashPart}/>
             </div>}
-            {invalidSplit && <p role="alert" className="text-sm text-red-ink">Укажите обе части платежа</p>}
+            {invalidSplit && !wallet.invalid && <p role="alert" className="text-sm text-red-ink">Укажите обе части платежа</p>}
             {error && <p role="alert" className="text-sm text-red-ink">{error}</p>}
           </fieldset>
         </div>
@@ -188,7 +190,7 @@ export function PaymentDialog({ deal, closeInitially, onClose }: {
           <button type="button" onClick={send} disabled={invalid || pay.isPending}
             className="flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-blue-600 px-2 text-[15px] font-bold text-white transition-colors hover:bg-blue-700 disabled:bg-surface-soft disabled:text-muted">
             {needsKey && !pay.isPending && <KeyRound size={17} className="mr-2 inline-block" />}
-            {pay.isPending ? "Подтверждение…" : agreed && q && !tooEarly && !changed
+            {pay.isPending ? "Подтверждение…" : wallet.enabled && (closing||sum!==p.left) ? (needsKey?"Согласовать оплату":wallet.due?"Принять "+money(wallet.due):"Списать "+money(wallet.amount)) : agreed && q && !tooEarly && !changed
               ? needsKey ? sum ? <>Согласовать {money(sum)}<span className="max-[360px]:hidden"> и закрыть</span></> : "Согласовать с директором"
                 : sum ? "Принять " + money(sum) + " и закрыть" : "Закрыть выкуп"
               : !closing && sum === p.left ? "Перейти к закрытию" :

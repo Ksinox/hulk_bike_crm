@@ -1,3 +1,4 @@
+import { DepositChoice, useWallet } from "../rentals/DepositChoice";
 import { useEffect, useRef, useState } from "react";
 import { parseRubles, paymentPreview, shortcuts } from "./paymentTimeline";
 import { createPortal } from "react-dom";
@@ -113,7 +114,8 @@ export function AccountDialog({
   const paying = panel === "pay",
     calling = panel === "call",
     promised = calling && outcome === "promised";
-  const cash = mode === "cash" ? amount : mode === "transfer" ? 0 : parseRubles(split);
+  const wallet=useWallet(a.active[0]?.clientId,paying?amount:0,"debt");
+  const cash = mode === "cash" ? wallet.due : mode === "transfer" ? 0 : parseRubles(split);
   const sum = Object.values(shares).reduce((s, n) => s + n, 0);
   const invalid =
     paying && Object.values(parts).some((v) => v !== "" && !/^0+$/.test(v) && !parseRubles(v))
@@ -124,7 +126,7 @@ export function AccountDialog({
           ? "Доля превышает остаток по делу"
           : paying && sum !== amount
             ? (sum > amount ? "Лишние " : "Распределите ещё ") + money(Math.abs(sum - Number(amount)))
-            : paying && mode === "mixed" && (cash <= 0 || cash >= amount)
+            : paying&&wallet.invalid?"Проверьте депозит":paying && wallet.due>0 && mode === "mixed" && (cash <= 0 || cash >= wallet.due)
               ? "Укажите наличную часть платежа"
               : calling &&
                   (!date ||
@@ -173,8 +175,8 @@ export function AccountDialog({
       if (paying) {
         await pay.mutateAsync({
           requestId,
-          cash,
-          transfer: amount - cash,
+          wallet:wallet.payload,cash:wallet.due?cash:0,
+          transfer: wallet.due?wallet.due - cash:0,
           parts: a.active
             .filter((d) => shares[d.id])
             .map((d) => ({
@@ -297,18 +299,20 @@ export function AccountDialog({
                   ))}
                 </div>
               )}
-              <div className="db-options db-method">
+              <DepositChoice value={wallet} disabled={pending}/>
+              {wallet.enabled&&<p className="text-right font-semibold">Доплата {money(wallet.due)}</p>}
+              {wallet.due>0&&<div className="db-options db-method">
                 {["cash", "transfer", "mixed"].map((m, i) => (
                   <button key={m} aria-pressed={m === mode} onClick={() => setMode(m)}>
                     {["Наличные", "Перевод", "Смешанно"][i]}
                   </button>
                 ))}
-              </div>
-              {mode === "mixed" && (
+              </div>}
+              {wallet.due>0&&mode === "mixed" && (
                 <label>
                   Наличными, ₽
                   <input inputMode="numeric" value={split} onChange={(e) => setSplit(e.target.value)} />
-                  <small>Переводом {money(Math.max(0, amount - cash))}</small>
+                  <small>Переводом {money(Math.max(0, wallet.due - cash))}</small>
                 </label>
               )}
               {a.active.length > 1 && (

@@ -1,3 +1,4 @@
+import { useWalletRules, walletOperations, type WalletOperation } from "../rentals/DepositChoice";
 import { SectionLoader } from "@/components/SectionLoader";
 import { SalesVisibilitySettings } from "../sales/SalesAccess";
 import { useState } from "react";
@@ -23,7 +24,7 @@ export function DirectorRules() {
       setConfirm(undefined);
     },
   });
-  return <><SalesVisibilitySettings/><details className="group border-b border-border" onToggle={e => {
+  return <><SalesVisibilitySettings/><WalletSettings/><details className="group border-b border-border" onToggle={e => {
     setOpen(e.currentTarget.open);
     setConfirm(undefined);
   }}>
@@ -64,4 +65,32 @@ export function RuleSwitch({rule,pending,onClick}:{
       </span>
     </button>
   );
+}
+
+function WalletSettings(){
+  const qc=useQueryClient();
+  const {rules,ready,failed}=useWalletRules();
+  const update=useMutation({
+    mutationFn:(args:{operation:WalletOperation;enabled:boolean})=>api.put("/api/app-settings/client-wallet",args),
+    onSuccess:()=>qc.invalidateQueries({queryKey:["app-settings"]}),
+  });
+  return <details className="group border-b border-border" data-wallet-settings="">
+    <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-2 text-sm font-bold">
+      Оплата с депозита клиента<ChevronDown size={18} className="group-open:rotate-180"/>
+    </summary>
+    <p className="mb-2 text-[13px] text-muted">Где менеджер может списывать деньги с баланса клиента. Залог за скутер хранится отдельно.</p>
+    {failed?<p role="alert">Настройки недоступны</p>:!ready?<SectionLoader label="Загружаем настройки" compact/>:
+      (Object.keys(walletOperations) as WalletOperation[]).map(operation=>{
+        const enabled=rules[operation]!==false;
+        return <button type="button" key={operation} role="switch" aria-checked={enabled} disabled={update.isPending}
+          className="flex min-h-12 w-full items-center justify-between gap-4 border-t border-border text-left text-sm text-ink"
+          onClick={()=>update.mutate({operation,enabled:!enabled})}>
+          {walletOperations[operation]}
+          <span className={"flex h-6 w-11 shrink-0 rounded-full p-0.5 "+(enabled?"bg-blue-600":"bg-muted-2")}>
+            <span className={"size-5 rounded-full bg-white motion-safe:transition-transform "+(enabled?"translate-x-5":"")}/>
+          </span>
+        </button>
+      })}
+    {update.isError&&<p role="alert" className="text-sm text-red-ink">Не удалось сохранить. Повторите попытку.</p>}
+  </details>;
 }

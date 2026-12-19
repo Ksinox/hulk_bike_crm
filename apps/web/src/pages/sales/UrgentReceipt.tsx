@@ -12,7 +12,7 @@ export function UrgentReceipt({deal}:{deal:SaleDeal}) {
 }
 
 type ReceiptData = Pick<SaleDeal, "status" | "modelName" | "urgentCost" | "investments" | "price" |
-  "managerCommission" | "managerCommissionPct" | "payCash" | "payTransfer" | "manualBuyer" | "clientName" |
+  "managerCommission" | "managerCommissionPct" | "depositSpent" | "payCash" | "payTransfer" | "manualBuyer" | "clientName" |
   "clientPhone" | "managerName">;
 
 export function ReceiptView({deal,profitVisible,commissionVisible}:{
@@ -28,6 +28,7 @@ export function ReceiptView({deal,profitVisible,commissionVisible}:{
       <span>{sold?"Получено от покупателя":deal.status==="cancelled"?"Сделка отменена":"Цена продажи"}</span>
       <strong>{deal.price?money(deal.price):"Не указана"}</strong>
       {sold && <div>
+        {!!deal.depositSpent&&<span>Депозит <b>{money(deal.depositSpent)}</b></span>}
         {!!deal.payCash && <span>Наличные <b>{money(deal.payCash)}</b></span>}
         {!!deal.payTransfer && <span>Перевод <b>{money(deal.payTransfer)}</b></span>}
       </div>}

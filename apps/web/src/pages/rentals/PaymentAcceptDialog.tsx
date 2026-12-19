@@ -1,3 +1,4 @@
+import { DepositChoice, useDepositChoice } from "./DepositChoice";
 /**
  * v0.4.26 — диалог приёма оплаты по аренде.
  *
@@ -239,7 +240,7 @@ export function PaymentAcceptDialog({
     setPayStep(n);
   };
   // Какое поле редактирует нативная клавиатура в этом мастере.
-  const [payPad, setPayPad] = useState<null | "cash" | "security" | "deposit" | "amount">(
+  const [payPad, setPayPad] = useState<null | "cash" | "security" | "amount">(
     null,
   );
   // Оператор вручную задал «клиент вносит» (частичная оплата) → не
@@ -729,9 +730,6 @@ export function PaymentAcceptDialog({
   // extension-drawer.jsx). v0.6.51: при включении списываем РОВНО сколько
   // нужно для оплаты — min(остаток депозита, итог к оплате), НЕ весь баланс.
   // depositToUse/remainingAfterDeposit считаются ниже, после grossTotal.
-  const [useDeposit, setUseDeposit] = useState<boolean>(false);
-  // Сумма к списанию с депозита клиента (пусто → максимум). Тумблер + поле.
-  const [depositToUseStr, setDepositToUseStr] = useState<string>("");
   // «Из залога»: гасить долг деньгами залога аренды (rental.deposit).
   const [useSecurity, setUseSecurity] = useState<boolean>(false);
   // Сумма к списанию с залога (пусто → максимум). Тумблер + поле + комментарий.
@@ -872,18 +870,9 @@ export function PaymentAcceptDialog({
   // Залог (securityToUse) списывается первым, депозит клиента — на остаток.
   // Берём введённую сумму, но не больше баланса депозита и не больше остатка к
   // оплате после залога. Пусто → максимум.
-  const depositCap = Math.min(
-    depositBalance,
-    Math.max(0, grossTotal - securityToUse),
-  );
-  const depositToUse = !useDeposit
-    ? 0
-    : depositToUseStr.trim() === ""
-      ? depositCap
-      : Math.min(
-          depositCap,
-          Math.max(0, parseInt(depositToUseStr.replace(/\D/g, "") || "0", 10)),
-        );
+  // Паркинг согласуется отдельно. В депозит не включаем залог и оплату паркинга.
+  const wallet = useDepositChoice(rental.clientId, depositBalance, paidDebtNow + periodTotal, "rentPayment");
+  const depositToUse = wallet.amount;
   const remainingAfterDeposit = Math.max(
     0,
     grossTotal - securityToUse - depositToUse,
@@ -914,7 +903,9 @@ export function PaymentAcceptDialog({
   const [splitMode, setSplitMode] = useState(false);
   const [splitCashStr, setSplitCashStr] = useState("");
 
-  const accepted = completing ? remainingAfterSecurity : Number(acceptedStr.replace(/\D/g, "")) || 0;
+  const typed = Number(acceptedStr.replace(/\D/g, "")) || 0;
+  const accepted = completing ? remainingAfterSecurity
+    : mode === "amount" && depositToUse > 0 ? Math.max(0, typed - depositToUse) : typed;
   const splitCash = Math.min(
     accepted,
     Number(splitCashStr.replace(/\D/g, "")) || 0,
@@ -1197,7 +1188,7 @@ export function PaymentAcceptDialog({
   };
 
   const submit = async () => {
-    if (saving || (completing && submitDisabled)) return;
+    if (saving || (completing && submitDisabled) || depositIssue) return;
     // v0.9: способ оплаты обязателен, когда реально принимаем деньги от
     // клиента (accepted>0). Без осознанного выбора нал/безнал не проводим —
     // иначе статистика по способам будет неверной.
@@ -1313,17 +1304,6 @@ export function PaymentAcceptDialog({
           }
         }
       }
-      // 1. Списать депозит клиента (clients.deposit_balance), если используется
-      if (depositToUse > 0) {
-        await api.post(
-          `/api/clients/${rental.clientId}/deposit/spend`,
-          {
-            amount: depositToUse,
-            comment: `В счёт долга по аренде #${rental.id}`,
-            rentalId: rental.id,
-          },
-        );
-      }
       // 2. «Из залога»: удерживаем залог в счёт долга. Эндпоинт уменьшает
       //    rental.deposit, проводит сумму доходом (deposit_forfeit) и пишет
       //    причину в хронологию + заметку. Сам долг гасят payment'ы с
@@ -1362,7 +1342,30 @@ export function PaymentAcceptDialog({
         0,
         accepted - topupAmount - parkingPayNow,
       );
-      const ops = distribute(
+      if (depositToUse > 0) {
+        // Раскладываем долг по тому же приоритету, что и при оплате без депозита.
+        // Сервер получает весь платёж сразу, в том числе части одного дня просрочки.
+        const paid = Math.min(acceptedForDistribute, grossTotal - parkingDue - depositToUse);
+        let debtLeft = depositToUse + paid - periodTotal;
+        const take = (limit: number) => {
+          const value = Math.min(Math.max(0, debtLeft), limit);
+          debtLeft -= value;
+          return value;
+        };
+        const cashPart = splitValid ? Math.min(paid, Math.max(0, splitCash - cash)) : payMethod === "cash" ? paid : 0;
+        await api.post(`/api/rentals/${rental.id}/pay-from-deposit`, {
+          clientId: rental.clientId, expectedBalance: depositBalance, expectedDays: rental.days,
+          deposit: depositToUse, cash: cashPart, transfer: paid - cashPart, paidAt: paymentTimestamp ?? undefined,
+          daysDebt: take(overdueDaysBalance), fine: take(overdueFineBalance),
+          manual: take(ignoring ? 0 : manualBalance), swap: take(ignoring ? 0 : pendingSwapFee),
+          rent: take(ignoring ? 0 : pendingRent),
+          extension: extEnabled ? {
+            days: extDays, rate: extRate, period: extEffectivePeriod, unit: extIsWeekly ? "week" : "day",
+            equipment: extEquipment, previous: rental.equipmentJson ?? [],
+          } : undefined,
+        });
+      }
+      const ops = depositToUse > 0 ? [] : distribute(
         acceptedForDistribute,
         completionActId
           ? [{ cap: completionActDebt, damageReportId: completionActId }]
@@ -1407,6 +1410,8 @@ export function PaymentAcceptDialog({
         } else if (op.target === "manual") {
           await api.post(`/api/rentals/${rental.id}/debt/payment`, {
             kind: "manual_payment",
+            method: op.method,
+            paidAt: paymentTimestamp ?? undefined,
             amount: op.amount,
             comment: `Оплата клиента (${methodLabel(op.method)})${debtNote}`,
           });
@@ -1453,7 +1458,7 @@ export function PaymentAcceptDialog({
 
       // 3b. Extend (после payments просрочки → endPlanned уже на today,
       // extend сдвинет дальше).
-      if (extEnabled && extSum > 0) {
+      if (!depositToUse && extEnabled && extSum > 0) {
         await extendInplaceAsync(
           rental.id,
           extDays,
@@ -1621,6 +1626,7 @@ export function PaymentAcceptDialog({
       // 23.10: платёж по аренде отражается и в деле «Должников».
       qc.invalidateQueries({ queryKey: ["debtors"] });
       qc.invalidateQueries({ queryKey: ["finance"] });
+      qc.invalidateQueries({ queryKey: ["equipment"] });
 
       if (completing) {
         // Этап 2: завершение. Недосбор (частичная оплата долга) остаётся
@@ -1693,6 +1699,10 @@ export function PaymentAcceptDialog({
       }
     } catch (e) {
       if (e instanceof ApiError && e.status === 428) return;
+      if (depositToUse) {
+        for (const key of ["clients","payments","rentals","rental-debt","equipment","activity","debt-aggregate"])
+          qc.invalidateQueries({ queryKey: [key] });
+      }
       toast.error("Не удалось принять оплату", (e as Error).message ?? "");
     } finally {
       setSaving(false);
@@ -1847,10 +1857,22 @@ export function PaymentAcceptDialog({
     parkIssue ? parkIssue :
     !quote || parkingQ.isFetching || debtQ.isFetching || paymentsQ.isFetching ? "Проверяем расчёт…" :
     quote.days > 0 && pendingRent > 0 ? "Сначала сверьте неоплаченные дни аренды" : null;
-  const paymentHint = accepted > 0 && method === null && !splitValid
-    ? splitMode ? "Укажите обе части оплаты" : "Выберите способ оплаты" : null;
+  const paidDaysPart = Math.min(overdueDaysBalance, Math.max(0, totalReceived - parkingDue - periodTotal));
+  const depositIssue = wallet.invalid ? "Проверьте сумму с депозита"
+    : !depositToUse ? null
+    : overpay > 0 ? "Уменьшите сумму оплаты до стоимости аренды"
+    : (extEnabled && underpay > 0) || accepted < parkingDue ? "Укажите всю доплату или уменьшите период"
+    : paidDaysPart > 0 && paidDaysPart % dailyRateBase !== 0 ? "Оплатите целое число дней просрочки" : null;
+  const walletField = wallet.max > 0 ? <div className="my-2">
+    <DepositChoice value={wallet} disabled={saving} onChange={() => {
+      setCashTouched(false); setUseSecurity(false); setSplitCashStr("");
+    }}/>
+    {depositIssue && !wallet.invalid && <div role="alert" className="mt-1 text-xs text-red-700">{depositIssue}</div>}
+  </div> : null;
+  const paymentHint = depositIssue ?? (accepted > 0 && method === null && !splitValid
+    ? splitMode ? "Укажите обе части оплаты" : "Выберите способ оплаты" : null);
   const submitDisabled =
-    saving || !!quoteIssue ||
+    saving || !!quoteIssue || !!depositIssue ||
     (ignoring && extDays <= 0) ||
     (accepted > 0 && method === null && !splitValid) ||
     (completing ? cStep !== 2 || intake.blocked : totalReceived <= 0 && !forgiveDebt);
@@ -3034,13 +3056,6 @@ export function PaymentAcceptDialog({
                       tone="green"
                     />
                   )}
-                  {depositToUse > 0 && (
-                    <FooterRow
-                      label="Списано с депозита"
-                      value={`−${fmt(depositToUse)} ₽`}
-                      tone="green"
-                    />
-                  )}
                   {parkingDue > 0 && (
                     <FooterRow
                       label={`Паркинг · ${unpaidParkingDays} ${unpaidParkingDays === 1 ? "день" : "дн"}`}
@@ -3065,7 +3080,7 @@ export function PaymentAcceptDialog({
                     type="button"
                     role="switch"
                     aria-checked={useSecurity}
-                    onClick={() => setUseSecurity(!useSecurity)}
+                    onClick={() => { wallet.change(null); setUseSecurity(!useSecurity); }}
                     className={cn(
                       "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors",
                       useSecurity ? "bg-amber-500" : "bg-border",
@@ -3106,51 +3121,7 @@ export function PaymentAcceptDialog({
                 )}
               </div>
             )}
-            {depositBalance > 0 && (
-              <div className="mt-2 rounded-[12px] border border-blue-200 bg-blue-50/40 px-3 py-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[12.5px] font-semibold text-ink">
-                    Списать с депозита
-                    <span className="ml-1 text-[11px] font-normal text-muted">
-                      доступно {fmt(depositBalance)} ₽
-                    </span>
-                  </span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={useDeposit}
-                    onClick={() => setUseDeposit(!useDeposit)}
-                    className={cn(
-                      "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors",
-                      useDeposit ? "bg-blue-600" : "bg-border",
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        "inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform",
-                        useDeposit ? "translate-x-[22px]" : "translate-x-0.5",
-                      )}
-                    />
-                  </button>
-                </div>
-                {useDeposit && (
-                  <div className="mt-2.5 flex items-center justify-end gap-2">
-                    <span className="text-[11px] text-muted">сумма с депозита</span>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      value={depositToUseStr}
-                      placeholder={String(depositCap)}
-                      onChange={(e) =>
-                        setDepositToUseStr(e.target.value.replace(/\D/g, ""))
-                      }
-                      className="w-28 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-right text-[14px] font-bold tabular-nums text-ink focus:border-blue-500 focus:outline-none"
-                    />
-                    <span className="text-[12px] font-semibold text-muted">₽</span>
-                  </div>
-                )}
-              </div>
-            )}
+            {walletField}
           </div>
 
           {/* v0.8.33 (K1): блок «Закрыть из залога» убран. При продлении
@@ -3209,10 +3180,10 @@ export function PaymentAcceptDialog({
                     ? `Завершить · принять ${fmt(amountDueNow)} ₽`
                     : "Завершить аренду"
                   : extDays > 0
-                    ? "Принять и продлить"
+                    ? (depositToUse && !accepted ? "Списать и продлить" : "Принять и продлить")
                     : forgiveDebt
                       ? "Простить и закрыть"
-                      : "Принять"}
+                      : depositToUse && !accepted ? "Списать с депозита" : "Принять"}
               </button>
             </div>
           </div>
@@ -3831,6 +3802,7 @@ export function PaymentAcceptDialog({
             </label>
           </div>
           )}
+          {walletField}
           {amountDueNow > 0 && <div className="mt-4">{renderPayMethods({ dense: true })}</div>}
         </>}
       </div>
@@ -4180,6 +4152,7 @@ export function PaymentAcceptDialog({
                     </div>
                   </>
                 )}
+                {walletField}
                 {amountDueNow > 0 && renderPayMethods()}
               </div>
             )}
@@ -4393,9 +4366,7 @@ export function PaymentAcceptDialog({
           : { label: "Клиент вносит", hint: `остаток ${fmt(cashMax)} ₽`, initial: accepted, max: cashMax as number | undefined }
         : payPad === "security"
           ? { label: "Сумма из залога", hint: `доступно ${fmt(securityAvailable)} ₽`, initial: securityToUse, max: securityCap as number | undefined }
-          : payPad === "amount"
-            ? { label: "Клиент даёт", hint: "посчитаем, до какой даты хватит", initial: Number(amountInput || 0), max: undefined as number | undefined }
-            : { label: "Сумма с депозита", hint: `доступно ${fmt(depositBalance)} ₽`, initial: depositToUse, max: depositCap as number | undefined };
+          : { label: "Клиент даёт", hint: "посчитаем, до какой даты хватит", initial: Number(amountInput || "0"), max: undefined as number | undefined };
     return (
       <>
         {actPreview}
@@ -4872,7 +4843,7 @@ export function PaymentAcceptDialog({
                         role="switch"
                         aria-checked={useSecurity}
                         onClick={() => {
-                          setUseSecurity(!useSecurity);
+                          wallet.change(null); setUseSecurity(!useSecurity);
                           setCashTouched(false);
                         }}
                         className={cn("relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors", useSecurity ? "bg-amber-500" : "bg-border")}
@@ -4897,34 +4868,7 @@ export function PaymentAcceptDialog({
                     )}
                   </div>
                 )}
-                {depositBalance > 0 && (
-                  <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[13px] font-semibold text-ink">
-                        Списать с депозита
-                        <span className="ml-1 text-[11px] font-normal text-muted">доступно {fmt(depositBalance)} ₽</span>
-                      </span>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={useDeposit}
-                        onClick={() => {
-                          setUseDeposit(!useDeposit);
-                          setCashTouched(false);
-                        }}
-                        className={cn("relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors", useDeposit ? "bg-blue-600" : "bg-border")}
-                      >
-                        <span className={cn("inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform", useDeposit ? "translate-x-[22px]" : "translate-x-0.5")} />
-                      </button>
-                    </div>
-                    {useDeposit && (
-                      <button type="button" onClick={() => setPayPad("deposit")} className="mt-2.5 flex w-full items-center justify-between rounded-xl border border-blue-300 bg-white px-3 py-2.5 text-left">
-                        <span className="text-[12px] text-muted">сумма с депозита</span>
-                        <span className="font-display text-[18px] font-extrabold tabular-nums text-ink">{fmt(depositToUse)} ₽</span>
-                      </button>
-                    )}
-                  </div>
-                )}
+                {walletField}
                 {/* Сводка: сколько закрываем сейчас / останется долгом.
                     Наличные («принимаем») вынесены ВНИЗ к кнопке — без дублей. */}
                 <div className="rounded-2xl bg-surface-soft px-4 py-3">
@@ -4999,7 +4943,7 @@ export function PaymentAcceptDialog({
                   className="mb-2.5 flex w-full items-center justify-between rounded-2xl border-2 border-blue-200 bg-blue-soft/15 px-4 py-3 text-left transition-colors active:border-blue-400"
                 >
                   <span className="text-[12px] font-bold uppercase tracking-wider text-muted-2">
-                    {isPrepay ? "Пополнить депозит на" : "Принимаем наличными"}
+                    {isPrepay ? "Пополнить депозит на" : depositToUse ? "Доплата" : "Принять от клиента"}
                   </span>
                   <span className="flex items-center gap-1.5">
                     <span className="font-display text-[26px] font-extrabold tabular-nums text-blue-700">{fmt(accepted)} ₽</span>
@@ -5026,7 +4970,7 @@ export function PaymentAcceptDialog({
                       onClick={async () => {
                         const ok = await confirmDialog({
                           title: "Принять оплату?",
-                          message: `Закрываем ${fmt(coveredNow)} ₽${remainDebt > 0 ? `, останется долгом ${fmt(remainDebt)} ₽` : " — всё закрывается полностью"}.${ignoring ? ` Долг ${fmt(ignorableDebt + unpaidParking)} ₽ не трогаем — останется за клиентом.` : ""}`,
+                          message: `${depositToUse ? `С депозита ${fmt(depositToUse)} ₽. Принять от клиента ${fmt(accepted)} ₽. ` : ""}Закрываем ${fmt(coveredNow)} ₽${remainDebt > 0 ? `, останется долгом ${fmt(remainDebt)} ₽` : " — всё закрывается полностью"}.${ignoring ? ` Долг ${fmt(ignorableDebt + unpaidParking)} ₽ не трогаем — останется за клиентом.` : ""}`,
                           confirmText: "Да, принять",
                         });
                         if (ok) submit();
@@ -5034,7 +4978,7 @@ export function PaymentAcceptDialog({
                       disabled={submitDisabled}
                       className={cn("inline-flex h-12 flex-[2] items-center justify-center gap-1.5 rounded-2xl text-[15px] font-bold text-white transition-transform active:scale-[0.98]", submitDisabled ? "bg-surface-soft text-muted-2" : "bg-green-600")}
                     >
-                      <Check size={16} /> Принять
+                      <Check size={16} /> {depositToUse && !accepted ? "Списать с депозита" : "Принять"}
                     </button>
                   )}
                 </div>
@@ -5126,9 +5070,6 @@ export function PaymentAcceptDialog({
                   setCashTouched(true);
                 } else if (payPad === "security") {
                   setSecurityToUseStr(String(n));
-                  setCashTouched(false);
-                } else {
-                  setDepositToUseStr(String(n));
                   setCashTouched(false);
                 }
                 setPayPad(null);

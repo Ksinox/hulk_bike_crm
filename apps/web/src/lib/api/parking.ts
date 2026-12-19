@@ -1,3 +1,4 @@
+import type { WalletPayment } from "@/pages/rentals/DepositChoice";
 /**
  * v0.8.0 — паркинг (пауза аренды).
  *
@@ -96,7 +97,7 @@ export function useCreateParking() {
       endDate?: string;
       freeFirstDay: boolean;
       free?: boolean;
-      payment?: { amount: number; method: "cash" | "transfer" | "deposit" | "mixed"; cashAmount?: number };
+      payment?: { wallet?: WalletPayment; amount: number; method: "cash" | "transfer" | "deposit" | "mixed"; cashAmount?: number };
     }) =>
       api.post<{ session: ParkingSession }>(
         `/api/rentals/${args.rentalId}/parking`,
@@ -164,6 +165,7 @@ export function usePayParking() {
       rentalId: number;
       amount: number;
       sessionId?: number;
+      wallet?: WalletPayment;
       method?: "cash" | "card" | "transfer" | "deposit" | "mixed";
       /** 2.1: при «смешанно» — сколько наличными. */
       cashAmount?: number;
@@ -171,6 +173,7 @@ export function usePayParking() {
       api.post<{ applied: number }>(`/api/rentals/${args.rentalId}/parking/pay`, {
         amount: args.amount,
         sessionId: args.sessionId,
+        wallet: args.wallet,
         method: args.method,
         cashAmount: args.method === "mixed" ? args.cashAmount : undefined,
       }),

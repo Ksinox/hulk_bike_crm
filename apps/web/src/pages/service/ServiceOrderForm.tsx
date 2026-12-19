@@ -1,3 +1,5 @@
+import { WalletMethods, useWallet } from "../rentals/DepositChoice";
+import {useApiClients} from "@/lib/api/clients";
 import { useEffect, useMemo, useState } from "react";
 import { HandCoins, X } from "lucide-react";
 import { useCan } from "@/lib/permissions";
@@ -5,7 +7,7 @@ import { cn } from "@/lib/utils";
 import type { ApiError } from "@/lib/api";
 import { usePersistedFormState } from "@/lib/usePersistedState";
 import { Switch } from "@/components/ui/switch";
-import { PayMethodPicker, splitByMethod, type PayMethod } from "@/components/PayMethodPicker";
+import { splitByMethod, type PayMethod } from "@/components/PayMethodPicker";
 import { TABLET_WIZARD_PANEL } from "@/mobile/tablet";
 import { useTabletLayout } from "@/lib/useIsMobile";
 import { useCreateServiceOrder, type SavedToPrice, type ServiceOrder } from "@/lib/api/service-orders";
@@ -39,6 +41,7 @@ type DraftItem = {
 };
 
 type Draft = {
+  clientId?:number|null;
   customerName: string;
   customerPhone: string;
   vehicle: string;
@@ -140,7 +143,13 @@ export function ServiceOrderForm({
     setDraft((d) => ({ ...d, items: d.items.filter((i) => i.key !== key) }));
 
   const advance = draft.advanceOn ? Number(draft.advance || 0) : 0;
-  const advSplit = splitByMethod(advance, draft.advMethod, draft.advCash);
+  const [lookup,findClient]=useState("");
+  const clients=useApiClients();
+  const term=lookup.trim().toLowerCase();
+  const options=term.length<2?[]:(clients.data??[]).filter(c=>c.name.toLowerCase().includes(term)||
+      (term.replace(/\D/g,"").length>=3&&c.phone?.replace(/\D/g,"").includes(term.replace(/\D/g,"")))).slice(0,6);
+  const wallet=useWallet(draft.clientId,advance,"service");
+  const advSplit = splitByMethod(wallet.due, draft.advMethod, draft.advCash);
   const nameOk = draft.customerName.trim().length > 0;
   const vehicleOk = draft.vehicle.trim().length > 0;
   let advProblem: string | null = null;
@@ -149,7 +158,8 @@ export function ServiceOrderForm({
     else if (totals.due === 0) advProblem = "Аванс берут, когда в ремонте есть работы или запчасти";
     else if (advance >= totals.due)
       advProblem = `Аванс меньше суммы ремонта (${money(totals.due)}). Полную оплату примете при выдаче`;
-    else if (draft.advMethod === "mixed" && (advSplit.cash < 1 || advSplit.transfer < 1))
+    else if(wallet.invalid)advProblem="Проверьте сумму с депозита";
+    else if (draft.advMethod === "mixed" && wallet.due>0 && (advSplit.cash < 1 || advSplit.transfer < 1))
       advProblem = "Обе части смешанной оплаты больше нуля";
   }
   const canSave = nameOk && vehicleOk && !advProblem && !create.isPending;
@@ -160,7 +170,7 @@ export function ServiceOrderForm({
     setError(null);
     try {
       const r = await create.mutateAsync({
-        customerName: draft.customerName.trim(),
+        clientId:draft.clientId,customerName: draft.customerName.trim(),
         customerPhone: draft.customerPhone.trim() || null,
         vehicle: draft.vehicle.trim(),
         vehicleNumber: draft.vehicleNumber.trim() || null,
@@ -175,7 +185,7 @@ export function ServiceOrderForm({
           priceItemId: i.priceItemId,
           saveToPrice: i.saveToPrice ?? false,
         })),
-        advance: advance > 0 ? { amount: advance, method: draft.advMethod, cashAmount: advSplit.cash } : undefined,
+        advance: advance > 0 ? { amount: advance, wallet:wallet.payload, method: wallet.due?draft.advMethod:"cash", cashAmount: advSplit.cash } : undefined,
       });
       clearDraft();
       onCreated(r.order, r.savedToPrice ?? []);
@@ -241,12 +251,21 @@ export function ServiceOrderForm({
         )}
 
         <Group title="Клиент">
+          {draft.clientId?<button type="button" className="min-h-11 text-sm font-bold text-blue-600"
+            onClick={()=>setDraft(v=>({...v,clientId:null,customerName:"",customerPhone:""}))}>Клиент №{draft.clientId} · Сменить</button>:<>
+            <input type="search" className="mb-2 min-h-11 w-full rounded-xl border border-border px-3 text-base"
+              placeholder="Поиск по базе клиентов" value={lookup} onChange={e=>findClient(e.target.value)}/>
+            {options.map(c=><button type="button" key={c.id} className="flex min-h-11 w-full flex-wrap items-center justify-between gap-2 text-left text-sm"
+              onClick={()=>{setDraft(v=>({...v,clientId:c.id,customerName:c.name,customerPhone:c.phone??""})); findClient("")}}>
+              <strong>{c.name}</strong><span>{c.phone}</span>
+            </button>)}
+          </>}
           <div className="grid gap-2.5 sm:grid-cols-2">
             <Field label="Имя" required>
               <input
                 autoFocus={!touch}
                 value={draft.customerName}
-                onChange={(e) => set("customerName", e.target.value)}
+                onChange={(e) => setDraft(v=>({...v,clientId:null,customerName:e.target.value}))}
                 placeholder="Как зовут клиента"
                 autoComplete="off"
                 className={cn(input, bad(nameOk))}
@@ -255,7 +274,7 @@ export function ServiceOrderForm({
             <Field label="Телефон">
               <input
                 value={draft.customerPhone}
-                onChange={(e) => set("customerPhone", e.target.value)}
+                onChange={(e) => setDraft(v=>({...v,clientId:null,customerPhone:e.target.value}))}
                 placeholder="+7 ..."
                 inputMode="tel"
                 autoComplete="off"
@@ -389,15 +408,8 @@ export function ServiceOrderForm({
                 )}
                 {advance > 0 && (
                   <div className="mt-3">
-                    <PayMethodPicker
-                      total={advance}
-                      method={draft.advMethod}
-                      onMethod={(m) => set("advMethod", m)}
-                      cash={draft.advCash}
-                      onCash={(v) => set("advCash", v)}
-                      compact={!touch}
-                      touch={touch}
-                    />
+                    <WalletMethods wallet={wallet} method={draft.advMethod} onMethod={m=>set("advMethod",m)}
+                      cash={draft.advCash} onCash={v=>set("advCash",v)} busy={create.isPending}/>
                   </div>
                 )}
                 {advProblem ? (

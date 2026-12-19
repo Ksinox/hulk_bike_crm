@@ -42,14 +42,7 @@ import { useApiScooterModels } from "@/lib/api/scooter-models";
 import { useClientStats } from "@/lib/useClientStats";
 import { initialsOf } from "@/lib/mock/clients";
 import { useClientPhoto } from "@/pages/clients/clientStore";
-import {
-  EquipmentInlinePicker,
-  EquipmentThumb,
-} from "@/pages/rentals/rental-card/EquipmentInlinePicker";
-import {
-  EquipmentTile,
-  EquipmentAddTile,
-} from "@/pages/rentals/rental-card/EquipmentTile";
+import { EquipmentTile } from "./EquipmentTile";
 import {
   DEPOSIT_AMOUNT,
   type Rental,
@@ -330,13 +323,13 @@ export function MasterBlock({
               type="button"
               onClick={onPayoutDeposit}
               title="Выдать депозит клиенту"
-              className="inline-flex items-center gap-1 rounded-full border border-dashed border-blue-300 bg-blue-50/40 px-2 py-0.5 text-[12px] text-blue-700 transition-colors hover:border-blue-500 hover:bg-blue-50"
+              className="inline-flex min-h-11 max-w-full flex-wrap items-center justify-start gap-x-1.5 rounded-xl bg-blue-50 px-2 py-1 text-[12px] text-blue-700 hover:bg-blue-100"
             >
-              <Wallet size={12} />
-              <span className="font-bold tabular-nums">
+              <Wallet size={14} />
+              <span className="whitespace-nowrap font-bold tabular-nums">
                 {fmt(client?.depositBalance ?? 0)} ₽
               </span>
-              <span>депозит · выдать</span>
+              <span>Выдать депозит</span>
             </button>
           )}
           {/* C2: значок-алёрт о долге (ущерб + сквозной долг) — компактно,
@@ -354,6 +347,30 @@ export function MasterBlock({
   // с лёгким «вылезанием» за рамку). Правая — экипировка: заголовок +
   // тайлы flex-wrap (переносятся при многих позициях). overflow-visible
   // на ряду, чтобы фото скутера могло выходить за границы блока.
+  const kit = (
+    <div className="min-w-0">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
+        <span className="text-sm font-semibold text-ink">Экипировка{equipmentJson.length ? ` · ${equipmentJson.length}` : ""}</span>
+        {onChangeEquipment && <button type="button" aria-label="Добавить экипировку" onClick={onChangeEquipment}
+          className="inline-flex min-h-11 items-center gap-1 rounded-xl bg-blue-50 px-3 text-[13px] font-semibold text-blue-700 hover:bg-blue-100 focus-visible:outline-2 focus-visible:outline-blue-600">
+          <Plus size={16}/>Добавить
+        </button>}
+      </div>
+      {equipmentJson.length === 0 ? <div className="text-[13px] text-muted">Не выдавалась</div> :
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(64px,1fr))] gap-2">
+          {equipmentJson.map((item, idx) => {
+            const open = swapIdx === idx;
+            return <EquipmentTile key={`${item.itemId ?? "na"}-${idx}`} rental={rental} item={open && pendingItem ? pendingItem : item}
+              idx={idx} size="md" wrapperClassName="min-w-0" canSwap={!!onChangeEquipment}
+              isOpen={open} isHover={hoverEqIdx === idx} showingPending={open && !!pendingItem}
+              onHover={setHoverEqIdx} onToggleOpen={setSwapIdx}
+              onClose={() => { setSwapIdx(null); setPendingItem(null); }}
+              onPreviewChange={setPendingItem} damageItems={matchEquipDamage(item.name)} />;
+          })}
+        </div>}
+    </div>
+  );
+
   const scooterBlock = (
     // v0.6.51: на узких экранах (мобилка) — вертикально: скутер сверху,
     // экипировка снизу на ВСЮ ширину (иначе при многих позициях тайлы
@@ -369,117 +386,7 @@ export function MasterBlock({
         damageItems={scooterDamageItems}
       />
 
-      {/* ПРАВО — ЭКИПИРОВКА */}
-      <div className="min-w-0 rounded-[14px] bg-surface-soft/55 p-3 flex flex-col">
-        <div className="flex items-center justify-between mb-2">
-          <div className="text-[11px] font-semibold text-muted-2">
-            ЭКИПИРОВКА
-          </div>
-          <div className="text-[10.5px] text-muted-2">
-            {equipmentJson.length} {pluralPos(equipmentJson.length)}
-          </div>
-        </div>
-        {equipmentJson.length === 0 ? (
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => onChangeEquipment && setSwapIdx(swapIdx === -1 ? null : -1)}
-              disabled={!onChangeEquipment}
-              className={cn(
-                "w-full min-h-[72px] flex flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-border bg-surface-soft/60 text-muted-2 transition-colors",
-                onChangeEquipment
-                  ? "hover:border-blue-600 hover:bg-blue-50 hover:text-blue-700 cursor-pointer"
-                  : "cursor-default opacity-70",
-                swapIdx === -1 &&
-                  "ring-2 ring-blue-600 ring-offset-1 border-blue-600 bg-blue-50 text-blue-700",
-                swapIdx === -1 && pendingItem && "animate-pulse opacity-80",
-              )}
-            >
-              {swapIdx === -1 && pendingItem ? (
-                <>
-                  <div className="rounded-[10px] border-2 border-blue-200 bg-blue-50 w-12 h-12 p-1.5 flex items-center justify-center">
-                    <EquipmentThumb
-                      item={{
-                        itemId: pendingItem.itemId,
-                        name: pendingItem.name,
-                        free: pendingItem.free,
-                      }}
-                    />
-                  </div>
-                  <div className="text-[11px] font-bold text-blue-700">
-                    {pendingItem.name}
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div className="rounded-full bg-surface w-9 h-9 flex items-center justify-center shadow-card-sm">
-                    <Plus size={20} strokeWidth={2.2} />
-                  </div>
-                  <div className="text-[11px]">
-                    {onChangeEquipment ? "Добавить" : "Экипировки нет"}
-                  </div>
-                </>
-              )}
-            </button>
-            {swapIdx === -1 && onChangeEquipment && (
-              <EquipmentInlinePicker
-                rental={rental}
-                replacingIdx={-1}
-                onClose={() => {
-                  setSwapIdx(null);
-                  setPendingItem(null);
-                }}
-                onPreviewChange={setPendingItem}
-              />
-            )}
-          </div>
-        ) : (
-          <div className="flex flex-wrap content-start gap-2">
-            {equipmentJson.slice(0, 6).map((origIt, idx) => {
-              const isOpen = swapIdx === idx;
-              const showingPending = isOpen && pendingItem != null;
-              const it = showingPending ? pendingItem : origIt;
-              return (
-                <EquipmentTile
-                  key={`${origIt.itemId ?? "na"}-${idx}`}
-                  rental={rental}
-                  item={it}
-                  idx={idx}
-                  size="sm"
-                  wrapperClassName="w-[60px]"
-                  canSwap={!!onChangeEquipment}
-                  isOpen={isOpen}
-                  isHover={hoverEqIdx === idx}
-                  showingPending={showingPending}
-                  onHover={setHoverEqIdx}
-                  onToggleOpen={setSwapIdx}
-                  onClose={() => {
-                    setSwapIdx(null);
-                    setPendingItem(null);
-                  }}
-                  onPreviewChange={setPendingItem}
-                  damageItems={matchEquipDamage(origIt.name)}
-                />
-              );
-            })}
-            {onChangeEquipment && equipmentJson.length < 6 && (
-              <EquipmentAddTile
-                rental={rental}
-                size="sm"
-                wrapperClassName="w-[60px]"
-                isOpen={swapIdx === -1}
-                pendingItem={pendingItem}
-                onToggleOpen={(open) => setSwapIdx(open ? -1 : null)}
-                onClose={() => {
-                  setSwapIdx(null);
-                  setPendingItem(null);
-                }}
-                onPreviewChange={setPendingItem}
-              />
-            )}
-          </div>
-        )}
-      </div>
+      {kit}
     </div>
   );
 
@@ -632,117 +539,7 @@ export function MasterBlock({
           inRepair={scooterInRepair}
         />
 
-        {/* ЭКИПИРОВКА — полная ширина */}
-        <div className="rounded-[14px] bg-surface-soft/55 p-4 flex flex-col">
-          <div className="flex items-center justify-between mb-2">
-            <div className="text-[11px] font-semibold text-muted-2">
-              ЭКИПИРОВКА
-            </div>
-            <div className="text-[10.5px] text-muted-2">
-              {equipmentJson.length} {pluralPos(equipmentJson.length)}
-            </div>
-          </div>
-          {equipmentJson.length === 0 ? (
-            <div className="relative flex-1">
-              <button
-                type="button"
-                onClick={() => onChangeEquipment && setSwapIdx(swapIdx === -1 ? null : -1)}
-                disabled={!onChangeEquipment}
-                className={cn(
-                  "w-full min-h-[96px] flex flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-border bg-surface-soft/60 text-muted-2 transition-colors",
-                  onChangeEquipment
-                    ? "hover:border-blue-600 hover:bg-blue-50 hover:text-blue-700 cursor-pointer"
-                    : "cursor-default opacity-70",
-                  swapIdx === -1 &&
-                    "ring-2 ring-blue-600 ring-offset-1 border-blue-600 bg-blue-50 text-blue-700",
-                  swapIdx === -1 && pendingItem && "animate-pulse opacity-80",
-                )}
-              >
-                {swapIdx === -1 && pendingItem ? (
-                  <>
-                    <div className="rounded-[10px] border-2 border-blue-200 bg-blue-50 w-14 h-14 p-2 flex items-center justify-center">
-                      <EquipmentThumb
-                        item={{
-                          itemId: pendingItem.itemId,
-                          name: pendingItem.name,
-                          free: pendingItem.free,
-                        }}
-                      />
-                    </div>
-                    <div className="text-[11px] font-bold text-blue-700">
-                      {pendingItem.name}
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="rounded-full bg-surface w-10 h-10 flex items-center justify-center shadow-card-sm">
-                      <Plus size={22} strokeWidth={2.2} />
-                    </div>
-                    <div className="text-[11px]">
-                      {onChangeEquipment ? "Добавить" : "Экипировки нет"}
-                    </div>
-                  </>
-                )}
-              </button>
-              {swapIdx === -1 && onChangeEquipment && (
-                <EquipmentInlinePicker
-                  rental={rental}
-                  replacingIdx={-1}
-                  onClose={() => {
-                    setSwapIdx(null);
-                    setPendingItem(null);
-                  }}
-                  onPreviewChange={setPendingItem}
-                />
-              )}
-            </div>
-          ) : (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(72px,1fr))] content-start gap-2 rounded-[14px] bg-surface-soft/35 p-2">
-              {equipmentJson.slice(0, 6).map((origIt, idx) => {
-                const isOpen = swapIdx === idx;
-                const showingPending = isOpen && pendingItem != null;
-                const it = showingPending ? pendingItem : origIt;
-                return (
-                  <EquipmentTile
-                    key={`${origIt.itemId ?? "na"}-${idx}`}
-                    rental={rental}
-                    item={it}
-                    idx={idx}
-                    size="md"
-                    wrapperClassName="min-w-0"
-                    canSwap={!!onChangeEquipment}
-                    isOpen={isOpen}
-                    isHover={hoverEqIdx === idx}
-                    showingPending={showingPending}
-                    onHover={setHoverEqIdx}
-                    onToggleOpen={setSwapIdx}
-                    onClose={() => {
-                      setSwapIdx(null);
-                      setPendingItem(null);
-                    }}
-                    onPreviewChange={setPendingItem}
-                    damageItems={matchEquipDamage(origIt.name)}
-                  />
-                );
-              })}
-              {onChangeEquipment && equipmentJson.length < 6 && (
-                <EquipmentAddTile
-                  rental={rental}
-                  size="md"
-                  wrapperClassName="min-w-0"
-                  isOpen={swapIdx === -1}
-                  pendingItem={pendingItem}
-                  onToggleOpen={(open) => setSwapIdx(open ? -1 : null)}
-                  onClose={() => {
-                    setSwapIdx(null);
-                    setPendingItem(null);
-                  }}
-                  onPreviewChange={setPendingItem}
-                />
-              )}
-            </div>
-          )}
-        </div>
+        {kit}
       </div>
 
       {/* ── БЛОК 3 — Залог | Депозит (grid-cols-2) ──
@@ -1083,13 +880,7 @@ function ScooterCompact({
   );
 }
 
-function pluralPos(n: number): string {
-  const n10 = n % 10;
-  const n100 = n % 100;
-  if (n10 === 1 && n100 !== 11) return "позиция";
-  if (n10 >= 2 && n10 <= 4 && (n100 < 10 || n100 >= 20)) return "позиции";
-  return "позиций";
-}
+
 
 function pluralDays(n: number): string {
   const n10 = n % 10;

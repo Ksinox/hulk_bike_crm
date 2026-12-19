@@ -1,3 +1,4 @@
+import { stockList, type Segment } from "./saleSegments";
 import { MobileSalesNav } from "./MobileSales";
 import { Zap } from "lucide-react";
 import { UrgentSales, UrgentSummary } from "./UrgentSales";
@@ -88,11 +89,10 @@ export function Sales(_props:{onMobileSale?:()=>void}={}) {
   const { data: apiScooters = [] } = useApiScooters();
   const { data: dealsData } = useSaleDeals();
 
-  const stockCount = useMemo(
-    () =>
-      apiScooters.filter((s) => s.baseStatus === "for_sale" && !s.archivedAt).length,
-    [apiScooters],
-  );
+  const [segment, onSegment] = useState<Segment>("all");
+  const inventory = useMemo(() => stockList(apiScooters,dealsData?.items ?? []),[apiScooters,dealsData]);
+  const stockCount = inventory.length;
+  const urgentCount = inventory.filter(x=>x.segment==="urgent").length;
   const inWork = useMemo(
     () =>
       (dealsData?.items ?? []).filter(
@@ -155,7 +155,7 @@ export function Sales(_props:{onMobileSale?:()=>void}={}) {
         {tab!=="urgent" && !(tab==="stock" && isMobile) && inWork > 0 && (
           <button
             type="button"
-            onClick={() => setTab("deals")}
+            onClick={() => {onSegment("all");setTab("deals")}}
             className="rounded-full bg-orange-soft px-3 py-1 text-[11.5px] font-bold text-orange-ink"
           >
             {inWork} {plural(inWork, ["сделка", "сделки", "сделок"])} в работе
@@ -193,18 +193,18 @@ export function Sales(_props:{onMobileSale?:()=>void}={}) {
           {tab==="urgent" && <UrgentSales deals={dealsData?.items??[]} start={urgentId} onReset={()=>setUrgentId(null)}
               onView={id=>{setOpenScooterId(null);setOpenDealId(id)}}/>}
             {tab === "overview" && (
-            <SalesOverview
+            <SalesOverview segment={segment} onSegment={onSegment}
               resume={resumeSale} more={()=>setTab("deals")}
-              onOpenStock={() => setTab("stock")}
+              onOpenStock={() => setTab(segment==="urgent"?"urgent":"stock")}
               onOpenDeal={(id) => {
                 setOpenScooterId(null);
                 setOpenDealId(id);
               }}
             />
           )}
-          {tab==="overview" && !isMobile && <UrgentSummary deals={dealsData?.items??[]} onOpen={()=>setTab("urgent")}/>}
+          {tab==="overview" && !isMobile && segment==="all" && <UrgentSummary deals={dealsData?.items??[]} onOpen={()=>setTab("urgent")}/>}
             {tab === "deals" && (
-            <SalesDeals
+            <SalesDeals segment={segment} onSegment={onSegment}
               onOpenDeal={(id) => {
                 setOpenScooterId(null);
                 setOpenDealId(id);
@@ -213,13 +213,16 @@ export function Sales(_props:{onMobileSale?:()=>void}={}) {
             />
           )}
           {tab === "stock" && (
-            <SalesStock
+            <>
+            {urgentCount>0 && <button type="button" className="self-start px-3 min-h-11 text-[14px] font-semibold text-blue-600" onClick={()=>setTab("urgent")}>Срочный выкуп · {urgentCount} в продаже →</button>}
+            <SalesStock initialRented={segment==="former"?"yes":segment==="fresh"?"no":""}
               onOpenScooter={(id) => {
                 setOpenDealId(null);
                 setOpenScooterId(id);
               }}
               onSell={(scooterId) => setWizard({ open: true, scooterId })}
             />
+            </>
           )}
           {tab === "managers" && (
             <SalesManagers

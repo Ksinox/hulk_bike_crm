@@ -1,7 +1,8 @@
+import { WalletMethods, useWallet, walletError } from "../rentals/DepositChoice";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, Check, ChevronRight, FileText, Paperclip, Plus, Printer, Search, Trash2, X } from "lucide-react";
 import { useAllClients } from "@/pages/clients/clientStore";
-import { PayMethodPicker, type PayMethod } from "@/components/PayMethodPicker";
+import { type PayMethod } from "@/components/PayMethodPicker";
 import { ApiError } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import {
@@ -124,7 +125,10 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
   const purchase = step==="purchase";
   const sale = step==="sale";
   const paying = step==="payment";
-  const splitError = method==="mixed" && (cash<=0 || cash>=Number(price));
+  const canCost = useSaleAccess("showCost");
+  const maskedCost = useSaleMasked("showCost");
+  const wallet=useWallet(deal?.manualBuyer?null:deal?.clientId,deal?.price??0,"urgent");
+  const splitError=walletError(wallet,method,cash);
   const dirty = model!==(deal?.modelName??"") || cost!==String(deal?.urgentCost??"") || price!==String(deal?.price||"") ||
     buyer!==(deal?.clientId??null) || manager!==String(deal?.managerId??"") ||
     JSON.stringify(parts)!==JSON.stringify((deal?.investments??[]).map(v=>({name:v.name,amount:String(v.amount)})));
@@ -163,8 +167,9 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
     setBusy(true);
     try {
       if(paying && deal) {
-        await sign.mutateAsync({id:deal.id,expectedUpdatedAt:deal.updatedAt,payMethod:method,payCash:cash});
-        toast.success("Продано. В финансах учтено "+money(deal.price));
+        if(splitError)return;
+        await sign.mutateAsync({id:deal.id,expectedUpdatedAt:deal.updatedAt,payMethod:wallet.due?method:"cash",payCash:cash,wallet:wallet.payload});
+        toast.success(wallet.due?"Продано. Внесите приход вручную в «Финансах» · "+money(wallet.due):"Продано. Полностью оплачено с депозита.");
         onSaved(true,deal.id);return;
       }
       const input = {urgent:true, clientId:buyer||null, manualBuyer:!buyer, modelName:model.trim(), urgentCost:Number(cost),
@@ -188,7 +193,7 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
   }
 
   return <dialog ref={dialog} onCancel={e=>{e.preventDefault();if(discard)setDiscard(false);else leave()}}
-    aria-labelledby="ur-title" className="ur ur-dialog">
+    aria-labelledby="ur-title" className="ur ur-dialog" data-checkout={paying||undefined}>
     <form onSubmit={submit} onKeyDown={e=>{
       if(e.key==="Enter" && (e.target as HTMLElement).tagName==="INPUT") {
         if(paying || (e.target as HTMLInputElement).type==="search") e.preventDefault();
@@ -242,20 +247,35 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
             <Rubles label="Цена продажи" value={price} onChange={setPrice} name="price"/>
             <Buyer buyer={buyer} setBuyer={setBuyer}/>
           </> : deal && <>
-            <div className="ur-print">
-              <div><h3>Договор купли-продажи</h3><small>{buyer?(live?.clientName ?? "Клиент №"+buyer):"Покупатель заполнит от руки"}</small></div>
-              <a href={saleContractUrl(deal.id)} target="_blank" rel="noopener"><Printer size={18}/>Печать</a>
-              <a href={saleContractUrl(deal.id,"docx")}><FileText size={17}/>Word</a>
-            </div>
-            <div className="ur-method">
-              <h3>Как оплачивает клиент</h3>
-              <PayMethodPicker total={deal.price} cash={cash} onCash={setCash} method={method} onMethod={setMethod} touch/>
-              {splitError && <p role="alert">Укажите обе части оплаты или выберите один способ.</p>}
-            </div>
-            <Copies id={deal.id} busy={busy} setBusy={setBusy} docs={live?.documents??[]}/>
+            <section className="ur-paper" aria-label="Документы">
+              <div className="ur-print">
+                <div><h3>Договор купли-продажи</h3><small>{buyer?(live?.clientName ?? "Клиент №"+buyer):"Покупатель заполнит от руки"}</small></div>
+                <a href={saleContractUrl(deal.id)} target="_blank" rel="noopener"><Printer size={18}/>Печать</a>
+                <a href={saleContractUrl(deal.id,"docx")}><FileText size={17}/>Word</a>
+              </div>
+              <Copies id={deal.id} busy={busy} setBusy={setBusy} docs={live?.documents??[]}/>
+              <div className="ur-owner"><small>Менеджер</small><b>{seller?.name??"Проверьте менеджера"}</b></div>
+              {(canCost&&!maskedCost || profitVisible) && <details className="ur-costs">
+                <summary>Расчёт сделки</summary>
+                <dl>
+                  {canCost&&!maskedCost && <><dt>Себестоимость</dt><dd>{money(costPrice)}</dd></>}
+                  {profitVisible && <><dt>Прибыль до премии</dt><dd className={profit<0?"ur-loss":"ur-gain"}>{signedMoney(profit)}</dd></>}
+                  {rate!=null && <><dt>Премия · {rate}% от прибыли</dt><dd>{money(Math.round(Math.max(0,profit)*rate/100))}</dd></>}
+                </dl>
+              </details>}
+            </section>
+            <section className="ur-method" aria-label="Оплата">
+              <div className="ur-ticket">
+                <div><h3>{model}</h3>{deal.vin && <small>{deal.vin}</small>}</div>
+                {wallet.enabled&&<div className="text-right"><small>Цена продажи</small><b>{money(deal.price)}</b></div>}
+              </div>
+              <WalletMethods showSummary={false} wallet={wallet} method={method} cash={cash} onMethod={setMethod} onCash={setCash} busy={busy}/>
+              {splitError&&!wallet.invalid && <p role="alert">Укажите обе части доплаты или выберите один способ.</p>}
+              <div className="ur-final"><small>{wallet.enabled?"К доплате":"К оплате"}</small><strong>{money(wallet.due)}</strong></div>
+            </section>
           </>}
         </fieldset>
-        <aside className="ur-check" aria-live="polite">
+        {!paying && <aside className="ur-check" aria-live="polite">
           <h3>{purchase?"Себестоимость":model}</h3>
           <strong>{money(purchase?costPrice:Number(price))}</strong>
           <dl>
@@ -263,11 +283,10 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
               <dt>Себестоимость</dt><dd>{money(costPrice)}</dd>
               {profitVisible && !!Number(price) && <><dt>Прибыль до премии</dt><dd className={profit<0?"ur-loss":"ur-gain"}>{signedMoney(profit)}</dd></>}
               {rate!=null && !!Number(price) && <><dt>Премия · {rate}% от прибыли</dt><dd>{money(Math.round(Math.max(0,profit)*rate/100))}</dd></>}
-              {paying && <><dt>Менеджер</dt><dd>{seller?.name??"Проверьте менеджера"}</dd></>}
             </>}
           </dl>
           {purchase && <small>Закупку и вложения вносите в расходы вручную в разделе «Финансы».</small>}
-        </aside>
+        </aside>}
       </div>
       <footer>
         {discard?<div className="ur-discard">
@@ -276,12 +295,12 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
           <button type="button" className="ur-action" onClick={()=>setDiscard(false)}>Остаться</button>
         </div>:<>
           {error && <p role="alert">{error}</p>}
-          {paying && <small>Завершайте сделку после подписания договора и получения денег.</small>}
           <div className="ur-cta">
+            {paying && <><small>{wallet.enabled ? wallet.invalid?"Проверьте сумму списания":money(wallet.due+wallet.amount)+" − "+money(wallet.amount)+" с депозита":"Подтвердите после подписания и получения денег"}</small></>}
             {purchase && <button disabled={busy} className="ur-action" value="save" type="submit">{busy?"Сохраняем…":"Сохранить"}</button>}
             <button key={step} type="submit" disabled={busy||(paying && splitError)} value={paying?"sign":sale?"contract":"sell"}
               className={"ur-action "+(purchase?"ur-alt":paying?"ur-pay":"")}>
-              {paying?<><Check size={19}/>{busy?"Сохраняем…":"Подтвердить оплату "+money(Number(price))}</>
+              {paying?<><Check size={19}/>{busy?"Сохраняем…":wallet.due?"Принять "+money(wallet.due):"Списать с депозита "+money(wallet.amount)}</>
                 :<>{purchase?"Продать":busy?"Готовим договор…":"Сформировать договор"}<ArrowRight size={17}/></>}
             </button>
           </div>
