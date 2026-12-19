@@ -51,7 +51,7 @@ function daysWord(n: number): string {
   return "дней";
 }
 
-export function ClientCard({ client }: { client: Client }) {
+export function ClientCard({ client, panelActions }: { client: Client; panelActions?: React.ReactNode }) {
   const [tab, setTab] = useState<CardTab>("timeline");
   const [editOpen, setEditOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -134,7 +134,7 @@ export function ClientCard({ client }: { client: Client }) {
       )}
 
       <ClientStickerBoard key={client.id} clientId={client.id}>
-      <ClientOverview openDebts={()=>setTab("debtor")} now={rentalNow} client={client} active={activeRental} history={history} rentals={rentalsForClient}
+      <ClientOverview panelActions={panelActions} openDebts={()=>setTab("debtor")} now={rentalNow} client={client} active={activeRental} history={history} rentals={rentalsForClient}
         application={sourceApplication} openApplication={()=>setAppPreviewOpen(true)} edit={()=>setEditOpen(true)}>
 
         {/* Banners */}

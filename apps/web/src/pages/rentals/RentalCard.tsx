@@ -355,6 +355,7 @@ export function RentalCard({
   initialTab,
   flushLeft = false,
   drawerChrome = false,
+  clientPanelOpen = false,
   besideDrawerOpen = false,
   paymentOpen = false,
 }: {
@@ -423,6 +424,7 @@ export function RentalCard({
   /** v0.8.28 (H2): рядом открыт push-дровер (история/оплата) — прячем
    *  оверлей стикеров, чтобы он не перекрывал дровер. */
   besideDrawerOpen?: boolean;
+  clientPanelOpen?: boolean;
 }) {
   void onPaymentOpenChange;
   void initialTab; // v0.6.44: tabs убраны, prop оставлен для совместимости.
@@ -2356,7 +2358,7 @@ export function RentalCard({
           работает portal-overlay у правого края (см. ниже, cardRect.left ≥ 220);
           на телефоне карточка во весь экран (left≈0) — overlay не помещается,
           поэтому рендерим стикер здесь, в потоке, под шапкой. */}
-      {drawerChrome && stickers.length > 0 && (!cardRect || cardRect.left < 220) && (
+      {drawerChrome && !clientPanelOpen && stickers.length > 0 && (!cardRect || cardRect.left < 220) && (
         <div className="flex justify-center pt-1">
           {/* На телефоне «×» на стикере всегда видна (без hover, увеличенный
               тач-таргет) — открепить можно прямо отсюда, как на десктопе. */}
@@ -3230,7 +3232,7 @@ export function RentalCard({
             фрейма), висят за правым краём, лишь край касается. Позиция — по
             rect карточки (cardRect). */}
         {cardRect &&
-          !besideDrawerOpen &&
+          !clientPanelOpen && !besideDrawerOpen &&
           // #172: только если слева есть зазор (десктоп-drawer). На мобиле
           // карточка во весь экран (left≈0) — overlay уехал бы за левый край,
           // поэтому не рендерим его: заметки видны в разделе «Заметки» тела.

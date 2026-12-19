@@ -381,7 +381,9 @@ export function sideColumnWidth(kind: string): number {
  */
 export function DashboardDrawerStack({
   available,
+  embedded = false,
 }: {
+  embedded?: boolean;
   /** Ширина scroll-контейнера — от неё считается ширина колонок. */
   available?: number;
 }) {
@@ -442,7 +444,10 @@ export function DashboardDrawerStack({
           <Fragment key={drawerKey(target)}>
             <DrawerColumn
               target={target}
-              width={DRAWER_W}
+              embedded={embedded && target.kind === "client"}
+              width={embedded && target.kind === "client"
+                ? Math.min(DRAWER_MAX_W, Math.max(448, (available ?? 0) - 520 - GUTTER))
+                : DRAWER_W}
               onCloseSelf={() => ctx.closeAt(idx)}
               onOpenRental={ctx.openRentalChain}
               onOpenClient={ctx.openClientChain}
@@ -471,7 +476,7 @@ export function DashboardDrawerStack({
           выглядит обрезанной — «нет боковых граней» (фидбэк 01.09).
           Именно спейсер, а не padding контейнера: padding-right у
           горизонтального скролла браузеры применяют непредсказуемо. */}
-      <div className="h-full w-3 shrink-0" aria-hidden />
+      {!embedded && <div className="h-full w-3 shrink-0" aria-hidden />}
     </>
   );
 }
@@ -642,6 +647,7 @@ function drawerKey(t: Target): string {
 }
 
 function DrawerColumn({
+  embedded,
   target,
   width,
   onCloseSelf,
@@ -649,6 +655,7 @@ function DrawerColumn({
   onOpenClient,
   onOpenScooter,
 }: {
+  embedded: boolean;
   target: Target;
   width: number;
   onCloseSelf: () => void;
@@ -704,7 +711,8 @@ function DrawerColumn({
       {/* Внутренний контейнер с ФИКСИРОВАННОЙ шириной — чтобы content
           не сжимался по мере роста outer width. Outer обрезает overflow. */}
       <div
-        className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-card-sm"
+        className={cn("flex h-full min-h-0 flex-col overflow-hidden",
+          !embedded && "rounded-2xl border border-border bg-surface shadow-card-sm")}
         style={{ width: `min(${width}px, 92vw)` }}
       >
         {target.kind === "rental" && (
@@ -718,6 +726,7 @@ function DrawerColumn({
         )}
         {target.kind === "client" && (
           <ClientDrawerContent
+            embedded={embedded}
             clientId={target.id}
             onClose={requestClose}
             onOpenRental={onOpenRental}
@@ -883,7 +892,9 @@ function RentalCardWithSide({
 function ClientDrawerContent({
   clientId,
   onClose,
+  embedded,
 }: {
+  embedded: boolean;
   clientId: number;
   onClose: () => void;
   onOpenRental: (id: number) => void;
@@ -891,20 +902,32 @@ function ClientDrawerContent({
 }) {
   const all = useAllClients();
   const client = all.find((c) => c.id === clientId) ?? null;
+  const openFull = () => {
+    navigate({ route: "clients", clientId });
+    onClose();
+  };
+  const inline = embedded && !!client;
   return (
     <>
-      <DrawerHeader
+      {!inline && <DrawerHeader
         kind="Карточка клиента"
         title={client?.name ?? `Клиент #${clientId}`}
         onClose={onClose}
-        onOpenFull={() => {
-          navigate({ route: "clients", clientId });
-          onClose();
-        }}
-      />
-      <div className="cp-drawer flex-1 min-h-0 overflow-y-auto p-3">
+        onOpenFull={openFull}
+      />}
+      <div className={cn("flex-1 min-h-0 overflow-y-auto",
+        inline ? "rounded-2xl [scrollbar-width:thin]" : "cp-drawer p-3")}>
         {client ? (
-          <ClientCard client={client} />
+          <ClientCard client={client} panelActions={inline && (
+            <div className="cp-panel-actions">
+              <button type="button" aria-label="Открыть в клиентах" title="Открыть в клиентах" onClick={openFull}>
+                <ExternalLink size={16} />
+              </button>
+              <button type="button" aria-label="Закрыть карточку клиента" title="Закрыть карточку клиента" onClick={onClose}>
+                <X size={19} />
+              </button>
+            </div>
+          )} />
         ) : (
           <div className="flex h-full items-center justify-center text-muted">
             Клиент не найден.

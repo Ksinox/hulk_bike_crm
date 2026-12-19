@@ -1,5 +1,5 @@
-import { useDashboardDrawer } from "@/pages/dashboard/DashboardDrawer";
-import { useEffect, useMemo, useState } from "react";
+import { DashboardDrawerStack, useDashboardDrawer } from "@/pages/dashboard/DashboardDrawer";
+import { useEffect, useMemo, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import {
   Search,
@@ -180,7 +180,10 @@ function statusRank(s: RentalStatus): number {
   return i === -1 ? 999 : i;
 }
 
-export function Rentals() {
+export function Rentals({ railRef, railWidth }: {
+  railRef: RefObject<HTMLDivElement>;
+  railWidth: number;
+}) {
   const drawer = useDashboardDrawer();
   const clientOpen = drawer.stack[0]?.kind === "client";
   const closeClient = () => { if (clientOpen) drawer.close() };
@@ -784,7 +787,11 @@ export function Rentals() {
           центру (без карточки) либо группой с карточкой; в «Плитках» блок
           заполняет ширину (max-w большой). При смене режима max-width
           анимируется → плавное расширение/сжатие. */}
-      <div className="flex h-full min-h-0 flex-1 justify-center gap-0">
+      <div ref={railRef} className="flex min-h-0 min-w-0 flex-1 overflow-x-auto overflow-y-hidden [scrollbar-width:thin]">
+      <div className={cn(
+        "flex h-full min-h-0 flex-1",
+        drawer.inDrawer ? "min-w-[1096px] justify-end 2xl:min-w-[1176px]" : "min-w-0 justify-center",
+      )}>
         {/* Левая часть — единый белый блок: header+поиск+чипы+список.
             v0.7.25: в режиме «Список» (таблица) блок сжимается до ~880px
             (ширина под фильтры в одну строку + таблицу), карточка
@@ -970,6 +977,7 @@ export function Rentals() {
                   rental={selected}
                   initialTab={pendingTab ?? undefined}
                   drawerChrome
+                  clientPanelOpen={clientOpen}
                   besideDrawerOpen={
                     paymentRentalId != null ||
                     historyRentalId != null ||
@@ -1102,6 +1110,8 @@ export function Rentals() {
             </div>
           )}
         </div>
+      </div>
+      <DashboardDrawerStack embedded available={railWidth} />
       </div>
 
       {swapActPreviewId != null && (

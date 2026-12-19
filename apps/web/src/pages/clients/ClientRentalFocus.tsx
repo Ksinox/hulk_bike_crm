@@ -56,7 +56,7 @@ function GearStrip({rental}:{rental:Rental}) {
   </span>;
 }
 
-export function RentalFocus({active,history,rentals,now}:Props) {
+export function RentalFocus({active,history,rentals,now,rate}:Props & {rate:string}) {
   const drawer = useDashboardDrawer();
   const {data:fleet} = useApiScootersWithArchive();
   const {data:models=[]} = useApiScooterModels();
@@ -88,6 +88,7 @@ export function RentalFocus({active,history,rentals,now}:Props) {
         <b>{date.format(Date.parse(raw.endPlannedAt))} · {timing.due.at}</b>
         <span>{timing.label}</span>
       </> : <><b>{r.endActual||r.endPlanned}</b><span>{r.endActual?"Дата сдачи":"План возврата"}</span></>}
+      {active&&<small className="cp-current-rate">{rate} / {active.rateUnit==="week"?"нед.":"сут."}</small>}
       {count>1&&<small>Активных аренд {count}</small>}
     </span>
     <ChevronRight className="cp-chevron" size={16}/>

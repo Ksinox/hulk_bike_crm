@@ -31,6 +31,7 @@ type Props = {
   edit: ()=>void;
   mobile?: boolean;
   children?: ReactNode;
+  panelActions?: ReactNode;
 };
 
 async function copyText(text: string): Promise<boolean> {
@@ -101,7 +102,7 @@ export function ClientContactStatus({id}:{id:number}) {
   </button>;
 }
 
-export function ClientOverview({client,now,active,history,rentals,application,openApplication,openDebts,edit,mobile=false,children}:Props) {
+export function ClientOverview({client,now,active,history,rentals,application,openApplication,openDebts,edit,mobile=false,children,panelActions}:Props) {
   const board=useClientBoard();
   const unreachable=useClientUnreachable(client.id);
   const extra=useClientExtraPhone(client.id) || client.extraPhone;
@@ -110,6 +111,8 @@ export function ClientOverview({client,now,active,history,rentals,application,op
   const debtor=client.debtorCases?.find(c=>c.active);
   const debt=client.allDebt??((client.debt??0)+(client.unpaidDamageDebt??0));
   const deposit=client.depositBalance??0;
+  const days=stats.ready?stats.totalDays:stats.pendingLabel;
+  const rate=active?rub(active.rate):"—";
   return <section className={mobile?"cp":"cp cp-desktop"} aria-label="Карточка клиента"><div className="cp-grid" ref={board.bind}>
     <div className="cp-head">
     <div className="cp-profile">
@@ -118,9 +121,11 @@ export function ClientOverview({client,now,active,history,rentals,application,op
         <div className="cp-title">
           <h2>{client.name}</h2>
           <button type="button" className="cp-edit" onClick={edit} title="Редактировать клиента" aria-label="Редактировать клиента"><Pencil size={16}/></button>
+          {panelActions}
         </div>
         <div className="cp-meta">
           <span>{num(client.id)}</span><span>с {client.added}</span><span className="cp-source">{SOURCE_LABEL[client.source]}</span>
+          <span className="cp-total-days"><CalendarDays size={13}/>{days} дн. в аренде</span>
           {application && <button type="button" onClick={openApplication} title="Открыть исходную заявку клиента">Заявка №{application.id}</button>}
         </div>
       </div>
@@ -135,14 +140,14 @@ export function ClientOverview({client,now,active,history,rentals,application,op
       </div>}
     </div>
     <div className="cp-summary">
-        <RentalFocus now={now} active={active} rentals={rentals} history={history}/>
+        <RentalFocus rate={rate} now={now} active={active} rentals={rentals} history={history}/>
     </div>
         <dl className="cp-funds">
           <div>
             <dt><ChartNoAxesColumn/>Оборот</dt><dd>{stats.ready?rub(stats.totalPaid):stats.pendingLabel}</dd><small>За всё время</small>
           </div>
           <div>
-            <dt><Clock3/>{active?.rateUnit==="week"?"За неделю":"За сутки"}</dt><dd>{active?rub(active.rate):"—"}</dd>
+            <dt><Clock3/>{active?.rateUnit==="week"?"За неделю":"За сутки"}</dt><dd>{rate}</dd>
             <small>{active?"Текущий тариф":"Нет активной аренды"}</small>
           </div>
           <div className={debt>0?"cp-minus":undefined}>
@@ -156,7 +161,7 @@ export function ClientOverview({client,now,active,history,rentals,application,op
             }}>{rub(debt)}<ChevronRight size={16}/></button>:rub(debt)}</dd>
           </div>
           <div>
-            <dt><CalendarDays/>Дней в аренде</dt><dd>{stats.ready?stats.totalDays:stats.pendingLabel}</dd><small>За все аренды</small>
+            <dt><CalendarDays/>Дней в аренде</dt><dd>{days}</dd><small>За все аренды</small>
           </div>
           <div className={deposit>0?"cp-plus":undefined}>
             <dt><Wallet/>Депозит</dt><dd>{rub(deposit)}</dd><small>{deposit>0?"На балансе клиента":"Нет остатка"}</small>
