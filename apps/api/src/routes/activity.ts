@@ -9,6 +9,43 @@ import { isDirectorSession } from "./approvals.js";
 
 type LogRow = typeof activityLog.$inferSelect;
 
+// Для прежних операций используем только однозначную связь с проведённым
+// платежом. Не меняем историю и не выдаём менеджеру снимки отката.
+async function paymentPeriods(rows: LogRow[]) {
+  const relevant = rows.filter(row => {
+    const m = row.meta as Record<string,unknown> | null;
+    return row.entity === "rental" && !m?.paidPeriod && !m?.depositSpent &&
+      (row.action === "rental_extended" || (row.action === "debt_payment" && m?.kind === "overdue_days_payment"));
+  });
+  if (!relevant.length) return rows;
+  const ids = sql.join(relevant.map(r=>sql`${r.id}::bigint`),sql`,`);
+  const result = await db.execute<{id:number; period:unknown}>(sql`
+    select l.id, (jsonb_agg(jsonb_build_object(
+      'endBefore', ((p.rollback_snapshot->>'endPlannedAt')::timestamptz at time zone 'Europe/Moscow')::date,
+      'paidOn', (p.paid_at at time zone 'Europe/Moscow')::date,
+      'amount', p.amount, 'days', coalesce(l.meta->'endPlannedShift',l.meta->'extraDays')
+    ))->0) as period
+    from activity_log l
+    join payments p on p.rental_id=l.entity_id and p.paid and p.paid_at is not null and p.type='rent'
+      and p.created_at between l.created_at - interval '2 seconds' and l.created_at
+      and p.rollback_snapshot->>'endPlannedAt' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T'
+    where l.id in (${ids}) and (
+      (l.action='debt_payment' and p.rollback_snapshot->>'payKind'='overdue_days'
+       and p.amount::text=l.meta->>'amount' and (l.meta->>'endPlannedShift')::int>0
+       and exists (select 1 from debt_entries e where e.rental_id=l.entity_id
+        and e.id::text=p.rollback_snapshot->>'debtEntryId' and e.amount=p.amount
+        and e.kind='overdue_days_payment' and coalesce(e.fine_basis->>'dayDelta','0')='0'))
+      or (l.action='rental_extended' and p.rollback_snapshot->>'kind'='extend'
+       and p.rollback_snapshot->>'endPlannedAt'=l.meta#>>'{diff,endPlannedAt,from}'
+       and p.rollback_snapshot->>'extraDays'=l.meta->>'extraDays'
+       and p.amount=(l.meta#>>'{diff,sum,to}')::numeric-(l.meta#>>'{diff,sum,from}')::numeric)
+    ) group by l.id having count(*)=1
+  `);
+  const periods = new Map(result.map(r=>[Number(r.id),r.period]));
+  return rows.map(row=>periods.has(row.id)
+    ? {...row,meta:{...(row.meta as object),paidPeriod:periods.get(row.id)}} : row);
+}
+
 // Запрос и решение могут оказаться на разных страницах или вне выбранного
 // периода. Показываем оба в деталях без подмены выдачи самого фильтра.
 async function enrich(rows: LogRow[], director:boolean) {
@@ -40,7 +77,7 @@ async function enrich(rows: LogRow[], director:boolean) {
     )) links from (${journalLinks(sql`a.id in (${ids})`)}) l
   `);
   const byId = new Map(result.map(r=>[Number(r.id),r.links]));
-  return rows.map(item=>{
+  return (await paymentPeriods(rows)).map(item=>{
     const links=byId.get(item.id);
     if (item.entity==="sale_deal" || item.entity==="sale_manager") {
       return {...item,links,...saleInJournal(item,director)};
@@ -265,7 +302,7 @@ export async function activityRoutes(app: FastifyInstance) {
         .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
         .limit(limit);
       return {
-        items: rows.map(row=>{
+        items: (await paymentPeriods(rows)).map(row=>{
           const meta = (row.meta ?? {}) as Record<string,unknown>;
           const rub = (n: unknown) => typeof n==="number"?n.toLocaleString("ru-RU")+" ₽":"";
           const deposit = typeof meta.depositSpent==="number"&&meta.depositSpent>0?" · с депозита "+rub(meta.depositSpent):"";

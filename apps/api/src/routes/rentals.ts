@@ -367,14 +367,17 @@ export async function rentalsRoutes(app: FastifyInstance) {
         }).returning({ id: payments.id });
         pairedPaymentIds.push(posted!.id);
       }
-      return { balance, end, extra };
+      return { balance, end, extra, paidPeriod: d.daysDebt ? {
+        endBefore: bill.end, days, amount: d.daysDebt, paidOn: localDay(paidAt),
+        partial: bill.dayCredit + d.daysDebt - days * daily,
+      } : undefined };
     });
     const details = [`с депозита ${d.deposit} ₽`, d.cash && `наличными ${d.cash} ₽`,
       d.transfer && `переводом ${d.transfer} ₽`, `на депозите осталось ${result.balance} ₽`].filter(Boolean).join(" · ");
     await logActivity(req, {
       entity: "rental", entityId: id, action: ext ? "rental_extended" : "debt_payment",
       summary: `${ext ? "Продление на " + ext.days + " дн." : "Оплата долга"} ${await summaryForRental(id)} · ${details}`,
-      meta: { ...d, extension: undefined, extraDays: ext?.days, newRate: ext?.rate, newEndPlannedAt: result.end,
+      meta: { ...d, paidPeriod: result.paidPeriod, extension: undefined, extraDays: ext?.days, newRate: ext?.rate, newEndPlannedAt: result.end,
         amount: d.deposit + d.cash + d.transfer, depositSpent: d.deposit, method: d.cash + d.transfer ? "mixed" : "deposit" },
     });
     return { balance: result.balance };
@@ -4689,18 +4692,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       pendingRent,
       overdueDays,
       overdueRate: bill.daily,
-      fineDetail: {
-        ...bill,
-        // Дата поступления берётся из платежа. Дата записи переноса может отличаться.
-        history: bill.history.map(item => {
-          const linked = allPayments.find(p => p.type === "rent" && p.paid &&
-            (p.rollbackSnapshot as {carryEntryId?: number} | null)?.carryEntryId === item.id);
-          if (!linked?.paidAt) return item;
-          const snapshot = linked.rollbackSnapshot as {debtEntryId?: number};
-          const event = events.find(e => e.id === snapshot.debtEntryId && e.kind === "overdue_days_payment");
-          return event ? {...item, paidOn: localDay(linked.paidAt), payment: event.amount} : item;
-        }),
-      },
+      fineDetail: bill,
       // v0.4.3: разбивка просрочки на компоненты для UI/Истории долгов
       overdueDaysCharge: daysCharge,
       overdueFineCharge: fineCharge,
@@ -4782,7 +4774,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       : new Date();
     if (localDay(payPaidAt)>localDay(new Date())) return reply.code(400).send({error:"future_date"});
     const input = parsed.data;
-    const {row,endPlannedShift,newStatus,residualToDeposit} = await db.transaction(async tx=>{
+    const {row,endPlannedShift,newStatus,residualToDeposit,paidPeriod} = await db.transaction(async tx=>{
       const [locked] = await tx.select().from(rentals).where(eq(rentals.id,id)).for("update");
       if (!locked || locked.archivedAt || (locked.status !== "active" && input.kind !== "manual_payment")) paymentConflict();
 
@@ -4952,7 +4944,12 @@ export async function rentalsRoutes(app: FastifyInstance) {
         });
       }
 
-      return {row,endPlannedShift,newStatus,residualToDeposit};
+      return {row,endPlannedShift,newStatus,residualToDeposit,
+        paidPeriod: input.kind === "overdue_days_payment" ? {
+          endBefore: bill.end, days: endPlannedShift, amount: input.amount,
+          paidOn: localDay(payPaidAt), partial: bill.dayCredit + input.amount - endPlannedShift * bill.daily,
+        } : undefined,
+      };
     });
     await logActivity(req, {
       entity: "rental",
@@ -4973,6 +4970,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         amount: parsed.data.amount,
         method: payMethod,
         parts: parsed.data.parts,
+        paidPeriod,
         paidAt: payPaidAt.toISOString(),
       },
       diff: {
