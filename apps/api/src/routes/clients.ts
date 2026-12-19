@@ -1,3 +1,4 @@
+import { mayManageResidence, residenceInput, saveResidence } from "../services/clientResidence.js";
 import type { FastifyInstance } from "fastify";
 import { eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -45,6 +46,7 @@ export const CreateClientBody = z
     passportIssuer: z.string().optional().nullable(),
     passportDivisionCode: z.string().optional().nullable(),
     passportRegistration: z.string().optional().nullable(),
+    liveAddress: residenceInput,
     licenseNumber: z.string().optional().nullable(),
     licenseCategories: z.string().optional().nullable(),
     licenseIssuedOn: z.string().optional().nullable(),
@@ -150,6 +152,32 @@ async function debtorCasesByClient(
 }
 
 export async function clientsRoutes(app: FastifyInstance) {
+  // В уведомлениях нет адресов, паспортных данных и телефонов.
+  app.get("/missing-residences", async (req, reply) => {
+    if (!mayManageResidence(req.user.role)) return reply.code(403).send({ error: "forbidden" });
+    const items = await db.execute(sql`
+      SELECT c.id::int AS id, c.name
+      FROM client_residence_status s JOIN clients c ON c.id = s.client_id
+      WHERE s.address IS NULL
+      ORDER BY c.name, c.id
+    `);
+    return { items };
+  });
+
+  app.get<{ Params: { id: string } }>("/:id/residence", async (req, reply) => {
+    if (!mayManageResidence(req.user.role)) return reply.code(403).send({ error: "forbidden" });
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1) return reply.code(400).send({ error: "bad id" });
+    const [info] = await db.execute(sql`
+      SELECT c.id::int AS id, c.name, c.passport_registration AS registration,
+             s.address, s.application_id::int AS "applicationId", s.recorded_at AS "recordedAt"
+      FROM client_residence_status s JOIN clients c ON c.id = s.client_id
+      WHERE s.client_id = ${id}
+    `);
+    if (!info) return reply.code(404).send({ error: "not_found" });
+    return info;
+  });
+
   // GET /api/clients
   // v0.5.6: дополнительно агрегируем долг по ущербу клиента из ВСЕХ его
   // аренд (включая завершённые). Поле `unpaidDamageDebt` используется
@@ -473,14 +501,16 @@ export async function clientsRoutes(app: FastifyInstance) {
     if (!parsed.success) {
       return reply.code(400).send({ error: "validation", issues: parsed.error.issues });
     }
-    const [row] = await db
-      .insert(clients)
-      .values({
-        ...parsed.data,
-        source: parsed.data.source ?? "other",
-        rating: parsed.data.rating ?? 80,
-      })
-      .returning();
+    const { liveAddress, ...fields } = parsed.data;
+    if (liveAddress !== undefined && !mayManageResidence(req.user.role))
+      return reply.code(403).send({ error: "forbidden" });
+    const row = await db.transaction(async tx => {
+      const [created] = await tx.insert(clients).values({
+        ...fields, source: fields.source ?? "other", rating: fields.rating ?? 80,
+      }).returning();
+      if (created) await saveResidence(tx, created.id, liveAddress);
+      return created;
+    });
     if (!row) return reply.code(500).send({ error: "insert failed" });
 
     await logActivity(req, {
@@ -502,15 +532,23 @@ export async function clientsRoutes(app: FastifyInstance) {
     if (!parsed.success) {
       return reply.code(400).send({ error: "validation", issues: parsed.error.issues });
     }
-    const [row] = await db
-      .update(clients)
-      .set({ ...parsed.data, updatedAt: sql`now()` })
-      .where(eq(clients.id, id))
-      .returning();
+    const { liveAddress, ...fields } = parsed.data;
+    if (liveAddress !== undefined && !mayManageResidence(req.user.role))
+      return reply.code(403).send({ error: "forbidden" });
+    const row = await db.transaction(async tx => {
+      const [updated] = await tx.update(clients)
+        .set({ ...fields, updatedAt: sql`now()` })
+        .where(eq(clients.id, id)).returning();
+      if (updated) await saveResidence(tx, id, liveAddress);
+      return updated;
+    });
     if (!row) return reply.code(404).send({ error: "not found" });
 
     // Отдельные сообщения для значимых флагов
     let summary = `Обновлена карточка клиента «${row.name}»`;
+    if (liveAddress !== undefined) {
+      summary = (liveAddress ? "Уточнён адрес проживания клиента «" : "Адрес проживания нужно уточнить у клиента «") + row.name + "»";
+    }
     if (parsed.data.blacklisted === true) {
       summary = `Клиент «${row.name}» добавлен в чёрный список${parsed.data.blacklistReason ? `: ${parsed.data.blacklistReason}` : ""}`;
     } else if (parsed.data.blacklisted === false) {

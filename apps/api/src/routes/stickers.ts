@@ -3,6 +3,7 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.js";
 import { noteStickers, rentals } from "../db/schema.js";
+import { placement, moveSticker } from "../services/stickerPlacement.js";
 import { logActivity } from "../services/activityLog.js";
 
 /* ============================================================
@@ -27,6 +28,7 @@ const CreateBody = z
     entityId: z.number().int().positive(),
     kind: z.enum(KINDS).optional().default("note"),
     text: z.string().trim().min(1).max(2000),
+    placement: placement.optional(),
     color: z.string().trim().max(24).optional().default("yellow"),
   })
   .strict();
@@ -74,6 +76,9 @@ export async function stickersRoutes(app: FastifyInstance) {
         .send({ error: "validation", issues: parsed.error.issues });
     }
     const { entity, entityId, kind, text, color } = parsed.data;
+    if (parsed.data.placement && entity !== "client") {
+      return reply.code(400).send({ error: "Размещение доступно в карточке клиента" });
+    }
     const [row] = await db
       .insert(noteStickers)
       .values({
@@ -82,6 +87,7 @@ export async function stickersRoutes(app: FastifyInstance) {
         kind,
         text,
         color,
+        placement: parsed.data.placement,
         createdByUserId: req.user?.userId ?? null,
         createdByName: req.user?.login ?? null,
       })
@@ -125,6 +131,22 @@ export async function stickersRoutes(app: FastifyInstance) {
       }
     }
     return reply.code(201).send(row);
+  });
+
+  app.patch<{ Params: { id: string } }>("/:id/placement", async (req,reply) => {
+    const id = Number(req.params.id);
+    const parsed = moveSticker.safeParse(req.body);
+    if (!Number.isSafeInteger(id) || id < 1 || !parsed.success) {
+      return reply.code(400).send({ error:"Неверные координаты стикера" });
+    }
+    const { clientId, placement } = parsed.data;
+    const [row] = await db.update(noteStickers).set({ placement }).where(and(
+      eq(noteStickers.id,id),eq(noteStickers.entity,"client"),eq(noteStickers.entityId,clientId),
+      isNull(noteStickers.dismissedAt),
+    )).returning();
+    if (!row) return reply.code(404).send({ error:"Стикер не найден или уже снят" });
+    // Раскладка карточки не меняет содержание или статус заметки.
+    return row;
   });
 
   // POST /api/stickers/:id/dismiss — мягкое снятие
