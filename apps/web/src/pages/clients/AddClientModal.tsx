@@ -425,6 +425,8 @@ export function AddClientModal({
   );
   const [closing, setClosing] = useState(false);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [birthValid,setBirthValid]=useState(true);
+  const [issuedValid,setIssuedValid]=useState(true);
   const [saving,setSaving]=useState(false);
   const savingRef=useRef(false);
   const saveButton=useRef<HTMLButtonElement>(null);
@@ -459,7 +461,7 @@ export function AddClientModal({
     status: "active", q: debouncedQuery, poll: false, enabled: searching,
   });
   const matchedApp = matchingApplication(f, matchedAppsQ.data ?? [],
-    !searching || matchedAppsQ.isFetching || matchedAppsQ.isError || skipMatch);
+    !searching || !birthValid || !issuedValid || matchedAppsQ.isFetching || matchedAppsQ.isError || skipMatch);
   const linkConflict = !!linked && !sameApplicant(f, linked.app);
 
   // F7: форма «грязная» — пользователь что-то ввёл/изменил. Закрытие
@@ -526,7 +528,8 @@ export function AddClientModal({
     () => ({
       name: validateName(f.name),
       phone: saleApplication && !f.phone ? null : validatePhone(f.phone),
-      birth: validateBirth(f.birth),
+      birth: birthValid ? validateBirth(f.birth) : "Проверьте дату рождения",
+      passDate: f.isForeigner || issuedValid ? null : "Проверьте дату выдачи",
       // Для иностранца паспорт в свободной форме — структурные поля не валидируем.
       passSer: f.isForeigner ? null : validateSeries(f.passSer),
       passNum: f.isForeigner ? null : validateNumber(f.passNum),
@@ -554,7 +557,7 @@ export function AddClientModal({
           ? "Укажите причину"
           : null,
     }),
-    [f,saleApplication],
+    [f,saleApplication,birthValid,issuedValid],
   );
 
   const { data: apiClients } = useApiClients();
@@ -572,7 +575,7 @@ export function AddClientModal({
   type Key = keyof typeof errors;
   const pages: {title:string; keys:Key[]}[] = [
     {title:"Клиент",keys:["name","phone","birth","source","sourceCustom"]},
-    {title:"Паспорт",keys:["passSer","passNum","passCode","passportRaw"]},
+    {title:"Паспорт",keys:["passSer","passNum","passDate","passCode","passportRaw"]},
     {title:"Адрес",keys:["regAddr"]},
     {title:"Файлы",keys:["blReason"]},
   ];
@@ -599,6 +602,7 @@ export function AddClientModal({
   };
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) => {
+    if (f[key] === value) return;
     dirtyRef.current = true;
     if (key === "isForeigner") markTouched(key);
     setF((prev) => ({ ...prev, [key]: value }));
@@ -799,7 +803,7 @@ export function AddClientModal({
           {linked && (
             <div className="cf-link" role="status" data-error={linkConflict}>
               <span>{linkConflict ? "Данные расходятся с заявкой. Проверьте ФИО, телефон, дату рождения и паспорт." : "Данные из заявки №"+linked.app.id}</span>
-              <button type="button" onClick={()=>{setF(linked.before);setLinked(null);setHintDismissed(true)}}>Вернуть исходные поля</button>
+              <button type="button" onClick={()=>{setBirthValid(true);setIssuedValid(true);setF(linked.before);setLinked(null);setHintDismissed(true)}}>Вернуть исходные поля</button>
             </div>
           )}
           {matchedApp && !duplicate && !isEdit && !isFromApplication && (!microMode || micro==="contact") && (
@@ -901,15 +905,18 @@ export function AddClientModal({
               >
                 <DatePicker
                   id="f-birth"
+                  className="cf-calendar"
+                  onInputValidityChange={ok=>{setBirthValid(ok);if(!ok)dirtyRef.current=true}}
                   value={ruToIsoDate(f.birth)}
                   onChange={(iso) => {
+                    setBirthValid(true);
                     set("birth", iso ? isoToRuDate(iso) : "");
                     markTouched("birth");
                   }}
                   defaultMonth={birthDefaultMonthIso()}
                   maxDate={todayIso()}
                   clearable={false}
-                  typeOnly={microMode}
+                  typeOnly
                 />
               </Field>
 </div>
@@ -1096,18 +1103,21 @@ export function AddClientModal({
 </div>
             <Row>
 <div className={M("pdate")} {...(FIELD_SCREEN.pdate === micro && microMode ? { "data-micro-active": "" } : {})}>
-              <Field label="Дата выдачи" htmlFor="f-pdate">
+              <Field label="Дата выдачи" htmlFor="f-pdate" error={showErr("passDate")}>
                 <DatePicker
                   id="f-pdate"
+                  className="cf-calendar"
+                  onInputValidityChange={ok=>{setIssuedValid(ok);if(!ok)dirtyRef.current=true}}
                   value={ruToIsoDate(f.passDate)}
-                  onChange={(iso) =>
-                    set("passDate", iso ? isoToRuDate(iso) : "")
-                  }
+                  onChange={(iso) => {
+                    setIssuedValid(true);
+                    set("passDate", iso ? isoToRuDate(iso) : "");
+                  }}
                   maxDate={todayIso()}
                   // После полного ввода (DD.MM.YYYY) — фокус на «Код
                   // подразделения», как было в старой паспортной форме.
                   nextFieldId={microMode ? undefined : "f-pcode"}
-                  typeOnly={microMode}
+                  typeOnly
                 />
               </Field>
 </div>
@@ -1808,7 +1818,7 @@ const MICRO_META: Record<
   contact: { title: "Связь", q: "Как связаться?", hint: "Запасной — кто ответит, если клиент недоступен", keys: ["phone"], Icon: Smartphone, tone: "bg-green-soft text-green-ink" },
   source: { title: "Откуда", q: "Откуда узнал о нас?", keys: ["source", "sourceCustom"], Icon: Megaphone, tone: "bg-orange-soft text-orange-ink" },
   passport: { title: "Паспорт", q: "Паспорт", hint: "Гражданство и номер документа", keys: ["passportRaw", "passSer", "passNum"], Icon: IdCard, tone: "bg-blue-50 text-blue-600" },
-  issued: { title: "Выдан", q: "Кем и когда выдан?", hint: "Код подразделения — шесть цифр, например 230-001", keys: ["passCode"], Icon: Stamp, tone: "bg-blue-50 text-blue-600" },
+  issued: { title: "Выдан", q: "Кем и когда выдан?", hint: "Код подразделения — шесть цифр, например 230-001", keys: ["passCode","passDate"], Icon: Stamp, tone: "bg-blue-50 text-blue-600" },
   scans: { title: "Сканы", q: "Фото паспорта", hint: "Разворот с фото и страница с пропиской", optional: true, keys: [], Icon: ScanLine, tone: "bg-violet-50 text-violet-600" },
   address: { title: "Адрес", q: "Адрес регистрации", keys: ["regAddr"], Icon: House, tone: "bg-amber-50 text-amber-700" },
   docs: { title: "Файлы", q: "Права и документы", hint: "Без прав — только скутеры до 50 куб.см. Можно пропустить", optional: true, keys: [], Icon: FileText, tone: "bg-surface-soft text-ink-2" },

@@ -96,3 +96,6 @@
   .cf-check-grid button span:last-child{text-align:right;font-size:14px;min-width:0;overflow-wrap:anywhere}
   .cf-check-grid button:first-child span:last-child{text-align:left;font-size:16px}
 }
+/* Календарь раскрывается в прокручиваемой области анкеты. */
+.cf-calendar>div:nth-child(2){position:relative;top:0;margin-top:8px;width:fit-content;max-width:100%;overflow:auto}
+.cf-calendar>div:first-child>button{width:36px;height:36px;right:4px}
