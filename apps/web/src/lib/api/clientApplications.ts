@@ -266,6 +266,7 @@ export type ConvertApplicationInput = {
   passportIssuer?: string | null;
   passportDivisionCode?: string | null;
   passportRegistration?: string | null;
+  liveAddress?: string | null;
   licenseNumber?: string | null;
   licenseCategories?: string | null;
   licenseIssuedOn?: string | null;

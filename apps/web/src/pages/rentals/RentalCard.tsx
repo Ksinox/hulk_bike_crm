@@ -1,3 +1,4 @@
+import { isRentalIncome } from "@/lib/clientTurnover";
 import { RentalDebtDocuments } from "@/pages/debtors/RentalDebtDocuments";
 import { useMemo, useRef, useState, useEffect } from "react";
 import { createPortal } from "react-dom";
@@ -109,7 +110,7 @@ import {
   useArchivedRentals,
 } from "./rentalsStore";
 import { useModelRateResolver } from "@/lib/api/scooter-models";
-import { ClientQuickView } from "@/pages/clients/ClientQuickView";
+import { MobileRentalClient } from "./MobileRentalClient";
 import { Eraser, Trash2, RotateCcw } from "lucide-react";
 import {
   useDeleteRental,
@@ -354,6 +355,7 @@ export function RentalCard({
   initialTab,
   flushLeft = false,
   drawerChrome = false,
+  clientPanelOpen = false,
   besideDrawerOpen = false,
   paymentOpen = false,
 }: {
@@ -422,6 +424,7 @@ export function RentalCard({
   /** v0.8.28 (H2): рядом открыт push-дровер (история/оплата) — прячем
    *  оверлей стикеров, чтобы он не перекрывал дровер. */
   besideDrawerOpen?: boolean;
+  clientPanelOpen?: boolean;
 }) {
   void onPaymentOpenChange;
   void initialTab; // v0.6.44: tabs убраны, prop оставлен для совместимости.
@@ -467,23 +470,16 @@ export function RentalCard({
   );
   const [previewClaimId, setPreviewClaimId] = useState<number | null>(null);
   const [swapOpen, setSwapOpen] = useState(false);
-  const [clientQuickView, setClientQuickView] = useState(false);
+  const [mobileClientId, setMobileClientId] = useState<number|null>(null);
   // v0.6.50: drawer полной истории по аренде — открывается из InlineHistory
   // («Все события →»). Внутри drawer'а рендерим тот же HistoryTab что и
   // в legacy-табе «История».
   const [historyOpen, setHistoryOpen] = useState(false);
-  // v0.3.1 (idea 2: stacking drawers): когда RentalCard рендерится
-  // ВНУТРИ drawer'а на дашборде — клик на клиента не должен открывать
-  // отдельный ClientQuickView, а должен класть «client» поверх стека
-  // drawer'а. Эффект: над текущим rental drawer'ом всплывает client
-  // view; Esc / X возвращает к rental drawer'у.
-  // Если RentalCard на странице аренд (вне drawer'а) — useDashboardDrawer
-  // вернёт inDrawer=false, поведение сохранится прежнее (локальная
-  // ClientQuickView через setClientQuickView).
   const drawer = useDashboardDrawer();
   const openClient = (clientId: number) => {
-    if (drawer.inDrawer) drawer.openClientChain(clientId);
-    else setClientQuickView(true);
+    if (isMobile) setMobileClientId(clientId);
+    else if (drawer.inDrawer) drawer.openClientChain(clientId);
+    else drawer.openClient(clientId);
   };
   // F3/R7: открыть тело аренды-источника долга.
   //  • Внутри дашборд-дровера (inDrawer) — стекуем цепочкой (выровнено, обе
@@ -913,15 +909,7 @@ export function RentalCard({
   //   • deposit — приём залога (возвратный, не доход)
   //   • method='deposit' — оплата за счёт залога/депозита клиента (уже учли)
   const paidIn = chainPayments
-    .filter(
-      (p) =>
-        p.paid &&
-        p.type !== "refund" &&
-        p.type !== "deposit" &&
-        // method='deposit' исключаем (оплата с депозита уже учтена), КРОМЕ
-        // deposit_forfeit — удержанный в счёт ущерба залог это доход.
-        (p.method !== "deposit" || p.type === "deposit_forfeit"),
-    )
+    .filter(isRentalIncome)
     .reduce((s, p) => s + p.amount, 0);
   // v0.8.8: список финопераций для ховера «За всё время» (оплаченные,
   // кроме залога/возврата). Сверху — свежие.
@@ -957,13 +945,7 @@ export function RentalCard({
     return null;
   };
   const financeOps = chainPayments
-    .filter(
-      (p) =>
-        p.paid &&
-        p.type !== "refund" &&
-        p.type !== "deposit" &&
-        (p.method !== "deposit" || p.type === "deposit_forfeit"),
-    )
+    .filter(isRentalIncome)
     .slice()
     .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""))
     .map((p) => ({
@@ -2376,7 +2358,7 @@ export function RentalCard({
           работает portal-overlay у правого края (см. ниже, cardRect.left ≥ 220);
           на телефоне карточка во весь экран (left≈0) — overlay не помещается,
           поэтому рендерим стикер здесь, в потоке, под шапкой. */}
-      {drawerChrome && stickers.length > 0 && (!cardRect || cardRect.left < 220) && (
+      {drawerChrome && !clientPanelOpen && stickers.length > 0 && (!cardRect || cardRect.left < 220) && (
         <div className="flex justify-center pt-1">
           {/* На телефоне «×» на стикере всегда видна (без hover, увеличенный
               тач-таргет) — открепить можно прямо отсюда, как на десктопе. */}
@@ -3154,12 +3136,8 @@ export function RentalCard({
         />
       )}
 
-      {clientQuickView && client && (
-        <ClientQuickView
-          clientId={client.id}
-          onClose={() => setClientQuickView(false)}
-          from={{ route: "rentals", rentalId: rental.id }}
-        />
+      {mobileClientId!=null&&isMobile&&createPortal(
+        <MobileRentalClient key={mobileClientId} id={mobileClientId} onBack={()=>setMobileClientId(null)}/>,document.body
       )}
 
       {swapOpen && (
@@ -3254,7 +3232,7 @@ export function RentalCard({
             фрейма), висят за правым краём, лишь край касается. Позиция — по
             rect карточки (cardRect). */}
         {cardRect &&
-          !besideDrawerOpen &&
+          !clientPanelOpen && !besideDrawerOpen &&
           // #172: только если слева есть зазор (десктоп-drawer). На мобиле
           // карточка во весь экран (left≈0) — overlay уехал бы за левый край,
           // поэтому не рендерим его: заметки видны в разделе «Заметки» тела.

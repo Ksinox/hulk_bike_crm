@@ -1,4 +1,8 @@
+import { ResidenceField, ResidenceReminder } from "./ClientResidence";
+import { residenceSource, useResidence, useResidenceAccess } from "./useResidence";
 import { useEffect, useMemo, useRef, useState } from "react";
+import "./clientForm.css";
+import { fileUrl } from "@/lib/files";
 import { flushSync } from "react-dom";
 import { usePersistedFormState } from "@/lib/usePersistedState";
 import {
@@ -20,7 +24,7 @@ import {
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
-import { CheckBox, Picker } from "@/components/ui/picker";
+import { Picker } from "@/components/ui/picker";
 import { Switch } from "@/components/ui/switch";
 import { useIsMobile, useTabletLayout } from "@/lib/useIsMobile";
 import { TABLET_DIALOG_OVERLAY, TABLET_DIALOG_PANEL } from "@/mobile/tablet";
@@ -36,6 +40,7 @@ import {
   useApplications,
   type ApiApplication,
 } from "@/lib/api/clientApplications";
+import { matchQuery, matchingApplication, sameApplicant } from "./clientApplicationMatch";
 import { applicationToFormInit } from "./applicationConvert";
 import { api } from "@/lib/api";
 import {
@@ -80,12 +85,25 @@ async function uploadClientDocFile(
   queryClient.invalidateQueries({ queryKey: clientsKeys.list() });
 }
 
-async function uploadClientPhoto(
-  clientId: number,
-  file: File,
-  title: string,
-): Promise<void> {
-  return uploadClientDocFile(clientId, "photo", file, title);
+// В заявке конвертация сама переносит её файлы. Здесь только новые File,
+// которые менеджер приложил или заменил в форме.
+async function saveAttachments(id: number, form: Form) {
+  const files: [UploadedFile | null, "photo" | "passport" | "license" | "extra", string][] = [
+    [form.photoFile, "photo", "Фото · "+form.name.trim()],
+    [form.passportMainFile, "passport", "Паспорт (главный разворот)"],
+    [form.passportRegFile, "passport", "Паспорт (прописка)"],
+    [form.licenseFile, "license", "Водительское удостоверение"],
+  ];
+  for (const extra of form.otherDocs) files.push([extra,"extra",extra.title?.trim() || extra.name]);
+  const failed: string[] = [];
+  for (const [item, kind, title] of files) {
+    if (!(item?.file instanceof File)) continue;
+    try {
+      await uploadClientDocFile(id,kind,item.file,title);
+      if (kind === "photo") clientStore.setPhoto(id,null);
+    } catch { failed.push(item.name); }
+  }
+  if (failed.length) toast.error("Анкета сохранена. Загрузите файлы повторно в документах",failed.join(", "));
 }
 
 const SOURCE_OPTIONS: { id: ClientSource; label: string }[] = [
@@ -122,8 +140,6 @@ type Form = {
   passCode: string;
 
   regAddr: string;
-  sameAddr: boolean;
-  liveAddr: string;
 
   photoFile: UploadedFile | null;
   passportMainFile: UploadedFile | null;
@@ -151,8 +167,6 @@ const EMPTY: Form = {
   passDate: "",
   passCode: "",
   regAddr: "",
-  sameAddr: true,
-  liveAddr: "",
   photoFile: null,
   passportMainFile: null,
   passportRegFile: null,
@@ -166,7 +180,7 @@ const EMPTY: Form = {
 function validateName(v: string): string | null {
   const parts = v.trim().split(/\s+/);
   if (parts.length < 2 || !parts[0] || !parts[1])
-    return "Нужно минимум Имя и Фамилия";
+    return "Укажите имя и фамилию";
   return null;
 }
 
@@ -182,7 +196,10 @@ function validateBirth(v: string): string | null {
   const [, d, mo, y] = m;
   const date = new Date(Number(y), Number(mo) - 1, Number(d));
   const today = new Date();
-  const age = today.getFullYear() - date.getFullYear();
+  if (date.getDate() !== Number(d) || date.getMonth() + 1 !== Number(mo)) return "Проверьте дату рождения";
+  const beforeBirthday = today.getMonth() < date.getMonth() ||
+    (today.getMonth() === date.getMonth() && today.getDate() < date.getDate());
+  const age = today.getFullYear() - date.getFullYear() - Number(beforeBirthday);
   if (age < 18) return "Клиент должен быть 18+";
   if (age > 100) return "Проверьте дату рождения";
   return null;
@@ -280,6 +297,10 @@ function formatPhone(v: string): string {
   return parts.join("");
 }
 
+function displayPhone(value: string) {
+  return /^\+?[78]\d{10}$/.test(value) ? formatPhone(value) : value;
+}
+
 function docToUploaded(
   doc: { name: string; date: string } | null,
 ): UploadedFile | null {
@@ -289,24 +310,14 @@ function docToUploaded(
 
 function initialForm(editing: Client | null): Form {
   if (!editing) return EMPTY;
-  // Лог удобен на проде в DevTools, чтобы увидеть какие поля реально
-  // прилетели из API в форму редактирования. Если editing.passport*
-  // пустые — значит adaptClient/useApiClients не пробросил их (или
-  // user смотрит старый bundle до hard-reload).
-  // eslint-disable-next-line no-console
-  console.info("[initialForm] editing:", editing);
   const d = getClientDetails(editing);
-  // eslint-disable-next-line no-console
-  console.info("[initialForm] details:", d);
-  const sameAddr =
-    d.liveAddr === "совпадает с регистрацией" || d.liveAddr === d.regAddr;
   return {
     name: editing.name,
-    phone: editing.phone,
-    phone2: editing.extraPhone ?? clientStore.getExtraPhone(editing.id) ?? "",
+    phone: displayPhone(editing.phone),
+    phone2: displayPhone(editing.extraPhone ?? clientStore.getExtraPhone(editing.id) ?? ""),
     birth: d.birth === "—" ? "" : d.birth,
-    source: editing.source,
-    sourceCustom: "",
+    source: editing.source === "other" && editing.sourceCustom ? "custom" : editing.source,
+    sourceCustom: editing.sourceCustom ?? "",
     // Без этих двух строк форма редактирования теряла признак иностранца:
     // открыли карточку, переключили в «Иностранный гражданин», заполнили
     // паспорт текстом, сохранили → API записал is_foreigner=true. На
@@ -322,9 +333,9 @@ function initialForm(editing: Client | null): Form {
     passDate: d.passport.date === "—" ? "" : d.passport.date,
     passCode: d.passport.code === "—" ? "" : d.passport.code,
     regAddr: d.regAddr === "—" ? "" : d.regAddr,
-    sameAddr,
-    liveAddr: sameAddr ? "" : d.liveAddr,
-    photoFile: clientStore.getPhoto(editing.id),
+    photoFile: clientStore.getPhoto(editing.id) ?? (editing.photoKey ? {
+      name:"Фото клиента",size:0,existing:true,thumbUrl:fileUrl(editing.photoKey,{variant:"thumb"}) ?? undefined
+    } : null),
     passportMainFile: docToUploaded(d.docs.passport_main),
     passportRegFile: docToUploaded(d.docs.passport_reg),
     licenseFile: docToUploaded(d.docs.license),
@@ -373,8 +384,8 @@ export function AddClientModal({
       return {
         ...base,
         name: initialData.name || base.name,
-        phone: initialData.phone || base.phone,
-        phone2: initialData.phone2 || base.phone2,
+        phone: displayPhone(initialData.phone || base.phone),
+        phone2: displayPhone(initialData.phone2 || base.phone2),
         birth: initialData.birth || base.birth,
         isForeigner: initialData.isForeigner,
         passportRaw: initialData.passportRaw || base.passportRaw,
@@ -384,8 +395,6 @@ export function AddClientModal({
         passDate: initialData.passDate || base.passDate,
         passCode: initialData.passCode || base.passCode,
         regAddr: initialData.regAddr || base.regAddr,
-        sameAddr: initialData.sameAddr,
-        liveAddr: initialData.liveAddr || base.liveAddr,
         // Источник: если клиент сам выбрал в анкете — подставляем,
         // иначе оставляем дефолт формы (менеджер выберет).
         source: initialData.source ?? base.source,
@@ -411,63 +420,67 @@ export function AddClientModal({
         "passportRegFile",
         "licenseFile",
         "contractFile",
+        "otherDocs",
       ],
       disabled: isEdit,
     },
   );
+  // Сравниваем с состоянием при открытии. Фоновое обновление карточки
+  // не должно превращать правку контактов в действие с чёрным списком.
+  const [original] = useState(f);
   const [closing, setClosing] = useState(false);
-  const [touched, setTouched] = useState<Record<string, boolean>>(() =>
-    isEdit
-      ? ({
-          name: true,
-          phone: true,
-          birth: true,
-          passSer: true,
-          passNum: true,
-        } as Record<string, boolean>)
-      : ({} as Record<string, boolean>),
-  );
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [birthValid,setBirthValid]=useState(true);
+  const [issuedValid,setIssuedValid]=useState(true);
+  const [saving,setSaving]=useState(false);
+  const savingRef=useRef(false);
+  const saveButton=useRef<HTMLButtonElement>(null);
+  const bodyRef=useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (bodyRef.current) bodyRef.current.inert = saving;
+  }, [saving]);
+  const [page,setPage]=useState(0);
+  useEffect(()=>{
+    const previous=document.activeElement;
+    const dialog=bodyRef.current?.closest<HTMLElement>('[role="dialog"]');
+    dialog?.focus({preventScroll:true});
+    return ()=>{if(previous instanceof HTMLElement && previous.isConnected)previous.focus({preventScroll:true})};
+  },[]);
   /** Если оператор подтянул данные из найденной заявки — здесь её id.
    *  При сохранении клиента вызовется convert (как если бы он зашёл
    *  через виджет «Новые заявки»). */
-  const [linkedAppId, setLinkedAppId] = useState<number | null>(null);
-  /** Подсказка отклонена («Скрыть») — больше не показываем. */
+  const [linked, setLinked] = useState<{app: ApiApplication; before: Form} | null>(null);
+  const linkedAppId = linked?.app.id;
   const [hintDismissed, setHintDismissed] = useState(false);
-  /** Дебаунсенный запрос для авто-поиска похожих заявок. */
+  const isFromApplication = !!applicationId || !!linkedAppId;
+  const allowResidence = useResidenceAccess();
+  const residence = useResidence(editing?.id);
+  const [addressDraft, setAddressDraft] = useState<string>();
+  const applicationAddress = linked
+    ? (linked.app.sameAddress ? linked.app.passportRegistration : linked.app.liveAddress)
+    : !editing && initialData && !initialData.sale
+    ? (initialData.sameAddr ? initialData.regAddr : initialData.liveAddr) : "";
+  const previousAddress = (editing ? residence.data?.address : applicationAddress)?.trim() ?? "";
+  const address = addressDraft ?? previousAddress;
+  const addressInvalid = !!address.trim() && !/[\p{L}\p{N}]/u.test(address);
+  const addressChanged = allowResidence && addressDraft !== undefined && address.trim() !== previousAddress;
+  const addressPatch = addressChanged || (allowResidence && !editing && !isFromApplication && address.trim())
+    ? { liveAddress: address.trim() || null } : {};
+  const skipMatch = isEdit || isFromApplication || hintDismissed;
+  const query = matchQuery(f,skipMatch);
   const [debouncedQuery, setDebouncedQuery] = useState("");
   useEffect(() => {
-    if (isEdit || applicationId || linkedAppId || hintDismissed) {
-      setDebouncedQuery("");
-      return;
-    }
-    const name = f.name.trim();
-    const phone = f.phone.replace(/\D/g, "");
-    const next = name.length >= 3 ? name : phone.length >= 5 ? phone : "";
-    if (next === debouncedQuery) return;
-    const handle = window.setTimeout(() => setDebouncedQuery(next), 250);
-    return () => window.clearTimeout(handle);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [f.name, f.phone, isEdit, applicationId, linkedAppId, hintDismissed]);
-  const isFromApplication = !!applicationId || !!linkedAppId;
+    if (!query) { setDebouncedQuery(""); return; }
+    const timer = window.setTimeout(() => setDebouncedQuery(query), 250);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+  const searching = !!query && query === debouncedQuery;
   const matchedAppsQ = useApplications({
-    status: "all",
-    q: debouncedQuery,
-    poll: false,
-    enabled: !isEdit && !isFromApplication && debouncedQuery.length > 0,
+    status: "active", q: debouncedQuery, poll: false, enabled: searching,
   });
-  const matchedApp: ApiApplication | null = useMemo(() => {
-    const list = matchedAppsQ.data ?? [];
-    // Не предлагаем уже принятые заявки (accepted=это тот же клиент).
-    return (
-      list.find(
-        (a) =>
-          a.status === "new" ||
-          a.status === "viewed" ||
-          a.status === "rejected" ||
-          a.status === "spam",
-      ) ?? null
-    );
-  }, [matchedAppsQ.data]);
+  const matchedApp = matchingApplication(f, matchedAppsQ.data ?? [],
+    !searching || !birthValid || !issuedValid || matchedAppsQ.isFetching || matchedAppsQ.isError || skipMatch);
+  const linkConflict = !!linked && !sameApplicant(f, linked.app);
 
   // F7: форма «грязная» — пользователь что-то ввёл/изменил. Закрытие
   // (Esc / крестик / Отмена) тогда требует подтверждения, чтобы случайно
@@ -480,8 +493,8 @@ export function AddClientModal({
     window.setTimeout(onClose, 160);
   };
 
-  const requestClose = () => {
-    if (closing) return;
+  const requestClose = (saved = false) => {
+    if (closing || (!saved && savingRef.current)) return;
     if (!dirtyRef.current) {
       doClose();
       return;
@@ -504,7 +517,24 @@ export function AddClientModal({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") requestClose();
+      if (e.defaultPrevented || document.querySelector("dialog[open]")) return;
+      if (e.key === "Escape") {e.preventDefault();requestClose()}
+      if (e.key === "Tab") {
+        const panel = bodyRef.current?.closest('[role="dialog"]');
+        const items = Array.from(panel?.querySelectorAll<HTMLElement>(
+          'button:enabled,input:enabled,textarea:enabled,select:enabled,a[href],[tabindex="0"]'
+        ) ?? []).filter(el => el.tabIndex>=0 && el.getClientRects().length && !el.closest("[inert]"));
+        const first=items[0],last=items[items.length-1];
+        if (first && last && (!panel?.contains(document.activeElement) ||
+            document.activeElement === (e.shiftKey ? first : last))) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        }
+      }
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        saveButton.current?.click();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -516,7 +546,8 @@ export function AddClientModal({
     () => ({
       name: validateName(f.name),
       phone: saleApplication && !f.phone ? null : validatePhone(f.phone),
-      birth: validateBirth(f.birth),
+      birth: birthValid ? validateBirth(f.birth) : "Проверьте дату рождения",
+      passDate: f.isForeigner || issuedValid ? null : "Проверьте дату выдачи",
       // Для иностранца паспорт в свободной форме — структурные поля не валидируем.
       passSer: f.isForeigner ? null : validateSeries(f.passSer),
       passNum: f.isForeigner ? null : validateNumber(f.passNum),
@@ -527,6 +558,7 @@ export function AddClientModal({
           : null,
       // Адрес регистрации обязателен для РФ (нужен для договора). Для
       // иностранца «прописки по паспорту РФ» нет — не требуем.
+      liveAddress: addressInvalid ? "Проверьте адрес проживания" : null,
       regAddr:
         f.isForeigner || f.regAddr.trim().length > 0
           ? null
@@ -544,7 +576,7 @@ export function AddClientModal({
           ? "Укажите причину"
           : null,
     }),
-    [f,saleApplication],
+    [f,saleApplication,birthValid,issuedValid,addressInvalid],
   );
 
   const { data: apiClients } = useApiClients();
@@ -559,25 +591,43 @@ export function AddClientModal({
     return d;
   }, [f.phone, editing, apiClients]);
 
-  const required = [
-    errors.name,
-    errors.phone,
-    errors.birth,
-    errors.passSer,
-    errors.passNum,
-    errors.passCode,
-    errors.passportRaw,
-    errors.regAddr,
-    errors.source,
-    errors.sourceCustom,
+  type Key = keyof typeof errors;
+  const pages: {title:string; keys:Key[]}[] = [
+    {title:"Клиент",keys:["name","phone","birth","source","sourceCustom"]},
+    {title:"Паспорт",keys:["passSer","passNum","passDate","passCode","passportRaw"]},
+    {title:"Адрес",keys:["regAddr","liveAddress"]},
+    {title:"Файлы",keys:["blReason"]},
   ];
-  const ok = required.filter((e) => e === null).length;
-  const total = required.length;
-  const progress = Math.round((ok / total) * 100);
-  const canSave = required.every((e) => e === null) && !errors.blReason;
+  const missing = pages.map(p=>p.keys.filter(k=>!!errors[k]));
+  const firstMissing = missing.findIndex(keys=>keys.length>0);
+  const canSave = firstMissing === -1 && !linkConflict && !(duplicate && !editing);
+  const goPage=(next:number)=>{
+    setPage(next);
+    bodyRef.current?.scrollTo(0,0);
+  };
+  const advance=()=>{
+    if (linkConflict || (duplicate && !editing)) {goPage(0);return}
+    const target = missing[page].length ? page : page===pages.length-1 ? firstMissing : page+1;
+    if (target<0) return;
+    if(target===page || (target===firstMissing && page===pages.length-1)) {
+      flushSync(()=>{
+        setTouched(prev=>({...prev,...Object.fromEntries(missing[target].map(k=>[k,true]))}));
+        goPage(target);
+      });
+      requestAnimationFrame(()=>{
+        const field=Array.from(bodyRef.current?.querySelectorAll<HTMLElement>(".cf-invalid") ?? []).find(el => el.getClientRects().length);
+        field?.querySelector<HTMLElement>("input,textarea,button")?.focus({preventScroll:true});
+        field?.scrollIntoView({block:"nearest"});
+      });
+      return;
+    }
+    goPage(target);
+  };
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) => {
-    dirtyRef.current = true; // F7: пользователь редактирует форму
+    if (f[key] === value) return;
+    dirtyRef.current = true;
+    if (key === "isForeigner") markTouched(key);
     setF((prev) => ({ ...prev, [key]: value }));
   };
 
@@ -604,8 +654,10 @@ export function AddClientModal({
    * На планшете рядом собирается живая карточка клиента.
    */
   const microMode = stepMode && !isEdit;
+  const finish = microMode || (isEdit && canSave) || (page===pages.length-1 && canSave);
   const MICROS = microList(f.isForeigner);
   const [micro, setMicro] = useState<MicroId>("photo");
+  const [fromReview,setFromReview]=useState(false);
   const microIdx = Math.max(0, MICROS.indexOf(micro));
   /** Поле видно, если его экран — текущий. */
   const M = (fid: FieldId) => (!microMode || FIELD_SCREEN[fid] === micro ? "contents" : "hidden");
@@ -632,8 +684,9 @@ export function AddClientModal({
       el.focus();
     }
   };
-  const goTo = (id: MicroId) => {
-    flushSync(() => setMicro(id));
+  const goTo = (id: MicroId, correcting=false) => {
+    flushSync(() => {setFromReview(correcting);setMicro(id)});
+    bodyRef.current?.scrollTo(0,0);
     focusMicro();
   };
   const goNext = () => {
@@ -642,6 +695,7 @@ export function AddClientModal({
       setTouched((prev) => ({ ...prev, ...Object.fromEntries(errs.map((k) => [k, true])) }));
       return;
     }
+    if (fromReview && canSave) {goTo("review");return}
     const nx = MICROS[microIdx + 1];
     if (nx) goTo(nx);
   };
@@ -655,7 +709,8 @@ export function AddClientModal({
     <div
       className={cn(
         "fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-ink/50 p-0 backdrop-blur-sm sm:p-6",
-        tabletLayout && TABLET_DIALOG_OVERLAY,
+        !microMode && "cf-overlay",
+        microMode && tabletLayout && TABLET_DIALOG_OVERLAY,
         closing ? "animate-backdrop-out" : "animate-backdrop-in",
       )}
     >
@@ -664,9 +719,11 @@ export function AddClientModal({
           "min-h-[100dvh] w-full overflow-hidden rounded-none bg-surface shadow-card-lg sm:min-h-0 sm:max-w-[720px] sm:rounded-2xl",
           // Мастер на телефоне: шапка и кнопки на месте, едет только шаг.
           stepMode && !isEdit && "flex h-[100dvh] flex-col",
-          tabletLayout && TABLET_DIALOG_PANEL,
+          !microMode && "cf-panel",
+          microMode && tabletLayout && TABLET_DIALOG_PANEL,
           closing ? "animate-modal-out" : "animate-modal-in",
         )}
+        role="dialog" tabIndex={-1} aria-modal="true" aria-label={isEdit?"Редактирование клиента":"Новый клиент"}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -678,32 +735,26 @@ export function AddClientModal({
             foreigner={f.isForeigner}
             onGroup={(id) => goTo(id)}
             canOpen={(id) => MICROS.slice(0, MICROS.indexOf(id)).every((m) => microErrors(m).length === 0)}
-            onClose={requestClose}
+            onClose={()=>requestClose()}
           />
         ) : (
-        <div className="relative border-b border-border bg-surface-soft px-6 py-4">
-          <button
-            type="button"
-            onClick={requestClose}
-            className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full text-muted transition-colors hover:bg-border hover:text-ink"
-            title="Закрыть (Esc)"
-          >
-            <X size={16} />
-          </button>
-          <h2 className="font-display text-[22px] font-extrabold text-ink">
-            {isEdit ? `Редактировать: ${editing!.name}` : "Новый клиент"}
-          </h2>
-          <p className="mt-0.5 text-[12px] text-muted">
-            {isEdit ? (
-              <>id #{String(editing!.id).padStart(4, "0")}</>
-            ) : (
-              <>
-                Заполните данные —{" "}
-                <span className="text-red-ink">*</span> обязательные поля
-              </>
-            )}
-          </p>
-        </div>
+          <header className="cf-heading">
+            <div className="cf-top">
+              <h2>{isEdit ? "Анкета клиента" : "Новый клиент"}</h2>
+              {editing && <span>№{String(editing.id).padStart(4,"0")}</span>}
+              <button type="button" aria-label="Закрыть анкету" disabled={saving} onClick={()=>requestClose()}><X size={20}/></button>
+            </div>
+            <nav aria-label="Разделы анкеты">
+              {pages.map(({title},i)=>{
+                const done = !missing[i].length && (i!==0 || (!linkConflict && !(duplicate&&!editing))) &&
+                  (i!==3 || !!(f.licenseFile||f.otherDocs.length||f.blacklisted));
+                return <button key={i} type="button" aria-current={page===i?"step":undefined}
+                  data-done={done} disabled={saving} onClick={()=>goPage(i)}>
+                  <span>{done?<Check size={15}/>:i+1}</span>{title}
+                </button>;
+              })}
+            </nav>
+          </header>
         )}
 
         {/* Body (+ на планшете справа живая карточка клиента) */}
@@ -716,13 +767,16 @@ export function AddClientModal({
             // Планшет: анкета в две колонки, каждая прокручивается сама —
             // окно целиком не едет, а поля не растягиваются на 1180px.
             microMode && "micro-xl !max-h-none min-h-0 w-full flex-1 px-5 py-6",
-            tabletLayout &&
-              (microMode
-                ? "tab-xl flex flex-col px-12 py-8"
-                : "!max-h-none grid min-h-0 flex-1 grid-cols-2 items-start gap-x-8 overflow-hidden px-7 py-5"),
+            microMode && tabletLayout && "tab-xl flex flex-col px-12 py-8",
+            !microMode && "cf-body",
           )}
+          data-step={microMode?undefined:page}
+          ref={bodyRef}
+          aria-busy={saving}
           onKeyDown={(e) => {
-            if (!microMode || e.key !== "Enter" || e.shiftKey) return;
+            if (e.key !== "Enter" || e.shiftKey || e.ctrlKey || e.metaKey ||
+              !(e.target instanceof HTMLInputElement) || e.target.type==="file") return;
+            if (!microMode) return;
             e.preventDefault();
             if (micro !== "review") goNext();
           }}
@@ -739,9 +793,10 @@ export function AddClientModal({
           {microMode && micro === "review" && (
             <MicroReview
               f={f}
+              address={address}
               foreigner={f.isForeigner}
               duplicateName={duplicate?.name ?? null}
-              onEdit={(id) => goTo(id)}
+              onEdit={(id) => goTo(id,true)}
             />
           )}
           <div className={colCls}>
@@ -756,66 +811,60 @@ export function AddClientModal({
               tablet={tabletLayout}
             />
           ) : (
-          <div className="mb-6 flex items-center gap-4">
+          <div className="cf-portrait">
             <PhotoSlot
               file={f.photoFile}
               onChange={(v) => set("photoFile", v)}
               fallback={f.name || (editing?.name ?? "")}
             />
-            <div className="min-w-0 flex-1">
-              <div className="text-[13px] font-semibold text-ink">
-                Фото клиента
-              </div>
-              <div className="mt-0.5 text-[12px] text-muted">
-                Необязательно — но помогает узнать клиента в лицо. Для{" "}
-                проблемных клиентов особенно полезно.
-              </div>
-            </div>
+            <span>{f.photoFile?"Заменить фото":"Фото клиента"}</span>
           </div>
           )}
           </div>
 
-          {matchedApp && !isFromApplication && (
+          {isEdit && page===0 && allowResidence && residence.data && !address.trim() &&
+            <ResidenceReminder open={()=>goPage(2)}/>}
+          {duplicate && !editing && (!microMode || micro==="contact") &&
+            <div className="cf-link" data-error="true" role="alert">Этот номер уже указан у клиента «{duplicate.name}». Проверьте номер.</div>}
+          {linked && (
+            <div className="cf-link" role="status" data-error={linkConflict}>
+              <span>{linkConflict ? "Данные расходятся с заявкой. Проверьте ФИО, телефон, дату рождения и паспорт." : "Данные из заявки №"+linked.app.id}</span>
+              <button type="button" onClick={()=>{setBirthValid(true);setIssuedValid(true);setF(linked.before);setLinked(null);setHintDismissed(true)}}>Вернуть исходные поля</button>
+            </div>
+          )}
+          {matchedApp && !duplicate && !isEdit && !isFromApplication && (!microMode || micro==="contact") && (
             <ApplicationMatchHint
               app={matchedApp}
               onPull={() => {
                 const init = applicationToFormInit(matchedApp);
-                // Заказчик 06.09 (п.3): «показывает ФИО из заявки, а не
-                // введённое» — то, что оператор уже напечатал, не трогаем,
-                // из заявки подставляются только пустые поля.
-                setF((prev) => ({
+                dirtyRef.current = true;
+                setLinked({app: matchedApp, before: f});
+                setF(prev => ({
                   ...prev,
-                  name: prev.name.trim() ? prev.name : init.name || prev.name,
-                  phone: prev.phone.replace(/\D/g, "").length >= 11 ? prev.phone : init.phone || prev.phone,
-                  phone2: init.phone2 || prev.phone2,
-                  birth: init.birth || prev.birth,
-                  isForeigner: init.isForeigner,
-                  passportRaw: init.passportRaw || prev.passportRaw,
-                  passSer: init.passSer || prev.passSer,
-                  passNum: init.passNum || prev.passNum,
-                  passIssuer: init.passIssuer || prev.passIssuer,
-                  passDate: init.passDate || prev.passDate,
-                  passCode: init.passCode || prev.passCode,
-                  regAddr: init.regAddr || prev.regAddr,
-                  sameAddr: init.sameAddr,
-                  liveAddr: init.liveAddr || prev.liveAddr,
-                  source: init.source ?? prev.source,
-                  sourceCustom: init.sourceCustom || prev.sourceCustom,
-                  // F18: фото из подтянутой заявки — в слоты сканов.
-                  photoFile: init.photoFile ?? prev.photoFile,
-                  passportMainFile:
-                    init.passportMainFile ?? prev.passportMainFile,
-                  passportRegFile: init.passportRegFile ?? prev.passportRegFile,
-                  licenseFile: init.licenseFile ?? prev.licenseFile,
+                  phone2: prev.phone2 || init.phone2,
+                  birth: prev.birth || init.birth,
+                  isForeigner: touched.isForeigner || prev.passSer || prev.passNum || prev.passportRaw ? prev.isForeigner : init.isForeigner,
+                  passportRaw: prev.passportRaw || init.passportRaw,
+                  passSer: prev.passSer || init.passSer,
+                  passNum: prev.passNum || init.passNum,
+                  passIssuer: prev.passIssuer || init.passIssuer,
+                  passDate: prev.passDate || init.passDate,
+                  passCode: prev.passCode || init.passCode,
+                  regAddr: prev.regAddr || init.regAddr,
+                  source: prev.source || init.source || "",
+                  sourceCustom: prev.source ? prev.sourceCustom : init.sourceCustom,
+                  photoFile: prev.photoFile ?? init.photoFile,
+                  passportMainFile: prev.passportMainFile ?? init.passportMainFile,
+                  passportRegFile: prev.passportRegFile ?? init.passportRegFile,
+                  licenseFile: prev.licenseFile ?? init.licenseFile,
                 }));
-                setLinkedAppId(matchedApp.id);
               }}
               onDismiss={() => setHintDismissed(true)}
             />
           )}
 
           {/* Section 1 — Основные */}
-          <Section bare={stepMode && !isEdit} num={1} title="Основные" badge="обязательно">
+          <Section bare num={1} title="Основные" badge="обязательно">
 <div className={M("name")} {...(FIELD_SCREEN.name === micro && microMode ? { "data-micro-active": "" } : {})}>
             <Field
               label="ФИО"
@@ -835,12 +884,12 @@ export function AddClientModal({
             </Field>
 </div>
 
+            <Row micro={microMode}>
 <div className={M("phone")} {...(FIELD_SCREEN.phone === micro && microMode ? { "data-micro-active": "" } : {})}>
             <Field
               label="Телефон"
               required={!saleApplication}
               error={showErr("phone")}
-              hint="Формат +7 (XXX) XXX-XX-XX"
               htmlFor="f-phone"
             >
               <input
@@ -852,17 +901,12 @@ export function AddClientModal({
                 onBlur={() => markTouched("phone")}
                 className={inputClass(showErr("phone"))}
               />
-              {/* Подсказку об уже существующем клиенте не показываем
-                  во время заполнения — это новый клиент по определению.
-                  Дубль ловим на сохранении и блокируем со стилизованной
-                  ошибкой, чтобы не было случайных дублей. */}
             </Field>
 </div>
 
 <div className={M("phone2")} {...(FIELD_SCREEN.phone2 === micro && microMode ? { "data-micro-active": "" } : {})}>
             <Field
-              label="Доп. контакт"
-              hint="Родственник, жена, водитель — тот кто ответит если основной недоступен"
+              label="Доп. телефон"
               htmlFor="f-phone2"
             >
               <input
@@ -876,6 +920,7 @@ export function AddClientModal({
             </Field>
 </div>
 
+            </Row>
             <Row micro={microMode}>
 <div className={M("birth")} {...(FIELD_SCREEN.birth === micro && microMode ? { "data-micro-active": "" } : {})}>
               <Field
@@ -886,15 +931,18 @@ export function AddClientModal({
               >
                 <DatePicker
                   id="f-birth"
+                  className="cf-calendar"
+                  onInputValidityChange={ok=>{setBirthValid(ok);if(!ok)dirtyRef.current=true}}
                   value={ruToIsoDate(f.birth)}
                   onChange={(iso) => {
+                    setBirthValid(true);
                     set("birth", iso ? isoToRuDate(iso) : "");
                     markTouched("birth");
                   }}
                   defaultMonth={birthDefaultMonthIso()}
                   maxDate={todayIso()}
                   clearable={false}
-                  typeOnly={microMode}
+                  typeOnly
                 />
               </Field>
 </div>
@@ -902,7 +950,7 @@ export function AddClientModal({
               <Field
                 label="Источник"
                 required={!saleApplication}
-                error={showErr("source")}
+                error={showErr("source") || showErr("sourceCustom")}
                 htmlFor="f-source"
               >
                 {microMode ? (
@@ -960,7 +1008,7 @@ export function AddClientModal({
 
           {/* Section 2 — Паспорт */}
           <div className="contents">
-          <Section bare={stepMode && !isEdit} num={2} title="Паспортные данные" badge="для договора">
+          <Section bare num={2} title="Паспортные данные" badge="для договора">
             <div className={M("doc")} {...(FIELD_SCREEN.doc === micro && microMode ? { "data-micro-active": "" } : {})}>
             <div className="mb-3 flex items-center gap-2 rounded-[10px] border border-border bg-surface-soft p-2">
               <button
@@ -1081,18 +1129,21 @@ export function AddClientModal({
 </div>
             <Row>
 <div className={M("pdate")} {...(FIELD_SCREEN.pdate === micro && microMode ? { "data-micro-active": "" } : {})}>
-              <Field label="Дата выдачи" htmlFor="f-pdate">
+              <Field label="Дата выдачи" htmlFor="f-pdate" error={showErr("passDate")}>
                 <DatePicker
                   id="f-pdate"
+                  className="cf-calendar"
+                  onInputValidityChange={ok=>{setIssuedValid(ok);if(!ok)dirtyRef.current=true}}
                   value={ruToIsoDate(f.passDate)}
-                  onChange={(iso) =>
-                    set("passDate", iso ? isoToRuDate(iso) : "")
-                  }
+                  onChange={(iso) => {
+                    setIssuedValid(true);
+                    set("passDate", iso ? isoToRuDate(iso) : "");
+                  }}
                   maxDate={todayIso()}
                   // После полного ввода (DD.MM.YYYY) — фокус на «Код
                   // подразделения», как было в старой паспортной форме.
                   nextFieldId={microMode ? undefined : "f-pcode"}
-                  typeOnly={microMode}
+                  typeOnly
                 />
               </Field>
 </div>
@@ -1113,11 +1164,6 @@ export function AddClientModal({
                   onChange={(e) => {
                     const v = formatDivisionCode(e.target.value);
                     set("passCode", v);
-                    // v0.4.46: автопереход на «Адрес регистрации» когда
-                    // код подразделения заполнен (000-000 = 7 символов).
-                    if (v.length === 7 && !microMode) {
-                      document.getElementById("f-regaddr")?.focus();
-                    }
                   }}
                   onBlur={() => markTouched("passCode")}
                   className={inputClass(showErr("passCode"))}
@@ -1157,14 +1203,14 @@ export function AddClientModal({
           </div>
           <div className={colCls}>
           <div className="contents">
-          <Section bare={stepMode && !isEdit} num={3} title="Адрес" badge="регистрация и проживание">
+          <Section bare num={3} title="Адрес">
 <div className={M("reg")} {...(FIELD_SCREEN.reg === micro && microMode ? { "data-micro-active": "" } : {})}>
             <Field
-              label="Адрес регистрации (по паспорту)"
+              label="Адрес регистрации"
               required={!f.isForeigner}
               error={showErr("regAddr")}
               htmlFor="f-regaddr"
-              hint="Как указано в паспорте на странице «прописка»"
+              hint={microMode ? undefined : "Как на странице с пропиской"}
             >
               <textarea
                 id="f-regaddr"
@@ -1175,24 +1221,18 @@ export function AddClientModal({
                 className={cn(inputClass(showErr("regAddr")), "min-h-[56px] resize-y")}
               />
             </Field>
-</div>
-<div className={M("live")} {...(FIELD_SCREEN.live === micro && microMode ? { "data-micro-active": "" } : {})}>
-            <CheckBox
-              checked={f.sameAddr}
-              onChange={(v) => set("sameAddr", v)}
-              label="Фактический адрес совпадает с регистрацией"
-            />
-            {!f.sameAddr && (
-              <Field label="Фактический адрес" htmlFor="f-liveaddr">
-                <textarea
-                  id="f-liveaddr"
-                  value={f.liveAddr}
-                  placeholder="Индекс, регион, город, улица, дом, кв."
-                  onChange={(e) => set("liveAddr", toTitleCaseRu(e.target.value))}
-                  className={cn(inputClass(null), "min-h-[56px] resize-y")}
-                />
-              </Field>
-            )}
+            {allowResidence && (isEdit && !residence.data
+              ? (residence.isError
+                ? <button type="button" className="cr-secondary" onClick={()=>residence.refetch()}>Адрес не загрузился. Повторить</button>
+                : <p role="status">Загружаем адрес проживания…</p>)
+              : <>
+                <ResidenceField value={address} registration={f.regAddr} invalid={addressInvalid}
+                  onChange={v=>{dirtyRef.current=true;setAddressDraft(v)}}
+                  source={addressChanged ? undefined : residenceSource(residence.data) || (applicationAddress && isFromApplication ? "Заявка №"+(applicationId ?? linkedAppId) : undefined)}/>
+                {!address.trim() && <p className="cr-hint">{previousAddress
+                  ? "После сохранения старый адрес станет неактуальным. Клиент появится в списке для уточнения."
+                  : "Если адрес пока неизвестен, уточните его у клиента позже."}</p>}
+              </>)}
 </div>
           </Section>
           </div>
@@ -1200,13 +1240,13 @@ export function AddClientModal({
           {/* Section 4 — Водительское */}
           <div className="contents">
           <div className={M("license")} {...(FIELD_SCREEN.license === micro && microMode ? { "data-micro-active": "" } : {})}>
-          <Section bare={microMode} num={4} title="Водительское" badge="если есть">
+          <Section bare={microMode} num={4} title="Водительское удостоверение">
             {microMode ? (
               <MicroCapture label="Водительское (обе стороны)" file={f.licenseFile} onChange={(v) => set("licenseFile", v)} tablet={tabletLayout} wide />
             ) : (
             <DocUpload
               label="Скан водительского"
-              hint="обе стороны одним файлом или PDF. Если ВУ нет — оставьте пустым (клиент сможет взять только скутеры до 50 куб.см)"
+              hint="Обе стороны одним файлом, JPG или PDF"
               file={f.licenseFile}
               onChange={(v) => set("licenseFile", v)}
             />
@@ -1221,10 +1261,10 @@ export function AddClientModal({
               подписанного договора» — убран, чтобы не возникало
               двух разных мест для одного и того же файла. */}
           <div className={M("other")} {...(FIELD_SCREEN.other === micro && microMode ? { "data-micro-active": "" } : {})}>
-          <Section bare={microMode} num={5} title="Прочие документы" badge="опционально">
+          <Section bare={microMode} num={5} title="Другие документы">
             <DocUploadMulti
               label="Справки, расписки и прочее"
-              hint="акты, расписки, чеки — можно несколько файлов"
+              hint="Можно выбрать несколько файлов"
               files={f.otherDocs}
               onChange={(v) => set("otherDocs", v)}
             />
@@ -1235,7 +1275,7 @@ export function AddClientModal({
           {/* Чёрный список при заведении нового клиента — редкость: в
               микрошагах его нет, ставится в карточке клиента. */}
           <div className={microMode ? "hidden" : "contents"}>
-          <Section num={6} title="Статус">
+          <Section bare num={6} title="Статус">
             <label className="flex cursor-pointer items-center justify-between gap-3 rounded-[12px] border border-border p-3">
               <div>
                 <div className="text-[13px] font-semibold text-ink">
@@ -1314,7 +1354,7 @@ export function AddClientModal({
                     : "bg-surface-soft text-muted-2",
               )}
             >
-              {MICRO_META[micro].optional && !microFilled(micro) ? "Пропустить" : "Далее"}
+              {fromReview && canSave ? "К проверке" : MICRO_META[micro].optional && !microFilled(micro) ? "Пропустить" : "Далее"}
               <ArrowRight size={tabletLayout ? 22 : 16} />
             </button>
           </div>
@@ -1326,63 +1366,25 @@ export function AddClientModal({
             tabletLayout && stepMode && !isEdit && "px-10 py-5",
           )}
         >
-          <div className={cn("mb-3 flex items-center gap-3", stepMode && !isEdit && "hidden")}>
-            <span className="text-[11px] font-semibold text-muted-2">
-              {ok} / {total} обязательных
-            </span>
-            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-soft">
-              <div
-                className={cn(
-                  "h-full transition-all",
-                  progress === 100 ? "bg-green-ink" : "bg-blue-600",
-                )}
-                style={{ width: `${progress}%` }}
-              />
-            </div>
-            <span className="text-[11px] font-semibold tabular-nums text-muted-2">
-              {progress}%
-            </span>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className={cn("text-[11px] text-muted-2", stepMode && !isEdit && "hidden")}>
-              Esc — закрыть · Ctrl+Enter — сохранить
-            </span>
-            <div className={cn("flex gap-2", stepMode && !isEdit && "flex-1 justify-end", tabletLayout && stepMode && !isEdit && "gap-4")}>
+          <div className={cn("cf-footer",microMode&&"cf-review")}>
+            <button type="button" disabled={saving} className="cf-back"
+              onClick={()=>microMode?goBack():page?goPage(page-1):requestClose()}>
+              {microMode || page ? <><ChevronLeft size={17}/>Назад</> : "Отмена"}
+            </button>
+            {!microMode && <span className="cf-summary">
+              {page>0 ? f.name : isEdit ? "Редактирование" : "Шаг 1 из 4"}
+            </span>}
+            <div className="cf-confirm">
               <button
                 type="button"
-                onClick={microMode ? goBack : requestClose}
-                className={cn(
-                  "rounded-full border border-border px-4 py-1.5 text-[12px] font-semibold text-muted hover:bg-surface-soft",
-                  stepMode && !isEdit && "flex min-h-[48px] items-center gap-1 rounded-xl text-[14px]",
-                  tabletLayout && stepMode && !isEdit && "h-16 min-w-[190px] justify-center rounded-2xl text-[18px]",
-                )}
-              >
-                {stepMode && !isEdit ? (
-                  <>
-                    <ChevronLeft size={tabletLayout ? 22 : 18} /> Назад
-                  </>
-                ) : (
-                  "Отмена"
-                )}
-              </button>
-              <button
-                type="button"
-                disabled={!canSave}
+                ref={saveButton}
+                disabled={saving || closing || (microMode && !canSave)}
                 onClick={async () => {
-                  if (!editing && duplicate) {
-                    // 06.09 (п.3): говорим, ЧЬЁ имя в базе и что ввёл
-                    // оператор — иначе казалось, что форма подменила ФИО.
-                    const typed = f.name.trim();
-                    const same =
-                      typed.toLowerCase() === duplicate.name.trim().toLowerCase();
-                    toast.error(
-                      "Клиент с этим номером уже есть",
-                      same
-                        ? `«${duplicate.name}» уже в базе. Откройте его карточку, не создавайте дубль.`
-                        : `В базе он записан как «${duplicate.name}», вы ввели «${typed || "—"}». Откройте его карточку и поправьте ФИО там, а не создавайте дубль.`,
-                    );
-                    return;
-                  }
+                  if (!finish) {advance();return}
+                  if (!canSave || savingRef.current) return;
+                  savingRef.current=true;
+                  setSaving(true);
+                  try {
                   // Если выбран «свой вариант» — отправляем
                   // source='other' + sourceCustom='<текст>'.
                   const finalSource: ClientSource =
@@ -1418,67 +1420,32 @@ export function AddClientModal({
                     try {
                       await clientStore.patchClientAsync(editing.id, {
                         name: f.name.trim(),
-                        phone: f.phone,
-                        extraPhone: nullableTrim(f.phone2),
+                        phone: displayPhone(editing.phone) === f.phone ? editing.phone : f.phone,
+                        extraPhone: editing.extraPhone && displayPhone(editing.extraPhone) === f.phone2
+                          ? editing.extraPhone : nullableTrim(f.phone2),
                         source: finalSource,
                         sourceCustom: finalSourceCustom,
                         isForeigner: f.isForeigner,
                         passportRaw: f.isForeigner
                           ? nullableTrim(f.passportRaw)
                           : null,
-                        blacklisted: f.blacklisted,
-                        blacklistReason: f.blacklisted
-                          ? nullableTrim(f.blReason)
-                          : null,
-                        ...passportFields,
+                        ...(original.blacklisted !== f.blacklisted
+                          ? { blacklisted: f.blacklisted, blacklistReason: f.blacklisted ? nullableTrim(f.blReason) : null }
+                          : f.blacklisted && original.blReason !== f.blReason
+                            ? { blacklistReason: nullableTrim(f.blReason) }
+                            : {}),
+                        ...passportFields, ...addressPatch,
                       });
-                      // Фото: оптимистично показываем локально + грузим
-                      // в client_documents если выбран новый файл.
-                      clientStore.setPhoto(editing.id, f.photoFile);
-                      if (f.photoFile?.file) {
-                        uploadClientPhoto(
-                          editing.id,
-                          f.photoFile.file,
-                          `Фото · ${f.name.trim()}`,
-                        )
-                          .then(() => clientStore.setPhoto(editing.id, null))
-                          .catch((e) =>
-                            toast.error(
-                              "Фото не сохранилось на сервере",
-                              (e as Error).message ?? "",
-                            ),
-                          );
-                      }
+                      await saveAttachments(editing.id,f);
                       clientStore.setExtraPhone(
                         editing.id,
                         f.phone2 || null,
                       );
-                      // Список заполненных полей — короткий чек, что
-                      // реально ушло в API. Без этого пользователь
-                      // не уверен, прошло ли сохранение.
-                      const filled: string[] = [];
-                      if (passportFields.passportSeries) filled.push("серия");
-                      if (passportFields.passportNumber) filled.push("номер");
-                      if (passportFields.passportIssuedOn)
-                        filled.push("дата выдачи");
-                      if (passportFields.passportIssuer)
-                        filled.push("кем выдан");
-                      if (passportFields.passportDivisionCode)
-                        filled.push("код подр.");
-                      if (passportFields.passportRegistration)
-                        filled.push("адрес рег.");
-                      if (passportFields.birthDate)
-                        filled.push("дата рожд.");
-                      toast.success(
-                        "Клиент сохранён",
-                        filled.length > 0
-                          ? `Обновлено: ${filled.join(", ")}.`
-                          : "Изменения переданы на сервер.",
-                      );
+                      toast.success("Клиент сохранён");
                       // Сохранено успешно — снимаем «грязный» флаг, чтобы
                       // закрытие не спросило «закрыть без сохранения?».
                       dirtyRef.current = false;
-                      requestClose();
+                      requestClose(true);
                     } catch (e) {
                       toast.error(
                         "Не удалось сохранить клиента",
@@ -1533,63 +1500,10 @@ export function AddClientModal({
                             ? nullableTrim(f.blReason)
                             : null,
                           keepFiles,
-                          ...passportFields,
+                          ...passportFields, ...addressPatch,
                         },
                       );
-                      // Заменённые в форме файлы (новый File вместо файла
-                      // заявки) — заливаем после convert. Файл заявки для
-                      // них уже не перенесён (keep=false выше).
-                      const createdId = (created as { id: number }).id;
-                      const uploads: Promise<void>[] = [];
-                      const clientName = f.name.trim();
-                      if (f.photoFile?.file) {
-                        uploads.push(
-                          uploadClientDocFile(
-                            createdId,
-                            "photo",
-                            f.photoFile.file,
-                            `Фото · ${clientName}`,
-                          ),
-                        );
-                      }
-                      if (f.passportMainFile?.file) {
-                        uploads.push(
-                          uploadClientDocFile(
-                            createdId,
-                            "passport",
-                            f.passportMainFile.file,
-                            "Паспорт (главный разворот)",
-                          ),
-                        );
-                      }
-                      if (f.passportRegFile?.file) {
-                        uploads.push(
-                          uploadClientDocFile(
-                            createdId,
-                            "passport",
-                            f.passportRegFile.file,
-                            "Паспорт (прописка)",
-                          ),
-                        );
-                      }
-                      if (f.licenseFile?.file) {
-                        uploads.push(
-                          uploadClientDocFile(
-                            createdId,
-                            "license",
-                            f.licenseFile.file,
-                            "Водительское удостоверение",
-                          ),
-                        );
-                      }
-                      if (uploads.length > 0) {
-                        Promise.all(uploads).catch((e) =>
-                          toast.error(
-                            "Часть файлов не сохранилась на сервере",
-                            (e as Error).message ?? "",
-                          ),
-                        );
-                      }
+                      await saveAttachments(created.id,f);
                       qc.invalidateQueries({ queryKey: clientsKeys.all });
                       qc.invalidateQueries({ queryKey: applicationsKeys.all });
                       // Снимаем «грязный» флаг ДО onCreated/закрытия: convert
@@ -1601,7 +1515,7 @@ export function AddClientModal({
                       onCreated?.({
                         ...(created as unknown as Client),
                       });
-                      requestClose();
+                      requestClose(true);
                     } catch (e) {
                       toast.error(
                         "Не удалось оформить клиента из заявки",
@@ -1628,55 +1542,35 @@ export function AddClientModal({
                       passportRaw: f.isForeigner
                         ? f.passportRaw.trim() || null
                         : null,
-                      added: "13.10.26",
+                      added: new Date().toLocaleDateString("ru-RU"),
                       blacklisted: f.blacklisted || undefined,
                       blacklistReason: f.blacklisted
                         ? nullableTrim(f.blReason)
                         : null,
                       comment: f.blReason || undefined,
-                      ...passportFields,
+                      ...passportFields, ...addressPatch,
                     });
-                    if (f.photoFile) {
-                      clientStore.setPhoto(created.id, f.photoFile);
-                      if (f.photoFile.file) {
-                        uploadClientPhoto(
-                          created.id,
-                          f.photoFile.file,
-                          `Фото · ${f.name.trim()}`,
-                        )
-                          .then(() => clientStore.setPhoto(created.id, null))
-                          .catch((e) =>
-                            toast.error(
-                              "Фото не сохранилось на сервере",
-                              (e as Error).message ?? "",
-                            ),
-                          );
-                      }
-                    }
+                    await saveAttachments(created.id,f);
                     if (f.phone2) clientStore.setExtraPhone(created.id, f.phone2);
                     dirtyRef.current = false;
                     clearDraft();
                     onCreated?.(created);
-                    requestClose();
+                    requestClose(true);
                   } catch (e) {
                     toast.error(
                       "Не удалось создать клиента",
                       (e as Error).message ?? "",
                     );
                   }
+                  } finally {
+                    savingRef.current=false;
+                    setSaving(false);
+                  }
                 }}
-                className={cn(
-                  "rounded-full px-4 py-1.5 text-[12px] font-semibold transition-colors",
-                  stepMode && !isEdit && "min-h-[48px] flex-1 rounded-xl text-[14px] font-bold",
-                  tabletLayout && stepMode && !isEdit && "h-16 flex-none min-w-[320px] rounded-2xl text-[19px]",
-                  canSave
-                    ? "bg-blue-600 text-white hover:bg-blue-700"
-                    : "cursor-not-allowed bg-surface-soft text-muted-2",
-                )}
+                className="cf-primary"
               >
-                {isEdit
-                  ? "Сохранить изменения"
-                  : saveLabel ?? "Сохранить и открыть карточку →"}
+                {saving?"Сохраняем…":finish?(isEdit?"Сохранить изменения":saveLabel??"Создать клиента"):
+                  (page===3 || linkConflict || (duplicate && !editing)) ? "Проверить поля" : <>Далее <ArrowRight size={17}/></>}
               </button>
             </div>
           </div>
@@ -1704,7 +1598,7 @@ function Section({
   bare?: boolean;
 }) {
   return (
-    <section className="mb-6 last:mb-0">
+    <section data-part={num} className="mb-6 last:mb-0">
       <header className={cn("mb-3 flex items-center gap-2", bare && "hidden")}>
         <span className="flex h-6 w-6 items-center justify-center rounded-full bg-blue-50 text-[11px] font-bold text-blue-700">
           {num}
@@ -1744,7 +1638,7 @@ function Field({
   children: React.ReactNode;
 }) {
   return (
-    <div>
+    <div className={error?"cf-invalid":undefined}>
       <label
         htmlFor={htmlFor}
         className="mb-1 block text-[12px] font-semibold text-ink"
@@ -1820,6 +1714,7 @@ function PhotoSlot({
         type="button"
         onClick={() => inputRef.current?.click()}
         className="group relative flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border border-dashed border-border bg-surface-soft text-[20px] font-bold text-muted transition-colors hover:border-blue-600"
+        aria-label={file ? "Заменить фото" : "Загрузить фото"}
         title={file ? "Заменить фото" : "Загрузить фото"}
       >
         {file?.thumbUrl ? (
@@ -1829,13 +1724,13 @@ function PhotoSlot({
             className="h-full w-full object-cover"
           />
         ) : (
-          <span>{initials || "?"}</span>
+          <span>{initials || <Camera size={28} aria-hidden/>}</span>
         )}
         <span className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 bg-ink/60 text-[10px] font-semibold text-white opacity-0 transition-opacity group-hover:opacity-100">
           {file ? "заменить" : "загрузить"}
         </span>
       </button>
-      {file && (
+      {file && !file.existing && (
         <button
           type="button"
           onClick={() => onChange(null)}
@@ -1865,27 +1760,18 @@ function ApplicationMatchHint({
       })
     : "недавно";
   return (
-    <div className="rounded-2xl border-2 border-dashed border-blue-300 bg-blue-50 p-4">
-      <div className="flex items-start gap-3">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white">
-          <span className="text-[16px]">!</span>
-        </div>
-        <div className="flex-1">
-          <div className="text-[13px] font-bold text-blue-900">
-            Похожая {app.purpose === "sale" ? "анкета покупателя" : "заявка на аренду"} от{" "}
-            {dateStr} — подтянуть данные?
-          </div>
-          <div className="mt-0.5 text-[12px] text-blue-900/80">
-            {app.name || "без имени"} · {app.phone || "тел. не указан"}.
-            Подставятся только пустые поля и фото — то, что вы уже ввели, останется.
-          </div>
+    <div className="cf-match">
+      <div>
+        <div>
+          <strong>Заявка на аренду №{app.id} от {dateStr}</strong>
+          <div>ФИО и телефон совпадают. Заполнить пустые поля и добавить недостающие фото?</div>
           <div className="mt-2 flex gap-2">
             <button
               type="button"
               onClick={onPull}
               className="inline-flex items-center gap-1.5 rounded-full bg-ink px-3 py-1.5 text-[12px] font-bold text-white hover:bg-blue-700"
             >
-              Подтянуть
+              Заполнить из заявки
             </button>
             <button
               type="button"
@@ -1907,7 +1793,7 @@ function ApplicationMatchHint({
 type FieldId =
   | "photo" | "name" | "phone" | "phone2" | "birth" | "source"
   | "doc" | "passSerNum" | "issuer" | "pdate" | "pcode" | "scans"
-  | "reg" | "live" | "license" | "other";
+  | "reg" | "license" | "other";
 
 /** Экран мастера — одна мысль. */
 type MicroId =
@@ -1929,7 +1815,6 @@ const FIELD_SCREEN: Record<FieldId, MicroId> = {
   pcode: "issued",
   scans: "scans",
   reg: "address",
-  live: "address",
   license: "docs",
   other: "docs",
 };
@@ -1947,14 +1832,14 @@ const MICRO_META: Record<
   }
 > = {
   photo: { title: "Фото", q: "Сфотографируйте клиента", hint: "Так его проще узнать в лицо", optional: true, keys: [], Icon: Camera, tone: "bg-violet-50 text-violet-600" },
-  who: { title: "Кто", q: "Кто клиент?", hint: "Как в паспорте", keys: ["name", "birth"], Icon: UserRound, tone: "bg-blue-50 text-blue-600" },
+  who: { title: "Клиент", q: "Кто клиент?", hint: "Как в паспорте", keys: ["name", "birth"], Icon: UserRound, tone: "bg-blue-50 text-blue-600" },
   contact: { title: "Связь", q: "Как связаться?", hint: "Запасной — кто ответит, если клиент недоступен", keys: ["phone"], Icon: Smartphone, tone: "bg-green-soft text-green-ink" },
   source: { title: "Откуда", q: "Откуда узнал о нас?", keys: ["source", "sourceCustom"], Icon: Megaphone, tone: "bg-orange-soft text-orange-ink" },
   passport: { title: "Паспорт", q: "Паспорт", hint: "Гражданство и номер документа", keys: ["passportRaw", "passSer", "passNum"], Icon: IdCard, tone: "bg-blue-50 text-blue-600" },
-  issued: { title: "Выдан", q: "Кем и когда выдан?", hint: "Код подразделения — шесть цифр, например 230-001", keys: ["passCode"], Icon: Stamp, tone: "bg-blue-50 text-blue-600" },
-  scans: { title: "Фото паспорта", q: "Фото паспорта", hint: "Разворот с фото и страница с пропиской", optional: true, keys: [], Icon: ScanLine, tone: "bg-violet-50 text-violet-600" },
-  address: { title: "Адрес", q: "Где живёт?", hint: "Адрес регистрации — как в паспорте на странице «прописка»", keys: ["regAddr"], Icon: House, tone: "bg-amber-50 text-amber-700" },
-  docs: { title: "Документы", q: "Права и документы", hint: "Без прав — только скутеры до 50 куб.см. Можно пропустить", optional: true, keys: [], Icon: FileText, tone: "bg-surface-soft text-ink-2" },
+  issued: { title: "Выдан", q: "Кем и когда выдан?", hint: "Код подразделения — шесть цифр, например 230-001", keys: ["passCode","passDate"], Icon: Stamp, tone: "bg-blue-50 text-blue-600" },
+  scans: { title: "Сканы", q: "Фото паспорта", hint: "Разворот с фото и страница с пропиской", optional: true, keys: [], Icon: ScanLine, tone: "bg-violet-50 text-violet-600" },
+  address: { title: "Адрес", q: "Где живёт клиент?", keys: ["regAddr","liveAddress"], Icon: House, tone: "bg-amber-50 text-amber-700" },
+  docs: { title: "Файлы", q: "Права и документы", hint: "Без прав — только скутеры до 50 куб.см. Можно пропустить", optional: true, keys: [], Icon: FileText, tone: "bg-surface-soft text-ink-2" },
   review: { title: "Проверка", q: "Проверьте данные", hint: "Нажмите на строку, чтобы исправить", keys: [], Icon: ClipboardCheck, tone: "bg-green-soft text-green-ink" },
 };
 
@@ -2032,7 +1917,7 @@ function MicroHeader({
               type="button"
               disabled={!open}
               onClick={() => onGroup(m)}
-              className="flex min-w-0 flex-1 flex-col gap-1.5 text-left"
+              className="flex min-w-0 flex-1 flex-col gap-1.5 text-left py-2 -my-2"
               aria-label={MICRO_META[m].title}
             >
               <span
@@ -2214,7 +2099,6 @@ const REVIEW_FIELDS: { id: FieldId; label: string; optional?: boolean; long?: bo
   { id: "issuer", label: "Кем выдан", optional: true, long: true },
   { id: "pdate", label: "Дата выдачи", optional: true },
   { id: "reg", label: "Регистрация", long: true },
-  { id: "live", label: "Фактический адрес", optional: true, long: true },
   { id: "photo", label: "Фото", optional: true },
   { id: "scans", label: "Фото паспорта", optional: true },
   { id: "license", label: "Водительское", optional: true },
@@ -2224,11 +2108,13 @@ const REVIEW_FIELDS: { id: FieldId; label: string; optional?: boolean; long?: bo
 /** Экран проверки: все введённые данные целиком; нажал строку — вернулся к шагу. */
 function MicroReview({
   f,
+  address,
   foreigner,
   duplicateName,
   onEdit,
 }: {
   f: Form;
+  address: string;
   foreigner: boolean;
   duplicateName: string | null;
   onEdit: (id: MicroId) => void;
@@ -2237,8 +2123,8 @@ function MicroReview({
     switch (id) {
       case "photo": return f.photoFile ? "есть" : null;
       case "name": return f.name.trim() || null;
-      case "phone": return f.phone || null;
-      case "phone2": return f.phone2 || null;
+      case "phone": return displayPhone(f.phone) || null;
+      case "phone2": return displayPhone(f.phone2) || null;
       case "birth": return f.birth || null;
       case "source": return sourceLabel(f);
       case "doc": return f.isForeigner ? `Иностранный · ${f.passportRaw.trim()}` : "Паспорт РФ";
@@ -2250,8 +2136,8 @@ function MicroReview({
         const n = [f.passportMainFile, f.passportRegFile].filter(Boolean).length;
         return n ? `${n} из 2` : null;
       }
-      case "reg": return f.regAddr.trim() || null;
-      case "live": return f.sameAddr ? "совпадает с регистрацией" : f.liveAddr.trim() || null;
+      case "reg": return [f.regAddr.trim(), address.trim()
+        ? (address.trim()===f.regAddr.trim() ? "Проживает здесь же" : "Проживает по адресу "+address.trim()) : ""].filter(Boolean).join(" · ") || null;
       case "license": return f.licenseFile ? "есть" : null;
       case "other": return f.otherDocs.length ? `${f.otherDocs.length} шт.` : null;
     }
@@ -2268,7 +2154,7 @@ function MicroReview({
           Клиент с этим телефоном уже есть: «{duplicateName}». Не создавайте дубль — откройте его карточку.
         </div>
       )}
-      <div className="grid grid-cols-1 overflow-hidden rounded-2xl border border-border landscape:grid-cols-2 landscape:grid-flow-dense">
+      <div className="cf-check-grid grid grid-cols-1 overflow-hidden rounded-2xl border border-border landscape:grid-cols-2 landscape:grid-flow-dense">
         {shown.map((x) => {
           const v = val(x.id);
           return (
@@ -2345,7 +2231,7 @@ function MicroCapture({
           "relative flex items-center justify-center overflow-hidden border-2 border-dashed border-border bg-surface-soft",
           // высота ограничена — вместе с кнопками шаг помещается на экран
           selfie
-            ? "mx-auto aspect-square w-[min(52vw,220px)] rounded-full"
+            ? "mx-auto aspect-[4/5] w-[min(46vw,185px)] rounded-3xl"
             : wide
               ? "mx-auto aspect-[16/10] max-h-[30vh] w-full rounded-3xl landscape:max-h-[22vh]"
               : "aspect-[4/3] max-h-[26vh] w-full rounded-3xl",

@@ -29,6 +29,7 @@ export function adaptClient(a: ApiClient): Client {
     rents: 0,
     debt: 0,
     source: a.source,
+    sourceCustom: a.sourceCustom,
     added: isoToRu(a.addedOn),
     addedOn: a.addedOn,
     blacklisted: a.blacklisted,

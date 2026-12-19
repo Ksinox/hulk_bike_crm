@@ -35,6 +35,7 @@ export type Payment = {
   id: number;
   rentalId: number;
   type: PaymentType;
+  excludedFromRevenue?: boolean;
   amount: number;
   date: string;
   method: "cash" | "card" | "transfer" | "deposit";
@@ -910,6 +911,7 @@ function toUiPayment(p: import("@/lib/api/payments").ApiPayment): Payment {
     id: p.id,
     rentalId: p.rentalId,
     type: p.type,
+    excludedFromRevenue: p.excludedFromRevenue,
     amount: p.amount,
     date: isoToRu(date),
     method: p.method,

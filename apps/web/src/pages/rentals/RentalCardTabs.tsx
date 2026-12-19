@@ -753,7 +753,7 @@ export function TermsTab({
             <button
               type="button"
               onClick={onClientClick}
-              title="Быстрый просмотр клиента"
+              title="Открыть профиль клиента"
               className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-2 hover:bg-blue-50 hover:text-blue-600"
             >
               <ExternalLink size={14} />

@@ -381,7 +381,11 @@ export function sideColumnWidth(kind: string): number {
  */
 export function DashboardDrawerStack({
   available,
+  embedded = false,
+  rentalWidth = 520,
 }: {
+  embedded?: boolean;
+  rentalWidth?: number;
   /** Ширина scroll-контейнера — от неё считается ширина колонок. */
   available?: number;
 }) {
@@ -406,7 +410,7 @@ export function DashboardDrawerStack({
   useEffect(() => {
     if (!ctx || (stack.length === 0 && !side)) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) {
         e.stopPropagation();
         ctx.back();
       }
@@ -442,7 +446,10 @@ export function DashboardDrawerStack({
           <Fragment key={drawerKey(target)}>
             <DrawerColumn
               target={target}
-              width={DRAWER_W}
+              embedded={embedded && target.kind === "client"}
+              width={embedded && target.kind === "client"
+                ? Math.min(DRAWER_MAX_W, Math.max(DRAWER_MIN_W, (available ?? 0) - rentalWidth - GUTTER))
+                : DRAWER_W}
               onCloseSelf={() => ctx.closeAt(idx)}
               onOpenRental={ctx.openRentalChain}
               onOpenClient={ctx.openClientChain}
@@ -471,7 +478,7 @@ export function DashboardDrawerStack({
           выглядит обрезанной — «нет боковых граней» (фидбэк 01.09).
           Именно спейсер, а не padding контейнера: padding-right у
           горизонтального скролла браузеры применяют непредсказуемо. */}
-      <div className="h-full w-3 shrink-0" aria-hidden />
+      {!embedded && <div className="h-full w-3 shrink-0" aria-hidden />}
     </>
   );
 }
@@ -642,6 +649,7 @@ function drawerKey(t: Target): string {
 }
 
 function DrawerColumn({
+  embedded,
   target,
   width,
   onCloseSelf,
@@ -649,6 +657,7 @@ function DrawerColumn({
   onOpenClient,
   onOpenScooter,
 }: {
+  embedded: boolean;
   target: Target;
   width: number;
   onCloseSelf: () => void;
@@ -692,6 +701,7 @@ function DrawerColumn({
   // граница ml-3 отделяет от контента/предыдущей колонки.
   return (
     <aside
+      data-drawer-column=""
       className={cn(
         "h-full min-h-0 shrink-0 overflow-hidden transition-[width,opacity,margin] duration-300 ease-in-out",
         isOpen ? "ml-3 opacity-100" : "ml-0 opacity-0",
@@ -703,7 +713,8 @@ function DrawerColumn({
       {/* Внутренний контейнер с ФИКСИРОВАННОЙ шириной — чтобы content
           не сжимался по мере роста outer width. Outer обрезает overflow. */}
       <div
-        className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-card-sm"
+        className={cn("flex h-full min-h-0 flex-col overflow-hidden",
+          !embedded && "rounded-2xl border border-border bg-surface shadow-card-sm")}
         style={{ width: `min(${width}px, 92vw)` }}
       >
         {target.kind === "rental" && (
@@ -717,6 +728,7 @@ function DrawerColumn({
         )}
         {target.kind === "client" && (
           <ClientDrawerContent
+            embedded={embedded}
             clientId={target.id}
             onClose={requestClose}
             onOpenRental={onOpenRental}
@@ -882,7 +894,9 @@ function RentalCardWithSide({
 function ClientDrawerContent({
   clientId,
   onClose,
+  embedded,
 }: {
+  embedded: boolean;
   clientId: number;
   onClose: () => void;
   onOpenRental: (id: number) => void;
@@ -890,20 +904,32 @@ function ClientDrawerContent({
 }) {
   const all = useAllClients();
   const client = all.find((c) => c.id === clientId) ?? null;
+  const openFull = () => {
+    navigate({ route: "clients", clientId });
+    onClose();
+  };
+  const inline = embedded && !!client;
   return (
     <>
-      <DrawerHeader
-        kind="Быстрый просмотр клиента"
+      {!inline && <DrawerHeader
+        kind="Карточка клиента"
         title={client?.name ?? `Клиент #${clientId}`}
         onClose={onClose}
-        onOpenFull={() => {
-          navigate({ route: "clients", clientId });
-          onClose();
-        }}
-      />
-      <div className="flex-1 min-h-0 overflow-y-auto p-5">
+        onOpenFull={openFull}
+      />}
+      <div className={cn("cp-drawer flex-1 min-h-0 overflow-y-auto",
+        inline ? "cp-inline rounded-2xl [scrollbar-width:thin]" : "p-3")}>
         {client ? (
-          <ClientCard client={client} />
+          <ClientCard client={client} panelActions={inline && (
+            <div className="cp-panel-actions">
+              <button type="button" aria-label="Открыть в клиентах" title="Открыть в клиентах" onClick={openFull}>
+                <ExternalLink size={16} />
+              </button>
+              <button type="button" aria-label="Закрыть карточку клиента" title="Закрыть карточку клиента" onClick={onClose}>
+                <X size={19} />
+              </button>
+            </div>
+          )} />
         ) : (
           <div className="flex h-full items-center justify-center text-muted">
             Клиент не найден.

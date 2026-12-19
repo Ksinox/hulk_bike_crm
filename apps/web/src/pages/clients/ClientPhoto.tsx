@@ -195,7 +195,7 @@ export function ClientPhoto({
           "group relative overflow-hidden rounded-[14px] border border-border bg-surface-soft text-muted shadow-card-sm transition-transform",
           photo && "hover:scale-[1.02]",
         )}
-        style={{ width: dims.w, aspectRatio: "9 / 16" }}
+        style={{ width: "var(--client-photo-width, "+dims.w+"px)", aspectRatio: "var(--client-photo-ratio, 9 / 16)" }}
         title={photo ? "Открыть фото" : "Загрузить фото"}
       >
         <input

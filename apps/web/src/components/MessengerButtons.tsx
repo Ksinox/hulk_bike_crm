@@ -170,10 +170,12 @@ export function MessengerButtons({
   phone,
   size = "md",
   className,
+  named = false,
 }: {
   phone: string | null | undefined;
   /** md — карточки (24px кнопки), lg — мобильные экраны (32px). */
   size?: "md" | "lg";
+  named?: boolean;
   className?: string;
 }) {
   if (!phone || !phoneDigits(phone)) return null;
@@ -192,7 +194,7 @@ export function MessengerButtons({
         title="Написать в WhatsApp (в той же вкладке мессенджера)"
         className={cn(btn, "text-green hover:bg-green/10")}
       >
-        <MessageCircle size={icon} />
+        <MessageCircle size={icon} />{named&&<span>WhatsApp</span>}
       </button>
       <button
         type="button"
@@ -200,7 +202,7 @@ export function MessengerButtons({
         title="Написать в Telegram (в той же вкладке мессенджера)"
         className={cn(btn, "text-sky-600 hover:bg-sky-50")}
       >
-        <Send size={icon} />
+        <Send size={icon} />{named&&<span>Telegram</span>}
       </button>
       <button
         type="button"
@@ -208,7 +210,7 @@ export function MessengerButtons({
         title="MAX: открыть чат с клиентом по номеру"
         className={cn(btn, "text-indigo-600 hover:bg-indigo-50")}
       >
-        <MaxIcon size={icon} />
+        <MaxIcon size={icon} />{named&&<span>MAX</span>}
       </button>
     </span>
   );

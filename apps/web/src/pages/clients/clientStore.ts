@@ -1,3 +1,4 @@
+import { separateCases, remainingCase } from "./clientDebt";
 import { useMemo, useSyncExternalStore } from "react";
 import type { UploadedFile } from "./DocUpload";
 import { type Client } from "@/lib/mock/clients";
@@ -7,7 +8,8 @@ import {
   type CreateClientInput,
   type PatchClientInput,
 } from "@/lib/api/clients";
-import { useApiRentals } from "@/lib/api/rentals";
+import { useApiRentals, useApiRentalsArchived } from "@/lib/api/rentals";
+import { rentalHistory } from "@/lib/clientRentalHistory";
 import { useDebtAggregate, type AggregateDebtItem } from "@/lib/api/debt";
 import { useApiClientDocs } from "@/lib/api/documents";
 import { fileUrl } from "@/lib/files";
@@ -138,6 +140,7 @@ type ClientExtras = {
   passportIssuer?: string | null;
   passportDivisionCode?: string | null;
   passportRegistration?: string | null;
+  liveAddress?: string | null;
   licenseNumber?: string | null;
   licenseCategories?: string | null;
   licenseIssuedOn?: string | null;
@@ -193,14 +196,7 @@ async function patchClientAsync<T = unknown>(
   id: number,
   patch: PatchClientInput,
 ): Promise<T> {
-  // Лог удобен на проде в DevTools, чтобы быстро увидеть payload и
-  // ответ если пользователь жалуется «не сохранилось». Тяжёлых данных
-  // тут нет — паспортные поля.
-  // eslint-disable-next-line no-console
-  console.info("[patchClient] →", id, patch);
   const updated = await api.patch<T>(`/api/clients/${id}`, patch);
-  // eslint-disable-next-line no-console
-  console.info("[patchClient] ←", updated);
   queryClient.invalidateQueries({ queryKey: clientsKeys.all });
   queryClient.invalidateQueries({ queryKey: clientsKeys.byId(id) });
   return updated;
@@ -228,6 +224,7 @@ function buildCreateBody(
     passportIssuer: data.passportIssuer ?? null,
     passportDivisionCode: data.passportDivisionCode ?? null,
     passportRegistration: data.passportRegistration ?? null,
+    liveAddress: data.liveAddress,
     licenseNumber: data.licenseNumber ?? null,
     licenseCategories: data.licenseCategories ?? null,
     licenseIssuedOn: data.licenseIssuedOn ?? null,
@@ -294,6 +291,7 @@ export function useClientDirectory() {
   const request = useApiClients();
   const apiClients = request.data;
   const { data: apiRentals } = useApiRentals();
+  const { data: archive } = useApiRentalsArchived();
   // v0.4.51: подмешиваем РЕАЛЬНЫЙ долг из агрегата (учитывая
   // forgive/payment в debt_entries и оплаты в payments). До этого
   // computeStats считал просрочку с нуля по формуле 1.5×rate×days
@@ -304,7 +302,7 @@ export function useClientDirectory() {
   const items = useMemo(() => {
     if (!apiClients) return state.addedClients;
     const { rentsByClient, debtByClient } = computeStats(
-      apiRentals ?? [],
+      rentalHistory(apiRentals ?? [], archive ?? []),
       debtAgg ?? null,
     );
     const mapped = apiClients.map((a) => {
@@ -318,13 +316,11 @@ export function useClientDirectory() {
         allDebt:
           debt +
           (a.unpaidDamageDebt ?? 0) +
-          (a.debtorCases ?? [])
-            .filter((x) => x.active && x.type !== "damage" && !(x.type==="rental_overdue" && x.relatedRentalId && debtAgg?.some(d=>d.rentalId===x.relatedRentalId)))
-            .reduce((s, x) => s + Math.max(0, x.totalAmount - x.paid), 0),
+          separateCases(a.debtorCases ?? [],debtAgg ?? []).reduce((s,c)=>s+remainingCase(c),0),
       };
     });
     return [...mapped, ...state.addedClients];
-  }, [apiClients, apiRentals, debtAgg]);
+  }, [apiClients, apiRentals, archive, debtAgg]);
   return { items, request };
 }
 

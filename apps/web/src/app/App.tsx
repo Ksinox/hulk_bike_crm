@@ -230,6 +230,8 @@ function AppShell({
 }) {
   const { stack, close, side } = useDashboardDrawer();
   const hasDrawers = stack.length > 0;
+  // В арендах цепочка панелей начинается ниже общей шапки и показателей.
+  const rentalRail = route === "rentals";
   // v0.9.2: уход на ДРУГУЮ страницу закрывает quick-view drawer — иначе
   // карточка drawer'а накладывается на собственную панель страницы
   // (классический случай: дашборд открыл аренду в drawer → переход на
@@ -272,7 +274,7 @@ function AppShell({
     ro.observe(el);
     setShellWidth(Math.round(el.getBoundingClientRect().width));
     return () => ro.disconnect();
-  }, [hasDrawers]);
+  }, [hasDrawers, rentalRail]);
 
   /** Сколько места оставить контенту под открытыми колонками. */
   const drawerFit = useMemo(() => {
@@ -288,17 +290,30 @@ function AppShell({
     if (!hasDrawers) return;
     const el = scrollRef.current;
     if (!el) return;
+    // Колонка растёт от нуля. Следим за её шириной, чтобы справа не осталось
+    // обрезанного края даже при отключённой анимации или на узком экране.
+    if (route === "rentals") {
+      const column = el.lastElementChild;
+      const reveal = () => { el.scrollLeft = el.scrollWidth };
+      reveal();
+      if (!column) return;
+      const resize = new ResizeObserver(reveal);
+      resize.observe(column);
+      resize.observe(el);
+      return () => resize.disconnect();
+    }
     const t = window.setTimeout(() => {
       el.scrollTo({ left: el.scrollWidth, behavior: "smooth" });
     }, 80);
     return () => window.clearTimeout(t);
-  }, [stack.length, hasDrawers]);
+  }, [stack, side, hasDrawers, route]);
 
   // Колесо мыши над контейнером (вне вертикально-скроллящегося элемента) →
   // горизонтальный скролл цепочки drawer'ов. Нативный listener {passive:false}.
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
+    if (!hasDrawers) return;
     const onWheel = (e: WheelEvent) => {
       let cur = e.target as HTMLElement | null;
       while (cur && cur !== el) {
@@ -318,7 +333,7 @@ function AppShell({
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [hasDrawers]);
+  }, [hasDrawers, rentalRail]);
 
   const pageNode =
     route === "clients" ? (
@@ -326,7 +341,7 @@ function AppShell({
     ) : route === "applications" ? (
       <Applications />
     ) : route === "rentals" ? (
-      <Rentals />
+      <Rentals railRef={scrollRef} railWidth={shellWidth} />
     ) : route === "debtors" ? (
       <Debtors />
     ) : route === "warehouse" ? (
@@ -376,7 +391,7 @@ function AppShell({
         }
       >
         <Sidebar activeId={route} onSelect={onSelect} />
-        {hasDrawers ? (
+        {hasDrawers && !rentalRail ? (
           // Режим «расследования»: контент + цепочка push-колонок в общем
           // горизонтально-скроллящемся контейнере.
           <div

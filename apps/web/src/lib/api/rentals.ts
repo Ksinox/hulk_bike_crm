@@ -30,6 +30,7 @@ export function useApiRentals() {
 export function useApiRentalsArchived() {
   return useQuery({
     queryKey: [...rentalsKeys.all, "archived"] as const,
+    refetchInterval: 60_000,
     queryFn: () =>
       api
         .get<ListResponse<ApiRental>>("/api/rentals/archived")

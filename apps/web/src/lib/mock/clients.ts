@@ -23,6 +23,7 @@ export type Client = {
   // в БД. Заполняются adaptClient'ом из ApiClient. Для legacy моков
   // остаются undefined.
   extraPhone?: string | null;
+  sourceCustom?: string | null;
   birthDate?: string | null; // ISO YYYY-MM-DD
   passportSeries?: string | null;
   passportNumber?: string | null;
@@ -111,7 +112,6 @@ export type DocFile = {
 export type ClientDetails = {
   birth: string;
   regAddr: string;
-  liveAddr: string;
   passport: {
     ser: string;
     num: string;
@@ -198,122 +198,6 @@ export const CLIENTS: Client[] = [
   { id: 44, name: "Токарев Вадим",       phone: "+7 (999) 456-78-33", rating: 68, rents: 0, debt: 0,     source: "avito",  added: "29.06.26" },
 ];
 
-const RICH: Record<number, ClientDetails> = {
-  17: {
-    birth: "08.11.1985",
-    regAddr: "г. Москва, ул. Тверская, д. 18, кв. 42",
-    liveAddr: "совпадает с регистрацией",
-    passport: { ser: "4509", num: "234 567", issuer: "ОВД Тверского района г. Москвы", date: "15.03.2010", code: "770-034" },
-    docs: {
-      passport_main: { name: "passport_sokolova_main.jpg", date: "05.05.2026", kind: "img", thumb: "СТ" },
-      passport_reg: { name: "passport_sokolova_reg.jpg", date: "05.05.2026", kind: "img", thumb: "СТ" },
-      license: { name: "license_sokolova.pdf", date: "05.05.2026", kind: "pdf" },
-    },
-    origVerified: { date: "05.05.2026", by: "Антон Р." },
-    stats: { total: 12, active: 2, dtp: 0 },
-    rentals: [
-      { scooter: "Jog SA-36 #07", period: "14.09.2026 — идёт", status: "active", sum: 28000, deposit: 5000, src: "карта" },
-      { scooter: "Honda Dio #03", period: "01.09.2026 — идёт", status: "active", sum: 18000, deposit: 3000, src: "карта" },
-      { scooter: "Honda Tact #14", period: "05.08 — 28.08.2026", status: "done", sum: 14000, deposit: 3000, src: "нал" },
-      { scooter: "Jog SA-39 #11", period: "10.07 — 25.07.2026", status: "done", sum: 9000, deposit: 3000, src: "карта" },
-      { scooter: "Honda Dio #03", period: "15.06 — 25.06.2026", status: "done", sum: 7500, deposit: 3000, src: "карта" },
-      { scooter: "Jog SA-36 #07", period: "20.05 — 10.06.2026", status: "done", sum: 13000, deposit: 3000, src: "карта" },
-    ],
-    instalments: [],
-    incidents: [],
-    ratingHistory: [
-      { date: "10.09.2026", event: "Возврат вовремя", delta: 2, score: 92, type: "plus" },
-      { date: "28.08.2026", event: "Возврат вовремя", delta: 2, score: 90, type: "plus" },
-      { date: "05.08.2026", event: "2-я аренда за мес.", delta: 3, score: 88, type: "plus" },
-      { date: "25.07.2026", event: "Возврат вовремя", delta: 2, score: 85, type: "plus" },
-      { date: "25.06.2026", event: "Возврат вовремя", delta: 2, score: 83, type: "plus" },
-      { date: "10.06.2026", event: "Ручная корр. директора", delta: 5, score: 81, type: "manual", note: "Привела двух друзей, оба оформили аренду" },
-      { date: "25.05.2026", event: "Досрочная оплата", delta: 1, score: 76, type: "plus" },
-    ],
-  },
-  10: {
-    birth: "22.07.1993",
-    regAddr: "Московская обл., г. Мытищи, ул. Семашко, д. 12, кв. 8",
-    liveAddr: "г. Москва, ул. Краснопрудная, д. 5, кв. 14",
-    passport: { ser: "4612", num: "789 012", issuer: "ОВД Мытищинского района", date: "10.08.2013", code: "500-054" },
-    docs: {
-      passport_main: { name: "passport_kuznetsov.jpg", date: "20.04.2026", kind: "img", thumb: "КС" },
-      passport_reg: { name: "passport_kuznetsov_reg.jpg", date: "20.04.2026", kind: "img", thumb: "КС" },
-      license: null,
-    },
-    origVerified: { date: "20.04.2026", by: "Антон Р." },
-    stats: { total: 3, active: 0, dtp: 0 },
-    rentals: [
-      { scooter: "Jog SA-36 #12", period: "10.04 — 20.04.2026", status: "overdue", sum: 7800, deposit: 3000, src: "нал", note: "вернул на 3 дня позже" },
-      { scooter: "Honda Dio #05", period: "05.03 — 12.03.2026", status: "done", sum: 5600, deposit: 3000, src: "нал" },
-      { scooter: "Honda Tact #09", period: "10.02 — 15.02.2026", status: "done", sum: 4200, deposit: 3000, src: "карта" },
-    ],
-    instalments: [
-      { scooter: "Honda Dio #05 (выкуп)", start: "12.03.2026", total: 85000, paid: 45000, left: 40000, next: "25.04.2026 · 5 000 ₽", status: "pending" },
-    ],
-    incidents: [
-      { type: "Просрочка возврата", date: "20.04.2026", damage: 3200, paid: 0, left: 3200, status: "overdue", note: "штраф за 3 дня просрочки" },
-    ],
-    ratingHistory: [
-      { date: "20.04.2026", event: "Просрочка 3 дня", delta: -15, score: 35, type: "minus" },
-      { date: "12.03.2026", event: "Возврат вовремя", delta: 2, score: 50, type: "plus" },
-      { date: "15.02.2026", event: "Возврат вовремя", delta: 2, score: 48, type: "plus" },
-      { date: "10.02.2026", event: "Первая аренда", delta: 5, score: 46, type: "plus" },
-      { date: "20.04.2026", event: "Начальный балл", delta: 0, score: 50, type: "plus" },
-    ],
-  },
-  5: {
-    birth: "14.02.2000",
-    regAddr: "г. Москва, ул. Ленинский пр-т, д. 72, кв. 105",
-    liveAddr: "совпадает с регистрацией",
-    passport: { ser: "4520", num: "112 358", issuer: "ОВД района Теплый Стан г. Москвы", date: "20.02.2020", code: "770-101" },
-    docs: {
-      passport_main: { name: "passport_danilov.pdf", date: "11.04.2026", kind: "pdf" },
-      passport_reg: null,
-      license: { name: "license_danilov.jpg", date: "11.04.2026", kind: "img", thumb: "ДН" },
-    },
-    origVerified: null,
-    blReason: "Не возвращает скутер #12 Jog с 15.04.2026, не отвечает на звонки. Сумма ущерба — 14 200 ₽.",
-    blDate: "18.04.2026",
-    blBy: "Директор И.",
-    stats: { total: 1, active: 0, dtp: 1 },
-    rentals: [
-      { scooter: "Jog SA-36 #12", period: "11.04 — невозврат", status: "overdue", sum: 14200, deposit: 3000, src: "нал", note: "не вернул, заявлено в полицию" },
-    ],
-    instalments: [],
-    incidents: [
-      { type: "Невозврат скутера", date: "15.04.2026", damage: 45000, paid: 0, left: 45000, status: "overdue", note: "скутер не возвращён, заявление в ОВД" },
-      { type: "Просрочка платежа", date: "12.04.2026", damage: 14200, paid: 0, left: 14200, status: "overdue", note: "аренда не оплачена" },
-      { type: "ДТП", date: "13.04.2026", damage: 18000, paid: 0, left: 18000, status: "overdue", note: "повредил передний фонарь и крыло, свидетелей нет" },
-    ],
-    ratingHistory: [
-      { date: "18.04.2026", event: "Занесён в чёрный список", delta: -30, score: 15, type: "manual", note: "Невозврат + ДТП + отсутствие связи. Решение директора." },
-      { date: "15.04.2026", event: "Невозврат скутера", delta: -25, score: 45, type: "minus" },
-      { date: "13.04.2026", event: "ДТП по вине клиента", delta: -15, score: 70, type: "minus" },
-      { date: "11.04.2026", event: "Первая аренда", delta: 5, score: 85, type: "plus" },
-    ],
-  },
-  15: {
-    birth: "03.04.2001",
-    regAddr: "г. Москва, ул. Дмитровское ш., д. 45, кв. 9",
-    liveAddr: "совпадает с регистрацией",
-    passport: { ser: "4522", num: "456 789", issuer: "ОВД Бескудниковского района г. Москвы", date: "03.04.2021", code: "770-089" },
-    docs: {
-      passport_main: { name: "passport_petrova.jpg", date: "01.05.2026", kind: "img", thumb: "ПИ" },
-      passport_reg: null,
-      license: null,
-    },
-    origVerified: null,
-    stats: { total: 0, active: 0, dtp: 0 },
-    rentals: [],
-    instalments: [],
-    incidents: [],
-    ratingHistory: [
-      { date: "01.05.2026", event: "Добавлена в систему", delta: 0, score: 68, type: "plus", note: "начальный балл новых клиентов" },
-    ],
-  },
-};
-
 /** "2003-10-11" → "11.10.2003"; пустое/невалидное → "—" */
 function isoDateToRuFull(iso: string | null | undefined): string {
   if (!iso) return "—";
@@ -329,40 +213,10 @@ function orDash(v: string | null | undefined): string {
 }
 
 export function getClientDetails(c: Client): ClientDetails {
-  if (RICH[c.id]) return RICH[c.id];
-
-  const scooters = ["Jog SA-36 #07", "Honda Dio #03", "Honda Tact #14"];
-  const rentals: Rental[] = [];
-  for (let i = 0; i < c.rents; i++) {
-    rentals.push({
-      scooter: scooters[i % scooters.length],
-      period: "02.09 — идёт",
-      status: "active",
-      sum: 8000 + i * 500,
-      deposit: 3000,
-      src: "карта",
-    });
-  }
-  const incidents: Incident[] = c.debt
-    ? [
-        {
-          type: "Просрочка",
-          date: c.added,
-          damage: c.debt,
-          paid: 0,
-          left: c.debt,
-          status: "overdue",
-          note: c.comment || "долг по последней аренде",
-        },
-      ]
-    : [];
-
-  // Если клиент пришёл из API (adaptClient проставил поля) — возвращаем
-  // реальные данные. Иначе (legacy mock) — прочерки как раньше.
+  // Номер из базы не связывает клиента с демонстрационной анкетой.
   return {
     birth: isoDateToRuFull(c.birthDate),
     regAddr: orDash(c.passportRegistration),
-    liveAddr: orDash(c.passportRegistration),
     passport: {
       ser: orDash(c.passportSeries),
       num: orDash(c.passportNumber),
@@ -378,9 +232,9 @@ export function getClientDetails(c: Client): ClientDetails {
     blDate: c.blacklisted ? c.added : null,
     blBy: c.blacklisted ? "Директор" : null,
     stats: { total: c.rents, active: c.rents, dtp: 0 },
-    rentals,
+    rentals: [],
     instalments: [],
-    incidents,
+    incidents: [],
     ratingHistory: [
       { date: c.added, event: "Добавлен в систему", delta: 0, score: c.rating, type: "plus" },
     ],

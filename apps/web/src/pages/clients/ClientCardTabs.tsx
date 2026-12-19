@@ -1,3 +1,7 @@
+import { rentalProgress } from "./clientRentalView";
+import { useChainDamageReports } from "@/lib/api/damage-reports";
+import { useClientRentalHistory } from "@/lib/api/rentals";
+import { TYPE_LABEL, ruDate } from "@/lib/debtors/types";
 import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useRef, useState } from "react";
 import {
@@ -25,7 +29,6 @@ import {
 } from "@/lib/api/documents";
 import { toast } from "@/lib/toast";
 import {
-  PAYMENT_LABEL,
   rentalPaymentLabel,
   STATUS_LABEL as RENTAL_STATUS_LABEL,
   type Rental,
@@ -42,25 +45,17 @@ function fmt(n: number): string {
 
 /* =================== Аренды =================== */
 
-const TODAY_DEMO = new Date();
-
-function parseDate(s: string): Date | null {
-  const m = s.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
-  if (!m) return null;
-  return new Date(+m[3], +m[2] - 1, +m[1]);
+function matchesRental(r: Rental, filter: string): boolean {
+  if (filter === "all") return true;
+  if (filter === "completed") return r.status === "completed" || r.status === "completed_damage";
+  if (filter === "current") return ["active", "overdue", "returning"].includes(r.status);
+  return !matchesRental(r,"current") && !matchesRental(r,"completed");
 }
 
-function daysBetween(a: Date, b: Date): number {
-  return Math.round((b.getTime() - a.getTime()) / 86400000);
-}
-
-function daysWord(n: number): string {
-  const abs = Math.abs(n);
-  const n10 = abs % 10;
-  const n100 = abs % 100;
-  if (n10 === 1 && n100 !== 11) return "день";
-  if (n10 >= 2 && n10 <= 4 && (n100 < 10 || n100 >= 20)) return "дня";
-  return "дней";
+function kitItems(items: string[]) {
+  const count = new Map<string, number>();
+  for (const name of items) count.set(name, (count.get(name) ?? 0) + 1);
+  return Array.from(count, ([name,n]) => n > 1 ? name + " × " + n : name).join(", ");
 }
 
 const RENTAL_STATUS_TONE: Record<string, string> = {
@@ -76,31 +71,14 @@ const RENTAL_STATUS_TONE: Record<string, string> = {
   cancelled: "bg-surface-soft text-muted",
 };
 
-function periodText(r: Rental): { main: string; hint: string | null } {
-  const main = `с ${r.start} до ${r.endPlanned}`;
-  const end = parseDate(r.endPlanned);
-  if (!end) return { main, hint: null };
-  if (r.status === "active") {
-    const left = daysBetween(TODAY_DEMO, end);
-    if (left > 0)
-      return { main, hint: `осталось ${left} ${daysWord(left)}` };
-    if (left === 0) return { main, hint: "возврат сегодня" };
-    return { main, hint: `просрочка ${Math.abs(left)} ${daysWord(left)}` };
-  }
-  if (r.status === "overdue" && end) {
-    const over = daysBetween(end, TODAY_DEMO);
-    return { main, hint: `просрочка ${over} ${daysWord(over)}` };
-  }
-  if (r.endActual) {
-    return { main: `с ${r.start} до ${r.endActual}`, hint: "фактически" };
-  }
-  return { main, hint: null };
-}
+type HistoryRows = ReturnType<typeof useClientRentalHistory>["rows"];
+type Timing = ReturnType<typeof rentalProgress>;
 
-export function RentalsTab({ client }: { client: Client }) {
+export function RentalsTab({ client,history,now }: { client: Client; history:HistoryRows; now:number }) {
+  const byId = useMemo(()=>new Map(history.map(row=>[row.id,row])),[history]);
   const { rentals, ready, failed } = useClientRentalList(client.id);
   // Модель + круглый бейдж арендного номера вместо «Jog #03».
-  const naming = useScooterNaming();
+  const [filter,setFilter]=useState("all");
   if (rentals.length === 0) {
     if (failed) return <Empty text="Не удалось загрузить историю аренды" />;
     if (!ready) return <SectionLoader compact label="Загружаем историю аренды…"/>;
@@ -126,106 +104,44 @@ export function RentalsTab({ client }: { client: Client }) {
     return b.id - a.id;
   });
 
-  return (
-    <>
-      {/* Мобайл (<sm): раскрывающиеся карточки-строки вместо тесной таблицы. */}
-      <div className="flex flex-col gap-2 sm:hidden">
-        {sorted.map((r) => (
-          <MobileRentalRow key={r.id} r={r} />
-        ))}
-      </div>
-
-      {/* Десктоп (sm+): прежняя таблица — без изменений. */}
-      <div className="hidden overflow-hidden rounded-[14px] border border-border sm:block">
-      <table className="w-full text-[13px]">
-        <thead className="bg-surface-soft text-left text-[11px] font-semibold uppercase tracking-wider text-muted-2">
-          <tr>
-            <th className="px-3 py-2">Скутер</th>
-            <th className="px-3 py-2">Период</th>
-            <th className="px-3 py-2">Статус</th>
-            <th className="px-3 py-2 text-right">Сумма</th>
-            <th className="px-3 py-2 text-right">Залог</th>
-            <th className="px-3 py-2">Оплата</th>
-          </tr>
-        </thead>
-        <tbody>
-          {sorted.map((r) => {
-            const p = periodText(r);
-            // v0.4.34: effectiveStatus — просроченный 'active' показывается
-            // как «Просрочка» (красный), не «Активна» (зелёный).
-            const eff = effectiveRentalStatus(r.status, r.endPlanned);
-            return (
-              <tr
-                key={r.id}
-                onClick={() =>
-                  navigate({ route: "rentals", rentalId: r.id })
-                }
-                className="cursor-pointer border-t border-border/60 hover:bg-surface-soft/60"
-                title="Открыть аренду"
-              >
-                <td className="px-3 py-2 font-semibold text-ink">
-                  {naming.render(r.scooter, { size: "sm" })}
-                </td>
-                <td className="px-3 py-2 text-muted">
-                  <div>{p.main}</div>
-                  {p.hint && (
-                    <div className="mt-0.5 text-[11px] text-muted-2">
-                      ({p.hint})
-                    </div>
-                  )}
-                </td>
-                <td className="px-3 py-2">
-                  <span
-                    className={cn(
-                      "inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold",
-                      RENTAL_STATUS_TONE[eff] ??
-                        "bg-surface-soft text-muted",
-                    )}
-                  >
-                    {RENTAL_STATUS_LABEL[eff] ?? RENTAL_STATUS_LABEL[r.status]}
-                  </span>
-                  {r.note && (
-                    <div className="mt-0.5 text-[11px] text-muted-2">
-                      {r.note}
-                    </div>
-                  )}
-                </td>
-                <td className="px-3 py-2 text-right font-semibold tabular-nums text-ink">
-                  {r.sum > 0 ? `${fmt(r.sum)} ₽` : "—"}
-                </td>
-                <td className="px-3 py-2 text-right tabular-nums text-muted">
-                  {r.deposit > 0 ? `${fmt(r.deposit)} ₽` : "—"}
-                </td>
-                <td className="px-3 py-2 text-muted">
-                  {r.paymentSplit ? "смешанно" : PAYMENT_LABEL[r.paymentMethod]}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      </div>
-    </>
-  );
+  const visible=sorted.filter(r=>matchesRental(r,filter));
+  return <div className="cp-periods">
+    {rentals.length>1&&<div className="cp-status" role="group" aria-label="Статус аренды">
+      {(["all","current","completed","other"] as const).map(kind=>{
+        const count=sorted.filter(r=>matchesRental(r,kind)).length;
+        if(!count || (kind!=="all"&&count===sorted.length))return null;
+        return <button key={kind} aria-pressed={kind===filter} onClick={()=>setFilter(kind)}>
+          {{all:"Все",current:"Активные",completed:"Завершены",other:"Другие"}[kind]} {count}
+        </button>
+      })}
+    </div>}
+    {visible.map(r=>{
+      const row=byId.get(r.id);
+      const timing=row?.status==="active"?rentalProgress(row.startAt,row.endPlannedAt,now):null;
+      return <RentalRow key={r.id} r={r} timing={timing}/>;
+    })}
+    {!visible.length&&<button className="py-3 text-blue-600" onClick={()=>setFilter("all")}>Показать все аренды</button>}
+  </div>;
 }
 
-// Мобильная раскрывающаяся карточка одной аренды (клиентский таб «Аренды»).
-// Свёрнуто: скутер + статус + период + сумма. Раскрыто: залог, оплата,
-// заметка и переход в аренду. Вся инфа из таблицы сохранена.
-function MobileRentalRow({ r }: { r: Rental }) {
+function RentalRow({ r,timing }: { r: Rental; timing:Timing }) {
   const [open, setOpen] = useState(false);
   const naming = useScooterNaming();
-  const p = periodText(r);
-  const eff = effectiveRentalStatus(r.status, r.endPlanned);
+  const periodEnd=r.endActual||r.endPlanned;
+  const hint=r.endActual?"фактически":timing?.label.toLowerCase();
+  const eff = timing && (r.status==="active" || r.status==="overdue")
+    ? (timing.due.overdue?"overdue":"active")
+    : effectiveRentalStatus(r.status, r.endPlanned);
   return (
-    <div className="overflow-hidden rounded-2xl border border-border bg-surface">
+    <div className="cp-period min-w-0 overflow-hidden rounded-2xl border border-border bg-surface">
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-start gap-2 p-3 text-left active:bg-surface-soft/60"
+        aria-expanded={open} onClick={() => setOpen((o) => !o)}
+        className="flex w-full items-start gap-2 p-3 text-left focus-visible:outline-blue-600 focus-visible:-outline-offset-2 active:bg-surface-soft/60"
       >
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[13px] font-medium text-muted">№{String(r.id).padStart(4,"0")}</span>
             {naming.render(r.scooter, { className: "font-bold text-ink" })}
             <span
               className={cn(
@@ -237,11 +153,12 @@ function MobileRentalRow({ r }: { r: Rental }) {
             </span>
           </div>
           <div className="mt-1 text-[12px] text-muted">
-            {p.main}
-            {p.hint && <span className="text-muted-2"> · {p.hint}</span>}
+            с {r.start} до {periodEnd}
+            {hint && <span className="text-muted-2"> · {hint}</span>}
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="cp-row-total shrink-0 items-center">
+          <small className="text-muted">По договору</small>
           <span className="font-bold tabular-nums text-ink">
             {r.sum > 0 ? `${fmt(r.sum)} ₽` : "—"}
           </span>
@@ -255,14 +172,16 @@ function MobileRentalRow({ r }: { r: Rental }) {
         </div>
       </button>
       {open && (
-        <div className="space-y-2 border-t border-border px-3 py-2.5">
-          <DetailLine label="Залог" value={r.deposit > 0 ? `${fmt(r.deposit)} ₽` : "—"} />
+        <div className="cp-rent-detail space-y-2 border-t border-border bg-surface-soft px-3 py-2.5">
+          <DetailLine label={r.rateUnit==="week"?"За неделю":"За сутки"} value={fmt(r.rate) + " ₽"} />
+          {r.equipment.length>0&&<DetailLine label="Экипировка" value={kitItems(r.equipment)}/>}
+          <DetailLine label="Залог" value={r.depositItem || (r.deposit > 0 ? `${fmt(r.deposit)} ₽` : "—")} />
           <DetailLine label="Оплата" value={rentalPaymentLabel(r)} />
           {r.note && <DetailLine label="Заметка" value={r.note} />}
           <button
             type="button"
             onClick={() => navigate({ route: "rentals", rentalId: r.id })}
-            className="mt-1 inline-flex items-center gap-1 text-[13px] font-semibold text-blue-600 active:opacity-70"
+            className="mt-1 inline-flex min-h-11 items-center gap-1 text-[14px] font-semibold text-blue-600 active:opacity-70"
           >
             Открыть аренду <ArrowRight size={14} />
           </button>
@@ -275,7 +194,7 @@ function MobileRentalRow({ r }: { r: Rental }) {
 function DetailLine({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-start justify-between gap-3 text-[13px]">
-      <span className="shrink-0 text-muted-2">{label}</span>
+      <span className="min-w-0 text-muted [overflow-wrap:anywhere]">{label}</span>
       <span className="min-w-0 text-right font-semibold text-ink">{value}</span>
     </div>
   );
@@ -296,9 +215,9 @@ export function InstalmentsTab({clientId}: {clientId:number}) {
         const late=row.status==="active"&&row.progress.overdueAmount>0;
         return <button key={"buyout"+row.id} type="button" className="rounded-2xl border border-border p-4 text-left text-sm hover:bg-surface-soft"
           onClick={()=>navigate({route:"rassrochki",buyoutDealId:row.id})}>
-          <div className="flex items-center justify-between gap-2"><b>№{String(row.id).padStart(4,"0")} · {row.scooterName||"Договор"}</b>
-            <span className={late?"text-red-ink":"text-muted"}>{late?"Просрочено "+fmt(row.progress.overdueAmount)+" ₽":BUYOUT_STATUS_LABEL[row.status]}</span></div>
-          {!draft&&<><div className="mt-3 h-1.5 rounded-full bg-surface-soft"><div className="h-full rounded-full bg-blue-600" style={{width:row.progress.percent+"%"}}/></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><b className="min-w-0 [overflow-wrap:anywhere]">№{String(row.id).padStart(4,"0")} · {row.scooterName||"Договор"}</b>
+            <span className={late?"text-red-ink font-semibold":"text-muted"}>{late?"Просрочено "+fmt(row.progress.overdueAmount)+" ₽":BUYOUT_STATUS_LABEL[row.status]}</span></div>
+          {!draft&&<><div className="mt-3 flex items-center gap-3"><div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-soft"><div className={cn("h-full rounded-full",late?"bg-red":"bg-blue-600")} style={{width:row.progress.percent+"%"}}/></div><b>{Math.round(row.progress.percent)}%</b></div>
           <div className="mt-2 flex flex-wrap justify-between text-xs"><span>Внесено {fmt(row.downPayment+row.progress.paid)} ₽</span><b>Остаток {fmt(row.progress.left)} ₽</b></div></>}
           <div className="mt-3 font-semibold text-blue-600">Открыть договор →</div>
         </button>
@@ -309,52 +228,46 @@ export function InstalmentsTab({clientId}: {clientId:number}) {
 
 /* =================== Инциденты =================== */
 
-export function IncidentsTab({ d }: { d: ClientDetails }) {
-  if (d.incidents.length === 0)
-    return <Empty text="Инцидентов не зафиксировано" />;
-  return (
-    <div className="flex flex-col gap-2">
-      {d.incidents.map((inc, i) => (
-        <div
-          key={i}
-          className="rounded-[14px] border border-border p-3"
-        >
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-semibold text-ink">{inc.type}</span>
-                <span
-                  className={cn(
-                    "inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold",
-                    inc.status === "overdue"
-                      ? "bg-red-soft text-red-ink"
-                      : "bg-surface-soft text-muted",
-                  )}
-                >
-                  {inc.status === "overdue" ? "не урегулирован" : "закрыт"}
-                </span>
-              </div>
-              {inc.note && (
-                <div className="mt-1 text-[12px] text-muted">{inc.note}</div>
-              )}
-            </div>
-            <div className="shrink-0 text-right text-[11px] text-muted-2">
-              {inc.date}
-            </div>
-          </div>
-          <div className="mt-2 grid grid-cols-3 gap-2 text-[12px]">
-            <Metric label="Ущерб" value={`${fmt(inc.damage)} ₽`} />
-            <Metric label="Оплачено" value={`${fmt(inc.paid)} ₽`} tone="green" />
-            <Metric
-              label="Остаток"
-              value={`${fmt(inc.left)} ₽`}
-              tone={inc.left > 0 ? "red" : "gray"}
-            />
-          </div>
+export function IncidentsTab({client}: {client: Client}) {
+  const history=useClientRentalHistory(client.id);
+  const reports=useChainDamageReports(history.rows.map(r=>r.id));
+  const cases=client.debtorCases??[];
+  const items=reports.data.slice().sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
+  const separate=cases.filter(c=>!c.damageReportId && ["damage","theft","dtp_guilty","dtp_victim"].includes(c.type));
+  if(history.failed||reports.isError)return <Empty text="Не удалось загрузить акты по арендам"/>;
+  if(!history.ready||reports.isLoading)return <SectionLoader compact label="Проверяем акты ущерба"/>;
+  if (!items.length&&!separate.length)return <Empty text="Инцидентов не зафиксировано" />;
+  return <div className="space-y-3 text-sm" data-incidents="">
+    {items.map(report=>{
+      const linked=cases.find(c=>c.damageReportId===report.id);
+      const left=linked ? linked.active ? Math.max(0,linked.totalAmount-linked.paid) : 0 : report.debt;
+      return <article key={report.id} className="rounded-2xl border border-border bg-surface px-4 pt-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="font-bold">Акт ущерба №{report.id}</h3>
+          <span className="text-[13px] text-muted">{ruDate(report.createdAt)}</span>
         </div>
-      ))}
-    </div>
-  );
+        <div className="my-3 space-y-1">
+          {report.items.map(item=><DetailLine key={item.id} label={item.name+(item.quantity>1?" × "+item.quantity:"")} value={fmt(item.finalPrice*item.quantity)+" ₽"}/>)}
+          {!!report.depositCovered&&<DetailLine label="Из залога" value={fmt(report.depositCovered)+" ₽"}/>}
+          {!!report.paidSum&&<DetailLine label="Оплачено" value={fmt(report.paidSum)+" ₽"}/>}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+          <span>Ущерб {fmt(report.total)} ₽</span>
+          <b className={left?"text-red-ink":"text-green-ink"}>{left?"Осталось "+fmt(left)+" ₽":linked&&!linked.active?"Дело закрыто":"Погашено"}</b>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 font-semibold text-blue-600">
+          <button type="button" className="min-h-11" onClick={()=>navigate({route:"rentals",rentalId:report.rentalId})}>Аренда №{String(report.rentalId).padStart(4,"0")} →</button>
+          {linked&&<button type="button" className="min-h-11" onClick={()=>navigate({route:"debtors",debtorId:linked.id})}>Дело {linked.caseNumber} →</button>}
+        </div>
+      </article>
+    })}
+    {separate.map(c=><button type="button" key={c.id} className="flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-surface p-4 text-left"
+      onClick={()=>navigate({route:"debtors",debtorId:c.id})}>
+      <span className="min-w-0"><b>{TYPE_LABEL[c.type]} · {c.caseNumber}</b>
+        <span className="block text-xs text-muted">По делу {fmt(c.totalAmount)} ₽</span></span>
+      <span className="font-semibold text-blue-600">{c.active?"Осталось "+fmt(Math.max(0,c.totalAmount-c.paid))+" ₽":"Дело закрыто"} →</span>
+    </button>)}
+  </div>;
 }
 
 /* =================== Документы =================== */
@@ -536,7 +449,15 @@ export function DocsTab({ client, d }: { client: Client; d: ClientDetails }) {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+      <details className="rounded-2xl border border-border px-4">
+        <summary className="cursor-pointer py-3.5 text-sm font-bold text-ink">Паспортные данные и адрес</summary>
+        <PassportBlock d={d} client={client} />
+      </details>
+      <div className="flex items-center justify-between gap-2">
+        <strong className="text-sm">Документы клиента</strong>
+        <button type="button" className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-blue-600" onClick={()=>addInputRef.current?.click()}><Plus size={16}/>Добавить файл</button>
+      </div>
+      <div className="cp-docs grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr))]">
         {slots.map((slot) => (
           <DocMiniCard
             key={slot.key}
@@ -614,7 +535,7 @@ export function DocsTab({ client, d }: { client: Client; d: ClientDetails }) {
         />
       </div>
 
-      <PassportBlock d={d} client={client} />
+
 
       {preview && (
         <FilePreviewModal file={preview} onClose={() => setPreview(null)} />
@@ -659,7 +580,7 @@ function DocMiniCard({
 
   if (!uploaded) {
     return (
-      <label className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-[14px] border border-dashed border-border py-5 text-center transition-colors hover:border-blue-600 hover:bg-blue-50/40">
+      <label tabIndex={0} role="button" onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();inputRef.current?.click()}}} className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-[14px] border border-dashed border-border py-5 text-center transition-colors hover:border-blue-600 hover:bg-blue-50/40">
         <input
           ref={inputRef}
           type="file"
@@ -677,7 +598,7 @@ function DocMiniCard({
           {slot.label}
         </div>
         <div className="text-[10px] text-muted-2">
-          {slot.required ? "обязательно · нажмите чтобы загрузить" : "опционально"}
+          {slot.required ? "Обязательно" : "По желанию"}
         </div>
       </label>
     );
@@ -865,7 +786,6 @@ function PassportBlock({ d, client }: { d: ClientDetails; client: Client }) {
           value: client.passportRaw?.trim() || "—",
         },
         { label: "Регистрация", value: d.regAddr },
-        { label: "Фактический адрес", value: d.liveAddr },
       ]
     : [
         { label: "Дата рождения", value: d.birth },
@@ -874,7 +794,6 @@ function PassportBlock({ d, client }: { d: ClientDetails; client: Client }) {
         { label: "Дата выдачи", value: d.passport.date },
         { label: "Код подразделения", value: d.passport.code },
         { label: "Регистрация", value: d.regAddr },
-        { label: "Фактический адрес", value: d.liveAddr },
       ];
   return (
     <div className="rounded-[14px] border border-border p-3">
@@ -916,33 +835,6 @@ function Empty({ text }: { text: string }) {
   return (
     <div className="flex min-h-[120px] items-center justify-center rounded-[14px] border border-dashed border-border text-[13px] text-muted">
       {text}
-    </div>
-  );
-}
-
-function Metric({
-  label,
-  value,
-  tone = "neutral",
-}: {
-  label: string;
-  value: string;
-  tone?: "neutral" | "green" | "red" | "orange" | "gray";
-}) {
-  const toneCls =
-    tone === "green"
-      ? "text-green-ink"
-      : tone === "red"
-        ? "text-red-ink"
-        : tone === "orange"
-          ? "text-orange-ink"
-          : tone === "gray"
-            ? "text-muted-2"
-            : "text-ink";
-  return (
-    <div>
-      <div className="text-[11px] text-muted-2">{label}</div>
-      <div className={cn("font-semibold tabular-nums", toneCls)}>{value}</div>
     </div>
   );
 }

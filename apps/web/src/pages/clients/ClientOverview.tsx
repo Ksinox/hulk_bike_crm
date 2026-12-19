@@ -1,0 +1,185 @@
+import { ResidenceButton } from "./ClientResidence";
+import { useState, type ReactNode } from "react";
+import { Ban, CalendarDays, ChartNoAxesColumn, CircleDollarSign, Clock3, Wallet, ChevronRight, Copy, FileText, Pencil, Phone, PhoneOff } from "lucide-react";
+import { navigate } from "@/app/navigationStore";
+import { MessengerButtons } from "@/components/MessengerButtons";
+import type { ApiApplication } from "@/lib/api/clientApplications";
+import type { useClientRentalHistory } from "@/lib/api/rentals";
+import { SOURCE_LABEL, type Client } from "@/lib/mock/clients";
+import type { Rental } from "@/lib/mock/rentals";
+import { useClientStats } from "@/lib/useClientStats";
+import { toast } from "@/lib/toast";
+import { CreateDealMenu } from "./CreateDealMenu";
+import { ClientSheet } from "./ClientSheet";
+import { ClientPhoto } from "./ClientPhoto";
+import { clientStore, useClientUnreachable, useClientExtraPhone } from "./clientStore";
+import { RentalFocus } from "./ClientRentalFocus";
+import { useClientBoard } from "./ClientStickerBoard";
+import "./clientOverview.css";
+
+const rub = (n:number) => n.toLocaleString("ru-RU")+" ₽";
+const num = (id:number) => "№"+String(id).padStart(4,"0");
+
+type Props = {
+  client: Client;
+  now: number;
+  active: Rental | null;
+  rentals: Rental[];
+  history: ReturnType<typeof useClientRentalHistory>;
+  application: ApiApplication | null;
+  openApplication: ()=>void;
+  openDebts: ()=>void;
+  edit: ()=>void;
+  mobile?: boolean;
+  children?: ReactNode;
+  panelActions?: ReactNode;
+};
+
+async function copyText(text: string): Promise<boolean> {
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      /* fallthrough */
+    }
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    ta.style.top = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function PhoneLine({phone,extra=false}:{phone:string;extra?:boolean}) {
+  const [open,setOpen]=useState(false);
+  const digits=phone.replace(/[^\d+]/g,"");
+  const number=/^\+?7\d{10}$/.test(digits)?digits.replace(/^\+?7(\d{3})(\d{3})(\d{2})(\d{2})$/, "+7 $1 $2-$3-$4"):phone;
+  const title=extra?"Дополнительный номер":"Основной номер";
+  return <>
+    <button type="button" className="cp-phone" aria-label={title+" "+number} aria-haspopup="dialog"
+      aria-expanded={open} onClick={()=>setOpen(true)}>
+      <Phone size={15}/><span>{number}</span><ChevronRight size={14}/>
+    </button>
+    {open&&<ClientSheet title={title} close={()=>setOpen(false)} variant="cp-call">
+      <strong>{number}</strong>
+      <a href={"tel:"+digits} onClick={()=>setOpen(false)}><Phone size={18}/>Позвонить</a>
+      <div onClick={e=>{if((e.target as Element).closest("button"))setOpen(false)}}>
+        <MessengerButtons named size="lg" phone={phone} className="cp-channels"/>
+      </div>
+      <button type="button" className="cp-copy" onClick={async()=>{
+        if(!await copyText(phone)){toast.error("Не удалось скопировать номер");return}
+        setOpen(false);toast.success("Номер скопирован");
+      }}><Copy size={18}/>Скопировать номер</button>
+    </ClientSheet>}
+  </>;
+}
+
+export function ClientStatement({id,compact=false}:{id:number;compact?:boolean}) {
+  const base=import.meta.env.VITE_API_URL?.replace(/\/$/,"") ?? "http://localhost:4000";
+  return <a className="cp-statement" href={base+"/api/clients/"+id+"/statement?format=html"} target="_blank"
+    rel="noopener" title="Финансовая выписка" aria-label="Финансовая выписка">
+    <FileText size={compact?19:16}/>{!compact&&"Выписка"}
+  </a>;
+}
+
+export function ClientContactStatus({id}:{id:number}) {
+  const off=useClientUnreachable(id);
+  return <button type="button" aria-pressed={off} className="cp-unreachable"
+    title={off?"Снять отметку":"Отметить, что клиент не выходит на связь"}
+    onClick={()=>clientStore.setUnreachable(id,!off)}>
+    <PhoneOff size={16}/><span>{off?"Снять отметку":"Не на связи"}</span>
+  </button>;
+}
+
+export function ClientOverview({client,now,active,history,rentals,application,openApplication,openDebts,edit,mobile=false,children,panelActions}:Props) {
+  const board=useClientBoard();
+  const unreachable=useClientUnreachable(client.id);
+  const extra=useClientExtraPhone(client.id) || client.extraPhone;
+  const number=client.phone?.replace(/\D/g,"").length>=5?client.phone:null;
+  const stats=useClientStats(client.id);
+  const debtor=client.debtorCases?.find(c=>c.active);
+  const debt=client.allDebt??((client.debt??0)+(client.unpaidDamageDebt??0));
+  const deposit=client.depositBalance??0;
+  const days=stats.ready?stats.totalDays:stats.pendingLabel;
+  const rate=active?rub(active.rate):"—";
+  return <section className={mobile?"cp":"cp cp-desktop"} aria-label="Карточка клиента"><div className="cp-grid" ref={board.bind}>
+    <div className="cp-head">
+    <div className="cp-profile">
+      <div className="cp-photo"><ClientPhoto client={client} size={mobile?"lg":"xl"}/></div>
+      <div className="cp-name">
+        <div className="cp-title">
+          <h2>{client.name}</h2>
+          <button type="button" className="cp-edit" onClick={edit} title="Редактировать клиента" aria-label="Редактировать клиента"><Pencil size={16}/></button>
+          {panelActions}
+        </div>
+        <div className="cp-meta">
+          <span>{num(client.id)}</span><span>с {client.added}</span><span className="cp-source">{SOURCE_LABEL[client.source]}</span>
+          <span className="cp-total-days"><CalendarDays size={13}/>{days} дн. в аренде</span>
+          <ResidenceButton id={client.id}/>
+          {application && <button type="button" onClick={openApplication} title="Открыть исходную заявку клиента">Заявка №{application.id}</button>}
+        </div>
+      </div>
+
+      <div className="cp-contacts">
+        {number?<PhoneLine key={number} phone={number}/>:!extra&&<span className="text-sm text-muted">Телефон не указан</span>}
+        {extra && extra.replace(/\D/g,"")!==number?.replace(/\D/g,"") && <PhoneLine key={extra} phone={extra} extra={!!number}/>}
+      </div>
+      {!mobile&&<div className="cp-tools">
+        <CreateDealMenu client={client}/>
+        <ClientContactStatus id={client.id}/>
+      </div>}
+    </div>
+    <div className="cp-summary">
+        <RentalFocus rate={rate} now={now} active={active} rentals={rentals} history={history}/>
+    </div>
+        <dl className="cp-funds">
+          <div>
+            <dt><ChartNoAxesColumn/>Оборот</dt><dd>{stats.ready?rub(stats.totalPaid):stats.pendingLabel}</dd><small>За всё время</small>
+          </div>
+          <div>
+            <dt><Clock3/>{active?.rateUnit==="week"?"За неделю":"За сутки"}</dt><dd>{rate}</dd>
+            <small>{active?"Текущий тариф":"Нет активной аренды"}</small>
+          </div>
+          <div className={debt>0?"cp-minus":undefined}>
+            <dt><CircleDollarSign/>Долг</dt>
+            <dd>{debt>0?<button type="button" aria-label={"Состав долга "+rub(debt)} onClick={e=>{
+              const history=e.currentTarget.closest(".cp-grid")?.querySelector(".cp-history");
+              openDebts();
+              if(history&&history.getBoundingClientRect().top>window.innerHeight-275){
+                history.scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});
+              }
+            }}>{rub(debt)}<ChevronRight size={16}/></button>:rub(debt)}</dd>
+          </div>
+          <div>
+            <dt><CalendarDays/>Дней в аренде</dt><dd>{days}</dd><small>За все аренды</small>
+          </div>
+          <div className={deposit>0?"cp-plus":undefined}>
+            <dt><Wallet/>Депозит</dt><dd>{rub(deposit)}</dd><small>{deposit>0?"На балансе клиента":"Нет остатка"}</small>
+          </div>
+        </dl>
+      {(client.blacklisted||unreachable||debtor?.problem) && <div className="cp-flags">
+        {client.blacklisted&&<span><Ban size={14}/>Чёрный список</span>}
+        {unreachable&&<span><PhoneOff size={14}/>Не выходит на связь</span>}
+        {debtor?.problem&&<button type="button" onClick={()=>navigate({route:"debtors",debtorId:debtor.id})}>Проблемный должник<ChevronRight size={14}/></button>}
+      </div>}
+    {!mobile&&<div className="cp-actions">
+      <ClientStatement id={client.id}/>
+      {board.launch}
+    </div>}
+    </div>
+    {board.shelf}
+    {children}
+  </div></section>;
+}
