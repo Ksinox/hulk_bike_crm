@@ -120,11 +120,6 @@ export function ClientOverview({client,now,active,history,rentals,application,op
         <ClientStatement id={client.id}/>
         <button type="button" aria-label="Изменить" onClick={edit}><Pencil size={15}/><span>Изменить</span></button>
       </div>}
-      {(client.blacklisted||unreachable||debtor?.problem) && <div className="cp-flags">
-        {client.blacklisted&&<span><Ban size={14}/>Чёрный список</span>}
-        {unreachable&&<span><PhoneOff size={14}/>Не выходит на связь</span>}
-        {debtor?.problem&&<button type="button" onClick={()=>navigate({route:"debtors",debtorId:debtor.id})}>Проблемный должник<ChevronRight size={14}/></button>}
-      </div>}
     </div>
     <div className="cp-summary">
         <RentalFocus now={now} active={active} rentals={rentals} history={history}/>
@@ -151,12 +146,17 @@ export function ClientOverview({client,now,active,history,rentals,application,op
             <dt><Wallet/>Депозит</dt><dd>{rub(deposit)}</dd><small>{deposit>0?"На балансе клиента":"Нет остатка"}</small>
           </div>
         </dl>
+      {(client.blacklisted||unreachable||debtor?.problem) && <div className="cp-flags">
+        {client.blacklisted&&<span><Ban size={14}/>Чёрный список</span>}
+        {unreachable&&<span><PhoneOff size={14}/>Не выходит на связь</span>}
+        {debtor?.problem&&<button type="button" onClick={()=>navigate({route:"debtors",debtorId:debtor.id})}>Проблемный должник<ChevronRight size={14}/></button>}
+      </div>}
     <div className="cp-actions">
       <ClientStickerBoard key={client.id} clientId={client.id}/>
       <button type="button" aria-pressed={unreachable} className="cp-unreachable" aria-label={unreachable?"Снять отметку":"Не на связи"}
         title={unreachable?"Снять отметку":"Отметить, что клиент не выходит на связь"}
         onClick={()=>clientStore.setUnreachable(client.id,!unreachable)}><PhoneOff size={15}/><span>{unreachable?"Снять отметку":"Не на связи"}</span></button>
-      <ClientTurnoverDetails stats={stats}/>
+      <ClientTurnoverDetails key={client.id} stats={stats}/>
     </div>
     </div>
     {children}

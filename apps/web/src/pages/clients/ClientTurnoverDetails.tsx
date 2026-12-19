@@ -1,17 +1,21 @@
-import { ChevronDown } from "lucide-react";
+import { useState } from "react";
+import { ClientSheet } from "./ClientSheet";
+import { ChevronRight } from "lucide-react";
 import type { ClientStats } from "@/lib/useClientStats";
 
 const rub = (value: number) => value.toLocaleString("ru-RU") + " ₽";
 const date = new Intl.DateTimeFormat("ru-RU", {timeZone:"Europe/Moscow"});
 
 export function ClientTurnoverDetails({stats}: {stats: ClientStats}) {
+  const [open,setOpen]=useState(false);
   if (stats.failed) return <p role="alert" className="mt-2 text-sm text-red-ink">Не удалось загрузить историю оплат</p>;
   if (!stats.ready || !stats.periods.length) return null;
-  return <details className="group mt-1 text-[13px]" data-turnover="">
-    <summary aria-label="Расчёт оборота и дней" title="Расчёт оборота и дней" className="flex min-h-11 cursor-pointer list-none items-center gap-1 font-semibold text-blue-600 focus-visible:outline-blue-600 [&::-webkit-details-marker]:hidden">
-      <span>Расчёт<span> оборота и дней</span></span>
-      <ChevronDown size={16} className="motion-safe:transition-transform group-open:rotate-180"/>
-    </summary>
+  return <>
+    <button type="button" aria-label="Расчёт оборота и дней" title="Расчёт оборота и дней" data-turnover="" aria-haspopup="dialog" onClick={()=>setOpen(true)}>
+      <span>Расчёт<span> оборота и дней</span></span><ChevronRight size={15}/>
+    </button>
+    {open&&<ClientSheet title="Расчёт оборота и дней" close={()=>setOpen(false)}>
+    <div className="flex items-center justify-between py-3"><strong>{stats.totalDays} дн.</strong><strong>{rub(stats.totalPaid)}</strong></div>
     <div className="divide-y divide-border border-y border-border tabular-nums">
       {stats.periods.map(p=><div key={p.id} className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 py-2.5">
         <div>
@@ -25,5 +29,6 @@ export function ClientTurnoverDetails({stats}: {stats: ClientStats}) {
       </div>)}
     </div>
     <p className="py-2 text-xs leading-relaxed text-muted">В оборот входят поступления по арендам. Возвратный залог и зачёт депозита не учитываются.</p>
-  </details>;
+    </ClientSheet>}
+  </>;
 }
