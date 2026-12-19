@@ -1,4 +1,5 @@
 import { useClientRentalClock } from "@/pages/clients/clientRentalView";
+import { CreateDealMenu } from "@/pages/clients/CreateDealMenu";
 import { ClientOverview, ClientStatement } from "@/pages/clients/ClientOverview";
 import { DebtBrief } from "@/pages/clients/DebtBrief";
 import { useMemo, useState } from "react";
@@ -125,25 +126,17 @@ export function MobileClientCard({
         <h1 className="min-w-0 flex-1 truncate font-display text-[17px] font-bold text-ink">
           Клиент
         </h1>
-        <ClientStatement id={client.id} compact/>
-        <button
-          type="button"
-          onClick={() => setEditOpen(true)}
-          className="flex h-11 w-11 items-center justify-center rounded-full text-muted active:bg-surface-soft"
-          aria-label="Редактировать"
-        >
-          <Pencil size={19} />
-        </button>
+        <span className="pr-2 text-sm text-muted">№{String(client.id).padStart(4,"0")}</span>
       </header>
 
       <main
         className={cn(
-          "min-h-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden p-3 pb-8 overscroll-contain",
+          "min-h-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden bg-[#eff3f9] p-3 pb-8 overscroll-contain",
           TABLET_PAD_X,
         )}
       >
         <ClientOverview now={rentalNow} client={client} active={activeRental} history={history} rentals={rentalsForClient}
-        application={sourceApplication} openApplication={()=>setAppPreviewOpen(true)}/>
+        application={sourceApplication} openApplication={()=>setAppPreviewOpen(true)}>
 
         {/* ===== Плашки ===== */}
         {/* Предзаполненную заявку прячем, если у клиента есть активная аренда. */}
@@ -276,8 +269,13 @@ export function MobileClientCard({
           {tab === "incidents" && <IncidentsTab client={client} />}
           {tab === "docs" && <DocsTab key={client.id} client={client} d={d} />}
         </ClientSections>
-
+        </ClientOverview>
       </main>
+      <footer className="cp-dock">
+        <CreateDealMenu client={client}/>
+        <ClientStatement id={client.id}/>
+        <button type="button" aria-label="Редактировать" onClick={()=>setEditOpen(true)}><Pencil size={18}/></button>
+      </footer>
 
       {editOpen && (
         <AddClientModal editing={client} onClose={() => setEditOpen(false)} />

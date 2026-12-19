@@ -8,8 +8,8 @@ export function ClientTurnoverDetails({stats}: {stats: ClientStats}) {
   if (stats.failed) return <p role="alert" className="mt-2 text-sm text-red-ink">Не удалось загрузить историю оплат</p>;
   if (!stats.ready || !stats.periods.length) return null;
   return <details className="group mt-1 text-[13px]" data-turnover="">
-    <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 font-semibold text-blue-600 focus-visible:outline-blue-600 [&::-webkit-details-marker]:hidden">
-      Расчёт оборота и дней
+    <summary aria-label="Расчёт оборота и дней" title="Расчёт оборота и дней" className="flex min-h-11 cursor-pointer list-none items-center gap-1 font-semibold text-blue-600 focus-visible:outline-blue-600 [&::-webkit-details-marker]:hidden">
+      <span>Расчёт<span> оборота и дней</span></span>
       <ChevronDown size={16} className="motion-safe:transition-transform group-open:rotate-180"/>
     </summary>
     <div className="divide-y divide-border border-y border-border tabular-nums">

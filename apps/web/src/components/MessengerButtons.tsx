@@ -210,7 +210,7 @@ export function MessengerButtons({
         title="MAX: открыть чат с клиентом по номеру"
         className={cn(btn, "text-indigo-600 hover:bg-indigo-50")}
       >
-        <MaxIcon size={icon} />
+        <MaxIcon size={icon} />{named&&<span>MAX</span>}
       </button>
     </span>
   );

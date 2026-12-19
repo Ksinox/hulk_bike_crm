@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Ban, CalendarDays, ChartNoAxesColumn, CircleDollarSign, Clock3, Wallet, Check, ChevronRight, Copy, FileText, Pencil, Phone, PhoneOff } from "lucide-react";
+import { Ban, CalendarDays, ChartNoAxesColumn, CircleDollarSign, Clock3, Wallet, ChevronRight, Copy, FileText, Pencil, Phone, PhoneOff } from "lucide-react";
 import { navigate } from "@/app/navigationStore";
 import { MessengerButtons } from "@/components/MessengerButtons";
 import type { ApiApplication } from "@/lib/api/clientApplications";
@@ -10,6 +10,7 @@ import { useClientStats } from "@/lib/useClientStats";
 import { toast } from "@/lib/toast";
 import { ClientTurnoverDetails } from "./ClientTurnoverDetails";
 import { CreateDealMenu } from "./CreateDealMenu";
+import { ClientSheet } from "./ClientSheet";
 import { ClientPhoto } from "./ClientPhoto";
 import { clientStore, useClientUnreachable, useClientExtraPhone } from "./clientStore";
 import { RentalFocus } from "./ClientRentalFocus";
@@ -59,22 +60,27 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 function PhoneLine({phone,extra=false}:{phone:string;extra?:boolean}) {
-  const [copied,setCopied] = useState(false);
+  const [open,setOpen]=useState(false);
   const digits=phone.replace(/[^\d+]/g,"");
   const number=/^\+?7\d{10}$/.test(digits)?digits.replace(/^\+?7(\d{3})(\d{3})(\d{2})(\d{2})$/, "+7 $1 $2-$3-$4"):phone;
-  return <div className="cp-phone">
-    {extra&&<small>Дополнительный номер</small>}
-    <a href={"tel:"+digits} aria-label={"Позвонить "+phone} title="Позвонить">
-      <Phone size={16}/><span>{number}</span>
-    </a>
-    <button type="button" className="cp-copy" aria-label={"Скопировать номер "+number} title="Скопировать номер" onClick={async()=>{
-      if (!await copyText(phone)) {toast.error("Не удалось скопировать номер");return}
-      setCopied(true);window.setTimeout(()=>setCopied(false),1600);
-    }}>
-      {copied ? <><Check size={18}/><span role="status" className="sr-only">Скопировано</span></> : <Copy size={16}/>}
+  const title=extra?"Дополнительный номер":"Основной номер";
+  return <>
+    <button type="button" className="cp-phone" aria-label={title+" "+number} aria-haspopup="dialog"
+      aria-expanded={open} onClick={()=>setOpen(true)}>
+      <Phone size={15}/><span>{number}</span><ChevronRight size={14}/>
     </button>
-    <MessengerButtons named size="lg" phone={phone} className="cp-messengers"/>
-  </div>;
+    {open&&<ClientSheet title={title} close={()=>setOpen(false)} variant="cp-call">
+      <strong>{number}</strong>
+      <a href={"tel:"+digits} onClick={()=>setOpen(false)}><Phone size={18}/>Позвонить</a>
+      <div onClick={e=>{if((e.target as Element).closest("button"))setOpen(false)}}>
+        <MessengerButtons named size="lg" phone={phone} className="cp-channels"/>
+      </div>
+      <button type="button" className="cp-copy" onClick={async()=>{
+        if(!await copyText(phone)){toast.error("Не удалось скопировать номер");return}
+        setOpen(false);toast.success("Номер скопирован");
+      }}><Copy size={18}/>Скопировать номер</button>
+    </ClientSheet>}
+  </>;
 }
 
 export function ClientStatement({id,compact=false}:{id:number;compact?:boolean}) {
@@ -94,6 +100,7 @@ export function ClientOverview({client,now,active,history,rentals,application,op
   const debt=client.allDebt??((client.debt??0)+(client.unpaidDamageDebt??0));
   const deposit=client.depositBalance??0;
   return <section className={edit?"cp cp-desktop":"cp"} aria-label="Карточка клиента"><div className="cp-grid">
+    <div className="cp-head">
     <div className="cp-profile">
       <div className="cp-photo"><ClientPhoto client={client} size={edit?"xl":"lg"}/></div>
       <div className="cp-name">
@@ -108,22 +115,20 @@ export function ClientOverview({client,now,active,history,rentals,application,op
         {number?<PhoneLine key={number} phone={number}/>:!extra&&<span className="text-sm text-muted">Телефон не указан</span>}
         {extra && extra.replace(/\D/g,"")!==number?.replace(/\D/g,"") && <PhoneLine key={extra} phone={extra} extra={!!number}/>}
       </div>
-      <div className="cp-tools">
-        {edit&&<><button type="button" aria-label="Изменить" onClick={edit}><Pencil size={15}/>Изменить</button><ClientStatement id={client.id}/></>}
-        <button type="button" aria-pressed={unreachable} className="cp-unreachable"
-          title={unreachable?"Снять отметку":"Отметить, что клиент не выходит на связь"}
-          onClick={()=>clientStore.setUnreachable(client.id,!unreachable)}><PhoneOff size={16}/>{unreachable?"Снять отметку":"Не на связи"}</button>
+      {edit&&<div className="cp-tools">
         <CreateDealMenu client={client}/>
-      </div>
+        <ClientStatement id={client.id}/>
+        <button type="button" aria-label="Изменить" onClick={edit}><Pencil size={15}/><span>Изменить</span></button>
+      </div>}
       {(client.blacklisted||unreachable||debtor?.problem) && <div className="cp-flags">
         {client.blacklisted&&<span><Ban size={14}/>Чёрный список</span>}
         {unreachable&&<span><PhoneOff size={14}/>Не выходит на связь</span>}
         {debtor?.problem&&<button type="button" onClick={()=>navigate({route:"debtors",debtorId:debtor.id})}>Проблемный должник<ChevronRight size={14}/></button>}
       </div>}
     </div>
-    <div className="cp-main">
-      <div className="cp-summary">
+    <div className="cp-summary">
         <RentalFocus now={now} active={active} rentals={rentals} history={history}/>
+    </div>
         <dl className="cp-funds">
           <div>
             <dt><ChartNoAxesColumn/>Оборот</dt><dd>{stats.ready?rub(stats.totalPaid):stats.pendingLabel}</dd><small>За всё время</small>
@@ -146,10 +151,14 @@ export function ClientOverview({client,now,active,history,rentals,application,op
             <dt><Wallet/>Депозит</dt><dd>{rub(deposit)}</dd><small>{deposit>0?"На балансе клиента":"Нет остатка"}</small>
           </div>
         </dl>
-        <ClientTurnoverDetails stats={stats}/>
-      </div>
+    <div className="cp-actions">
       <ClientStickerBoard key={client.id} clientId={client.id}/>
-      {children}
+      <button type="button" aria-pressed={unreachable} className="cp-unreachable" aria-label={unreachable?"Снять отметку":"Не на связи"}
+        title={unreachable?"Снять отметку":"Отметить, что клиент не выходит на связь"}
+        onClick={()=>clientStore.setUnreachable(client.id,!unreachable)}><PhoneOff size={15}/><span>{unreachable?"Снять отметку":"Не на связи"}</span></button>
+      <ClientTurnoverDetails stats={stats}/>
     </div>
+    </div>
+    {children}
   </div></section>;
 }

@@ -49,9 +49,10 @@ function GearStrip({rental}:{rental:Rental}) {
   const kit = rentalGear(rental,catalog);
   if (!kit.length) return <small className="cp-no-kit">Без экипировки</small>;
   return <span className="cp-kit" role="group" aria-label={"Выдано предметов "+kit.length}>
-    {kit.map(({name,item},i)=><span className="cp-item" key={(item?.id??name)+"-"+i} title={name}>
+    {kit.slice(0,5).map(({name,item},i)=><span className="cp-item" key={(item?.id??name)+"-"+i} title={name}>
       <Thumbnail name={name} sources={[thumb(item?.avatarKey),thumb(item?.avatarThumbKey)]} fallback={<GearIcon name={name}/>}/>
     </span>)}
+    {kit.length>5&&<span className="cp-other" title={kit.slice(5).map(k=>k.name).join(", ")}>+{kit.length-5}</span>}
   </span>;
 }
 
@@ -76,26 +77,22 @@ export function RentalFocus({active,history,rentals,now}:Props) {
   const label = active ? "Открыть аренду" : "Открыть последнюю аренду";
   return <button type="button" className="cp-rental" data-state={active ? timing?.state??"active" : "past"}
     title={label} onClick={()=>drawer.inDrawer?drawer.openRentalChain(r.id):navigate({route:"rentals",rentalId:r.id})}>
-    <span className="cp-rental-top">
+    <span className="cp-bike">{r.scooterId!=null?<ScooterImage key={r.scooterId} id={r.scooterId} model={model} name={name}/>:<Bike/>}</span>
+    <span className="cp-bike-info">
+      <strong><span>{name==="—"?"Скутер":name}</span>{active && <ScooterNumberBadge number={scooter?.rentalSlot} electric={scooter?.slotPool==="electric"}/>}</strong>
       <small>{status} · №{String(r.id).padStart(4,"0")}</small>
-      <span>Открыть <ChevronRight className="cp-chevron" size={16}/></span>
+      <GearStrip rental={r}/>
     </span>
-    <span className="cp-vehicle">
-      <span className="cp-bike">{r.scooterId!=null?<ScooterImage key={r.scooterId} id={r.scooterId} model={model} name={name}/>:<Bike/>}</span>
-      <span className="cp-bike-info">
-        <strong>{name==="—"?"Скутер":name} {active && <ScooterNumberBadge number={scooter?.rentalSlot} electric={scooter?.slotPool==="electric"}/>}</strong>
-        <GearStrip rental={r}/>
-      </span>
-    </span>
-    <span className="cp-dates">
+    <span className="cp-clock">
       {timing && raw ? <>
-        <span className="cp-clock"><span>С {date.format(Date.parse(raw.startAt))}</span><b>{timing.label}</b></span>
-        <span className="cp-track" aria-hidden="true">
-          {Array.from({length:timing.segments},(_,i)=><span key={i}><i style={{width:100*Math.min(1,Math.max(0,timing.elapsed*timing.segments-i))+"%"}}/></span>)}
-        </span>
-        <span className="cp-clock"><small>{timing.due.overdue?"Срок возврата":"Возврат"}</small><b>{timing.state==="soon"?date.format(Date.parse(raw.endPlannedAt)):timing.due.when} · {timing.due.at}</b></span>
-      </> : <span className="cp-clock"><small>{r.endActual?"Дата сдачи":"План возврата"}</small><b>{r.endActual||r.endPlanned}</b></span>}
+        <b>{date.format(Date.parse(raw.endPlannedAt))} · {timing.due.at}</b>
+        <span>{timing.label}</span>
+      </> : <><b>{r.endActual||r.endPlanned}</b><span>{r.endActual?"Дата сдачи":"План возврата"}</span></>}
       {count>1&&<small>Активных аренд {count}</small>}
     </span>
+    <ChevronRight className="cp-chevron" size={16}/>
+    {timing && <span className="cp-track" aria-hidden="true">
+      {Array.from({length:timing.segments},(_,i)=><span key={i}><i style={{width:100*Math.min(1,Math.max(0,timing.elapsed*timing.segments-i))+"%"}}/></span>)}
+    </span>}
   </button>;
 }
