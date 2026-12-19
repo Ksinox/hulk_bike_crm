@@ -17,7 +17,7 @@
 .an-tools>button {min-height:42px;min-width:42px;justify-content:center}
 .an-tool,.an-primary,.an-edit,.an-select,.an-switch button {justify-content:center;min-height:42px;padding:0 14px;white-space:nowrap;line-height:1.15;font-size:13px;font-weight:650;border-radius:13px;background:var(--an-paper)}
 .an-tool,.an-select {border:1px solid var(--an-line)}
-.an-tool:has(> svg:only-child){padding:0;width:42px}
+.an-tool[aria-label]:has(> svg:only-child){padding:0;width:42px}
 .an-tool:hover,.an-edit:hover {background:var(--an-soft);color:var(--an-blue)}
 .an-primary {background:var(--an-blue);color:var(--an-paper);min-height:44px}
 .an-primary:hover {background:hsl(var(--blue-700))}
@@ -149,10 +149,16 @@
 }
 
 .an-catalog {order:-1}
-.an-step {display:grid;grid-template-columns:40px 38px 40px;gap:2px;justify-content:center;flex:1;background:var(--an-grey);border-radius:14px;text-align:center;align-items:center;padding:6px}
+.an-step {display:grid;grid-template-columns:40px 28px 40px;gap:2px;justify-content:center;flex:1 1 112px;background:var(--an-grey);border-radius:14px;text-align:center;align-items:center;padding:6px 2px}
 .an-step>span:first-child {grid-column:1/-1;color:var(--an-muted)}
 .an-step>span {justify-self:center}
 .an-mini {border-radius:16px;overflow:hidden;background:#070b14;padding-block:6px}
 @container (max-width:385px) {
  .an-module>.an-pair>div {display:grid;gap:0}
+}
+.an-board-plan {min-width:145px}
+@container analytics (max-width:560px) {
+  .an-board-plan {flex-basis:100%}
+  .an-tools:has(>.an-select) {justify-content:flex-end}
+  .an-tools .an-select {min-width:0}
 }

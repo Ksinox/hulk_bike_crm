@@ -9,9 +9,9 @@ import { METRIC_BY_ID, periodRange, useMetricAllowed } from "./metrics";
 const modules = ["Аренда", "Продажи", "Выкуп", "Ремонт"];
 const rub = (v?: number) => v == null ? "—" : v.toLocaleString("ru-RU") + " ₽";
 
-export function Overview(props: ReportProps & { openPlans: () => void; user: string }) {
+export function Overview(props: ReportProps & { openPlans: () => void; user: string; active: number; setActive: (next: number) => void }) {
   const { values, board, periodOf, openPlans, user } = props;
-  const [active, setActive] = useState(0);
+  const { active, setActive } = props;
   const key = "analytics.buyout.money." + user;
   const [cash, setCash] = useState(() => {
     try { return localStorage.getItem(key) === "1"; } catch { return false; }

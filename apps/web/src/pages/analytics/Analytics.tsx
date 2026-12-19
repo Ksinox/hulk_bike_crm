@@ -77,6 +77,7 @@ export function Analytics() {
     () => ({ ...serverBoard, tiles: serverBoard.tiles.filter((t) => allowed(t.metric)) }),
     [serverBoard, allowed],
   );
+  const [direction, setDirection] = useState(0);
   const [picked, setPicked] = useState<BoardPeriod | null>(null);
   const [goal, setGoal] = useState<string | null>(null);
   const [list, setList] = useState(false);
@@ -270,7 +271,7 @@ export function Analytics() {
         <div className="an-panel flex flex-1 items-center justify-center" role="status"><RefreshCw className="motion-safe:animate-spin text-blue-600" aria-label="Получаем показатели"/></div>
       ) : section === "overview" ? (
         <div className={cn("min-w-0", !flow && "min-h-0 overflow-y-auto")}>
-          <Overview key={me?.id} board={board} values={values} periodOf={periodOf} user={String(me?.id)} openPlans={() => setSection("plans")}/>
+          <Overview active={direction} setActive={setDirection} key={me?.id} board={board} values={values} periodOf={periodOf} user={String(me?.id)} openPlans={() => setSection("plans")}/>
         </div>
       ) : section === "plans" ? (
         <div className={cn("min-w-0", !flow && "min-h-0 overflow-y-auto")}>

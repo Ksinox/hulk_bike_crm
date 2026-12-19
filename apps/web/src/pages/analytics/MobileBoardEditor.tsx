@@ -94,7 +94,7 @@ export function MobileBoardEditor({
                 max={6}
                 onChange={(v) => onResize(i, tile.w, v)}
               />
-              {def.planable && !def.comingSoon && <button className="an-tool flex-1" onClick={() => onPlan(tile.metric)}>
+              {def.planable && !def.comingSoon && <button className="an-tool an-board-plan flex-1" onClick={() => onPlan(tile.metric)}>
                 <Target size={16}/> {tile.plan ? "План · " + def.format(tile.plan) : "Задать план"}
               </button>}
             </div>
