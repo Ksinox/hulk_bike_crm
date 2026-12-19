@@ -1,0 +1,52 @@
+import { describe,it,expect } from "vitest";
+import {overdueBill} from "./overdueBill.js";
+const day = (d:number)=>new Date(Date.UTC(2026,11,d,9));
+const date=(d:number)=>day(d).toISOString().slice(0,10);
+const rent=(end:number,rate=500)=>({endPlannedAt:day(end),rate,rateUnit:"day",status:"active",equipmentJson:[]});
+const event=(id:number,kind:string,amount:number,d:number,fineBasis={},appliedToEndPlanned=false)=>({
+  id,kind:"overdue_fine_"+kind,amount,createdAt:day(d),fineBasis,appliedToEndPlanned,
+});
+const carry=event(2,"carry",750,17,{end:date(12),days:3,perDay:250},true);
+describe("Расчёт просрочки",()=>{
+  it("девять дней, затем оплачено семь с платным шлемом",()=>{
+    const r={...rent(10),equipmentJson:[{price:50},{price:600,free:true}]};
+    expect(overdueBill(r,[],date(19)).total).toBe(7425);
+    const events=[event(1,"carry",1925,19,{end:date(10),days:7,perDay:275})];
+    expect(overdueBill({...r,endPlannedAt:day(17)},events,date(19))).toMatchObject({
+      days:2,daysCharge:1100,current:550,carried:1925,total:3575
+    });
+  });
+  it("прощение до или после переноса даёт один остаток",()=>{
+    for(const id of [1,3]){
+      const events=[event(4,"payment",500,17),carry,event(id,"forgive",250,17)];
+      expect(overdueBill(rent(18),events,date(19))).toMatchObject({total:750,carried:0});
+    }
+  });
+  it("старый частичный перенос уже мог быть уменьшен",()=>{
+    expect(overdueBill(rent(25),[event(1,"forgive",2675,25),event(2,"carry",1325,25,
+      {end:date(9),days:7,perDay:250})],date(26)).total).toBe(750);
+    expect(overdueBill(rent(25),[event(1,"payment",250,17),{...carry,amount:500}],date(19)).fine).toBe(500);
+  });
+  it("сумма оплаты не вычитается второй раз, пока есть просрочка",()=>{
+    expect(overdueBill(rent(15),[event(1,"payment",500,17),carry],date(17))).toMatchObject({carried:250,current:500});
+  });
+  it("откат переноса восстанавливает старую дату и расчёт",()=>{
+    const pay=event(1,"payment",250,17);
+    expect(overdueBill(rent(12),[pay],date(17)).fine).toBe(overdueBill(rent(15),[pay,carry],date(17)).fine);
+  });
+  it("старые платежи не покрывают новую просрочку",()=>{
+    expect(overdueBill(rent(18),[event(1,"payment",1000,10),carry],date(19)).fine).toBe(1000);
+  });
+  it("прощение дней не прощает прошлые штрафы, полное списание закрывает перенос",()=>{
+    expect(overdueBill(rent(18),[carry,event(3,"forgive",750,18,{},true)],date(18)).fine).toBe(750);
+    expect(overdueBill(rent(18),[carry,event(3,"forgive",750,18,{clear:true},true)],date(19)).fine).toBe(250);
+  });
+  it("не начисляет повторно по закрытой аренде",()=>{
+    expect(overdueBill({...rent(12),status:"completed"},[carry],date(19)).total).toBe(0);
+  });
+  it("расчёт по дате поступления и границе суток в Москве",()=>{
+    const r={...rent(12,3000),rateUnit:"week",endPlannedAt:new Date("2026-12-12T21:05:00Z")};
+    expect(overdueBill(r,[],date(13)).total).toBe(0);
+    expect(overdueBill(r,[],date(14))).toMatchObject({daily:429,perDay:215,total:644});
+  });
+});
