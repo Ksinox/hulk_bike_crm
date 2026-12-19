@@ -112,7 +112,6 @@ export type DocFile = {
 export type ClientDetails = {
   birth: string;
   regAddr: string;
-  liveAddr: string;
   passport: {
     ser: string;
     num: string;
@@ -218,7 +217,6 @@ export function getClientDetails(c: Client): ClientDetails {
   return {
     birth: isoDateToRuFull(c.birthDate),
     regAddr: orDash(c.passportRegistration),
-    liveAddr: orDash(c.passportRegistration),
     passport: {
       ser: orDash(c.passportSeries),
       num: orDash(c.passportNumber),

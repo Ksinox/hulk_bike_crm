@@ -1,3 +1,4 @@
+import { NotificationsBell } from "@/pages/clients/NotificationsBell";
 import { DealJournalButton } from "@/pages/dashboard/DealJournalButton";
 import { EquipmentCatalog } from "@/pages/fleet/EquipmentCatalog";
 import { useEffect, useRef, useState } from "react";
@@ -314,6 +315,7 @@ function MobileTopBar({ title, finance, route }: { title: string; finance: boole
         </button>
         {/* Пункт 1: подтверждения ключа директора — сценарий «директор с
             телефона видит висящий запрос и подтверждает». */}
+        {["dashboard","clients","rentals","debtors"].includes(route) && <NotificationsBell mobile />}
         <ApprovalsBell />
         <DirectorCodeButton compact />
       </div>

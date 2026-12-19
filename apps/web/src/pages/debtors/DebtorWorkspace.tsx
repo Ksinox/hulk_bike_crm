@@ -1,3 +1,4 @@
+import { ResidenceButton } from "@/pages/clients/ClientResidence";
 import { SectionLoader } from "@/components/SectionLoader";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -596,6 +597,7 @@ function Card({
             <span>Позвонить</span>
           </a>
         )}
+        {a.head.clientId && <ResidenceButton id={a.head.clientId} compact/>}
         {nextBtn}
         <button className="db-btn" aria-label="Дела и документы" onClick={() => dialog("details")}>
           <Ellipsis size={18} />

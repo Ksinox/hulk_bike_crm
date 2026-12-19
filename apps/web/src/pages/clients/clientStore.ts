@@ -140,6 +140,7 @@ type ClientExtras = {
   passportIssuer?: string | null;
   passportDivisionCode?: string | null;
   passportRegistration?: string | null;
+  liveAddress?: string | null;
   licenseNumber?: string | null;
   licenseCategories?: string | null;
   licenseIssuedOn?: string | null;
@@ -223,6 +224,7 @@ function buildCreateBody(
     passportIssuer: data.passportIssuer ?? null,
     passportDivisionCode: data.passportDivisionCode ?? null,
     passportRegistration: data.passportRegistration ?? null,
+    liveAddress: data.liveAddress,
     licenseNumber: data.licenseNumber ?? null,
     licenseCategories: data.licenseCategories ?? null,
     licenseIssuedOn: data.licenseIssuedOn ?? null,

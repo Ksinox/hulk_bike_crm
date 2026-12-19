@@ -1,3 +1,4 @@
+import { ResidenceButton } from "./ClientResidence";
 import { useState, type ReactNode } from "react";
 import { Ban, CalendarDays, ChartNoAxesColumn, CircleDollarSign, Clock3, Wallet, ChevronRight, Copy, FileText, Pencil, Phone, PhoneOff } from "lucide-react";
 import { navigate } from "@/app/navigationStore";
@@ -126,6 +127,7 @@ export function ClientOverview({client,now,active,history,rentals,application,op
         <div className="cp-meta">
           <span>{num(client.id)}</span><span>с {client.added}</span><span className="cp-source">{SOURCE_LABEL[client.source]}</span>
           <span className="cp-total-days"><CalendarDays size={13}/>{days} дн. в аренде</span>
+          <ResidenceButton id={client.id}/>
           {application && <button type="button" onClick={openApplication} title="Открыть исходную заявку клиента">Заявка №{application.id}</button>}
         </div>
       </div>

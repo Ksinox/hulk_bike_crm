@@ -1,0 +1,57 @@
+.cr-bell,.cr-field button,.cr-task,.cr-list button,.cr-footer,.cr-search,.cr-secondary,.cr-primary,.cr-contact,.cr-reminder,.cr-current {
+  display:flex;align-items:center;gap:8px;
+}
+.cr-bell {position:relative;flex:none;justify-content:center;width:40px;height:40px;color:hsl(var(--ink-2));background:hsl(var(--surface-soft));border-radius:12px}
+.cr-bell[data-mobile=true] {background:transparent;color:hsl(var(--muted))}
+.cr-bell span {position:absolute;right:-1px;top:-2px;min-width:16px;padding:0 4px;line-height:16px;border-radius:20px;color:white;background:hsl(var(--red));font-size:10px;font-weight:700;box-shadow:0 0 0 2px white}
+.cr-bell:hover,.cr-list button:hover,.cr-contact:hover {background:hsl(var(--blue-50));color:hsl(var(--blue-700))}
+.cr-inbox,.cr-dialog {font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.cr-inbox header,.cr-dialog header {margin-bottom:14px}
+.cr-task {font-size:15px;line-height:1.3}
+.cr-task>span {font-size:13px;font-weight:700;background:hsl(var(--surface-soft));border-radius:10px;padding:4px 9px;margin-left:auto}
+.cr-task svg,.cr-reminder svg,.cr-pin[data-missing=true],.cp-meta .cr-contact[data-missing=true] {color:#92400e}
+.cr-task svg,.cr-list svg,.cr-reminder svg,.cr-current svg {flex:none}
+.cr-inbox p {margin:5px 0 12px;color:hsl(var(--muted));font-size:13px}
+.cr-search {padding:0 12px;border-radius:12px;background:hsl(var(--surface-soft));color:hsl(var(--muted))}
+.cr-search:focus-within {box-shadow:0 0 0 2px hsl(var(--blue-600))}
+.cr-search input[type=search] {background:transparent;appearance:none;border:0;border-radius:0;box-shadow:none;padding:0;width:100%;min-width:0;height:44px;font-size:16px;color:hsl(var(--ink));outline:none}
+.cr-list {margin:6px -6px 0;max-height:min(350px,40dvh);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.cr-list button {padding:10px;min-height:50px;width:100%;text-align:left;border-radius:10px}
+.cr-list button span {font-weight:600;flex:1}
+.cr-list svg,.cr-list small,.cr-client span,.cr-dialog small,.cr-field small {color:hsl(var(--muted));font-size:12px}
+.cr-news {border-top:1px solid hsl(var(--border));padding-top:12px;margin-top:12px}
+.cr-news summary {font-weight:600;cursor:pointer;margin:0 0 12px}
+.cr-client {font-weight:700;font-size:16px;margin-bottom:14px}
+.cr-client span {white-space:nowrap;font-weight:500}
+.cr-current {align-items:flex-start;color:hsl(var(--blue-700));background:hsl(var(--blue-50));padding:14px;border-radius:14px}
+.cr-current strong {font-size:16px}
+.cr-current small,.cr-reg small,.cr-field small {display:block;margin:4px 0}
+.cr-reg {margin:14px 0}
+.cr-reg,.cr-current {user-select:text}
+.cr-hint {font-size:13px;color:#92400e;margin:12px 0}
+.cr-dialog fieldset {min-width:0}
+.cr-field {display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;margin-top:14px}
+.cr-field label {font-size:14px;font-weight:600}
+.cr-field textarea {box-sizing:border-box;font-size:16px;min-height:86px;padding:10px 12px;width:100%;background:hsl(var(--surface));border-radius:12px;border:1px solid hsl(var(--border));resize:vertical}
+.cr-field textarea:focus {outline:2px solid hsl(var(--blue-600));outline-offset:0}
+.cr-field button {min-height:44px;font-size:14px;font-weight:550;text-align:left}
+.cr-field button span {display:grid;place-items:center;flex:none;width:19px;height:19px;border-radius:6px;border:1px solid hsl(var(--muted))}
+.cr-field button[aria-pressed=true] span {color:white;background:hsl(var(--blue-600));border-color:transparent}
+.cr-footer {margin-top:16px}
+.cr-secondary,.cr-primary {width:100%;min-height:46px;justify-content:center;border-radius:13px;font-size:14px;font-weight:650}
+.cr-secondary {background:hsl(var(--surface-soft));color:hsl(var(--ink))}
+.cr-footer .cr-secondary {width:auto;padding-inline:16px;flex:none;white-space:nowrap}
+.cr-primary {color:white;background:hsl(var(--blue-600))}
+.cr-primary:disabled {opacity:.48;cursor:default}
+.cp-meta .cr-contact {gap:4px;min-height:30px;border-radius:8px}
+.cr-reminder {grid-column:1/-1;border-radius:12px;background:#fffbeb;color:#92400e;padding:10px 12px;min-height:44px;text-align:left;font-size:13px;font-weight:550}
+.cr-reminder span {flex:1}
+.cr-reminder:hover {background:#fef3c7}
+.cr-field [role=alert],.cr-dialog [role=alert] {color:hsl(var(--red-ink))}
+@media (min-width:641px) {
+  .cp-sheet.cr-inbox {width:min(440px,90vw)}
+}
+@media (max-width:380px) {
+  .cr-task {font-size:14px}
+  .cr-bell[data-mobile=true] {width:36px}
+}

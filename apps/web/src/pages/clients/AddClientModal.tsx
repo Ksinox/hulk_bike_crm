@@ -1,3 +1,5 @@
+import { ResidenceField, ResidenceReminder } from "./ClientResidence";
+import { residenceSource, useResidence, useResidenceAccess } from "./useResidence";
 import { useEffect, useMemo, useRef, useState } from "react";
 import "./clientForm.css";
 import { fileUrl } from "@/lib/files";
@@ -451,6 +453,19 @@ export function AddClientModal({
   const linkedAppId = linked?.app.id;
   const [hintDismissed, setHintDismissed] = useState(false);
   const isFromApplication = !!applicationId || !!linkedAppId;
+  const allowResidence = useResidenceAccess();
+  const residence = useResidence(editing?.id);
+  const [addressDraft, setAddressDraft] = useState<string>();
+  const applicationAddress = linked
+    ? (linked.app.sameAddress ? linked.app.passportRegistration : linked.app.liveAddress)
+    : !editing && initialData && !initialData.sale
+    ? (initialData.sameAddr ? initialData.regAddr : initialData.liveAddr) : "";
+  const previousAddress = (editing ? residence.data?.address : applicationAddress)?.trim() ?? "";
+  const address = addressDraft ?? previousAddress;
+  const addressInvalid = !!address.trim() && !/[\p{L}\p{N}]/u.test(address);
+  const addressChanged = allowResidence && addressDraft !== undefined && address.trim() !== previousAddress;
+  const addressPatch = addressChanged || (allowResidence && !editing && !isFromApplication && address.trim())
+    ? { liveAddress: address.trim() || null } : {};
   const skipMatch = isEdit || isFromApplication || hintDismissed;
   const query = matchQuery(f,skipMatch);
   const [debouncedQuery, setDebouncedQuery] = useState("");
@@ -543,6 +558,7 @@ export function AddClientModal({
           : null,
       // Адрес регистрации обязателен для РФ (нужен для договора). Для
       // иностранца «прописки по паспорту РФ» нет — не требуем.
+      liveAddress: addressInvalid ? "Проверьте адрес проживания" : null,
       regAddr:
         f.isForeigner || f.regAddr.trim().length > 0
           ? null
@@ -560,7 +576,7 @@ export function AddClientModal({
           ? "Укажите причину"
           : null,
     }),
-    [f,saleApplication,birthValid,issuedValid],
+    [f,saleApplication,birthValid,issuedValid,addressInvalid],
   );
 
   const { data: apiClients } = useApiClients();
@@ -579,7 +595,7 @@ export function AddClientModal({
   const pages: {title:string; keys:Key[]}[] = [
     {title:"Клиент",keys:["name","phone","birth","source","sourceCustom"]},
     {title:"Паспорт",keys:["passSer","passNum","passDate","passCode","passportRaw"]},
-    {title:"Адрес",keys:["regAddr"]},
+    {title:"Адрес",keys:["regAddr","liveAddress"]},
     {title:"Файлы",keys:["blReason"]},
   ];
   const missing = pages.map(p=>p.keys.filter(k=>!!errors[k]));
@@ -777,6 +793,7 @@ export function AddClientModal({
           {microMode && micro === "review" && (
             <MicroReview
               f={f}
+              address={address}
               foreigner={f.isForeigner}
               duplicateName={duplicate?.name ?? null}
               onEdit={(id) => goTo(id,true)}
@@ -805,6 +822,8 @@ export function AddClientModal({
           )}
           </div>
 
+          {isEdit && page===0 && allowResidence && residence.data && !address.trim() &&
+            <ResidenceReminder open={()=>goPage(2)}/>}
           {duplicate && !editing && (!microMode || micro==="contact") &&
             <div className="cf-link" data-error="true" role="alert">Этот номер уже указан у клиента «{duplicate.name}». Проверьте номер.</div>}
           {linked && (
@@ -1187,7 +1206,7 @@ export function AddClientModal({
           <Section bare num={3} title="Адрес">
 <div className={M("reg")} {...(FIELD_SCREEN.reg === micro && microMode ? { "data-micro-active": "" } : {})}>
             <Field
-              label={microMode?"Как в паспорте":"Адрес регистрации"}
+              label="Адрес регистрации"
               required={!f.isForeigner}
               error={showErr("regAddr")}
               htmlFor="f-regaddr"
@@ -1202,6 +1221,18 @@ export function AddClientModal({
                 className={cn(inputClass(showErr("regAddr")), "min-h-[56px] resize-y")}
               />
             </Field>
+            {allowResidence && (isEdit && !residence.data
+              ? (residence.isError
+                ? <button type="button" className="cr-secondary" onClick={()=>residence.refetch()}>Адрес не загрузился. Повторить</button>
+                : <p role="status">Загружаем адрес проживания…</p>)
+              : <>
+                <ResidenceField value={address} registration={f.regAddr} invalid={addressInvalid}
+                  onChange={v=>{dirtyRef.current=true;setAddressDraft(v)}}
+                  source={addressChanged ? undefined : residenceSource(residence.data) || (applicationAddress && isFromApplication ? "Заявка №"+(applicationId ?? linkedAppId) : undefined)}/>
+                {!address.trim() && <p className="cr-hint">{previousAddress
+                  ? "После сохранения старый адрес станет неактуальным. Клиент появится в списке для уточнения."
+                  : "Если адрес пока неизвестен, уточните его у клиента позже."}</p>}
+              </>)}
 </div>
           </Section>
           </div>
@@ -1403,7 +1434,7 @@ export function AddClientModal({
                           : f.blacklisted && original.blReason !== f.blReason
                             ? { blacklistReason: nullableTrim(f.blReason) }
                             : {}),
-                        ...passportFields,
+                        ...passportFields, ...addressPatch,
                       });
                       await saveAttachments(editing.id,f);
                       clientStore.setExtraPhone(
@@ -1469,7 +1500,7 @@ export function AddClientModal({
                             ? nullableTrim(f.blReason)
                             : null,
                           keepFiles,
-                          ...passportFields,
+                          ...passportFields, ...addressPatch,
                         },
                       );
                       await saveAttachments(created.id,f);
@@ -1517,7 +1548,7 @@ export function AddClientModal({
                         ? nullableTrim(f.blReason)
                         : null,
                       comment: f.blReason || undefined,
-                      ...passportFields,
+                      ...passportFields, ...addressPatch,
                     });
                     await saveAttachments(created.id,f);
                     if (f.phone2) clientStore.setExtraPhone(created.id, f.phone2);
@@ -1807,7 +1838,7 @@ const MICRO_META: Record<
   passport: { title: "Паспорт", q: "Паспорт", hint: "Гражданство и номер документа", keys: ["passportRaw", "passSer", "passNum"], Icon: IdCard, tone: "bg-blue-50 text-blue-600" },
   issued: { title: "Выдан", q: "Кем и когда выдан?", hint: "Код подразделения — шесть цифр, например 230-001", keys: ["passCode","passDate"], Icon: Stamp, tone: "bg-blue-50 text-blue-600" },
   scans: { title: "Сканы", q: "Фото паспорта", hint: "Разворот с фото и страница с пропиской", optional: true, keys: [], Icon: ScanLine, tone: "bg-violet-50 text-violet-600" },
-  address: { title: "Адрес", q: "Адрес регистрации", keys: ["regAddr"], Icon: House, tone: "bg-amber-50 text-amber-700" },
+  address: { title: "Адрес", q: "Где живёт клиент?", keys: ["regAddr","liveAddress"], Icon: House, tone: "bg-amber-50 text-amber-700" },
   docs: { title: "Файлы", q: "Права и документы", hint: "Без прав — только скутеры до 50 куб.см. Можно пропустить", optional: true, keys: [], Icon: FileText, tone: "bg-surface-soft text-ink-2" },
   review: { title: "Проверка", q: "Проверьте данные", hint: "Нажмите на строку, чтобы исправить", keys: [], Icon: ClipboardCheck, tone: "bg-green-soft text-green-ink" },
 };
@@ -2077,11 +2108,13 @@ const REVIEW_FIELDS: { id: FieldId; label: string; optional?: boolean; long?: bo
 /** Экран проверки: все введённые данные целиком; нажал строку — вернулся к шагу. */
 function MicroReview({
   f,
+  address,
   foreigner,
   duplicateName,
   onEdit,
 }: {
   f: Form;
+  address: string;
   foreigner: boolean;
   duplicateName: string | null;
   onEdit: (id: MicroId) => void;
@@ -2103,7 +2136,8 @@ function MicroReview({
         const n = [f.passportMainFile, f.passportRegFile].filter(Boolean).length;
         return n ? `${n} из 2` : null;
       }
-      case "reg": return f.regAddr.trim() || null;
+      case "reg": return [f.regAddr.trim(), address.trim()
+        ? (address.trim()===f.regAddr.trim() ? "Проживает здесь же" : "Проживает по адресу "+address.trim()) : ""].filter(Boolean).join(" · ") || null;
       case "license": return f.licenseFile ? "есть" : null;
       case "other": return f.otherDocs.length ? `${f.otherDocs.length} шт.` : null;
     }
