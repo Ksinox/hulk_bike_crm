@@ -186,6 +186,8 @@ async function bootstrap() {
     protectedApp.setErrorHandler((err, _req, reply) => {
       const cause = (err as Error).cause as { code?: string; message?: string } | undefined;
       const stock = cause?.code === "HB001" ? cause : (err as { code?: string; message?: string });
+      if (stock.code === "rental_payment_conflict")
+        return reply.code(409).send({ error: stock.code, message: stock.message });
       if (stock.code === "HB001")
         return reply.code(409).send({ error: "equipment_stock", message: stock.message });
       throw err;

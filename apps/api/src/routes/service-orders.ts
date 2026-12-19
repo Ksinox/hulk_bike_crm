@@ -1,3 +1,4 @@
+import { debit, walletSchema, walletPart, restore, conflict as walletConflict, type Wallet } from "../services/clientWallet.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
@@ -53,6 +54,7 @@ const ItemBody = z.object({
 });
 
 const PayBody = z.object({
+  wallet:walletSchema.optional(),
   amount: z.number().int().min(0).max(10_000_000),
   method: z.enum(["cash", "transfer", "mixed"]).default("cash"),
   /** Наличная часть при смешанной оплате; перевод — остаток. */
@@ -160,13 +162,20 @@ const STATUS_RU: Record<string, string> = {
   cancelled: "отменён",
 };
 
-function methodRu(method: string, cash: number, transfer: number): string {
+function methodRu(method: string, cash: number, transfer: number, deposit=0): string {
+  if (deposit) return [deposit.toLocaleString("ru-RU")+" ₽ с депозита",cash&&cash+" ₽ наличными",transfer&&transfer+" ₽ переводом"].filter(Boolean).join(" + ");
   if (method === "transfer") return "перевод";
   if (method === "mixed") return `наличные ${money(cash)} + перевод ${money(transfer)}`;
   return "наличные";
 }
 
 /** Доли нал/перевод — та же формула, что у выкупов и продаж. */
+function balanceSplit(amount:number, input:{method:string;cashAmount?:number; wallet?:Wallet},clientId?:number|null) {
+  const depositSpent=walletPart(amount,input.wallet,clientId);
+  const due=amount-depositSpent;
+  if(depositSpent && input.method==="mixed" && (!input.cashAmount || input.cashAmount>=due))walletConflict("Проверьте доплату.");
+  return {...splitMoney(due,input.method,input.cashAmount),depositSpent};
+}
 function splitMoney(amount: number, method: string, cashInput?: number) {
   const cash =
     method === "cash"
@@ -243,6 +252,10 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  * Сводные поля наряда (paidAmount, доли, способ) — из платежей. Их читают
  * старые экраны и аналитика; источник правды — service_order_payments.
  */
+async function lockOrder(tx:Tx,order:{id:number;clientId:number|null;updatedAt:Date}){
+  const [fresh]=await tx.select().from(serviceOrders).where(eq(serviceOrders.id,order.id)).for("update");
+  if(!fresh||fresh.clientId!==order.clientId||+fresh.updatedAt!==+order.updatedAt)walletConflict("Заказ изменился. Откройте расчёт заново.");
+}
 async function syncPaidAggregate(tx: Tx, orderId: number) {
   const pays = await tx
     .select()
@@ -582,12 +595,13 @@ export async function serviceOrderRoutes(app: FastifyInstance) {
       }
       let advPart: { cash: number; transfer: number } | null = null;
       if (adv) {
-        advPart = splitMoney(adv.amount, adv.method, adv.cashAmount);
+        const depositSpent=await debit(tx,"service",body.clientId,adv.amount,adv.wallet);
+        advPart = balanceSplit(adv.amount,adv,body.clientId);
         await tx.insert(serviceOrderPayments).values({
           orderId: row!.id,
           kind: "advance",
           amount: adv.amount,
-          method: adv.method,
+          method: depositSpent===adv.amount?"deposit":adv.method, depositSpent,
           cashAmount: advPart.cash,
           transferAmount: advPart.transfer,
           prevStatus: "in_work",
@@ -605,7 +619,7 @@ export async function serviceOrderRoutes(app: FastifyInstance) {
       mech ? `механик ${mech.name}` : null,
       prepared.length ? `позиций ${prepared.length} на ${money(t.due)}` : null,
       adv && created.advPart
-        ? `аванс ${money(adv.amount)} (${methodRu(adv.method, created.advPart.cash, created.advPart.transfer)})`
+        ? `аванс ${money(adv.amount)} (${methodRu(adv.method, created.advPart.cash, created.advPart.transfer,adv.wallet?.amount)})`
         : null,
     ].filter(Boolean);
     await logActivity(req, {
@@ -614,7 +628,7 @@ export async function serviceOrderRoutes(app: FastifyInstance) {
       entity: "service_order",
       entityId: created.row.id,
       meta: adv
-        ? { method: adv.method === "mixed" ? undefined : adv.method, advance: adv.amount }
+        ? { method: adv.method === "mixed" ? undefined : adv.method, advance: adv.amount, depositSpent:adv.wallet?.amount }
         : undefined,
     });
     const order = await loadOne(created.row.id);
@@ -678,10 +692,14 @@ export async function serviceOrderRoutes(app: FastifyInstance) {
       diff.mechanic = { label: "Механик", from: prev?.name ?? "—", to: mech?.name ?? "—", kind: "text" };
     }
     if (Object.keys(set).length === 0) return { order: await loadOne(id) };
-    await db
-      .update(serviceOrders)
-      .set({ ...set, updatedAt: new Date() })
-      .where(eq(serviceOrders.id, id));
+    await db.transaction(async tx=>{
+      await lockOrder(tx,before);
+      if(body.clientId!==undefined && body.clientId!==before.clientId) {
+        const rows=await tx.select().from(serviceOrderPayments).where(eq(serviceOrderPayments.orderId,id));
+        if(rows.some(r=>r.depositSpent))walletConflict("У заказа есть оплата с депозита. Сначала отмените её.");
+      }
+      await tx.update(serviceOrders).set({...set,updatedAt:new Date()}).where(eq(serviceOrders.id,id));
+    });
     const what = Object.values(diff).map((d) => d.label.toLowerCase());
     await logActivity(req, {
       action: "service_order_updated",
@@ -763,15 +781,17 @@ export async function serviceOrderRoutes(app: FastifyInstance) {
         error: "advance_too_big",
         message: `Аванс должен быть меньше остатка (${money(order.totals.left)}). Всю сумму принимают кнопкой «Принять оплату».`,
       });
-    const part = splitMoney(body.amount, body.method, body.cashAmount);
+    const part = balanceSplit(body.amount,body,order.clientId);
     const payment = await db.transaction(async (tx) => {
+      await lockOrder(tx,order);
+      await debit(tx,"service",order.clientId,body.amount,body.wallet);
       const [p] = await tx
         .insert(serviceOrderPayments)
         .values({
           orderId: id,
           kind: "advance",
           amount: body.amount,
-          method: body.method,
+          method: part.depositSpent===body.amount?"deposit":body.method, depositSpent:part.depositSpent,
           cashAmount: part.cash,
           transferAmount: part.transfer,
           prevStatus: order.status,
@@ -785,7 +805,7 @@ export async function serviceOrderRoutes(app: FastifyInstance) {
     const left = order.totals.left - body.amount;
     await logActivity(req, {
       action: "service_order_advance",
-      summary: `Ремонт ${num(order.number)}: аванс ${money(body.amount)} (${methodRu(body.method, part.cash, part.transfer)}) · остаток ${money(left)}`,
+      summary: `Ремонт ${num(order.number)}: аванс ${money(body.amount)} (${methodRu(body.method, part.cash, part.transfer,part.depositSpent)}) · остаток ${money(left)}`,
       entity: "service_order",
       entityId: id,
       meta: { method: body.method === "mixed" ? undefined : body.method, paymentId: payment.id },
@@ -806,7 +826,7 @@ export async function serviceOrderRoutes(app: FastifyInstance) {
     req: FastifyRequest,
     reply: FastifyReply,
     id: number,
-    input: { method: string; cashAmount?: number; discount: number; expected?: number },
+    input: { method: string; cashAmount?: number; wallet?:Wallet; discount: number; expected?: number },
   ) {
     const order = await loadOne(id);
     if (!order) return notFound(reply);
@@ -825,16 +845,18 @@ export async function serviceOrderRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: "empty", message: "В ремонте нет ни работ, ни запчастей." });
     const discount = Math.min(Math.max(0, input.discount), left);
     const amount = left - discount;
-    const part = splitMoney(amount, input.method, input.cashAmount);
+    const part = balanceSplit(amount,input,order.clientId);
     const now = new Date();
     const payment = await db.transaction(async (tx) => {
+      await lockOrder(tx,order);
+      await debit(tx,"service",order.clientId,amount,input.wallet);
       const [p] = await tx
         .insert(serviceOrderPayments)
         .values({
           orderId: id,
           kind: "payment",
           amount,
-          method: input.method,
+          method: part.depositSpent===amount?"deposit":input.method, depositSpent:part.depositSpent,
           cashAmount: part.cash,
           transferAmount: part.transfer,
           discount,
@@ -859,7 +881,7 @@ export async function serviceOrderRoutes(app: FastifyInstance) {
     const total = order.totals.paid + amount;
     await logActivity(req, {
       action: "service_order_paid",
-      summary: `Оплачен сторонний ремонт ${num(order.number)}: ${money(amount)} (${methodRu(input.method, part.cash, part.transfer)})${
+      summary: `Оплачен сторонний ремонт ${num(order.number)}: ${money(amount)} (${methodRu(input.method, part.cash, part.transfer,part.depositSpent)})${
         order.totals.paid > 0 ? ` + аванс ${money(order.totals.paid)} = ${money(total)}` : ""
       }${discount > 0 ? ` · скидка ${money(discount)}` : ""}`,
       entity: "service_order",
@@ -880,6 +902,7 @@ export async function serviceOrderRoutes(app: FastifyInstance) {
     const id = Number((req.params as { id: string }).id);
     const body = z
       .object({
+        wallet:walletSchema.optional(),
         method: z.enum(["cash", "transfer", "mixed"]).default("cash"),
         cashAmount: z.number().int().min(0).optional(),
         discount: z.number().int().min(0).max(10_000_000).default(0),
@@ -898,6 +921,7 @@ export async function serviceOrderRoutes(app: FastifyInstance) {
     const body = z
       .object({
         amount: z.number().int().min(0).optional(),
+        wallet:walletSchema.optional(),
         method: z.enum(["cash", "transfer", "mixed"]).default("cash"),
         cashAmount: z.number().int().min(0).optional(),
       })
@@ -905,7 +929,7 @@ export async function serviceOrderRoutes(app: FastifyInstance) {
     const order = await loadOne(id);
     if (!order) return notFound(reply);
     const discount = body.amount === undefined ? 0 : Math.max(0, order.totals.left - body.amount);
-    return settle(req, reply, id, { method: body.method, cashAmount: body.cashAmount, discount });
+    return settle(req, reply, id, { method: body.method, cashAmount: body.cashAmount, wallet:body.wallet, discount });
   });
 
   /**
@@ -924,6 +948,8 @@ export async function serviceOrderRoutes(app: FastifyInstance) {
         error: "amount",
         message: `Вернуть можно не больше переплаты (${money(order.totals.overpaid)}).`,
       });
+    if(body.wallet || (order.payments.some(p=>p.depositSpent)&&body.amount>order.payments.reduce((n,p)=>n+p.cashAmount+p.transferAmount,0)))
+      return conflict(reply,"wallet","Отмените аванс с депозита, чтобы восстановить баланс.");
     const part = splitMoney(body.amount, body.method, body.cashAmount);
     const payment = await db.transaction(async (tx) => {
       const [p] = await tx
@@ -980,7 +1006,10 @@ export async function serviceOrderRoutes(app: FastifyInstance) {
     const closing = p.kind === "payment" && order.status === "paid";
     const backTo = closing ? p.prevStatus ?? (order.completedAt ? "done" : "in_work") : order.status;
     await db.transaction(async (tx) => {
-      await tx.delete(serviceOrderPayments).where(eq(serviceOrderPayments.id, p.id));
+      await lockOrder(tx,order);
+      const [removed]=await tx.delete(serviceOrderPayments).where(eq(serviceOrderPayments.id,p.id)).returning();
+      if(!removed)walletConflict("Платёж уже отменён.");
+      await restore(tx,order.clientId,p.depositSpent);
       if (closing) {
         await tx
           .update(serviceOrders)
@@ -999,7 +1028,7 @@ export async function serviceOrderRoutes(app: FastifyInstance) {
       p.kind === "advance" ? "аванс" : p.kind === "refund" ? "возврат" : "оплата";
     await logActivity(req, {
       action: "service_order_payment_undone",
-      summary: `Ремонт ${num(order.number)}: отменена запись «${what} ${money(Math.abs(p.amount))}»${
+      summary: (p.depositSpent?"Возвращено на депозит "+money(p.depositSpent)+" · ":"")+`Ремонт ${num(order.number)}: отменена запись «${what} ${money(Math.abs(p.amount))}»${
         closing ? ` — снова ${STATUS_RU[backTo]}` : ""
       }`,
       entity: "service_order",
@@ -1027,11 +1056,13 @@ export async function serviceOrderRoutes(app: FastifyInstance) {
           ? "Оплаченный ремонт не отменяют. Сначала отмените оплату."
           : "Ремонт уже отменён.",
       );
+    if(order.payments.some(p=>p.depositSpent))return conflict(reply,"wallet","Сначала отмените аванс с депозита, чтобы вернуть деньги клиенту.");
     const paid = order.totals.paid;
     const cash = order.payments.reduce((s, x) => s + x.cashAmount, 0);
     const transfer = paid - cash;
     const now = new Date();
     await db.transaction(async (tx) => {
+      await lockOrder(tx,order);
       if (paid > 0) {
         await tx.insert(serviceOrderPayments).values({
           orderId: id,
@@ -1128,7 +1159,12 @@ export async function serviceOrderRoutes(app: FastifyInstance) {
     const id = Number((req.params as { id: string }).id);
     const [row] = await db.select().from(serviceOrders).where(eq(serviceOrders.id, id));
     if (!row) return notFound(reply);
-    await db.delete(serviceOrders).where(eq(serviceOrders.id, id));
+    await db.transaction(async tx=>{
+      await lockOrder(tx,row);
+      const history=await tx.select().from(serviceOrderPayments).where(eq(serviceOrderPayments.orderId,id));
+      if(history.some(p=>p.depositSpent))walletConflict("Перед удалением отмените платежи с депозита.");
+      await tx.delete(serviceOrders).where(eq(serviceOrders.id,id));
+    });
     await logActivity(req, {
       action: "service_order_deleted",
       summary: `Удалён сторонний ремонт ${num(row.number)}`,

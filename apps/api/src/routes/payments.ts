@@ -89,22 +89,22 @@ export async function paymentsRoutes(app: FastifyInstance) {
     const links = new Map(receiptCases.map(r=>[r.receiptId,r.debtorId]));
     const extra = await db.select({ id:debtorPayments.id, debtorId:debtors.id,clientId:debtors.clientId,debtorReceiptId:debtorPayments.receiptId, paidAt:debtorPayments.paidAt,
       createdAt:debtorPayments.createdAt,amount:debtorPayments.paidAmount,method:debtorPayments.paidMethod,
-      cash:debtorPayments.cashAmount,receivedByUserId:debtorPayments.paidByUserId,note:debtors.caseNumber,
+      cash:debtorPayments.cashAmount,depositSpent:debtorPayments.depositSpent,receivedByUserId:debtorPayments.paidByUserId,note:debtors.caseNumber,
     }).from(debtorPayments).innerJoin(debtors,eq(debtors.id,debtorPayments.debtorId)).where(and(
       isNotNull(debtorPayments.receiptId),isNull(debtors.relatedRentalId),isNull(debtors.damageReportId)
     ));
     const standalone = extra.flatMap(p=>{
       const cash=p.method==="cash"?p.amount!:p.cash??0;
-      return [cash,p.amount!-cash].map((amount,i)=>({...p,amount,id:-(p.id*2+i),type:"debtor",rentalId:null,
+      return [cash,p.amount!-cash-p.depositSpent].map((amount,i)=>({...p,amount,id:-(p.id*2+i),type:"debtor",rentalId:null,
         paid:true,method:i?"transfer":"cash",excludedFromRevenue:false})).filter(p=>p.amount>0);
     });
     // Выкуп через дело уже включён в standalone. Прямой приём делим по кассам под общей квитанцией.
     const direct = await db.select({ id:buyoutPayments.id, buyoutDealId:buyoutPayments.dealId,
       clientId:buyoutDeals.clientId, note:buyoutDeals.scooterName, amount:buyoutPayments.amount,
-      cash:buyoutPayments.cashAmount, paidAt:buyoutPayments.paidAt, receivedByUserId:buyoutPayments.userId,
+      cash:buyoutPayments.cashAmount,depositSpent:buyoutPayments.depositSpent, paidAt:buyoutPayments.paidAt, receivedByUserId:buyoutPayments.userId,
     }).from(buyoutPayments).innerJoin(buyoutDeals, eq(buyoutDeals.id,buyoutPayments.dealId))
       .where(eq(buyoutPayments.directReceipt,true));
-    const buyouts = direct.flatMap(p => [p.cash, p.amount-p.cash].map((amount,i)=>({
+    const buyouts = direct.flatMap(p => [p.cash, p.amount-p.cash-p.depositSpent].map((amount,i)=>({
       ...p, amount, id:-20_000_000_000-p.id*2-i, type:"buyout", buyoutReceiptId:"buyout-"+p.id,
       createdAt:p.paidAt, rentalId:null, paid:true, method:i?"transfer":"cash", excludedFromRevenue:false,
     })).filter(r=>r.amount>0));

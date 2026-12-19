@@ -2170,6 +2170,7 @@ export const debtorPayments = pgTable(
     paidAmount: integer("paid_amount"),
     paidMethod: debtorPaymentMethodEnum("paid_method"),
     /** 2.1: доли смешанной оплаты (paidMethod = mixed). */
+    depositSpent: integer("deposit_spent").notNull().default(0),
     cashAmount: integer("cash_amount"),
     transferAmount: integer("transfer_amount"),
     /** Партия 23.10: часть платежа, ушедшая на пеню по п. 5.7 (не на акт). */
@@ -2407,6 +2408,7 @@ export const saleDeals = pgTable(
     managerCommission: integer("manager_commission"),
     /** Как рассчитались за технику: cash | transfer | mixed (01.09). */
     payMethod: text("pay_method").notNull().default("cash"),
+    depositSpent: integer("deposit_spent").notNull().default(0),
     payCash: integer("pay_cash").notNull().default(0),
     payTransfer: integer("pay_transfer").notNull().default(0),
     // Снимки техники — чтобы сделку можно было прочитать даже если
@@ -2585,6 +2587,7 @@ export const buyoutPayments = pgTable(
     /** cash | transfer | mixed — как пришли деньги (правка 01.09). */
     method: text("method").notNull().default("cash"),
     /** Разбивка смешанной оплаты: без неё «смешанный» не свести с кассой. */
+    depositSpent: integer("deposit_spent").notNull().default(0),
     cashAmount: integer("cash_amount").notNull().default(0),
     transferAmount: integer("transfer_amount").notNull().default(0),
     /** down_payment | regular | early_partial | early_full */
@@ -2741,6 +2744,7 @@ export const serviceOrderPayments = pgTable(
     amount: integer("amount").notNull(),
     /** 'cash' | 'transfer' | 'mixed' */
     method: text("method").notNull(),
+    depositSpent: integer("deposit_spent").notNull().default(0),
     cashAmount: integer("cash_amount").notNull().default(0),
     transferAmount: integer("transfer_amount").notNull().default(0),
     /** Скидка, данная этим расчётом, — снимается при отмене расчёта. */

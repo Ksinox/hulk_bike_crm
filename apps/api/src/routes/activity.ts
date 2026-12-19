@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { and, ne, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.js";
-import { activityLog, saleDeals, rentals, damageReports, debtors } from "../db/schema.js";
+import { activityLog, saleDeals, buyoutDeals, serviceOrders, rentals, damageReports, debtors } from "../db/schema.js";
 import { categoryCondition, journalLinks, journalQuery, journalSubject } from "../services/journal.js";
 import { saleInJournal } from "../services/journalSale.js";
 import { isDirectorSession } from "./approvals.js";
@@ -215,10 +215,21 @@ export async function activityRoutes(app: FastifyInstance) {
       // В ленте клиента показываем факт покупки без внутренних затрат
       // и комиссий из директорского журнала. По технике уже есть смена статуса.
       const purchases = entity !== "client" ? [] : await db.select({
-        id:saleDeals.id, name:saleDeals.scooterName, price:saleDeals.price,
-      }).from(saleDeals).where(and(eq(saleDeals.clientId,id),eq(saleDeals.urgent,false),isNotNull(saleDeals.signedAt)));
+        id:saleDeals.id, name:saleDeals.scooterName, price:saleDeals.price, deposit:saleDeals.depositSpent,
+      }).from(saleDeals).where(and(eq(saleDeals.clientId,id),isNotNull(saleDeals.signedAt)));
       if (purchases.length) orParts.push(and(eq(activityLog.entity,"sale_deal"),
         inArray(activityLog.entityId,purchases.map(s=>s.id)),inArray(activityLog.action,["signed","cancelled"])));
+      if (entity === "client") {
+        // Один платёж через дело уже есть в ленте должника.
+        orParts.push(and(eq(activityLog.entity,"buyout"),
+          inArray(activityLog.entityId,db.select({id:buyoutDeals.id}).from(buyoutDeals).where(eq(buyoutDeals.clientId,id))),
+          inArray(activityLog.action,["signed","payment","closed"]),
+          sql`coalesce(${activityLog.meta}->>'source','') <> 'debtors'`));
+        orParts.push(and(eq(activityLog.entity,"service_order"),
+          inArray(activityLog.entityId,db.select({id:serviceOrders.id}).from(serviceOrders).where(eq(serviceOrders.clientId,id))),
+          or(inArray(activityLog.action,["service_order_advance","service_order_paid","service_order_refund","service_order_payment_undone"]),
+            and(eq(activityLog.action,"service_order_created"),sql`${activityLog.meta}->>'advance' IS NOT NULL`))));
+      }
       for (const f of directEntityFilter) {
         if(f.entity==="client") {
           // У заявки entityId содержит её номер, а не идентификатор клиента.
@@ -248,12 +259,26 @@ export async function activityRoutes(app: FastifyInstance) {
         .limit(limit);
       return {
         items: rows.map(row=>{
+          const meta = (row.meta ?? {}) as Record<string,unknown>;
+          const rub = (n: unknown) => typeof n==="number"?n.toLocaleString("ru-RU")+" ₽":"";
+          const deposit = typeof meta.depositSpent==="number"&&meta.depositSpent>0?" · с депозита "+rub(meta.depositSpent):"";
+          if(row.entity==="buyout"){
+            const label="Аренда с выкупом №"+String(row.entityId).padStart(4,"0");
+            const payment=row.action==="signed"
+              ? "Договор на "+rub(meta.total)+(meta.downPayment?" · взнос "+rub(meta.downPayment):"")
+              : [row.action==="closed"?"Закрыта":"Платёж",rub(meta.amount),typeof meta.left==="number"?"остаток "+rub(meta.left):""].filter(Boolean).join(" · ");
+            return {...row,meta:null,summary:label+" · "+payment+deposit};
+          }
+          if(row.entity==="service_order"){
+            return {...row,meta:null,summary:row.action==="service_order_created"
+              ?"Ремонт №"+row.entityId+" · аванс "+rub(meta.advance)+deposit:row.summary};
+          }
           if(row.entity!=="sale_deal")return row;
           const sale=purchases.find(s=>s.id===row.entityId)!;
           const name=sale.name??"Скутер";
           return {...row,meta:null,summary:row.action==="cancelled"
-            ? `Отменена продажа №${sale.id} · ${name}`
-            : `Покупка · ${name} · ${sale.price.toLocaleString("ru-RU")} ₽ · сделка №${sale.id}`};
+            ? "Отменена продажа №"+sale.id+" · "+name+(sale.deposit?" · на депозит возвращено "+rub(sale.deposit):"")
+            : "Покупка · "+name+" · "+rub(meta.price??sale.price)+" · сделка №"+sale.id+deposit};
         }),
         rentalIds: Array.from(rentalIds),
         damageReportIds: Array.from(damageReportIds),

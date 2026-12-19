@@ -1,3 +1,4 @@
+import { debit, walletSchema, walletPart, depositNote, type Wallet, conflict } from "../services/clientWallet.js";
 import { agreedSettlement, moscowDay, payoffStart, payoffQuote, settlementChanges, type Settlement } from "../services/buyoutSettlement.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -494,14 +495,19 @@ export async function buyoutRoutes(app: FastifyInstance) {
         note: `Оплачено ранее (${r.paidAt}) — внесено при оформлении`,
       });
     }
+    const down=z.object({wallet:walletSchema.optional(),method:z.enum(["cash","transfer","mixed"]).optional(),cashAmount:z.number().int().min(0).optional()}).parse(req.body??{});
+    const depositSpent=await debit(tx,"buyout",deal.clientId,deal.downPayment,down.wallet);
     if (deal.downPayment > 0) {
+      const due=deal.downPayment-depositSpent;
+      const cash=down.method==="transfer"?0:down.method==="mixed"?down.cashAmount??0:due;
+      if(down.method==="mixed"&&(cash<=0||cash>=due)) conflict("Проверьте разбивку взноса.");
       // Сделка задним числом (06.09): взнос был в день первого платежа.
       const todayIso = moscowDay(now);
       await tx.insert(buyoutPayments).values({
         dealId: id,
         amount: deal.downPayment,
         directReceipt: true,
-        cashAmount: deal.downPayment,
+        cashAmount: cash,transferAmount:due-cash,depositSpent,method:due?(down.method??"cash"):"deposit",
         paidAt: start < todayIso ? new Date(`${start}T12:00:00+03:00`) : now,
         kind: "down_payment",
         userId: req.user?.userId ?? null,
@@ -534,11 +540,11 @@ export async function buyoutRoutes(app: FastifyInstance) {
       summary:
         `${complete ? "ВЫКУП ЗАКРЫТ" : "ВЫКУП НАЧАТ"}: ${dealLabel(row!)}${deal.customTariff ? " · произвольный тариф" : ""} · стоимость ${fmtMoney(row!.total)} ₽ ` +
         `(техника ${fmtMoney(row!.scooterPrice)} ₽ + наценка ${fmtMoney(row!.markup)} ₽) · ` +
-        `взнос ${fmtMoney(row!.downPayment)} ₽ · ` +
+        `взнос ${fmtMoney(row!.downPayment)} ₽${depositNote(depositSpent)} · ` +
         (useCustom
           ? `${rows.length} платежей по своему графику с ${start}${prepaid.length ? ` · ${prepaid.length} уже оплачено на ${fmtMoney(prepaid.reduce((s, r) => s + r.amount, 0))} ₽` : ""}`
           : `${rows.length} пл. · первый ${fmtMoney(rows[0]!.amount)} ₽ · последний ${fmtMoney(rows.at(-1)!.amount)} ₽ (${row!.period === "week" ? "еженедельно" : "ежемесячно"}) с ${start}`),
-      meta: { total: row!.total, payments: rows.length, custom: useCustom, prepaid: prepaid.length },
+      meta: { depositSpent,downPayment:row!.downPayment,total: row!.total, payments: rows.length, custom: useCustom, prepaid: prepaid.length },
     },tx);
     return row;
     });
@@ -572,6 +578,7 @@ export async function buyoutRoutes(app: FastifyInstance) {
         agreement: z.object({ reason: z.string().trim().min(1).max(240) }).strict().optional(),
         /** Наличные, перевод или смешанно (правка 01.09). */
         method: z.enum(["cash", "transfer", "mixed"]).optional(),
+        wallet:walletSchema.optional(),
         /** Доли смешанной оплаты — нужны для сведения с кассой. */
         cashAmount: z.number().int().min(0).optional(),
         transferAmount: z.number().int().min(0).optional(),
@@ -615,8 +622,9 @@ export async function buyoutRoutes(app: FastifyInstance) {
               { label: "Итоговая стоимость", value: fmtMoney(quote.finalTotal) + " ₽" },
               { label: "Внесено ранее", value: fmtMoney(quote.paid) + " ₽" },
             ]),
-            { label: "Принять", value: fmtMoney(quote.payable) + " ₽" },
-            ...(quote.payable ? [{label: "Способ",value: data.method === "mixed"
+            ...(data.wallet?[{label:"С депозита",value:fmtMoney(data.wallet.amount)+" ₽"}]:[]),
+            { label: "Принять", value: fmtMoney(quote.payable-(data.wallet?.amount??0)) + " ₽" },
+            ...(quote.payable>(data.wallet?.amount??0) ? [{label: "Способ",value: data.method === "mixed"
               ? fmtMoney(data.cashAmount!) + " ₽ наличными и " + fmtMoney(data.transferAmount!) + " ₽ переводом"
               : data.method === "transfer" ? "Переводом" : "Наличными"}] : []),
           ],
@@ -762,7 +770,13 @@ export async function buyoutRoutes(app: FastifyInstance) {
         .from(buyoutDeals)
         .where(eq(buyoutDeals.id, id));
       if (!deal) return reply.code(404).send({ error: "not found" });
-      await db.delete(buyoutDeals).where(eq(buyoutDeals.id, id));
+      await db.transaction(async tx=>{
+        await tx.select({id:buyoutDeals.id}).from(buyoutDeals).where(eq(buyoutDeals.id,id)).for("update");
+        const [spent]=await tx.select({id:buyoutPayments.id}).from(buyoutPayments)
+          .where(sql`${buyoutPayments.dealId}=${id} AND ${buyoutPayments.depositSpent}>0`).limit(1);
+        if(spent)conflict("Выкуп с оплатой из депозита нельзя удалить вместе с историей расчётов.");
+        await tx.delete(buyoutDeals).where(eq(buyoutDeals.id, id));
+      });
       await logActivity(req, {
         entity: "buyout",
         entityId: id,
@@ -937,6 +951,8 @@ function validPaymentDate(day: string) {
 
 export type BuyoutPayInput = {
   source?: "debtors";
+  wallet?:Wallet;
+  appliedDeposit?:number;
   agreement?: { reason: string };
   reduction?: number;
   amount: number;
@@ -991,8 +1007,10 @@ export async function recordBuyoutPayment(
       (data.payoff && amount + reduction !== progress.left)) {
     return invalid("Остаток изменился. Откройте платёж заново");
   }
+  const depositSpent=data.source==="debtors"?data.appliedDeposit??0:walletPart(amount,data.wallet,deal.clientId);
+  const due=amount-depositSpent;
   if (data.method === "mixed" && (data.cashAmount == null || data.transferAmount == null ||
-      data.cashAmount + data.transferAmount !== amount || data.cashAmount <= 0 || data.transferAmount <= 0)) {
+      data.cashAmount + data.transferAmount !== due || data.cashAmount <= 0 || data.transferAmount <= 0)) {
     return invalid("Проверьте разбивку наличных и перевода");
   }
   if (data.payoff || amount === progress.left) {
@@ -1043,18 +1061,14 @@ export async function recordBuyoutPayment(
       : "regular";
   // Доли считаем здесь: при «наличными» всё в кассу, при «переводом» —
   // всё на счёт, при смешанной берём указанное и добираем остаток.
-  const method = data.method ?? "cash";
-  const cashPart =
-    method === "cash"
-      ? amount
-      : method === "transfer"
-        ? 0
-        : Math.min(amount, Math.max(0, data.cashAmount ?? 0));
-  const transferPart = amount - cashPart;
+  if(data.wallet)await debit(tx,"buyout",deal.clientId,amount,data.wallet);
+  const method = !due&&depositSpent?"deposit":data.method ?? "cash";
+  const cashPart = method==="cash"?due:method==="mixed"?data.cashAmount!:0;
+  const transferPart = due - cashPart;
   if (amount > 0) await tx.insert(buyoutPayments).values({
     dealId: id,
     amount,
-    directReceipt: data.source !== "debtors",
+    depositSpent, directReceipt: data.source !== "debtors",
     method,
     cashAmount: cashPart,
     transferAmount: transferPart,
@@ -1125,21 +1139,21 @@ export async function recordBuyoutPayment(
     entity: "buyout",
     entityId: id,
     action: closed ? "closed" : "payment",
-    summary: settlement?.agreement
+    summary: (settlement?.agreement
       ? `Выкуп №${String(id).padStart(4, "0")} закрыт по договорённости · ${settlement.date} · по договору ${fmtMoney(deal.total)} ₽ · внесено ранее ${fmtMoney(settlement.paid)} ₽ · скидка ${fmtMoney(reduction)} ₽ · принято ${fmtMoney(amount)} ₽ (наличными ${fmtMoney(cashPart)} ₽, переводом ${fmtMoney(transferPart)} ₽) · итог ${fmtMoney(settlement.finalTotal)} ₽ · остаток 0 ₽ · ${settlement.agreement.approval ? "согласование — " + settlement.agreement.approval.name : "согласование отключено в настройках"} · причина — ${settlement.agreement.reason}`
       : settlement
       ? `Досрочный выкуп №${id} · ${settlement.date} · ${settlement.elapsed} из ${settlement.span} дн. · по договору ${fmtMoney(deal.total)} ₽ · снижение на ${fmtMoney(reduction)} ₽ · итог ${fmtMoney(settlement.finalTotal)} ₽ · ранее внесено ${fmtMoney(settlement.paid)} ₽ · принято ${fmtMoney(amount)} ₽ (наличными ${fmtMoney(cashPart)} ₽, переводом ${fmtMoney(transferPart)} ₽) · остаток 0 ₽`
       : closed
       ? `ВЫКУП ЗАКРЫТ: ${dealLabel(deal)} · последний платёж ${fmtMoney(amount)} ₽ · выплачено полностью ${fmtMoney(deal.total)} ₽`
       : `Платёж по аренде с выкупом ${fmtMoney(amount)} ₽ · ${dealLabel(deal)} · ` +
-        (method === "mixed"
+        (method==="deposit"?"":method === "mixed"
           ? `наличными ${fmtMoney(cashPart)} ₽ + переводом ${fmtMoney(transferPart)} ₽ · `
           : method === "transfer"
             ? "переводом · "
             : "наличными · ") +
         `закрыто ${p2.paidCount} из ${after.length} · остаток ${fmtMoney(p2.left)} ₽` +
-        (kind === "early_partial" ? " · досрочно" : ""),
-    meta: { amount, kind, method, cashPart, transferPart, left: p2.left, settlement,
+        (kind === "early_partial" ? " · досрочно" : ""))+depositNote(depositSpent),
+    meta: { amount, kind, method, source:data.source, depositSpent, cashPart, transferPart, left: p2.left, settlement,
       ...(settlement?.agreement?.approval && { directorApproved: true }) },
   }, tx);
   return { status: 200, body: { ok: true, closed, progress: p2 } };

@@ -1,3 +1,4 @@
+import { debit, walletSchema, assertAllowed, depositNote } from "../services/clientWallet.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -12,11 +13,17 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Session = typeof parkingSessions.$inferSelect;
 type Rental = typeof rentals.$inferSelect;
 const payment = z.object({
+  wallet:walletSchema.optional(),
   amount: z.number().int().positive(),
   method: z.enum(["cash", "card", "transfer", "deposit", "mixed"]).default("cash"),
   cashAmount: z.number().int().nonnegative().optional(),
 }).strict();
 type Payment = z.infer<typeof payment>;
+function paymentText(p:Payment) {
+  const deposit=p.wallet?.amount??0;
+  return (deposit===p.amount?"С депозита":splitMethodText(p.amount-deposit,p.method,p.cashAmount))+
+    (deposit===p.amount?"":depositNote(deposit));
+}
 const start = z.object({
   startDate: z.string().date(),
   endDate: z.string().date().optional(),
@@ -150,8 +157,10 @@ async function collect(tx: Tx, req: FastifyRequest, r: Rental, sessions: Session
     left -= take;
   }
   if (left) throw changed();
-  const depositSpent = p.method === "deposit" ? p.amount : 0;
-  if (depositSpent) {
+  if(p.method==="deposit"&&p.wallet)throw changed();
+  const depositSpent = p.method === "deposit" ? p.amount : await debit(tx,"parking",r.clientId,p.amount,p.wallet);
+  if (p.method==="deposit") {
+    await assertAllowed(tx,"parking");
     const [c] = await tx.update(clients).set({ depositBalance: sql`${clients.depositBalance} - ${depositSpent}` })
       .where(and(eq(clients.id, r.clientId), sql`${clients.depositBalance} >= ${depositSpent}`)).returning({ id: clients.id });
     if (!c) throw new ParkingError("insufficient_deposit", "Недостаточно средств на депозите клиента.", 400);
@@ -159,14 +168,26 @@ async function collect(tx: Tx, req: FastifyRequest, r: Rental, sessions: Session
   const base = { rentalId: r.id, type: "parking" as const, paid: true, paidAt: new Date(),
     receivedByUserId: req.user.userId, note: "Оплата паркинга" };
   const snapshot = { kind: "parking", allocations, depositSpent, clientId: r.clientId };
-  if (p.method === "deposit" || p.method === "card")
+  if (p.wallet) {
+    const due=p.amount-depositSpent;
+    const cash=p.method==="cash"?due:p.method==="mixed"?p.cashAmount??0:0;
+    if(p.method==="mixed"&&(cash<=0||cash>=due))throw changed();
+    const parts=([{method:"deposit",amount:depositSpent},{method:"cash",amount:cash},
+      {method:p.method==="card"?"card":"transfer",amount:due-cash}] as const).filter(x=>x.amount>0);
+    const pairedPaymentIds:number[]=[];
+    for(const [index,part] of parts.entries()){
+      const [row]=await tx.insert(payments).values({...base,...part,rollbackSnapshot:
+        index===parts.length-1?{...snapshot,pairedPaymentIds}:null}).returning({id:payments.id});
+      pairedPaymentIds.push(row!.id);
+    }
+  } else if (p.method === "deposit" || p.method === "card")
     await tx.insert(payments).values({ ...base, amount: p.amount, method: p.method, rollbackSnapshot: snapshot });
   else await insertSplitPayment(tx, base, p.amount, p.method, p.cashAmount, snapshot);
-  const title = `Оплата паркинга · ${rub(p.amount)} ${splitMethodText(p.amount, p.method, p.cashAmount)}`;
+  const title = `Оплата паркинга · ${rub(p.amount)} ${paymentText(p)}`;
   await logActivity(req, { entity: "rental", entityId: r.id, action: "parking_paid",
     summary: `${title} · аренда #${r.id} · ${parts.map(f => f.label + " " + f.value).join(" · ")} · подтверждено директором`,
     meta: { directorApproved: true, parking: { amount: p.amount }, parkingTitle: title, parkingFacts: parts,
-      method: p.method, allocations, createdWithSessionId, confirmed: "Подтверждено директором" },
+      method: depositSpent===p.amount?"deposit":p.method, depositSpent,allocations, createdWithSessionId, confirmed: "Подтверждено директором" },
   }, tx);
 }
 
@@ -232,7 +253,7 @@ export async function parkingRoutes(app: FastifyInstance) {
       const title = d.free ? "Бесплатный паркинг" : endDate ? "Паркинг на период" : "Паркинг до снятия";
       const extra = [
         ...(!endDate ? [{ label: "Лимит", value: `до ${ru(last)} включительно (7 дней)` }] : []),
-        ...(d.payment ? [{ label: "Принять сразу", value: rub(amount) + " " + splitMethodText(amount, d.payment.method, d.payment.cashAmount) }]
+        ...(d.payment ? [{ label: "Принять сразу", value: rub(amount) + " " + paymentText(d.payment) }]
           : endDate && amount > 0 ? [{ label: "Оплата", value: "Позже, к оплате " + rub(amount) }] : []),
       ];
       if (!await requireDirectorApproval(app, req, reply, "parking_set", () => ({
@@ -343,7 +364,7 @@ export async function parkingRoutes(app: FastifyInstance) {
       if (d.amount > list.reduce((sum, s) => sum + due(s), 0)) throw changed();
       if (!await requireDirectorApproval(app, req, reply, "parking_paid", () => ({
         summary: `Аренда #${r.id} · принять за паркинг ${rub(d.amount)}`,
-        facts: [{ label: "Оплата", value: splitMethodText(d.amount, d.method, d.cashAmount) },
+        facts: [{ label: "Оплата", value: paymentText(d) },
           ...list.map(s => ({ label: range(s), value: "долг " + rub(due(s)) }))],
       }))) return;
       await collect(tx, req, r, list, d);
