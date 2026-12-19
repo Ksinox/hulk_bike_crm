@@ -195,14 +195,7 @@ async function patchClientAsync<T = unknown>(
   id: number,
   patch: PatchClientInput,
 ): Promise<T> {
-  // Лог удобен на проде в DevTools, чтобы быстро увидеть payload и
-  // ответ если пользователь жалуется «не сохранилось». Тяжёлых данных
-  // тут нет — паспортные поля.
-  // eslint-disable-next-line no-console
-  console.info("[patchClient] →", id, patch);
   const updated = await api.patch<T>(`/api/clients/${id}`, patch);
-  // eslint-disable-next-line no-console
-  console.info("[patchClient] ←", updated);
   queryClient.invalidateQueries({ queryKey: clientsKeys.all });
   queryClient.invalidateQueries({ queryKey: clientsKeys.byId(id) });
   return updated;

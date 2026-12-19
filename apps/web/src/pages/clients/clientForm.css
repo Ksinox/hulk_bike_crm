@@ -1,0 +1,98 @@
+/* Анкета в той же сетке, что и оформление аренды. */
+.cf-overlay {align-items:center; padding:16px}
+.cf-overlay .cf-panel {
+  display:flex; flex-direction:column; width:100%; max-width:760px; min-height:0;
+  max-height:calc(100dvh - 32px); border-radius:24px; color:hsl(var(--ink));
+}
+.cf-panel:focus {outline:none}
+.cf-panel .cf-body {
+  padding:22px 24px; min-height:0; max-height:none; overflow:auto;
+  overscroll-behavior:contain; scrollbar-width:thin;
+}
+.cf-heading {padding:16px 24px 18px; border-bottom:1px solid hsl(var(--border));flex:none}
+.cf-top,.cf-heading nav,.cf-heading button,.cf-top button,.cf-footer,.cf-footer button,.cf-link {
+  display:flex;align-items:center;gap:8px;
+}
+.cf-top {margin-bottom:13px}
+.cf-top h2 {font:800 21px/1.2 Manrope,Inter,sans-serif;letter-spacing:-.03em}
+.cf-top>span,.cf-summary {font-size:13px;color:hsl(var(--muted))}
+.cf-top button {margin-left:auto;width:40px;height:40px;justify-content:center;border-radius:12px;color:hsl(var(--muted))}
+.cf-heading nav {display:grid;grid-template-columns:repeat(4,1fr);padding:4px;background:hsl(var(--surface-soft));border-radius:16px;gap:4px}
+.cf-heading nav button {justify-content:center;border-radius:12px;color:hsl(var(--muted));font-size:14px;font-weight:600;min-height:44px}
+.cf-heading nav span {display:grid;place-items:center;width:22px;height:22px;border-radius:50%;font-weight:700;font-size:12px;background:hsl(var(--border))}
+.cf-heading nav [data-done=true] span {background:#d6f8ea;color:hsl(var(--green-ink))}
+.cf-heading nav [aria-current] {background:white;color:hsl(var(--blue-700));box-shadow:0 1px 5px #132f6014}
+.cf-heading nav [aria-current] span {background:hsl(var(--blue-600));color:white}
+.cf-heading nav button:hover:not([aria-current]),.cf-top button:hover,.cf-back:hover{background:#e8effb;color:hsl(var(--blue-700))}
+.cf-panel [data-part] {margin:0;min-width:0}
+.cf-body[data-step="0"] {display:grid;grid-template-columns:124px minmax(0,1fr);gap:14px 22px;align-items:start}
+.cf-portrait {grid-row:1;display:grid;gap:8px;text-align:center;font-size:12px;font-weight:600;color:hsl(var(--muted))}
+.cf-portrait .group {border-radius:17px;width:100%;height:auto;aspect-ratio:4/5}
+.cf-panel .cf-body:not([data-step="0"]) :is(.cf-portrait,[data-part="1"],.cf-match,.cf-link:not([data-error=true])),
+.cf-panel .cf-body:not([data-step="1"]) [data-part="2"],
+.cf-panel .cf-body:not([data-step="2"]) [data-part="3"],
+.cf-panel .cf-body:not([data-step="3"]) :is([data-part="4"],[data-part="5"],[data-part="6"]) {display:none}
+.cf-panel [data-part="1"] {grid-column:2;grid-row:1}
+.cf-panel [data-part] > div {gap:16px}
+.cf-panel [data-part] label {font-size:13px;margin-bottom:6px}
+.cf-panel [data-part] :is(input:not([type=file],[type=checkbox]),textarea,button#f-source) {
+  font-size:15px;min-height:46px;border-radius:12px;
+}
+.cf-panel [data-part] textarea {padding:10px 12px;min-height:86px}
+.cf-panel [data-part] :is(input,textarea):focus {box-shadow:0 0 0 3px hsl(var(--blue-600)/.1)}
+.cf-panel [data-part="2"] .mb-3.flex {margin:0;border:0;border-radius:14px;padding:4px}
+.cf-panel [data-part="2"] .mb-3.flex button {border-radius:11px;min-height:44px;font-size:13px}
+.cf-panel [data-part="4"] h3,.cf-panel [data-part="5"] h3 {font-size:15px}
+.cf-panel [data-part] header>span:first-child {display:none}
+.cf-panel [data-part="5"],.cf-panel [data-part="6"] {margin-top:20px}
+.cf-panel [data-part="6"] label {margin:0}
+.cf-panel [data-part="6"] .cf-invalid label {margin:12px 0 5px}
+.cf-panel .cf-body + * {flex:none}
+.cf-panel>div:last-child {padding:14px 24px;background:white}
+.cf-footer {gap:12px}
+.cf-back,.cf-primary {min-height:46px;font-size:14px;justify-content:center;font-weight:650;padding:0 18px;border-radius:14px}
+.cf-back {color:hsl(var(--muted));background:hsl(var(--surface-soft))}
+.cf-primary {min-width:150px;color:white;background:hsl(var(--blue-600))}
+.cf-primary:disabled {opacity:.55}
+.cf-primary:enabled:hover {background:hsl(var(--blue-700))}
+.cf-summary {text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.cf-confirm {margin-left:auto}
+.cf-link,.cf-match {grid-column:1/-1;font-size:13px;border-radius:14px;background:hsl(var(--blue-50));color:hsl(var(--blue-700));padding:12px 15px}
+.cf-link {justify-content:space-between;flex-wrap:wrap}
+.cf-link[data-error=true] {color:hsl(var(--red-ink));background:#fff1f1}
+.cf-link button {font-weight:650;min-height:38px;text-decoration:underline}
+.cf-match button {min-height:40px;font-size:13px}
+.cf-panel :is(button,input,textarea):focus-visible,.cf-footer button:focus-visible {outline:2px solid hsl(var(--blue-600));outline-offset:2px}
+@media(min-width:640px) {
+  .cf-panel .cf-body {min-height:min(268px,calc(100dvh - 255px))}
+  .cf-panel .cf-body[data-step="2"] {min-height:0}
+  .cf-panel .cf-body[data-step="2"] textarea{min-height:120px}
+  .cf-panel [data-part="1"]>div {gap:18px}
+  .cf-review {justify-content:flex-end}
+}
+@media(max-width:639px) {
+  .cf-overlay {padding:0}
+  .cf-overlay .cf-panel {height:100dvh;max-height:100dvh;border-radius:0}
+  .cf-heading {padding:calc(8px + env(safe-area-inset-top)) 14px 12px}
+  .cf-heading nav button {flex-direction:column;gap:4px;font-size:12px;padding:6px 0}
+  .cf-top {margin-bottom:8px}
+  .cf-top h2 {font-size:19px}
+  .cf-panel .cf-body {flex:1;padding:16px}
+  .cf-body[data-step="0"] {display:flex;flex-direction:column;align-items:stretch}
+  .cf-portrait {display:flex;align-items:center;gap:12px}
+  .cf-portrait .group {width:64px;height:76px;border-radius:12px}
+  .cf-panel [data-part] :is(input:not([type=file]),textarea) {font-size:16px}
+  .cf-panel>div:last-child {padding:10px 14px calc(10px + env(safe-area-inset-bottom))}
+  .cf-summary {display:none}
+  .cf-footer {gap:8px}
+  .cf-footer .cf-back {padding:0 12px;gap:2px}
+  .cf-confirm {flex:1}
+  .cf-primary {width:100%;padding-inline:10px;min-width:0}
+}
+@media(max-width:639px) and (orientation:portrait){
+  .cf-check-grid button{flex-direction:row;align-items:center;justify-content:space-between;gap:12px;min-height:46px;padding:8px 12px}
+  .cf-check-grid button:first-child{flex-direction:column;align-items:start;gap:3px}
+  .cf-check-grid button span:first-child{flex:none;font-size:12px;max-width:38%}
+  .cf-check-grid button span:last-child{text-align:right;font-size:14px;min-width:0;overflow-wrap:anywhere}
+  .cf-check-grid button:first-child span:last-child{text-align:left;font-size:16px}
+}

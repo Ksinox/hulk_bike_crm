@@ -23,6 +23,7 @@ export type Client = {
   // в БД. Заполняются adaptClient'ом из ApiClient. Для legacy моков
   // остаются undefined.
   extraPhone?: string | null;
+  sourceCustom?: string | null;
   birthDate?: string | null; // ISO YYYY-MM-DD
   passportSeries?: string | null;
   passportNumber?: string | null;

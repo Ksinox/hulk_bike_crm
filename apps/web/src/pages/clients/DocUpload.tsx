@@ -59,7 +59,7 @@ export function DocUpload({
   const [previewing, setPreviewing] = useState(false);
 
   const handleFile = (f: File) => {
-    const uf: UploadedFile = { name: f.name, size: f.size };
+    const uf: UploadedFile = { name: f.name, size: f.size, file: f, mimeType: f.type };
     if (f.type.startsWith("image/") || f.type === "application/pdf") {
       uf.thumbUrl = URL.createObjectURL(f);
     }
@@ -67,7 +67,7 @@ export function DocUpload({
   };
 
   if (file) {
-    const isImg = !!file.thumbUrl || isImageName(file.name);
+    const isImg = file.mimeType ? file.mimeType.startsWith("image/") : isImageName(file.name);
     return (
       <>
         <div className="flex items-center gap-3 rounded-[12px] border border-border bg-surface px-3 py-2.5 transition-colors">
@@ -190,7 +190,7 @@ export function DocUploadMulti({
   const addFiles = (list: FileList) => {
     const next: UploadedFile[] = [];
     for (const f of Array.from(list)) {
-      const uf: UploadedFile = { name: f.name, size: f.size };
+      const uf: UploadedFile = { name: f.name, size: f.size, file: f, mimeType: f.type };
       if (f.type.startsWith("image/") || f.type === "application/pdf") {
         uf.thumbUrl = URL.createObjectURL(f);
       }
@@ -247,7 +247,7 @@ export function DocUploadMulti({
       {files.length > 0 && (
         <div className="flex flex-col gap-2">
           {files.map((f, i) => {
-            const isImg = !!f.thumbUrl || isImageName(f.name);
+            const isImg = f.mimeType ? f.mimeType.startsWith("image/") : isImageName(f.name);
             return (
               <div
                 key={i}

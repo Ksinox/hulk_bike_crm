@@ -14,28 +14,18 @@ import {
 import { toast, confirmDialog } from "@/lib/toast";
 import { NewSaleWizard } from "@/pages/sales/NewSaleWizard";
 import { cn } from "@/lib/utils";
-import { MobileNewClient } from "../forms/MobileNewClient";
 import { AddClientModal } from "@/pages/clients/AddClientModal";
 import { applicationToFormInit } from "@/pages/clients/applicationConvert";
-import { useTabletLayout } from "@/lib/useIsMobile";
 import { NewRentalModal } from "@/pages/rentals/NewRentalModal";
 import { ApplicationView } from "@/pages/applications/ApplicationView";
 import { SendApplicationButton } from "@/pages/applications/SendApplicationButton";
 import { saleFormUrl } from "@/pages/sales/saleForm";
-import type { ClientSource } from "@/lib/mock/clients";
 import {
   MobileChips,
   MobileEmpty,
   MobileSheet,
   type ChipOption,
 } from "../ui";
-
-/** ISO YYYY-MM-DD → DD.MM.YYYY (для предзаполнения формы клиента). */
-function isoToBirth(iso: string | null): string {
-  if (!iso) return "";
-  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  return m ? `${m[3]}.${m[2]}.${m[1]}` : "";
-}
 
 type Filter = "active" | "all" | "accepted" | "rejected";
 
@@ -80,8 +70,6 @@ export function MobileApplications() {
   );
   /** Заявка, оформляемая в клиента (открыта форма convert). */
   const [convertApp, setConvertApp] = useState<ApiApplication | null>(null);
-  /** Планшет: заявку оформляем полной формой клиента, как на компьютере. */
-  const tabletLayout = useTabletLayout();
   /** Заявка, для которой открыт выбор причины отклонения. */
   const [rejectApp, setRejectApp] = useState<ApiApplication | null>(null);
   /** Возобновление аренды из принятой заявки (префилл модель/срок/экип.). */
@@ -250,10 +238,8 @@ export function MobileApplications() {
       </MobileSheet>
 
       {/* Оформление клиента из заявки (convert) */}
-      {/* Планшет: полная форма клиента, как на компьютере (фото, права,
-          чёрный список). Телефон — короткая пошаговая. */}
       {convertApp?.purpose==="sale" && <NewSaleWizard application={convertApp} onClose={()=>{setConvertApp(null);setOpenId(null)}}/>}
-      {convertApp && convertApp.purpose!=="sale" && tabletLayout && (
+      {convertApp && convertApp.purpose!=="sale" && (
         <AddClientModal
           applicationId={convertApp.id}
           initialData={applicationToFormInit(convertApp)}
@@ -265,42 +251,6 @@ export function MobileApplications() {
             const app = convertApp;
             setConvertApp(null);
             setOpenId(null);
-            setRentalPrefill({
-              clientId: client.id,
-              modelFilter: app?.requestedModel ?? undefined,
-              days: app?.requestedDays ?? undefined,
-              equipmentIds: app?.requestedEquipmentIds ?? undefined,
-              start: app?.requestedStartDate ?? undefined,
-            });
-          }}
-        />
-      )}
-
-      {convertApp && convertApp.purpose!=="sale" && !tabletLayout && (
-        <MobileNewClient
-          applicationId={convertApp.id}
-          initial={{
-            name: convertApp.name ?? "",
-            phone: convertApp.phone ?? "",
-            phone2: convertApp.extraPhone ?? "",
-            birth: isoToBirth(convertApp.birthDate),
-            isForeigner: convertApp.isForeigner,
-            passportRaw: convertApp.passportRaw ?? "",
-            passSer: convertApp.passportSeries ?? "",
-            passNum: convertApp.passportNumber ?? "",
-            source: (convertApp.source as ClientSource | null) ?? null,
-          }}
-          onClose={() => {
-            setConvertApp(null);
-            setOpenId(null);
-          }}
-          onCreated={(client) => {
-            // Клиент создан из заявки → сразу к оформлению аренды с префиллом
-            // (модель/срок/экипировка/дата). Договор откроется после создания.
-            const app = convertApp;
-            setConvertApp(null);
-            setOpenId(null);
-            // Заказчик 06.09 (п.3): анкета покупателя → мастер продажи, не аренда.
             setRentalPrefill({
               clientId: client.id,
               modelFilter: app?.requestedModel ?? undefined,

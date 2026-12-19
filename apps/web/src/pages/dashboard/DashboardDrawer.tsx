@@ -410,7 +410,7 @@ export function DashboardDrawerStack({
   useEffect(() => {
     if (!ctx || (stack.length === 0 && !side)) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("dialog[open]")) {
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) {
         e.stopPropagation();
         ctx.back();
       }

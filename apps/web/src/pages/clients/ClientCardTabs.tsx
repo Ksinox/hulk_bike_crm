@@ -786,7 +786,6 @@ function PassportBlock({ d, client }: { d: ClientDetails; client: Client }) {
           value: client.passportRaw?.trim() || "—",
         },
         { label: "Регистрация", value: d.regAddr },
-        { label: "Фактический адрес", value: d.liveAddr },
       ]
     : [
         { label: "Дата рождения", value: d.birth },
@@ -795,7 +794,6 @@ function PassportBlock({ d, client }: { d: ClientDetails; client: Client }) {
         { label: "Дата выдачи", value: d.passport.date },
         { label: "Код подразделения", value: d.passport.code },
         { label: "Регистрация", value: d.regAddr },
-        { label: "Фактический адрес", value: d.liveAddr },
       ];
   return (
     <div className="rounded-[14px] border border-border p-3">
