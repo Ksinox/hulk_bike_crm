@@ -97,6 +97,7 @@ export function useCreateParking() {
       endDate?: string;
       freeFirstDay: boolean;
       free?: boolean;
+      expectedCharge?: number;
       payment?: { wallet?: WalletPayment; amount: number; method: "cash" | "transfer" | "deposit" | "mixed"; cashAmount?: number };
     }) =>
       api.post<{ session: ParkingSession }>(
@@ -105,6 +106,7 @@ export function useCreateParking() {
           startDate: args.startDate,
           freeFirstDay: args.freeFirstDay,
           free: args.free,
+          expectedCharge: args.expectedCharge,
           payment: args.payment,
           ...(args.endDate ? { endDate: args.endDate } : {}),
         },
@@ -165,6 +167,7 @@ export function usePayParking() {
       rentalId: number;
       amount: number;
       sessionId?: number;
+      expectedDue?: number;
       wallet?: WalletPayment;
       method?: "cash" | "card" | "transfer" | "deposit" | "mixed";
       /** 2.1: при «смешанно» — сколько наличными. */
@@ -173,6 +176,7 @@ export function usePayParking() {
       api.post<{ applied: number }>(`/api/rentals/${args.rentalId}/parking/pay`, {
         amount: args.amount,
         sessionId: args.sessionId,
+        expectedDue: args.expectedDue,
         wallet: args.wallet,
         method: args.method,
         cashAmount: args.method === "mixed" ? args.cashAmount : undefined,

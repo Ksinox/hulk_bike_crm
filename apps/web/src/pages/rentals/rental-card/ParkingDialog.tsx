@@ -1,3 +1,4 @@
+import { ParkingAmount, useParkingAmount } from "../ParkingAmount";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeftRight, Banknote, CalendarDays, Split, Wallet } from "lucide-react";
 import { dayCount, dayLabel, dayOfWeek, money, planDate, plus, rangeLabel } from "./parkingDates";
@@ -71,7 +72,11 @@ export function ParkingDrawer({
   // Сумма к оплате: в режиме расчёта — накопленное по сессии; иначе — по периоду.
   const amount = settle ? settle.amount : free || openEnded ? 0 : periodAmount;
 
-  const wallet = useDepositChoice(rental.clientId ?? null, depositBalance, amount, "parking");
+  const installment = useParkingAmount(amount);
+  const accepted = installment.amount;
+  const wallet = useDepositChoice(rental.clientId ?? null, depositBalance, accepted, "parking");
+  const receipt = accepted < amount ? "Частичная оплата паркинга" : "Паркинг оплачен";
+  const detail = money(accepted) + (accepted < amount ? " · осталось " + money(amount - accepted) : "");
 
   const errToast = (e: unknown) => {
     if (e instanceof ApiError && e.status === 428) return;
@@ -83,18 +88,14 @@ export function ParkingDrawer({
   };
 
   const submit = async (collect: boolean) => {
-    if (busy || outsidePlan) return;
+    if (busy || outsidePlan || (collect && installment.invalid)) return;
     setError("");
     try {
       if (isSettle) {
         // Сессия уже закрыта снятием — только принимаем оплату накопленного.
         if (collect && amount > 0) {
-          await pay.mutateAsync({ rentalId: rental.id, sessionId: settle!.sessionId, amount, method: wallet.due ? method : "cash", wallet: wallet.payload, cashAmount: cashPart });
-          toastRentalDone(
-            rental,
-            "Паркинг оплачен",
-            `${amount.toLocaleString("ru-RU")} ₽`,
-          );
+          await pay.mutateAsync({ rentalId: rental.id, sessionId: settle!.sessionId, expectedDue: amount, amount: accepted, method: wallet.due ? method : "cash", wallet: wallet.payload, cashAmount: cashPart });
+          toastRentalDone(rental, receipt, detail);
         } else {
           // Ничего не меняли, отменять предыдущую операцию здесь нельзя.
           toast.info("Оплата отложена", "К оплате за паркинг " + money(amount));
@@ -107,11 +108,12 @@ export function ParkingDrawer({
         startDate: startIso,
         endDate: openEnded ? undefined : endIso,
         freeFirstDay, free,
-        payment: collect && amount > 0 ? { amount, method: wallet.due ? method : "cash", wallet: wallet.payload, cashAmount: method === "mixed" ? cashPart : undefined } : undefined,
+        expectedCharge: collect ? amount : undefined,
+        payment: collect && amount > 0 ? { amount: accepted, method: wallet.due ? method : "cash", wallet: wallet.payload, cashAmount: method === "mixed" ? cashPart : undefined } : undefined,
       });
       onCreated?.(session.id);
       if (collect && amount > 0) {
-        toastRentalDone(rental, "Паркинг оплачен", `${safeDays} дн · ${amount} ₽`, { parking: true });
+        toastRentalDone(rental, receipt, detail, { parking: true });
       } else {
         toastRentalDone(
           rental,
@@ -126,19 +128,19 @@ export function ParkingDrawer({
     }
   };
 
-  return <ParkingForm {...{ rental, startIso, safeDays, endIso, planned, openEnded, isSettle, amount, depositBalance, wallet,
+  return <ParkingForm {...{ rental, startIso, safeDays, endIso, planned, openEnded, isSettle, amount, installment, depositBalance, wallet,
     free, freeFirstDay, payNow, method, cashPart, setFree, setFreeFirstDay, setPayNow, setMethod, setCashPart,
     busy, error, setError, onClose, onEditDates, inline, submit }} />;
 }
 
 // Управляемое представление. Доступ к клиенту и выполнение операции остаются в ParkingDrawer.
 export function ParkingForm({
-  rental, startIso, safeDays, endIso, planned, openEnded = false, isSettle = false, amount, depositBalance, wallet,
+  rental, startIso, safeDays, endIso, planned, openEnded = false, isSettle = false, amount, installment, depositBalance, wallet,
   free, freeFirstDay, payNow, method, cashPart, setFree, setFreeFirstDay, setPayNow, setMethod, setCashPart,
   busy, error, setError, onClose, onEditDates, inline, submit, autoScroll = true,
 }: {
   rental: Pick<Rental, "id" | "scooter">; startIso: string; safeDays: number; endIso: string; planned: string;
-  openEnded?: boolean; isSettle?: boolean; amount: number; depositBalance: number; wallet?: WalletChoice;
+  openEnded?: boolean; isSettle?: boolean; amount: number; depositBalance: number; wallet?: WalletChoice; installment?: ReturnType<typeof useParkingAmount>;
   free: boolean; freeFirstDay: boolean; payNow: boolean; method: "cash" | "transfer" | "deposit" | "mixed"; cashPart: number;
   setFree: (v: boolean) => void; setFreeFirstDay: (v: boolean) => void; setPayNow: (v: boolean) => void;
   setMethod: (v: "cash" | "transfer" | "deposit" | "mixed") => void; setCashPart: (v: number) => void;
@@ -154,7 +156,7 @@ export function ParkingForm({
   const due = wallet?.due ?? amount;
   const invalidSplit = collectNow && (!!wallet?.invalid || (due > 0 && method === "mixed" && (cashPart <= 0 || cashPart >= due)));
   const title = isSettle ? "Оплата паркинга" : openEnded ? "Паркинг до снятия" : "Паркинг на период";
-  const label = collectNow ? (due ? "Принять " + money(due) : "Списать с депозита " + money(amount)) : amount ? "Поставить с оплатой позже"
+  const label = collectNow && installment?.invalid ? "Проверьте сумму" : collectNow ? (due ? "Принять " + money(due) : "Списать с депозита " + money(installment?.amount ?? amount)) : amount ? "Поставить с оплатой позже"
     : free ? "Поставить бесплатно" : "Поставить на паркинг";
   const rate = PARKING_RATE_PER_DAY;
   const last = plus(startIso, PARKING_MAX_DAYS - 1);
@@ -173,7 +175,7 @@ export function ParkingForm({
     <ParkingPanel rental={rental} title={title} inline={inline} busy={busy} onClose={onClose}
       error={outsidePlan ? "Начало паркинга позже плановой сдачи. Измените даты." : error}
       footer={<div className="flex flex-col gap-1">
-        <ParkingSubmit label={label} busy={busy} disabled={invalidSplit || outsidePlan} onClick={() => submit(collectNow)} />
+        <ParkingSubmit label={label} busy={busy} disabled={invalidSplit || outsidePlan || (collectNow && installment?.invalid)} onClick={() => submit(collectNow)} />
         {isSettle && amount > 0 && (
           <button type="button" onClick={() => submit(false)} disabled={busy || outsidePlan} className={secondary}>
             Оплатить позже
@@ -240,7 +242,8 @@ export function ParkingForm({
       {collectNow && (
         <fieldset ref={paymentFields} className="min-w-0 scroll-mb-4 space-y-2.5">
           <legend className="font-semibold">Способ оплаты</legend>
-          {wallet && <DepositChoice value={wallet} disabled={busy}/>}
+          {installment && <ParkingAmount value={installment} disabled={busy}/>}
+          {wallet && <DepositChoice sourceChoice value={wallet} disabled={busy}/>}
           {due > 0 && <>
           <div className={cn("grid gap-2", !wallet && depositBalance > 0 ? "grid-cols-2" : "grid-cols-3")}>
             {methods.map(({ id, label, Icon }) => (

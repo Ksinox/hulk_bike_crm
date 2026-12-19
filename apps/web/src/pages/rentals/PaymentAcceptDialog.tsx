@@ -1,3 +1,4 @@
+import { ParkingAmount, useParkingAmount } from "./ParkingAmount";
 import { askRefund } from "./RefundChoice";
 import { FineDetail } from "./FineDetail";
 import { ResidenceSheet } from "../clients/ClientResidence";
@@ -610,7 +611,11 @@ export function PaymentAcceptDialog({
   // аренды, для неё есть прощение.
   const [ignoreDebt, setIgnoreDebt] = useState(false);
   const ignoring = ignoreDebt && !completing && rental.status === "active";
-  const parkingDue = unpaidParking > 0 && payParking && !ignoring ? unpaidParking : 0;
+  const parkingPart = useParkingAmount(unpaidParking);
+  const collectingParking = unpaidParking > 0 && payParking && !ignoring;
+  const parkingDue = completing ? unpaidParking : collectingParking ? parkingPart.amount : 0;
+  const invalidParking = !completing && collectingParking && parkingPart.invalid;
+  const unpaidAfterParking = ignoring ? 0 : unpaidParking - parkingDue;
 
   // Этап 2: ущерб по приёмке (только в режиме завершения). Залог по
   // умолчанию идёт в счёт ущерба; «вернуть залог» обнуляет зачёт.
@@ -872,7 +877,14 @@ export function PaymentAcceptDialog({
   // Берём введённую сумму, но не больше баланса депозита и не больше остатка к
   // оплате после залога. Пусто → максимум.
   // Паркинг согласуется отдельно. В депозит не включаем залог и оплату паркинга.
-  const wallet = useDepositChoice(rental.clientId, depositBalance, paidDebtNow + periodTotal, "rentPayment");
+  const parkingOnly = !completing && parkingDue > 0 && paidDebtNow + periodTotal + topupAmount === 0;
+  const rentWallet = useDepositChoice(rental.clientId, depositBalance, paidDebtNow + periodTotal, "rentPayment");
+  const parkingWallet = useDepositChoice(rental.clientId, depositBalance, parkingOnly ? parkingDue : 0, "parking");
+  const wallet = parkingOnly ? parkingWallet : rentWallet;
+  useEffect(() => {
+    if (parkingOnly) rentWallet.change(null);
+    else parkingWallet.change(null);
+  }, [parkingOnly]);
   const depositToUse = wallet.amount;
   const remainingAfterDeposit = Math.max(
     0,
@@ -1225,6 +1237,7 @@ export function PaymentAcceptDialog({
         : `На депозит клиента зачислено ${fmt(change)} ₽.`;
       // Ключ директора нужен до создания акта ущерба и любых иных проводок.
       const parkingPayNow = Math.min(parkingDue, Math.max(0, accepted - topupAmount));
+      const parkingPaid = parkingPayNow + (parkingOnly ? depositToUse : 0);
       const cash = splitValid ? Math.min(splitCash, parkingPayNow) : payMethod === "transfer" ? 0 : parkingPayNow;
       const scooterNext = intake.scooterNextStatus;
       const finish = completing ? await prepareCompletion(rental.id, {
@@ -1241,13 +1254,16 @@ export function PaymentAcceptDialog({
         parkingPayment: { amount: parkingPayNow, cash },
         mileageCorrection: intake.mileageCorrectionForApi(),
       }, scooterNext, intake.hasDamage ? 0 : undefined, "") : null;
-      if (parkingPayNow && !completing) {
+      if (parkingPaid && !completing) {
         await api.post(`/api/rentals/${rental.id}/parking/pay`, {
-          amount: parkingPayNow,
+          amount: parkingPaid, expectedDue: unpaidParking,
+          wallet: parkingOnly ? parkingWallet.payload : undefined,
           method: cash === parkingPayNow ? "cash" : cash === 0 ? "transfer" : "mixed",
           cashAmount: cash,
         });
-        qc.invalidateQueries({ queryKey: ["parking-sessions"] });
+        for (const key of ["parking-sessions", "debt-aggregate", "rental-debt", "payments", "debtors", "revenue", "clients"]) {
+          qc.invalidateQueries({queryKey: [key]});
+        }
       }
       // v0.6.11: новая модель Step 1 — единый forgiveChoice.
       //   'clear'    — ничего не прощаем (только погашаем).
@@ -1365,7 +1381,7 @@ export function PaymentAcceptDialog({
         0,
         accepted - topupAmount - parkingPayNow,
       );
-      if (depositToUse > 0) {
+      if (depositToUse > 0 && !parkingOnly) {
         // Раскладываем долг по тому же приоритету, что и при оплате без депозита.
         // Сервер получает весь платёж сразу, в том числе части одного дня просрочки.
         const paid = Math.min(acceptedForDistribute, grossTotal - parkingDue - depositToUse);
@@ -1663,11 +1679,11 @@ export function PaymentAcceptDialog({
           "Оплата принята",
           changeMessage,
         );
-      } else if (underpay > 0) {
+      } else if (underpay + unpaidAfterParking + debtRemainAfter > 0) {
         toastRentalDone(
           rental,
           "Принят частичный платёж",
-          `Зачтено ${fmt(totalReceived)} ₽. Остаток ${fmt(underpay)} ₽ висит за клиентом.`,
+          `Зачтено ${fmt(totalReceived)} ₽. Остаток долга ${fmt(underpay + unpaidAfterParking + debtRemainAfter)} ₽.`,
           { kind: "info" },
         );
       } else {
@@ -1851,10 +1867,11 @@ export function PaymentAcceptDialog({
     parkIssue ? parkIssue :
     !quote || parkingQ.isFetching || debtQ.isFetching || paymentsQ.isFetching ? "Проверяем расчёт…" :
     quote.days > 0 && pendingRent > 0 ? "Сначала сверьте неоплаченные дни аренды" : null;
-  const depositIssue = wallet.invalid ? "Проверьте сумму с депозита"
+  const depositIssue = invalidParking ? "Проверьте сумму за паркинг"
+    : wallet.invalid ? "Проверьте сумму с депозита"
     : !depositToUse ? null
     : overpay > 0 ? "Уменьшите сумму оплаты до стоимости аренды"
-    : (extEnabled && underpay > 0) || accepted < parkingDue ? "Укажите всю доплату или уменьшите период"
+    : (extEnabled && underpay > 0) || (!parkingOnly && accepted < parkingDue) ? "Укажите всю доплату или уменьшите период"
     : null;
   const walletField = wallet.max > 0 || wallet.interrupted ? <div className="my-2">
     <DepositChoice sourceChoice value={wallet} disabled={saving} onChange={() => {
@@ -1862,6 +1879,11 @@ export function PaymentAcceptDialog({
     }}/>
     {depositIssue && !wallet.invalid && <div role="alert" className="mt-1 text-xs text-red-700">{depositIssue}</div>}
   </div> : null;
+  const parkingField = collectingParking && !completing ? (
+    <ParkingAmount value={parkingPart} disabled={saving} onEdit={() => {
+      setCashTouched(false); setSplitCashStr(""); parkingWallet.change(null);
+    }}/>
+  ) : null;
   const paymentHint = depositIssue ?? (accepted > 0 && method === null && !splitValid
     ? splitMode ? "Укажите обе части оплаты" : "Выберите способ оплаты" : null);
   const submitDisabled =
@@ -2283,7 +2305,7 @@ export function PaymentAcceptDialog({
                   className="ml-auto font-display text-[18px] font-extrabold tabular-nums"
                   style={{ color: "hsl(var(--red-ink))" }}
                 >
-                  {fmt(totalDebt + parkingDue)} ₽
+                  {fmt(totalDebt + unpaidParking)} ₽
                 </span>
               </div>
               <div className="flex flex-col gap-1.5">
@@ -2330,7 +2352,7 @@ export function PaymentAcceptDialog({
                         {unpaidParkingDays === 1 ? "день" : "дн"}: {fmt(unpaidParking)} ₽
                       </div>
                       <div className="mt-0.5 text-[11px] text-muted">
-                        1-е сутки бесплатно, далее 250 ₽/сут.
+                        Можно внести часть суммы
                       </div>
                     </div>
                     <CheckBox
@@ -2346,6 +2368,13 @@ export function PaymentAcceptDialog({
             </div>
           )}
 
+          {isOverdueState && unpaidParking > 0 && !ignoring && (
+            <div className="flex items-center justify-between gap-2 px-5 py-2 text-sm">
+              <span>Паркинг · {fmt(unpaidParking)} ₽</span>
+              <CheckBox compact checked={payParking} onChange={setPayParking} label="оплатить" className="w-auto"/>
+            </div>
+          )}
+          {parkingField && <div className="px-5 py-2">{parkingField}</div>}
           {/* Правки 7.0 (п.16): оплатить продление, не трогая долг. */}
           {canIgnoreDebt && (
             <div
@@ -2907,7 +2936,7 @@ export function PaymentAcceptDialog({
             <div className="border-b border-border px-5 py-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[12px] font-bold text-ink">
-                  {completing ? "Клиент платит сейчас" : "Клиент вносит по долгу"}
+                  {completing ? "Клиент платит сейчас" : collectingParking ? "Другие долги сейчас" : "Клиент вносит по долгу"}
                 </span>
                 <div className="flex items-center gap-1.5">
                   <input
@@ -2918,7 +2947,7 @@ export function PaymentAcceptDialog({
                     value={debtPayStr === "" ? String(paidDebtNow) : debtPayStr}
                     onFocus={(e) => e.target.select()}
                     onChange={(e) =>
-                      setDebtPayStr(e.target.value.replace(/\D/g, ""))
+                      setDebtPayStr(e.target.value === "" ? "0" : String(Math.min(debtToCollect, Number(e.target.value.replace(/\D/g, "")))))
                     }
                     className="w-28 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-right text-[14px] font-bold tabular-nums text-ink focus:border-blue-500 focus:outline-none"
                   />
@@ -2979,7 +3008,7 @@ export function PaymentAcceptDialog({
                       />
                       <FooterRow
                         label="Останется долга"
-                        value={`${fmt(debtRemainAfter)} ₽`}
+                        value={`${fmt(debtRemainAfter + unpaidAfterParking)} ₽`}
                       />
                     </>
                   ) : (
@@ -3052,6 +3081,7 @@ export function PaymentAcceptDialog({
                       tone="green"
                     />
                   )}
+                  {!isPartialDebt && unpaidAfterParking > 0 && <FooterRow label="Останется за паркинг" value={`${fmt(unpaidAfterParking)} ₽`} />}
                   {parkingDue > 0 && (
                     <FooterRow
                       label={`Паркинг · ${unpaidParkingDays} ${unpaidParkingDays === 1 ? "день" : "дн"}`}
@@ -4347,16 +4377,16 @@ export function PaymentAcceptDialog({
         show: hasOverdueFine,
       },
     ].filter((o) => o.show);
-    const totalDue = totalDebt + parkingDue;
+    const totalDue = totalDebt + unpaidParking;
     // Долг показываем весь, даже если паркинг или прочее сейчас не берём.
     const noDebt = totalDebt + unpaidParking <= 0;
     // Предоплата = нечего гасить И не продлеваем (клиент просто кладёт на депозит).
-    const isPrepay = debtToCollect + parkingDue <= 0 && periodTotal <= 0 && !ignoring;
+    const isPrepay = totalDebt + unpaidParking <= 0 && periodTotal <= 0 && !ignoring;
     // Всё к сбору = долг(+паркинг) + продление; наличные = это минус источники.
     const cashMax = Math.max(0, grossTotal - securityToUse - depositToUse);
     // Сколько всего закрываем сейчас и сколько останется (долг/недобор продления).
     const coveredNow = Math.min(grossTotal, securityToUse + depositToUse + accepted);
-    const remainDebt = Math.max(0, grossTotal - coveredNow);
+    const remainDebt = Math.max(0, grossTotal - coveredNow) + unpaidAfterParking + debtRemainAfter;
     const padCfg =
       payPad === "cash"
         ? isPrepay
@@ -4485,13 +4515,13 @@ export function PaymentAcceptDialog({
                           <b className="text-[15px] tabular-nums">{fmt(pendingSwapFee)} ₽</b>
                         </div>
                       )}
-                      {parkingDue > 0 && (
+                      {unpaidParking > 0 && (
                         <div className={cn("flex items-center justify-between gap-2 px-3.5 py-3 text-[14px] text-ink", (hasOverdue || otherExistingDebt > 0 || pendingSwapFee > 0) && "border-t border-border")}>
                           <span className="flex items-center gap-2">
                             <span className="h-[7px] w-[7px] shrink-0 rounded-full bg-muted-2" />
                             Паркинг{unpaidParkingDays > 0 ? ` · ${unpaidParkingDays} дн` : ""}
                           </span>
-                          <b className="text-[15px] tabular-nums">{fmt(parkingDue)} ₽</b>
+                          <b className="text-[15px] tabular-nums">{fmt(unpaidParking)} ₽</b>
                         </div>
                       )}
                       <div className="flex items-baseline justify-between border-t border-dashed border-muted-2/40 bg-surface-soft/70 px-3.5 py-3">
@@ -4517,6 +4547,17 @@ export function PaymentAcceptDialog({
                     on={payParking}
                     onChange={setPayParking}
                   />
+                )}
+                {parkingField}
+                {collectingParking && debtToCollect > 0 && (
+                  <label className="flex items-center justify-between gap-2 rounded-xl bg-surface-soft px-3 py-2 text-[13px] font-semibold">
+                    <span>Другие долги сейчас<span className="block text-xs font-normal text-muted">Из {money(debtToCollect)}</span></span>
+                    <input aria-label="Другие долги сейчас" inputMode="numeric"
+                      value={debtPayStr === "" ? String(paidDebtNow) : debtPayStr}
+                      onFocus={e => e.currentTarget.select()}
+                      onChange={e => { setDebtPayStr(String(Math.min(debtToCollect, Number(e.target.value.replace(/\D/g,""))))); setCashTouched(false); }}
+                      className="h-11 w-28 rounded-xl border border-border bg-surface px-3 text-right text-base" />
+                  </label>
                 )}
                 {/* Правки 7.0 (п.16): оплатить продление, не трогая долг. */}
                 {canIgnoreDebt && (
@@ -4867,6 +4908,9 @@ export function PaymentAcceptDialog({
                     )}
                   </div>
                 )}
+                {parkingDue > 0 && <div className="flex justify-between gap-2 px-2 text-sm">
+                  <span>В счёт паркинга</span><b>{money(Math.min(parkingDue, coveredNow))}</b>
+                </div>}
                 {walletField}
                 {/* Сводка: сколько закрываем сейчас / останется долгом.
                     Наличные («принимаем») вынесены ВНИЗ к кнопке — без дублей. */}
@@ -4923,6 +4967,7 @@ export function PaymentAcceptDialog({
                 )}
                 <button
                   type="button"
+                  disabled={curStep === "debt" && invalidParking}
                   onClick={nextPayStep}
                   className={cn(
                     "rounded-2xl bg-blue-600 font-bold text-white transition-transform active:scale-[0.98]",
