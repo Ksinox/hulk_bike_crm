@@ -797,6 +797,13 @@ export const returnInspections = pgTable(
  * RELATIONS — для Drizzle query API
  * ============================================================ */
 
+export const clientResidences = pgTable("client_residences", {
+  clientId: bigint("client_id", { mode: "number" }).primaryKey()
+    .references(() => clients.id, { onDelete: "cascade" }),
+  liveAddress: text("live_address"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const clientsRelations = relations(clients, ({ many }) => ({
   documents: many(clientDocuments),
   rentals: many(rentals),
@@ -1642,8 +1649,7 @@ export const clientApplications = pgTable(
     passportIssuer: text("passport_issuer"),
     passportDivisionCode: text("passport_division_code"),
     passportRegistration: text("passport_registration"),
-    /** Адрес проживания (если отличается от регистрации). При convert
-     *  если != passportRegistration, складываем в clients.comment. */
+    /** Исходное значение анкеты. Уточнения хранятся в client_residences. */
     liveAddress: text("live_address"),
     /** Если true, liveAddress = passportRegistration (поле скрыто в UI). */
     sameAddress: boolean("same_address").notNull().default(true),

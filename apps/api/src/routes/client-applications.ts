@@ -1,3 +1,4 @@
+import { mayManageResidence, saveResidence } from "../services/clientResidence.js";
 import type { FastifyInstance } from "fastify";
 import { and, desc, eq, inArray, ilike, or, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -412,7 +413,9 @@ export async function clientApplicationsRoutes(app: FastifyInstance) {
           .code(400)
           .send({ error: "validation", issues: parsed.error.issues });
       }
-      const { keepFiles, ...clientFields } = parsed.data;
+      const { keepFiles, liveAddress, ...clientFields } = parsed.data;
+      if (liveAddress !== undefined && !mayManageResidence(req.user.role))
+        return reply.code(403).send({ error: "forbidden" });
       const keep = keepFiles ?? {
         passport_main: true,
         passport_reg: true,
@@ -444,6 +447,7 @@ export async function clientApplicationsRoutes(app: FastifyInstance) {
             fromApplication:true,
           }).returning();
           if (!created) throw new Error("client_insert_failed");
+          await saveResidence(tx, created.id, liveAddress);
           await tx.update(clientApplications).set({status:"accepted",clientId:created.id,
             acceptedAt:sql`now()`,updatedAt:sql`now()`}).where(eq(clientApplications.id,id));
           return created;
@@ -460,17 +464,16 @@ export async function clientApplicationsRoutes(app: FastifyInstance) {
         .where(eq(clientApplicationFiles.applicationId, id));
 
       // Сначала создаём клиента — нам нужен newClientId для ключей в MinIO
-      const [newClient] = await db
-        .insert(clients)
-        .values({
+      const newClient = await db.transaction(async tx => {
+        const [created] = await tx.insert(clients).values({
           ...clientFields,
           source: clientFields.source ?? "other",
           rating: clientFields.rating ?? 80,
-          // v0.9.7: клиент пришёл из публичной заявки — метка для
-          // дашборд-счётчика «заявки → аренда».
           fromApplication: true,
-        })
-        .returning();
+        }).returning();
+        if (created) await saveResidence(tx, created.id, liveAddress);
+        return created;
+      });
       if (!newClient) {
         return reply.code(500).send({ error: "client_insert_failed" });
       }
