@@ -1,22 +1,19 @@
-import { useState } from "react";
-import { ClientSheet } from "./ClientSheet";
-import { ChevronRight } from "lucide-react";
-import type { ClientStats } from "@/lib/useClientStats";
+import { useClientStats } from "@/lib/useClientStats";
 
 const rub = (value: number) => value.toLocaleString("ru-RU") + " ₽";
 const date = new Intl.DateTimeFormat("ru-RU", {timeZone:"Europe/Moscow"});
 
-export function ClientTurnoverDetails({stats}: {stats: ClientStats}) {
-  const [open,setOpen]=useState(false);
+export function ClientTurnoverDetails({clientId}: {clientId: number}) {
+  const stats=useClientStats(clientId);
   if (stats.failed) return <p role="alert" className="mt-2 text-sm text-red-ink">Не удалось загрузить историю оплат</p>;
-  if (!stats.ready || !stats.periods.length) return null;
-  return <>
-    <button type="button" aria-label="Расчёт оборота и дней" title="Расчёт оборота и дней" data-turnover="" aria-haspopup="dialog" onClick={()=>setOpen(true)}>
-      <span>Расчёт<span> оборота и дней</span></span><ChevronRight size={15}/>
-    </button>
-    {open&&<ClientSheet title="Расчёт оборота и дней" close={()=>setOpen(false)}>
-    <div className="flex items-center justify-between py-3"><strong>{stats.totalDays} дн.</strong><strong>{rub(stats.totalPaid)}</strong></div>
-    <div className="divide-y divide-border border-y border-border tabular-nums">
+  if (!stats.ready) return <p role="status" className="text-muted">Загружаем оплаты…</p>;
+  if (!stats.periods.length) return <p className="text-muted">У клиента ещё не было аренд</p>;
+  return <div data-turnover="">
+    <div className="cp-totals">
+      <div><span>Оборот по арендам</span><strong>{rub(stats.totalPaid)}</strong></div>
+      <div><span>Дней в аренде</span><strong>{stats.totalDays}</strong></div>
+    </div>
+    <div className="divide-y divide-border border-b border-border tabular-nums">
       {stats.periods.map(p=><div key={p.id} className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 py-2.5">
         <div>
           <strong>№{String(p.id).padStart(4,"0")}</strong>
@@ -28,7 +25,6 @@ export function ClientTurnoverDetails({stats}: {stats: ClientStats}) {
         </div>
       </div>)}
     </div>
-    <p className="py-2 text-xs leading-relaxed text-muted">В оборот входят поступления по арендам. Возвратный залог и зачёт депозита не учитываются.</p>
-    </ClientSheet>}
-  </>;
+    <p className="py-2 text-xs leading-relaxed text-muted">Залог и оплата с депозита не входят в оборот.</p>
+  </div>;
 }

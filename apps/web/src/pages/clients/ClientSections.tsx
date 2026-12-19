@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Bike, ChevronRight, FileText, History, Search, ShieldAlert, Wallet, Scale, X } from "lucide-react";
+import { StickyNote, Calculator, Bike, ChevronRight, FileText, History, Search, ShieldAlert, Wallet, Scale, X } from "lucide-react";
 import { useActivityTimeline, type ApiActivityItem } from "@/lib/api/activity";
 import { eventVisual, EVENT_TONE_CLASS, formatActivitySummary } from "@/components/ActivityEventRow";
 import { ActivityTimelineSection } from "@/pages/rentals/ActivityTimelineSection";
@@ -8,19 +8,33 @@ import type { Client } from "@/lib/mock/clients";
 import { useApiClientDocs } from "@/lib/api/documents";
 import { useClientExtraDocs } from "./clientStore";
 
-const icons = { rentals:Bike, debtor:Scale, timeline:History, instalments:Wallet, incidents:ShieldAlert, docs:FileText };
-const short = { rentals:"Аренды", debtor:"Долги", timeline:"События", instalments:"Выкуп", incidents:"Инциденты", docs:"Документы" };
+import { useClientBoard } from "./ClientStickerBoard";
+import { ClientTurnoverDetails } from "./ClientTurnoverDetails";
 
-export function ClientSections({tabs,tab,select,client,rentals,children}:{
-  tabs:{id:CardTab;label:string}[]; tab:CardTab; select:(id:CardTab)=>void;
+const tabs: {id:CardTab;label:string}[] = [
+  {id:"rentals",label:"Аренды"},
+  {id:"debtor",label:"Долговая история"},
+  {id:"timeline",label:"Лента событий"},
+  {id:"notes",label:"Заметки"},
+  {id:"instalments",label:"Аренда с выкупом"},
+  {id:"incidents",label:"Инциденты"},
+  {id:"docs",label:"Документы"},
+  {id:"turnover",label:"Расчёт оборота и дней"},
+];
+const icons = { notes:StickyNote, turnover:Calculator, rentals:Bike, debtor:Scale, timeline:History, instalments:Wallet, incidents:ShieldAlert, docs:FileText };
+const short = { notes:"Заметки", turnover:"Расчёт", rentals:"Аренды", debtor:"Долги", timeline:"События", instalments:"Выкуп", incidents:"Инциденты", docs:"Документы" };
+
+export function ClientSections({tab,select,client,rentals,children}:{
+  tab:CardTab; select:(id:CardTab)=>void;
   client:Client; rentals:number; children:ReactNode;
 }) {
+  const board = useClientBoard();
   const events = useActivityTimeline("client",client.id);
   const docs = useApiClientDocs(client.id);
   const extra = useClientExtraDocs(client.id);
   const eventCount = events.data?.items.length;
   const counts: Partial<Record<CardTab,number|string>> = {
-    rentals, debtor:client.debtorCases?.length,
+    rentals, notes:board.count, debtor:client.debtorCases?.length,
     timeline:eventCount===200?"200+":eventCount,
     docs:docs.data && docs.data.filter(d=>d.kind!=="photo").length+extra.length,
   };
@@ -38,8 +52,8 @@ export function ClientSections({tabs,tab,select,client,rentals,children}:{
         })}
       </nav>
       <section key={tab} className="cp-section" aria-label={short[tab]}>
-        {tab!=="timeline"&&<h3>{tabs.find(t=>t.id===tab)?.label}</h3>}
-        {children}
+        {tab!=="timeline"&&tab!=="notes"&&<h3>{tabs.find(t=>t.id===tab)?.label}</h3>}
+        {tab==="notes"?board.history:tab==="turnover"?<ClientTurnoverDetails clientId={client.id}/>:children}
       </section>
     </div>
   </section>;
@@ -57,7 +71,7 @@ function ClientEvent({item}:{item:ApiActivityItem}) {
   const ref = rentalId ? "Аренда №"+String(rentalId).padStart(4,"0") : item.links?.caseNumber;
   const [action,...context] = title.split(" · ");
   const lead = item.action === "note_moved" ? (item.summary.split(" · ")[0] || action)
-    : item.action === "note_pinned" ? "Заметка снова на доске" : action;
+    : item.action === "note_pinned" ? "Заметка прикреплена снова" : action;
   const isNote = item.action.startsWith("note_");
   const meta = isNote && item.meta && typeof item.meta === "object" ? item.meta : null;
   const note = meta && "text" in meta && typeof meta.text === "string" ? meta.text

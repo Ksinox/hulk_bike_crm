@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { createContext, useContext, type ReactNode, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { Archive, Check, ChevronRight, Eye, EyeOff, GripHorizontal, Move, Pin, PinOff, Plus, StickyNote, Trash2 } from "lucide-react";
+import { Check, ChevronRight, Eye, EyeOff, GripHorizontal, Move, Pin, PinOff, Plus, StickyNote, Trash2 } from "lucide-react";
 import { STICKER_COLORS, STICKER_COLOR_KEYS } from "@/components/StickerStack";
 import { useStickers, useCreateSticker, useUnpinSticker, useRepinSticker, useDeleteSticker, usePlaceSticker, type NoteSticker, type StickerPlacement } from "@/lib/api/stickers";
 import { confirmDialog, toast } from "@/lib/toast";
@@ -14,7 +14,23 @@ const colorNames:Record<string,string>={yellow:"Жёлтый",orange:"Оранж
 const date=new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Moscow"});
 const tone=(n:NoteSticker)=>n.kind==="contact"&&n.color==="yellow"?"orange":n.color;
 type Location={note?:NoteSticker;position:StickerPlacement};
-type Panel="list"|"archive"|"draft"|null;
+type Board={
+  bind:(el:HTMLElement|null)=>void;
+  launch:ReactNode;
+  history:ReactNode;
+  count:number;
+};
+const BoardContext=createContext<Board|null>(null);
+
+export function useClientBoard(){
+  const board=useContext(BoardContext);
+  if(!board)throw new Error("Нет контекста карточки клиента");
+  return board;
+}
+
+export function ClientStickerLauncher(){
+  return useClientBoard().launch;
+}
 
 function PinLayer({root,notes,edit,move,busy,locate,cancel,commit,color,draft}:{
   root:HTMLElement;notes:NoteSticker[];edit:(n:NoteSticker)=>void;move:(n:NoteSticker,p:StickerPlacement)=>void;busy:boolean;
@@ -26,7 +42,7 @@ function PinLayer({root,notes,edit,move,busy,locate,cancel,commit,color,draft}:{
   const [moving,setMoving]=useState<Location|null>(null);
   const stage=useRef<HTMLDivElement>(null);
   const handle=useRef<{id:number;x:number;y:number;drag:boolean}|null>(null);
-  const size=areas.card.width<480?{width:105,height:78}:areas.card.width<620?{width:132,height:88}:{width:157,height:98};
+  const size=areas.card.width<480?{width:98,height:78}:areas.card.width<620?{width:132,height:88}:{width:149,height:94};
 
   useLayoutEffect(()=>{
     const refresh=()=>setAreas(readAnchors(root));
@@ -139,40 +155,42 @@ function PinLayer({root,notes,edit,move,busy,locate,cancel,commit,color,draft}:{
   </>;
 }
 
-export function ClientStickerBoard({clientId}:{clientId:number}) {
-  const {data:notes=[],isError,refetch}=useStickers("client",clientId,true);
+export function ClientStickerBoard({clientId,children}:{clientId:number;children:ReactNode}) {
+  const {data:notes=[],isError,isLoading,refetch}=useStickers("client",clientId,true);
   const create=useCreateSticker(),place=usePlaceSticker(),unpin=useUnpinSticker(),pin=useRepinSticker(),remove=useDeleteSticker();
   const drawer=useDashboardDrawer();
   const [root,setRoot]=useState<HTMLElement|null>(null);
-  const launcher=useRef<HTMLDivElement>(null);
-  const [panel,setPanel]=useState<Panel>(null);
+  const [panel,setPanel]=useState<"draft"|number|null>(null);
   const [locate,setLocate]=useState<Location|null>(null);
-  const [first,setFirst]=useState<number>();
+  const [archiveChoice,setArchive]=useState<boolean>();
   const [hidden,setHidden]=useState(false);
   const [draft,setDraft]=useState("");
   const [color,setColor]=useState("yellow");
   const busy=create.isPending||place.isPending||unpin.isPending||pin.isPending||remove.isPending;
-  const active=notes.filter(n=>!n.dismissedAt),archived=notes.filter(n=>n.dismissedAt);
+  const active=notes.filter(n=>!n.dismissedAt);
+  const archived=notes.filter(n=>n.dismissedAt).sort((a,b)=>b.dismissedAt!.localeCompare(a.dismissedAt!));
   const floating=active.filter(n=>n.placement);
-  const list=panel==="archive"?archived:active;
-  const ordered=[...list.filter(n=>n.id===first),...list.filter(n=>n.id!==first)];
-  useLayoutEffect(()=>setRoot(launcher.current?.closest<HTMLElement>(".cp-grid")??null),[]);
+  // У старых заметок ещё нет координат. Показываем верхнюю, не меняя данные клиента.
+  if(active.length&&!floating.length)floating.push({...active[0],placement:{anchor:"photo",x:.5,y:.65}});
+  const archive=archiveChoice??(!active.length&&archived.length>0);
+  const list=archive?archived:active;
+  const detail=notes.find(n=>n.id===panel);
   const close=()=>{if(!busy)setPanel(null)};
-  const open=(note?:NoteSticker)=>{setFirst(note?.id);setPanel("list")};
+  const open=(note:NoteSticker)=>setPanel(note.id);
   const success=()=>{
-    setDraft("");setColor("yellow");setHidden(false);setLocate(null);setPanel(null);
+    setDraft("");setArchive(false);setColor("yellow");setHidden(false);setLocate(null);setPanel(null);
     toast.success("Стикер прикреплён");
   };
   const fail=()=>toast.error("Не удалось сохранить стикер. Попробуйте ещё раз.");
-  const save=(placement?:StickerPlacement)=>{
+  const save=(placement:StickerPlacement)=>{
     if(!draft.trim()||busy)return;
     create.mutate({entity:"client",entityId:clientId,text:draft.trim(),color,kind:"note",placement},{onSuccess:success,
       onError:()=>{setLocate(null);setPanel("draft");fail()}});
   };
-  const move=(note:NoteSticker,placement:StickerPlacement|null)=>{
+  const move=(note:NoteSticker,placement:StickerPlacement)=>{
     if(busy)return;
     place.mutate({id:note.id,clientId,placement},{onSuccess:()=>{
-      setLocate(null);setHidden(false);setPanel(null);toast.success(placement?"Стикер перемещён":"Стикер в списке заметок");
+      setLocate(null);setHidden(false);setPanel(null);toast.success("Стикер перемещён");
     },onError:()=>{setLocate(null);fail()}});
   };
   const pick=(note?:NoteSticker)=>{
@@ -182,30 +200,54 @@ export function ClientStickerBoard({clientId}:{clientId:number}) {
   };
   const change=async(note:NoteSticker,erase=false)=>{
     if(busy)return;
-    if(erase){
-      setPanel(null);
-      if(!await confirmDialog({title:"Удалить стикер?",message:note.text,confirmText:"Удалить",danger:true})){
-        setPanel(note.dismissedAt?"archive":"list");return;
-      }
+    const previous=panel;
+    setPanel(null);
+    if(erase&&!await confirmDialog({title:"Удалить стикер?",message:note.text,confirmText:"Удалить",danger:true})){
+      setPanel(previous);return;
     }
     const op=erase?remove:note.dismissedAt?pin:unpin;
     op.mutate({id:note.id},{onSuccess:()=>{
-      if(note.dismissedAt&&!erase){setPanel("list");setHidden(false)}
-      toast.success(erase?"Стикер удалён":note.dismissedAt?"Стикер возвращён":"Стикер снят");
+      if(note.dismissedAt&&!erase){setHidden(false);setArchive(false)}
+      if(!note.dismissedAt&&!erase&&active.length===1)setArchive(true);
+      toast.success(erase?"Стикер удалён":note.dismissedAt?"Заметка прикреплена":"Заметка откреплена");
     },onError:fail});
   };
-  return <>
-    <div className="cs-launch" ref={launcher}>
-      <button type="button" onClick={()=>open()} aria-label="Заметки" title="Все заметки">
-        <StickyNote size={16}/>Заметки{active.length>0&&<b>{active.length}</b>}
-      </button>
-      <button type="button" onClick={()=>setPanel("draft")} aria-label="Добавить стикер" title="Добавить стикер"><Plus size={17}/></button>
-      {!!floating.length&&<button type="button" aria-label={hidden?"Показать стикеры":"Скрыть стикеры"} title={hidden?"Показать стикеры":"Скрыть стикеры"}
-        onClick={()=>setHidden(!hidden)}>{hidden?<EyeOff size={16}/>:<Eye size={16}/>}</button>}
+  const entry=(n:NoteSticker)=><article key={n.id} data-id={n.id} className="cs-paper" data-color={tone(n)}>
+    <p>{n.text}</p>
+    <div className="cs-by">
+      <small>{n.createdByName||"Сотрудник"} · {date.format(new Date(n.createdAt))}</small>
+      {n.sourceRentalId!=null&&<button type="button" className="cs-link" onClick={()=>{
+        close();if(drawer.inDrawer)drawer.openRentalChain(n.sourceRentalId!);else navigate({route:"rentals",rentalId:n.sourceRentalId!});
+      }}>Аренда №{String(n.sourceRentalId).padStart(4,"0")} <ChevronRight size={14}/></button>}
     </div>
-    {root&&(!hidden&&floating.length>0||locate)&&<PinLayer root={root} notes={floating} busy={busy} edit={open} move={move}
-      locate={locate} cancel={()=>{setPanel(locate?.note?"list":"draft");setLocate(null)}}
-      commit={pos=>locate?.note?move(locate.note,pos):save(pos)} draft={draft} color={color}/>}
+    {n.dismissedAt&&<small>Откреплено {date.format(new Date(n.dismissedAt))}{n.dismissedByName&&" · "+n.dismissedByName}</small>}
+    <footer>
+      {!n.dismissedAt&&<button type="button" disabled={busy} onClick={()=>pick(n)}><Move size={15}/>{n.placement?"Переместить":"Выбрать место"}</button>}
+      <button type="button" disabled={busy} onClick={()=>change(n)}>{n.dismissedAt?<><Pin size={15}/>Прикрепить</>:<><PinOff size={15}/>Открепить</>}</button>
+      <button type="button" disabled={busy} aria-label="Удалить стикер" title="Удалить стикер" onClick={()=>change(n,true)}><Trash2 size={16}/></button>
+    </footer>
+  </article>;
+  const launch=<div className="cs-launch">
+    <button type="button" onClick={()=>setPanel("draft")} aria-label="Добавить стикер" title="Добавить стикер"><StickyNote size={16}/>Стикер<Plus size={15}/></button>
+    {!!floating.length&&<button type="button" aria-label={hidden?"Показать стикеры":"Скрыть стикеры"} title={hidden?"Показать стикеры":"Скрыть стикеры"}
+      onClick={()=>setHidden(!hidden)}>{hidden?<EyeOff size={17}/>:<Eye size={17}/>}</button>}
+  </div>;
+  const history=<div className="cs-history">
+    <div className="cs-filter" role="group" aria-label="Статус заметки">
+      <button type="button" aria-pressed={!archive} onClick={()=>setArchive(false)}>Прикреплённые <span>{active.length}</span></button>
+      <button type="button" aria-pressed={archive} onClick={()=>setArchive(true)}>Откреплённые <span>{archived.length}</span></button>
+    </div>
+    {isError?<button type="button" onClick={()=>void refetch()}>Загрузить ещё раз</button>:
+      isLoading?<p role="status">Загружаем заметки…</p>:
+      !list.length?<p>{archive?"Нет откреплённых заметок":"Нет прикреплённых заметок"}</p>:
+      <div className="cs-entries">{list.map(entry)}</div>}
+  </div>;
+  return <BoardContext.Provider value={{bind:setRoot,launch,history,count:notes.length}}>
+    {children}
+    {root&&(!hidden&&floating.length>0||locate)&&createPortal(<PinLayer root={root} notes={floating} busy={busy} edit={open} move={move}
+      locate={locate} cancel={()=>{setPanel(locate?.note?.id??"draft");setLocate(null)}}
+      commit={pos=>locate?.note?move(locate.note,pos):save(pos)} draft={draft} color={color}/>,root)}
+    {detail&&<ClientSheet title="Заметка" variant="cs-list" close={close}>{entry(detail)}</ClientSheet>}
     {panel==="draft"&&<ClientSheet title="Новый стикер" variant="cs-compose" close={close}>
       <div className="cs-paper cs-write" data-color={color}>
         <textarea autoFocus aria-label="Текст стикера" maxLength={2000} rows={5} placeholder="Что важно помнить о клиенте?" value={draft}
@@ -217,29 +259,9 @@ export function ClientStickerBoard({clientId}:{clientId:number}) {
         </div>
       </div>
       <div className="cs-submit">
-        <button type="button" onClick={()=>save()} disabled={!draft.trim()||busy}>В список</button>
+        <button type="button" onClick={close} disabled={busy}>Отмена</button>
         <button type="button" className="cs-primary" onClick={()=>pick()} disabled={!draft.trim()||busy}><Pin size={16}/>Выбрать место</button>
       </div>
     </ClientSheet>}
-    {(panel==="list"||panel==="archive")&&<ClientSheet title={panel==="list"?"Заметки":"Снятые стикеры"} variant="cs-list" close={close}>
-      <div className="cs-submit">
-        <button type="button" onClick={()=>setPanel(panel==="list"?"archive":"list")}><Archive size={16}/>{panel==="list"?"Снятые · "+archived.length:"К заметкам"}</button>
-        <button type="button" className="cs-primary" onClick={()=>setPanel("draft")}><Plus size={16}/>Стикер</button>
-      </div>
-      {isError?<button type="button" onClick={()=>void refetch()}>Загрузить ещё раз</button>:!list.length&&<p>{panel==="list"?"Нет прикреплённых заметок":"Нет снятых стикеров"}</p>}
-      {ordered.map(n=><article key={n.id} data-id={n.id} className="cs-paper" data-color={tone(n)}>
-        <p>{n.text}</p>
-        {n.sourceRentalId!=null&&<button type="button" className="cs-link" onClick={()=>{
-          close();if(drawer.inDrawer)drawer.openRentalChain(n.sourceRentalId!);else navigate({route:"rentals",rentalId:n.sourceRentalId!});
-        }}>Аренда №{String(n.sourceRentalId).padStart(4,"0")} <ChevronRight size={14}/></button>}
-        <small>{n.createdByName||"Сотрудник"} · {date.format(new Date(n.createdAt))}</small>
-        <footer>
-          {!n.dismissedAt&&<button type="button" disabled={busy} onClick={()=>pick(n)}><Move size={15}/>{n.placement?"Переместить":"Приклеить"}</button>}
-          {n.placement&&!n.dismissedAt&&<button type="button" title="Вернуть в список" aria-label="Вернуть в список" disabled={busy} onClick={()=>move(n,null)}><StickyNote size={16}/></button>}
-          <button type="button" disabled={busy} onClick={()=>change(n)}>{n.dismissedAt?<><Pin size={15}/>Вернуть</>:<><PinOff size={15}/>Снять</>}</button>
-          <button type="button" disabled={busy} aria-label="Удалить стикер" title="Удалить стикер" onClick={()=>change(n,true)}><Trash2 size={16}/></button>
-        </footer>
-      </article>)}
-    </ClientSheet>}
-  </>;
+  </BoardContext.Provider>;
 }

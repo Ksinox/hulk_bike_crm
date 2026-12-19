@@ -1,3 +1,4 @@
+import { ClientStickerBoard } from "@/pages/clients/ClientStickerBoard";
 import { useClientRentalClock } from "./clientRentalView";
 import { clientStore } from "./clientStore";
 import { ClientOverview } from "@/pages/clients/ClientOverview";
@@ -48,6 +49,8 @@ export type CardTab =
   | "rentals"
   | "debtor"
   | "timeline"
+  | "notes"
+  | "turnover"
   | "instalments"
   | "incidents"
   | "docs";
@@ -101,14 +104,6 @@ export function ClientCard({ client }: { client: Client }) {
   const rentalNow = useClientRentalClock(!!activeRental);
   const debtorCases = client.debtorCases ?? [];
   const activeDebtor = debtorCases.find((c) => c.active) ?? null;
-  const tabs: { id: CardTab; label: string }[] = [
-    { id: "rentals", label: "Аренды" },
-    { id: "debtor", label: "Долговая история" },
-    { id: "timeline", label: "Лента событий" },
-    { id: "instalments", label: "Аренда с выкупом" },
-    { id: "incidents", label: "Инциденты" },
-    { id: "docs", label: "Документы" },
-  ];
 
   const handleDroppedFiles = (list: FileList) => {
     const uploaded: UploadedFile[] = [];
@@ -158,6 +153,7 @@ export function ClientCard({ client }: { client: Client }) {
         </div>
       )}
 
+      <ClientStickerBoard key={client.id} clientId={client.id}>
       <ClientOverview now={rentalNow} client={client} active={activeRental} history={history} rentals={rentalsForClient}
         application={sourceApplication} openApplication={()=>setAppPreviewOpen(true)} edit={()=>setEditOpen(true)}>
 
@@ -253,7 +249,7 @@ export function ClientCard({ client }: { client: Client }) {
           </div>
         )}
 
-        <ClientSections tab={tab} tabs={tabs} select={setTab} client={client} rentals={history.rows.length}>
+        <ClientSections tab={tab} select={setTab} client={client} rentals={history.rows.length}>
           {tab === "rentals" && <RentalsTab client={client} history={history.rows} now={rentalNow} />}
           {tab === "debtor" && <ClientDebtorsTab cases={debtorCases} />}
           {tab === "timeline" && <ClientTimelineTab clientId={client.id} />}
@@ -262,6 +258,7 @@ export function ClientCard({ client }: { client: Client }) {
           {tab === "docs" && <DocsTab key={client.id} client={client} d={d} />}
         </ClientSections>
       </ClientOverview>
+      </ClientStickerBoard>
 
       {editOpen && (
         <AddClientModal editing={client} onClose={() => setEditOpen(false)} />

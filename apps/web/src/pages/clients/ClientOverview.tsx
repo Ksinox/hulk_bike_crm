@@ -8,13 +8,12 @@ import { SOURCE_LABEL, type Client } from "@/lib/mock/clients";
 import type { Rental } from "@/lib/mock/rentals";
 import { useClientStats } from "@/lib/useClientStats";
 import { toast } from "@/lib/toast";
-import { ClientTurnoverDetails } from "./ClientTurnoverDetails";
 import { CreateDealMenu } from "./CreateDealMenu";
 import { ClientSheet } from "./ClientSheet";
 import { ClientPhoto } from "./ClientPhoto";
 import { clientStore, useClientUnreachable, useClientExtraPhone } from "./clientStore";
 import { RentalFocus } from "./ClientRentalFocus";
-import { ClientStickerBoard } from "./ClientStickerBoard";
+import { useClientBoard } from "./ClientStickerBoard";
 import "./clientOverview.css";
 
 const rub = (n:number) => n.toLocaleString("ru-RU")+" ₽";
@@ -28,7 +27,8 @@ type Props = {
   history: ReturnType<typeof useClientRentalHistory>;
   application: ApiApplication | null;
   openApplication: ()=>void;
-  edit?: ()=>void;
+  edit: ()=>void;
+  mobile?: boolean;
   children?: ReactNode;
 };
 
@@ -91,7 +91,17 @@ export function ClientStatement({id,compact=false}:{id:number;compact?:boolean})
   </a>;
 }
 
-export function ClientOverview({client,now,active,history,rentals,application,openApplication,edit,children}:Props) {
+export function ClientContactStatus({id}:{id:number}) {
+  const off=useClientUnreachable(id);
+  return <button type="button" aria-pressed={off} className="cp-unreachable"
+    title={off?"Снять отметку":"Отметить, что клиент не выходит на связь"}
+    onClick={()=>clientStore.setUnreachable(id,!off)}>
+    <PhoneOff size={16}/><span>{off?"Снять отметку":"Не на связи"}</span>
+  </button>;
+}
+
+export function ClientOverview({client,now,active,history,rentals,application,openApplication,edit,mobile=false,children}:Props) {
+  const board=useClientBoard();
   const unreachable=useClientUnreachable(client.id);
   const extra=useClientExtraPhone(client.id) || client.extraPhone;
   const number=client.phone?.replace(/\D/g,"").length>=5?client.phone:null;
@@ -99,12 +109,15 @@ export function ClientOverview({client,now,active,history,rentals,application,op
   const debtor=client.debtorCases?.find(c=>c.active);
   const debt=client.allDebt??((client.debt??0)+(client.unpaidDamageDebt??0));
   const deposit=client.depositBalance??0;
-  return <section className={edit?"cp cp-desktop":"cp"} aria-label="Карточка клиента"><div className="cp-grid">
+  return <section className={mobile?"cp":"cp cp-desktop"} aria-label="Карточка клиента"><div className="cp-grid" ref={board.bind}>
     <div className="cp-head">
     <div className="cp-profile">
-      <div className="cp-photo"><ClientPhoto client={client} size={edit?"xl":"lg"}/></div>
+      <div className="cp-photo"><ClientPhoto client={client} size={mobile?"lg":"xl"}/></div>
       <div className="cp-name">
-        <h2>{client.name}</h2>
+        <div className="cp-title">
+          <h2>{client.name}</h2>
+          <button type="button" className="cp-edit" onClick={edit} title="Редактировать клиента" aria-label="Редактировать клиента"><Pencil size={16}/></button>
+        </div>
         <div className="cp-meta">
           <span>{num(client.id)}</span><span>с {client.added}</span><span className="cp-source">{SOURCE_LABEL[client.source]}</span>
           {application && <button type="button" onClick={openApplication} title="Открыть исходную заявку клиента">Заявка №{application.id}</button>}
@@ -115,10 +128,9 @@ export function ClientOverview({client,now,active,history,rentals,application,op
         {number?<PhoneLine key={number} phone={number}/>:!extra&&<span className="text-sm text-muted">Телефон не указан</span>}
         {extra && extra.replace(/\D/g,"")!==number?.replace(/\D/g,"") && <PhoneLine key={extra} phone={extra} extra={!!number}/>}
       </div>
-      {edit&&<div className="cp-tools">
+      {!mobile&&<div className="cp-tools">
         <CreateDealMenu client={client}/>
-        <ClientStatement id={client.id}/>
-        <button type="button" aria-label="Изменить" onClick={edit}><Pencil size={15}/><span>Изменить</span></button>
+        <ClientContactStatus id={client.id}/>
       </div>}
     </div>
     <div className="cp-summary">
@@ -151,13 +163,10 @@ export function ClientOverview({client,now,active,history,rentals,application,op
         {unreachable&&<span><PhoneOff size={14}/>Не выходит на связь</span>}
         {debtor?.problem&&<button type="button" onClick={()=>navigate({route:"debtors",debtorId:debtor.id})}>Проблемный должник<ChevronRight size={14}/></button>}
       </div>}
-    <div className="cp-actions">
-      <ClientStickerBoard key={client.id} clientId={client.id}/>
-      <button type="button" aria-pressed={unreachable} className="cp-unreachable" aria-label={unreachable?"Снять отметку":"Не на связи"}
-        title={unreachable?"Снять отметку":"Отметить, что клиент не выходит на связь"}
-        onClick={()=>clientStore.setUnreachable(client.id,!unreachable)}><PhoneOff size={15}/><span>{unreachable?"Снять отметку":"Не на связи"}</span></button>
-      <ClientTurnoverDetails key={client.id} stats={stats}/>
-    </div>
+    {!mobile&&<div className="cp-actions">
+      <ClientStatement id={client.id}/>
+      {board.launch}
+    </div>}
     </div>
     {children}
   </div></section>;

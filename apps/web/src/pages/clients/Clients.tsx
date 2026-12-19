@@ -186,7 +186,7 @@ export function Clients() {
   );
 
   return (
-    <main className="flex min-w-0 flex-1 flex-col gap-4">
+    <main className="clients-workspace flex min-w-0 flex-1 flex-col gap-4">
       <Topbar />
 
       {backTo?.route === "rentals" && (

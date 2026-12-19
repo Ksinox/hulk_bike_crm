@@ -1,6 +1,7 @@
+import { ClientStickerBoard, ClientStickerLauncher } from "@/pages/clients/ClientStickerBoard";
 import { useClientRentalClock } from "@/pages/clients/clientRentalView";
 import { CreateDealMenu } from "@/pages/clients/CreateDealMenu";
-import { ClientOverview, ClientStatement } from "@/pages/clients/ClientOverview";
+import { ClientOverview, ClientStatement, ClientContactStatus } from "@/pages/clients/ClientOverview";
 import { DebtBrief } from "@/pages/clients/DebtBrief";
 import { useMemo, useState } from "react";
 import {
@@ -8,7 +9,6 @@ import {
   Ban,
   Bike,
   ChevronLeft,
-  Pencil,
   Trash2,
   Inbox,
 } from "lucide-react";
@@ -102,18 +102,9 @@ export function MobileClientCard({
   const debtorCases = client.debtorCases ?? [];
   const activeDebtor = debtorCases.find((c) => c.active) ?? null;
 
-  const tabs: { id: CardTab; label: string }[] = [
-    { id: "rentals", label: "Аренды" },
-    { id: "debtor", label: "Долговая история" },
-    { id: "timeline", label: "Лента событий" },
-    { id: "instalments", label: "Аренда с выкупом" },
-    { id: "incidents", label: "Инциденты" },
-    { id: "docs", label: "Документы" },
-  ];
-
   return (
     <div className="fixed inset-0 z-[55] flex h-[100dvh] min-h-0 flex-col overflow-hidden bg-bg animate-slide-in-right">
-      {/* Шапка экрана: назад · «Клиент» · редактировать */}
+      <ClientStickerBoard key={client.id} clientId={client.id}>
       <header className={cn("flex h-14 shrink-0 items-center gap-1 border-b border-border bg-surface px-2 pt-[env(safe-area-inset-top)]", TABLET_PAD_X_HEADER)}>
         <button
           type="button"
@@ -126,16 +117,16 @@ export function MobileClientCard({
         <h1 className="min-w-0 flex-1 truncate font-display text-[17px] font-bold text-ink">
           Клиент
         </h1>
-        <span className="pr-2 text-sm text-muted">№{String(client.id).padStart(4,"0")}</span>
+        <ClientStickerLauncher/>
       </header>
 
       <main
         className={cn(
-          "min-h-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden bg-[#eff3f9] p-3 pb-8 overscroll-contain",
+          "min-h-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden cp-mobile p-3 pb-8 overscroll-contain",
           TABLET_PAD_X,
         )}
       >
-        <ClientOverview now={rentalNow} client={client} active={activeRental} history={history} rentals={rentalsForClient}
+        <ClientOverview mobile edit={()=>setEditOpen(true)} now={rentalNow} client={client} active={activeRental} history={history} rentals={rentalsForClient}
         application={sourceApplication} openApplication={()=>setAppPreviewOpen(true)}>
 
         {/* ===== Плашки ===== */}
@@ -261,7 +252,7 @@ export function MobileClientCard({
           </Banner>
         )}
 
-        <ClientSections tab={tab} tabs={tabs} select={setTab} client={client} rentals={history.rows.length}>
+        <ClientSections tab={tab} select={setTab} client={client} rentals={history.rows.length}>
           {tab === "rentals" && <RentalsTab client={client} history={history.rows} now={rentalNow} />}
           {tab === "debtor" && <ClientDebtorsTab cases={debtorCases} />}
           {tab === "timeline" && <ClientTimelineTab clientId={client.id} />}
@@ -271,10 +262,11 @@ export function MobileClientCard({
         </ClientSections>
         </ClientOverview>
       </main>
+      </ClientStickerBoard>
       <footer className="cp-dock">
         <CreateDealMenu client={client}/>
-        <ClientStatement id={client.id}/>
-        <button type="button" aria-label="Редактировать" onClick={()=>setEditOpen(true)}><Pencil size={18}/></button>
+        <ClientContactStatus id={client.id}/>
+        <ClientStatement id={client.id} compact/>
       </footer>
 
       {editOpen && (
