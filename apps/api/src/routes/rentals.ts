@@ -4689,7 +4689,18 @@ export async function rentalsRoutes(app: FastifyInstance) {
       pendingRent,
       overdueDays,
       overdueRate: bill.daily,
-      fineDetail: bill,
+      fineDetail: {
+        ...bill,
+        // Дата поступления берётся из платежа. Дата записи переноса может отличаться.
+        history: bill.history.map(item => {
+          const linked = allPayments.find(p => p.type === "rent" && p.paid &&
+            (p.rollbackSnapshot as {carryEntryId?: number} | null)?.carryEntryId === item.id);
+          if (!linked?.paidAt) return item;
+          const snapshot = linked.rollbackSnapshot as {debtEntryId?: number};
+          const event = events.find(e => e.id === snapshot.debtEntryId && e.kind === "overdue_days_payment");
+          return event ? {...item, paidOn: localDay(linked.paidAt), payment: event.amount} : item;
+        }),
+      },
       // v0.4.3: разбивка просрочки на компоненты для UI/Истории долгов
       overdueDaysCharge: daysCharge,
       overdueFineCharge: fineCharge,
