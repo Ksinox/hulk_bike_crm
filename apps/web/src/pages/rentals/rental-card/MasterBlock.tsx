@@ -207,7 +207,7 @@ export function MasterBlock({
   // KPI клиента — единый источник: useClientStats считает фактические
   // дни в аренде (с учётом просрочки) и реально оплаченное за всё время
   // (paid платежи, кроме deposit/refund). Те же числа показывает
-  // ClientQuickView.
+  // карточка клиента.
   const clientStats = useClientStats(client?.id);
 
   // ── БЛОК 1 — Карточка клиента (фото слева, инфа справа) ──

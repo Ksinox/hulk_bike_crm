@@ -110,7 +110,7 @@ import {
   useArchivedRentals,
 } from "./rentalsStore";
 import { useModelRateResolver } from "@/lib/api/scooter-models";
-import { ClientQuickView } from "@/pages/clients/ClientQuickView";
+import { MobileRentalClient } from "./MobileRentalClient";
 import { Eraser, Trash2, RotateCcw } from "lucide-react";
 import {
   useDeleteRental,
@@ -468,23 +468,16 @@ export function RentalCard({
   );
   const [previewClaimId, setPreviewClaimId] = useState<number | null>(null);
   const [swapOpen, setSwapOpen] = useState(false);
-  const [clientQuickView, setClientQuickView] = useState(false);
+  const [mobileClientId, setMobileClientId] = useState<number|null>(null);
   // v0.6.50: drawer полной истории по аренде — открывается из InlineHistory
   // («Все события →»). Внутри drawer'а рендерим тот же HistoryTab что и
   // в legacy-табе «История».
   const [historyOpen, setHistoryOpen] = useState(false);
-  // v0.3.1 (idea 2: stacking drawers): когда RentalCard рендерится
-  // ВНУТРИ drawer'а на дашборде — клик на клиента не должен открывать
-  // отдельный ClientQuickView, а должен класть «client» поверх стека
-  // drawer'а. Эффект: над текущим rental drawer'ом всплывает client
-  // view; Esc / X возвращает к rental drawer'у.
-  // Если RentalCard на странице аренд (вне drawer'а) — useDashboardDrawer
-  // вернёт inDrawer=false, поведение сохранится прежнее (локальная
-  // ClientQuickView через setClientQuickView).
   const drawer = useDashboardDrawer();
   const openClient = (clientId: number) => {
-    if (drawer.inDrawer) drawer.openClientChain(clientId);
-    else setClientQuickView(true);
+    if (isMobile) setMobileClientId(clientId);
+    else if (drawer.inDrawer) drawer.openClientChain(clientId);
+    else drawer.openClient(clientId);
   };
   // F3/R7: открыть тело аренды-источника долга.
   //  • Внутри дашборд-дровера (inDrawer) — стекуем цепочкой (выровнено, обе
@@ -3141,12 +3134,8 @@ export function RentalCard({
         />
       )}
 
-      {clientQuickView && client && (
-        <ClientQuickView
-          clientId={client.id}
-          onClose={() => setClientQuickView(false)}
-          from={{ route: "rentals", rentalId: rental.id }}
-        />
+      {mobileClientId!=null&&isMobile&&createPortal(
+        <MobileRentalClient key={mobileClientId} id={mobileClientId} onBack={()=>setMobileClientId(null)}/>,document.body
       )}
 
       {swapOpen && (

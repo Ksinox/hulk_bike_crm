@@ -406,7 +406,7 @@ export function DashboardDrawerStack({
   useEffect(() => {
     if (!ctx || (stack.length === 0 && !side)) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("dialog[open]")) {
         e.stopPropagation();
         ctx.back();
       }
@@ -692,6 +692,7 @@ function DrawerColumn({
   // граница ml-3 отделяет от контента/предыдущей колонки.
   return (
     <aside
+      data-drawer-column=""
       className={cn(
         "h-full min-h-0 shrink-0 overflow-hidden transition-[width,opacity,margin] duration-300 ease-in-out",
         isOpen ? "ml-3 opacity-100" : "ml-0 opacity-0",
@@ -893,7 +894,7 @@ function ClientDrawerContent({
   return (
     <>
       <DrawerHeader
-        kind="Быстрый просмотр клиента"
+        kind="Карточка клиента"
         title={client?.name ?? `Клиент #${clientId}`}
         onClose={onClose}
         onOpenFull={() => {

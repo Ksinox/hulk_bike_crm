@@ -230,6 +230,8 @@ function AppShell({
 }) {
   const { stack, close, side } = useDashboardDrawer();
   const hasDrawers = stack.length > 0;
+  // Не перемонтируем страницу и выбранную аренду при открытии первого клиента.
+  const stackedLayout = hasDrawers || route === "rentals";
   // v0.9.2: уход на ДРУГУЮ страницу закрывает quick-view drawer — иначе
   // карточка drawer'а накладывается на собственную панель страницы
   // (классический случай: дашборд открыл аренду в drawer → переход на
@@ -272,7 +274,7 @@ function AppShell({
     ro.observe(el);
     setShellWidth(Math.round(el.getBoundingClientRect().width));
     return () => ro.disconnect();
-  }, [hasDrawers]);
+  }, [stackedLayout]);
 
   /** Сколько места оставить контенту под открытыми колонками. */
   const drawerFit = useMemo(() => {
@@ -288,17 +290,30 @@ function AppShell({
     if (!hasDrawers) return;
     const el = scrollRef.current;
     if (!el) return;
+    // Колонка растёт от нуля. Следим за её шириной, чтобы справа не осталось
+    // обрезанного края даже при отключённой анимации или на узком экране.
+    if (route === "rentals") {
+      const column = el.querySelectorAll(":scope > [data-drawer-column]").item(stack.length - 1);
+      const reveal = () => { el.scrollLeft = el.scrollWidth };
+      reveal();
+      if (!column) return;
+      const resize = new ResizeObserver(reveal);
+      resize.observe(column);
+      resize.observe(el);
+      return () => resize.disconnect();
+    }
     const t = window.setTimeout(() => {
       el.scrollTo({ left: el.scrollWidth, behavior: "smooth" });
     }, 80);
     return () => window.clearTimeout(t);
-  }, [stack.length, hasDrawers]);
+  }, [stack, hasDrawers, route]);
 
   // Колесо мыши над контейнером (вне вертикально-скроллящегося элемента) →
   // горизонтальный скролл цепочки drawer'ов. Нативный listener {passive:false}.
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
+    if (!hasDrawers) return;
     const onWheel = (e: WheelEvent) => {
       let cur = e.target as HTMLElement | null;
       while (cur && cur !== el) {
@@ -376,7 +391,7 @@ function AppShell({
         }
       >
         <Sidebar activeId={route} onSelect={onSelect} />
-        {hasDrawers ? (
+        {stackedLayout ? (
           // Режим «расследования»: контент + цепочка push-колонок в общем
           // горизонтально-скроллящемся контейнере.
           <div
@@ -387,7 +402,8 @@ function AppShell({
                 сжимается под напором drawer'ов до min-width, затем включается
                 горизонтальный скролл всего ряда. */}
             <div
-              className="flex min-h-0 flex-1 overflow-y-auto"
+              className={cn("flex min-h-0 flex-1 overflow-y-auto",
+                route==="rentals"&&hasDrawers&&"min-w-[1144px] 2xl:min-w-[1224px]")}
               style={{
                 minWidth: fullWidth ? undefined : drawerFit.contentMin,
               }}

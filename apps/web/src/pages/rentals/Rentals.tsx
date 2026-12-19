@@ -1,3 +1,4 @@
+import { useDashboardDrawer } from "@/pages/dashboard/DashboardDrawer";
 import { useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -180,6 +181,9 @@ function statusRank(s: RentalStatus): number {
 }
 
 export function Rentals() {
+  const drawer = useDashboardDrawer();
+  const clientOpen = drawer.stack[0]?.kind === "client";
+  const closeClient = () => { if (clientOpen) drawer.close() };
   const { items: activeRentals, request: live } = useRentalList();
   const { items: archivedList, request: archive } = useRentalArchive();
   const unreachable = useUnreachableSet();
@@ -269,6 +273,7 @@ export function Rentals() {
   const [paymentParking, setPaymentParking] = useState(false);
   const [parkingSelection, setParkingSelection] = useState<ParkingSelection | null>(null);
   const openPayment = (rentalId: number, extDays: number) => {
+    closeClient();
     setHistoryRentalId(null); // взаимоисключение с историей
     setPaymentCompleting(false);
     setPaymentParking(false);
@@ -276,6 +281,7 @@ export function Rentals() {
     setPaymentRentalId(rentalId);
   };
   const openComplete = (rentalId: number) => {
+    closeClient();
     setHistoryRentalId(null);
     setPaymentExtDays(0);
     setPaymentCompleting(true);
@@ -285,6 +291,7 @@ export function Rentals() {
   // Период выбран на календаре карточки → открываем паркинг-дровер.
   // settle задан → режим оплаты снятого открытого паркинга (накопленное).
   const openParking = (rentalId: number, selection: ParkingSelection) => {
+    closeClient();
     setHistoryRentalId(null);
     setPaymentCompleting(false);
     setPaymentExtDays(0);
@@ -306,6 +313,7 @@ export function Rentals() {
     rentalId: number,
     filter?: "all" | "extend" | "swap" | "equipment" | "money",
   ) => {
+    closeClient();
     closePayment(); // взаимоисключение с Payment
     setHistoryFilter(filter);
     setHistoryRentalId(rentalId);
@@ -748,6 +756,7 @@ export function Rentals() {
   // не висела открытая оплата от прежней связки.
   const handleSelect = (id: number) => {
     if (id !== selectedId) {
+      closeClient();
       closePayment();
       closeHistory();
     }
@@ -797,7 +806,8 @@ export function Rentals() {
             listWidth == null && "w-fit",
             // Адаптив ноутбуков: на узких (<1536) пол списка ниже, чтобы
             // список + карточка помещались без горизонтального скролла.
-            "min-w-[560px] 2xl:min-w-[700px] max-w-full",
+            "min-w-[560px] max-w-full",
+            !drawer.inDrawer && "2xl:min-w-[700px]",
           )}
           style={listWidth != null ? { width: `${listWidth}px` } : undefined}
         >
@@ -965,7 +975,7 @@ export function Rentals() {
                     historyRentalId != null ||
                     !panelOpen
                   }
-                  onClose={() => setPanelOpen(false)}
+                  onClose={() => {closeClient();setPanelOpen(false)}}
                   onRequestPayment={openPayment}
                   onRequestComplete={openComplete}
                   onRequestParking={openParking}

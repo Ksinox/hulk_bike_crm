@@ -1,3 +1,4 @@
+import { useDashboardDrawer } from "@/pages/dashboard/DashboardDrawer";
 /**
  * RentalsList — список аренд в двух режимах (v0.7.23):
  *   • "tiles"  — сетка карточек-плиток. ОСНОВНОЕ изображение плитки —
@@ -773,12 +774,7 @@ function RentalTableRow({
             {/* Мини-стикеры цветами заметок аренды — видно сразу, что есть
                 заметки. */}
             <RentalRowStickers rentalId={row.rental.id} className="mb-1" />
-            <span
-              className="block truncate text-[14px] font-semibold text-ink"
-              title={row.clientName}
-            >
-              {row.clientName}
-            </span>
+            <RentalClientName row={row} onSelect={onSelect} className="block truncate text-[14px] font-semibold text-ink"/>
             {/* Узкий контейнер: колонки «Долг»/«Статус» сложились — их
                 значения показываем чипами здесь, под именем. Информация
                 перекомпонована, а не скрыта. */}
@@ -1002,12 +998,7 @@ function RentalTile({
       {/* Инфо. */}
       <div className="flex flex-col gap-1.5 p-2.5">
         <div className="flex items-center gap-1.5 min-w-0">
-          <div
-            className="min-w-0 flex-1 truncate text-[13px] font-bold leading-tight text-ink"
-            title={row.clientName}
-          >
-            {row.clientName}
-          </div>
+          <RentalClientName row={row} onSelect={onSelect} className="min-w-0 flex-1 truncate text-[13px] font-bold leading-tight text-ink"/>
           <ContactToggle clientId={row.clientId} unreachable={row.unreachable} />
         </div>
         <div className="text-[11px] tabular-nums text-muted-2 whitespace-nowrap">
@@ -1039,4 +1030,15 @@ function RentalTile({
       </div>
     </div>
   );
+}
+
+function RentalClientName({row,onSelect,className}:{row:Row;onSelect:(id:number)=>void;className:string}){
+  const drawer=useDashboardDrawer();
+  return <button type="button" className={className+" text-left hover:text-blue-700 hover:underline underline-offset-2"}
+    title={"Открыть профиль · "+row.clientName}
+    onKeyDown={e=>e.stopPropagation()} onClick={e=>{
+      e.stopPropagation();
+      onSelect(row.rental.id);
+      drawer.openClient(row.clientId);
+    }}>{row.clientName}</button>;
 }
