@@ -10,6 +10,8 @@
  * Вдохновлено CSS3 sticky-notes (habr 136238).
  */
 import { useState } from "react";
+import { ClientStickerFocus } from "@/pages/clients/ClientStickerFocus";
+import "@/pages/clients/clientStickers.css";
 import { X, StickyNote, PhoneOff, SquareParking } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { NoteSticker } from "@/lib/api/stickers";
@@ -34,7 +36,8 @@ function colorClass(color: string, isContact: boolean): string {
 
 function fmtDate(iso: string): string {
   try {
-    return new Date(iso).toLocaleDateString("ru-RU", {
+    return new Date(iso).toLocaleString("ru-RU", {
+      timeZone: "Europe/Moscow", hour:"2-digit", minute:"2-digit",
       day: "2-digit",
       month: "2-digit",
     });
@@ -133,6 +136,7 @@ function Sticker({
   flying: boolean;
   onUnpin?: (id: number) => void;
 }) {
+  const [origin, setOrigin] = useState<HTMLElement | null>(null);
   const isContact = sticker.kind === "contact";
   const isParking = sticker.kind === "parking";
   return (
@@ -173,13 +177,15 @@ function Sticker({
           onClick={() => onUnpin(sticker.id)}
           title="Открепить (уйдёт в раздел «Заметки»)"
           aria-label="Открепить заметку"
-          className="absolute right-0.5 top-0.5 inline-flex h-7 w-7 items-center justify-center rounded-full text-black/55 opacity-100 transition-opacity hover:bg-black/10 hover:text-black/70 sm:right-1 sm:top-1 sm:h-4 sm:w-4 sm:text-black/40 sm:opacity-0 sm:group-hover/sticker:opacity-100"
+          className="absolute z-10 right-0.5 top-0.5 inline-flex h-7 w-7 items-center justify-center rounded-full text-black/55 opacity-100 transition-opacity hover:bg-black/10 hover:text-black/70 sm:right-1 sm:top-1 sm:h-4 sm:w-4 sm:text-black/40 sm:opacity-0 sm:group-hover/sticker:opacity-100"
         >
           <X size={13} />
         </button>
       )}
 
-      <div className="relative flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide opacity-70">
+      <button type="button" className="relative block w-full text-left" aria-haspopup="dialog"
+        aria-label={"Открыть заметку: " + sticker.text} onClick={e=>setOrigin(e.currentTarget)}>
+      <span className="relative flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide opacity-70">
         {isContact ? (
           <PhoneOff size={10} />
         ) : isParking ? (
@@ -188,13 +194,22 @@ function Sticker({
           <StickyNote size={10} />
         )}
         {isContact ? "Связь" : isParking ? "Паркинг" : "Заметка"}
-      </div>
-      <div className="relative mt-0.5 whitespace-pre-wrap break-words text-[12.5px] font-medium leading-snug">
+      </span>
+      <span className="mt-1 line-clamp-4 whitespace-pre-wrap break-words text-center text-[12.5px] font-medium leading-snug">
         {sticker.text}
-      </div>
-      <div className="relative mt-1 text-[9.5px] opacity-60">
-        {sticker.createdByName ?? "—"} · {fmtDate(sticker.createdAt)}
-      </div>
+      </span>
+      <span className="mt-1 flex justify-between gap-1 text-[10px] opacity-75">
+        <span className="truncate">{sticker.createdByName ?? "Сотрудник"}</span>
+        <time className="shrink-0" dateTime={sticker.createdAt}>{fmtDate(sticker.createdAt)}</time>
+      </span>
+      </button>
+      {origin && <ClientStickerFocus origin={origin} close={()=>setOrigin(null)} archived={false}>
+        <article className="cs-paper" data-color={isContact&&sticker.color==="yellow"?"orange":sticker.color}>
+          <p tabIndex={0}>{sticker.text}</p>
+          <small>{sticker.createdByName ?? "Сотрудник"} · {fmtDate(sticker.createdAt)}</small>
+          {onUnpin && <footer><button type="button" onClick={()=>{setOrigin(null);onUnpin(sticker.id)}}>Открепить</button></footer>}
+        </article>
+      </ClientStickerFocus>}
     </div>
   );
 }

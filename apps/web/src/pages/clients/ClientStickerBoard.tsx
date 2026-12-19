@@ -6,13 +6,13 @@ import { useStickers, useCreateSticker, useUnpinSticker, useRepinSticker, useDel
 import { confirmDialog, toast } from "@/lib/toast";
 import { navigate } from "@/app/navigationStore";
 import { useDashboardDrawer } from "@/pages/dashboard/DashboardDrawer";
+import { ClientStickerFocus } from "./ClientStickerFocus";
 import { ClientSheet } from "./ClientSheet";
 import { anchorAt, paperAt, readAnchors } from "./clientPin";
 import "./clientStickers.css";
 
 const colorNames:Record<string,string>={yellow:"Жёлтый",orange:"Оранжевый",pink:"Розовый",green:"Зелёный",blue:"Голубой",purple:"Сиреневый"};
 const date=new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Moscow"});
-const shortDate=new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"short",timeZone:"Europe/Moscow"});
 const tone=(n:NoteSticker)=>n.kind==="contact"&&n.color==="yellow"?"orange":n.color;
 type Location={note?:NoteSticker;position:StickerPlacement};
 type Board={
@@ -34,7 +34,7 @@ export function ClientStickerLauncher(){
 }
 
 function PinLayer({root,notes,edit,move,busy,locate,cancel,commit,color,draft}:{
-  root:HTMLElement;notes:NoteSticker[];edit:(n:NoteSticker)=>void;move:(n:NoteSticker,p:StickerPlacement)=>void;busy:boolean;
+  root:HTMLElement;notes:NoteSticker[];edit:(n:NoteSticker,el:HTMLElement)=>void;move:(n:NoteSticker,p:StickerPlacement)=>void;busy:boolean;
   locate:Location|null;cancel:()=>void;commit:(p:StickerPlacement)=>void;
   color:string;draft:string;
 }){
@@ -42,6 +42,9 @@ function PinLayer({root,notes,edit,move,busy,locate,cancel,commit,color,draft}:{
   const [hover,setHover]=useState<{id:number;through:boolean}|null>(null);
   const [moving,setMoving]=useState<Location|null>(null);
   const stage=useRef<HTMLDivElement>(null);
+  const surface=useRef<HTMLDivElement>(null);
+  const [landing,setLanding]=useState<Location|null>(null);
+  useLayoutEffect(()=>{if(!busy)setLanding(null)},[busy]);
   const handle=useRef<{id:number;x:number;y:number;drag:boolean}|null>(null);
   const size=areas.card.width<480?{width:98,height:78}:areas.card.width<620?{width:132,height:88}:{width:149,height:94};
 
@@ -52,6 +55,40 @@ function PinLayer({root,notes,edit,move,busy,locate,cancel,commit,color,draft}:{
     for(const node of root.querySelectorAll(".cp-head,.cp-photo,.cp-history,.cp-summary,.cp-profile,.cp-funds"))observer.observe(node);
     refresh();
     return ()=>observer.disconnect();
+  },[root]);
+  // Слой вне overflow-контейнера позволяет бумаге заходить на соседнюю колонку.
+  useLayoutEffect(()=>{
+    const layer=surface.current!;
+    const scroller=root.closest(".cp-drawer,.cp-mobile");
+    let frame=0;
+    const sync=()=>{
+      const box=root.getBoundingClientRect();
+      const bounds=scroller?.getBoundingClientRect();
+      const top=box.top+root.clientTop;
+      const left=box.left+root.clientLeft;
+      const cutTop=bounds&&top<bounds.top?bounds.top-top:0;
+      const cutBottom=bounds&&box.bottom>bounds.bottom?box.bottom-bounds.bottom:0;
+      Object.assign(layer.style,{
+        transform:"translate3d("+left+"px,"+top+"px,0)",
+        width:root.clientWidth+"px",height:root.clientHeight+"px",
+        visibility:box.width>0&&box.bottom>0&&box.top<innerHeight?"visible":"hidden",
+        clipPath:"inset("+(cutTop||-100)+"px -95px "+(cutBottom||-125)+"px -95px)",
+      });
+    };
+    const request=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(sync)};
+    const observer=new ResizeObserver(request);
+    observer.observe(root);
+    for(let node=root.parentElement;node&&node!==document.body;node=node.parentElement)observer.observe(node);
+    sync();
+    document.addEventListener("animationend",request,true);
+    document.addEventListener("scroll",request,true);
+    window.addEventListener("resize",request);
+    return ()=>{
+      cancelAnimationFrame(frame);observer.disconnect();
+      document.removeEventListener("animationend",request,true);
+      document.removeEventListener("scroll",request,true);
+      window.removeEventListener("resize",request);
+    };
   },[root]);
   const placing=!!locate;
   useLayoutEffect(()=>{
@@ -69,7 +106,7 @@ function PinLayer({root,notes,edit,move,busy,locate,cancel,commit,color,draft}:{
     return ()=>window.removeEventListener("keydown",escape,true);
   },[placing,busy,cancel]);
   useLayoutEffect(()=>{
-    // Текст листка пропускает указатель. Захват и чтение всегда доступны за полоску скотча.
+    // Если под листком кнопка, пропускаем указатель к ней. Скотч остаётся доступным.
     const point=(e:globalThis.PointerEvent|FocusEvent)=>{
       if(!(e.target instanceof Element)||handle.current)return;
       const focus=e.type==="focusin";
@@ -77,27 +114,34 @@ function PinLayer({root,notes,edit,move,busy,locate,cancel,commit,color,draft}:{
       const rect=e.target.getBoundingClientRect();
       const x=focus?rect.x+rect.width/2:(e as globalThis.PointerEvent).clientX;
       const y=focus?rect.y+rect.height/2:(e as globalThis.PointerEvent).clientY;
-      const control=e.target.closest('button,a,input,textarea,select,summary,label,[role="button"]');
-      const el=Array.from(root.querySelectorAll<HTMLElement>(".cs-floating")).reverse().find(node=>{
+      const grip=e.target.closest(".cs-grip");
+      const el=Array.from(surface.current!.querySelectorAll<HTMLElement>("[data-pin]")).reverse().find(node=>{
         const r=node.getBoundingClientRect();
         return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;
       });
+      const control=!el||grip?null:document.elementsFromPoint(x,y).find(node=>
+        !node.closest(".cs-floating,.cp-photo")&&node.closest('button,a,input,textarea,select,summary,label,[role="button"]'));
       const id=el?Number(el.dataset.pin):0;
       const through=!!control&&!control.closest(".cs-floating");
       setHover(old=>old?.id===id&&old.through===through?old:id?{id,through}:null);
     };
     const reset=()=>setHover(null);
-    root.addEventListener("pointermove",point);
-    root.addEventListener("focusin",point);
-    root.addEventListener("pointerleave",reset);
-    return ()=>{root.removeEventListener("pointermove",point);root.removeEventListener("focusin",point);root.removeEventListener("pointerleave",reset)};
+    document.addEventListener("pointermove",point);
+    document.addEventListener("focusin",point);
+    document.documentElement.addEventListener("pointerleave",reset);
+    return ()=>{
+      document.removeEventListener("pointermove",point);
+      document.removeEventListener("focusin",point);
+      document.documentElement.removeEventListener("pointerleave",reset);
+    };
   },[root]);
 
   const position=(e:PointerEvent|React.MouseEvent)=>{
     const box=root.getBoundingClientRect();
-    return anchorAt(areas,{x:e.clientX-box.x-root.clientLeft,y:e.clientY-box.y-root.clientTop});
+    return anchorAt(areas,{x:Math.max(33,Math.min(areas.card.width-33,e.clientX-box.x-root.clientLeft)),
+      y:Math.max(18,Math.min(areas.card.height-26,e.clientY-box.y-root.clientTop))});
   };
-  const drag=(note:NoteSticker,e:PointerEvent<HTMLButtonElement>)=>{
+  const drag=(note:NoteSticker,e:PointerEvent<HTMLElement>)=>{
     const start=handle.current;
     if(!start||start.id!==e.pointerId)return;
     if(!start.drag&&Math.hypot(start.x-e.clientX,start.y-e.clientY)<5)return;
@@ -107,17 +151,18 @@ function PinLayer({root,notes,edit,move,busy,locate,cancel,commit,color,draft}:{
   };
   const ghost=moving??locate;
   return <>
+    {createPortal(<div className="cs-surface" ref={surface} data-mobile={!!root.closest(".cp-mobile")} data-placing={placing}>
     {notes.map(note=>{
       if(!note.placement)return null;
-      const pos=paperAt(areas,note.placement,size);
+      const placement=landing?.note?.id===note.id?landing.position:note.placement;
+      const pos=paperAt(areas,placement,size);
       const hot=hover?.id===note.id;
       const active=hot&&!hover.through;
-      return <article key={note.id} data-pin={note.id} data-color={tone(note)}
+      return <article key={note.id+"-"+placement.anchor+"-"+placement.x+"-"+placement.y} data-pin={note.id} data-color={tone(note)}
         className="cs-floating" style={{...pos,...size,transformOrigin:(pos.left<60?"left":pos.left+size.width+60>areas.card.width?"right":"center")+" "+"top"}}
-        data-look={ghost?.note?.id===note.id?"moving":hot&&hover.through?"through":active?"read":"idle"}>
-        <button type="button" className="cs-grip" title="Открыть или перетащить" aria-label={"Открыть стикер "+note.text.slice(0,55)} disabled={busy}
+        data-look={ghost?.note?.id===note.id?"moving":hot&&hover.through?"through":active?"read":"idle"}
           onPointerDown={e=>{
-            if(!e.isPrimary||e.button!==0)return;
+            if(!e.isPrimary||e.button!==0||busy||ghost)return;
             e.currentTarget.setPointerCapture(e.pointerId);
             handle.current={id:e.pointerId,x:e.clientX,y:e.clientY,drag:false};
           }}
@@ -127,14 +172,20 @@ function PinLayer({root,notes,edit,move,busy,locate,cancel,commit,color,draft}:{
             if(handle.current?.id!==e.pointerId)return;
             const moved=handle.current.drag;
             handle.current=null;setMoving(null);setHover(null);
-            if(moved)move(note,position(e));else edit(note);
+            if(moved){
+              const target=position(e);
+              setLanding({note,position:target});move(note,target);
+            }
           }}
-          onClick={e=>{if(e.detail===0)edit(note)}}><GripHorizontal size={17}/></button>
+          onClick={e=>{if(!busy&&!landing&&!ghost)edit(note,e.currentTarget)}}>
+        <button type="button" className="cs-grip" title="Открыть или перетащить" aria-label={"Открыть стикер "+note.text.slice(0,55)} disabled={busy}>
+          <GripHorizontal size={17}/></button>
         <p>{note.text}</p>
       </article>;
     })}
     {ghost&&<div className="cs-floating cs-ghost" data-color={ghost.note?tone(ghost.note):color}
       style={{...paperAt(areas,ghost.position,size),...size}}><p>{ghost.note?.text||draft}</p></div>}
+    </div>,document.body)}
     {locate&&<>
       <div className="cs-stage" role="button" aria-label="Выберите место для стикера" tabIndex={0} ref={stage}
         onPointerMove={e=>{if(e.pointerType==="mouse")setMoving({note:locate.note,position:position(e)})}}
@@ -147,7 +198,7 @@ function PinLayer({root,notes,edit,move,busy,locate,cancel,commit,color,draft}:{
           e.preventDefault();
           const pt=paperAt(areas,ghost!.position,size);
           const x=pt.left+size.width/2+(e.key==="ArrowLeft"?-14:e.key==="ArrowRight"?14:0);
-          const y=pt.top+14+(e.key==="ArrowUp"?-14:e.key==="ArrowDown"?14:0);
+          const y=pt.top+8+(e.key==="ArrowUp"?-14:e.key==="ArrowDown"?14:0);
           setMoving({note:locate.note,position:anchorAt(areas,{x,y})});
         }}/>
       {createPortal(<div className="cs-guide" role="status">{busy?"Прикрепляем…":"Нажмите в нужном месте карточки"}
@@ -177,7 +228,8 @@ export function ClientStickerBoard({clientId,children}:{clientId:number;children
   const list=archive?archived:active;
   const detail=notes.find(n=>n.id===panel);
   const close=()=>{if(!busy)setPanel(null)};
-  const open=(note:NoteSticker)=>setPanel(note.id);
+  const origin=useRef<HTMLElement|null>(null);
+  const open=(note:NoteSticker,el:HTMLElement)=>{origin.current=el;setPanel(note.id)};
   const success=()=>{
     setDraft("");setArchive(false);setColor("yellow");setHidden(false);setLocate(null);setPanel(null);
     toast.success("Стикер прикреплён");
@@ -191,7 +243,7 @@ export function ClientStickerBoard({clientId,children}:{clientId:number;children
   const move=(note:NoteSticker,placement:StickerPlacement)=>{
     if(busy)return;
     place.mutate({id:note.id,clientId,placement},{onSuccess:()=>{
-      setLocate(null);setHidden(false);setPanel(null);toast.success("Стикер перемещён");
+      setLocate(null);setHidden(false);setPanel(null);
     },onError:()=>{setLocate(null);fail()}});
   };
   const pick=(note?:NoteSticker)=>{
@@ -214,7 +266,7 @@ export function ClientStickerBoard({clientId,children}:{clientId:number;children
     },onError:fail});
   };
   const entry=(n:NoteSticker)=><article key={n.id} data-id={n.id} className="cs-paper" data-color={tone(n)}>
-    <p>{n.text}</p>
+    <p tabIndex={0}>{n.text}</p>
     <div className="cs-by">
       <small>{n.createdByName||"Сотрудник"} · {date.format(new Date(n.createdAt))}</small>
       {n.sourceRentalId!=null&&<button type="button" className="cs-link" onClick={()=>{
@@ -237,12 +289,13 @@ export function ClientStickerBoard({clientId,children}:{clientId:number;children
     const created=new Date(note.createdAt);
     const by=note.createdByName||"Сотрудник";
     return <article key={note.id} data-id={note.id} className="cs-paper cs-tile" data-color={tone(note)}>
-      <button type="button" className="cs-preview" aria-haspopup="dialog" onClick={()=>open(note)}
+      <button type="button" className="cs-preview" aria-haspopup="dialog" onClick={e=>open(note,e.currentTarget)}
         aria-label={"Открыть заметку: "+note.text}>
-        <span className="cs-abstract">{note.text}</span>
+        <span className="cs-message"><span className="cs-abstract">{note.text}</span>
         {note.sourceRentalId!=null&&<span className="cs-origin">Аренда №{String(note.sourceRentalId).padStart(4,"0")}</span>}
+        </span>
         <span className="cs-stamp" title={by+" · "+date.format(created)}>
-          <span>{by}</span><time dateTime={note.createdAt}>{shortDate.format(created)}</time><ChevronRight size={14}/>
+          <span>{by}</span><time dateTime={note.createdAt}>{date.format(created)}</time><ChevronRight size={14}/>
         </span>
       </button>
     </article>;
@@ -262,7 +315,7 @@ export function ClientStickerBoard({clientId,children}:{clientId:number;children
     {root&&(!hidden&&floating.length>0||locate)&&createPortal(<PinLayer root={root} notes={floating} busy={busy} edit={open} move={move}
       locate={locate} cancel={()=>{setPanel(locate?.note?.id??"draft");setLocate(null)}}
       commit={pos=>locate?.note?move(locate.note,pos):save(pos)} draft={draft} color={color}/>,root)}
-    {detail&&<ClientSheet title={detail.dismissedAt?"Откреплённая заметка":"Прикреплённая заметка"} variant="cs-list" close={close}>{entry(detail)}</ClientSheet>}
+    {detail&&<ClientStickerFocus origin={origin.current} archived={!!detail.dismissedAt} close={close}>{entry(detail)}</ClientStickerFocus>}
     {panel==="draft"&&<ClientSheet title="Новый стикер" variant="cs-compose" close={close}>
       <div className="cs-paper cs-write" data-color={color}>
         <textarea autoFocus aria-label="Текст стикера" maxLength={2000} rows={5} placeholder="Что важно помнить о клиенте?" value={draft}

@@ -32,6 +32,8 @@ export function anchorAt(areas:Anchors,point:Point):StickerPlacement {
 export function paperAt(areas:Anchors,position:StickerPlacement,size:Size) {
   const box=areas[position.anchor]??areas.card;
   const x=box.x+position.x*box.width,y=box.y+position.y*box.height;
-  return {left:4+clamp(x-size.width/2-4,areas.card.width-size.width-8),
-    top:5+clamp(y-14-5,areas.card.height-size.height-10)};
+  // В пределах доски остаётся только скотч. Бумага может свисать.
+  const inset=Math.min(33,areas.card.width/2);
+  return {left:inset+clamp(x-inset,areas.card.width-inset*2)-size.width/2,
+    top:10+clamp(y-18,areas.card.height-44)};
 }

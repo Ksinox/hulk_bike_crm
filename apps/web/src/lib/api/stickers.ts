@@ -70,9 +70,12 @@ export function useRentalCardStickers(
   const rentalQ = useStickers("rental", rentalId, includeDismissed);
   const clientQ = useStickers("client", clientId, includeDismissed);
   const stickers = useMemo(() => {
-    const list = [...(rentalQ.data ?? []), ...(clientQ.data ?? [])];
+    // Копия заметки остаётся в профиле. У исходной аренды показываем
+    // только оригинал с его собственным состоянием прикрепления.
+    const clientNotes = (clientQ.data ?? []).filter(note => note.sourceRentalId !== rentalId);
+    const list = [...(rentalQ.data ?? []), ...clientNotes];
     return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  }, [rentalQ.data, clientQ.data]);
+  }, [rentalQ.data, clientQ.data, rentalId]);
   return { stickers, isLoading: rentalQ.isLoading || clientQ.isLoading };
 }
 
@@ -115,7 +118,7 @@ export function usePlaceSticker() {
       qc.setQueriesData<NoteSticker[]>({queryKey:stickerKeys.list("client",row.entityId)},
         list=>list?.map(note=>note.id===row.id?{...note,placement:row.placement}:note));
     },
-    onError: invalidate,
+    onError: (_, {clientId}) => qc.invalidateQueries({queryKey:stickerKeys.list("client",clientId)}),
   });
 }
 
