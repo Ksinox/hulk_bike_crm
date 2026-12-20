@@ -63,8 +63,8 @@ export function ClientsList({
   }
 
   return (
-    <div className="relative overflow-hidden rounded-2xl bg-surface shadow-card-sm">
-      <div className="scrollbar-thin max-h-[calc(100vh-260px)] overflow-y-auto overflow-x-hidden px-1.5 py-2">
+    <div className="relative overflow-hidden bg-surface">
+      <div className="scrollbar-thin max-h-[calc(100vh-260px)] overflow-y-auto overflow-x-hidden px-1.5 pb-2">
         {items.map((c) => (
           <div key={c.id} className="flex items-center gap-1">
             <div className="min-w-0 flex-1"><ClientRow
@@ -141,7 +141,7 @@ function ClientTile({
           </span>
         ) : hasDebt ? (
           <span className="inline-flex items-center gap-1 font-semibold text-red-ink">
-            <AlertTriangle size={11} /> Должник · {(c.allDebt ?? c.debt).toLocaleString("ru-RU")} ₽
+            <AlertTriangle size={11} /> Долг {(c.allDebt ?? c.debt).toLocaleString("ru-RU")} ₽
           </span>
         ) : c.rents > 0 ? (
           <span className="font-semibold text-ink-2">{c.rents} аренд.</span>
@@ -213,7 +213,7 @@ function ClientRow({
         <div className="flex items-center gap-2">
           <span
             className={cn(
-              "truncate text-[13px] font-semibold",
+              "break-words [overflow-wrap:anywhere] text-[14px] font-semibold leading-snug",
               active
                 ? cn(
                     "text-white",
@@ -229,10 +229,11 @@ function ClientRow({
         </div>
         <div
           className={cn(
-            "mt-0.5 flex items-center gap-2 text-[11px]",
+            "mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px]",
             active ? "text-white/80" : "text-muted-2",
           )}
         >
+          <span className={cn("whitespace-nowrap text-[12.5px] font-medium tabular-nums",active?"text-white":"text-ink-2")}>{c.phone}</span>
           {c.blacklisted ? (
             <span
               className={cn(
@@ -264,16 +265,6 @@ function ClientRow({
         </div>
       </div>
 
-      <div className="shrink-0 text-right">
-        <div
-          className={cn(
-            "text-[13px] font-semibold tabular-nums",
-            active ? "text-white" : "text-ink-2",
-          )}
-        >
-          {c.phone}
-        </div>
-      </div>
     </button>
   );
 }
