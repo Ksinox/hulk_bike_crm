@@ -1,3 +1,4 @@
+import { registerSurplus } from "../services/walletSurplus.js";
 import { parkingPlan, walletUse } from "../services/rentalCollection.js";
 import { paymentConflict } from "../services/rentalDeposit.js";
 import { debit, walletSchema, assertAllowed, depositNote } from "../services/clientWallet.js";
@@ -84,6 +85,7 @@ async function credit(tx: Tx, r: Rental, refund: number) {
     .set({ depositBalance: sql`${clients.depositBalance} + ${refund}` })
     .where(eq(clients.id, r.clientId)).returning({ id: clients.id });
   if (!client) throw changed();
+  return (await registerSurplus(tx,r.clientId,r.id,refund,"parking")).id;
 }
 function stickerText(s: Session) {
   return `Паркинг ${!s.prepaid && s.status === "active" ? "с " + ru(s.startDate) + " · до снятия" : range(s)} · ${terms(s)}`;
@@ -324,9 +326,9 @@ export async function parkingRoutes(app: FastifyInstance) {
       }))) return;
       const [updated] = await tx.update(parkingSessions).set(patch).where(eq(parkingSessions.id, s.id)).returning();
       await shift(tx, r, delta);
-      await credit(tx, r, refund);
+      const surplusId = await credit(tx, r, refund);
       await syncSticker(tx, updated!);
-      await record(tx, req, r, updated!, "parking_ended", title, delta, s, refund, extra, atReturn ? d : { resumeDate });
+      await record(tx, req, r, updated!, "parking_ended", title, delta, s, refund, extra, { ...(atReturn ? d : { resumeDate }), surplusId });
       return { session: updated, refund, endPlannedAt: plan(r, delta) };
     }));
 
@@ -353,9 +355,9 @@ export async function parkingRoutes(app: FastifyInstance) {
         facts: [...breakdown(r, { ...s, ...patch }, 0, s, refund), ...extra],
       }))) return;
       const [updated] = await tx.update(parkingSessions).set(patch).where(eq(parkingSessions.id, s.id)).returning();
-      await credit(tx, r, refund);
+      const surplusId = await credit(tx, r, refund);
       await syncSticker(tx, updated!);
-      await record(tx, req, r, updated!, "parking_forgiven", title, 0, s, refund, extra, { reason: d.reason, forgiven: due(s) });
+      await record(tx, req, r, updated!, "parking_forgiven", title, 0, s, refund, extra, { reason: d.reason, forgiven: due(s), surplusId });
       return { session: updated, refund };
     }));
 
@@ -370,9 +372,9 @@ export async function parkingRoutes(app: FastifyInstance) {
       }))) return;
       await tx.delete(parkingSessions).where(eq(parkingSessions.id, s.id));
       await shift(tx, r, -s.days);
-      await credit(tx, r, s.paidAmount);
+      const surplusId = await credit(tx, r, s.paidAmount);
       await syncSticker(tx, s, true);
-      await record(tx, req, r, cleared, "parking_deleted", "Паркинг отменён", -s.days, s, s.paidAmount);
+      await record(tx, req, r, cleared, "parking_deleted", "Паркинг отменён", -s.days, s, s.paidAmount, [], {surplusId});
       return { ok: true, refund: s.paidAmount };
     }));
 

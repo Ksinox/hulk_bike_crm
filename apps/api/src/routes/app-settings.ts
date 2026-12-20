@@ -12,7 +12,8 @@ import { operations, walletKey } from "../services/clientWallet.js";
  *  - PUT   /api/app-settings/:key — править могут только director / creator.
  */
 import type { FastifyInstance } from "fastify";
-import { eq } from "drizzle-orm";
+import { planTerm, termImpact } from "../services/depositTerms.js";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.js";
 import { appSettings } from "../db/schema.js";
@@ -52,17 +53,62 @@ export async function appSettingsRoutes(app: FastifyInstance) {
   });
 
   // Общий PUT допускает администратора. Контакты меняет только директор или создатель.
-  app.put("/surplus-days", {preHandler:requireRole("director")}, async(req,reply)=>{
-    const body=z.object({days:z.number().int().min(1).max(3650)}).strict().safeParse(req.body);
+  const termInput=z.object({
+    days:z.number().int().min(1).max(3650),
+    expectedDays:z.number().int().min(1).max(3650).optional(),
+    scope:z.enum(["future","active"]).default("future"),
+    token:z.string().optional(), confirmExpiry:z.boolean().optional(),
+  }).strict();
+  const director={preHandler:requireRole("director")};
+  app.post("/surplus-days/preview",director,async(req,reply)=>{
+    const body=termInput.safeParse(req.body);
     if(!body.success)return reply.code(400).send({error:"validation"});
-    const key="surplus_days", value=String(body.data.days);
-    await db.transaction(async tx=>{
+    return db.transaction(async tx=>{
+      const [old]=await tx.select().from(appSettings).where(eq(appSettings.key,"surplus_days"));
+      const days=body.data.days;
+      return termImpact(await planTerm(tx,days),Number(old?.value??7),days);
+    });
+  });
+  app.put("/surplus-days",director, async(req,reply)=>{
+    const body=termInput.safeParse(req.body);
+    if(!body.success)return reply.code(400).send({error:"validation"});
+    const key="surplus_days", {days,scope,token,expectedDays,confirmExpiry}=body.data;
+    const value=String(days);
+    const result=await db.transaction(async tx=>{
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(81237, 1)`);
+      const [old]=await tx.select().from(appSettings).where(eq(appSettings.key,key));
+      const current=Number(old?.value??7);
+      if(expectedDays!==undefined && current!==expectedDays)return null;
+      const changes=scope==="active"?await planTerm(tx,days,true):[];
+      const impact=termImpact(changes,current,days);
+      if(scope==="active"&&(token!==impact.token||(impact.immediate>0&&!confirmExpiry)))return null;
+      if(changes.length){
+        await tx.execute(sql`UPDATE wallet_surplus SET expires_at=credited_at+${days}*interval '24 hours'
+          WHERE id IN (${sql.join(changes.map(r=>sql`${r.id}`),sql`,`)})`);
+      }
       const set={value,updatedByUserId:req.user.userId,updatedAt:new Date()};
       await tx.insert(appSettings).values({key,...set}).onConflictDoUpdate({target:appSettings.key,set});
       await logActivity(req,{entity:"user",action:"settings_changed",
-        summary:"Срок новых излишков на депозите · "+value+" дн.",meta:{key,value}},tx);
+        summary:"Срок депозита · "+current+" → "+days+" дн. · "+
+          (scope==="future"?"только новые пополнения":"пересчитано пополнений: "+changes.length+" · истекает сразу "+impact.immediate+" ₽"),
+        meta:{key,value,current,scope,changes,immediate:impact.immediate}},tx);
+      return {value,scope,count:changes.length};
     });
-    return {value};
+    if(!result)return reply.code(409).send({error:"changed",message:"Срок или остатки изменились. Проверьте расчёт ещё раз."});
+    return result;
+  });
+
+  app.put("/deposit-topup",director,async(req,reply)=>{
+    const input=z.object({enabled:z.boolean()}).strict().safeParse(req.body);
+    if(!input.success)return reply.code(400).send({error:"validation"});
+    const key="deposit_topup",value=String(input.data.enabled);
+    return db.transaction(async tx=>{
+      const set={value,updatedByUserId:req.user.userId,updatedAt:new Date()};
+      await tx.insert(appSettings).values({key,...set}).onConflictDoUpdate({target:appSettings.key,set});
+      await logActivity(req,{entity:"user",action:"settings_changed",
+        summary:"Пополнение депозита вручную "+(input.data.enabled?"включено":"отключено"),meta:{key,value}},tx);
+      return {value};
+    });
   });
 
   app.put("/client-wallet", { preHandler:requireRole("director") }, async(req,reply)=>{

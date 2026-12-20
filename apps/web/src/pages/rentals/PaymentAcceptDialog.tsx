@@ -5,7 +5,7 @@ import { askRefund } from "./RefundChoice";
 import { FineDetail } from "./FineDetail";
 import { ResidenceSheet } from "../clients/ClientResidence";
 import { useResidence } from "../clients/useResidence";
-import { DepositChoice, useDepositChoice } from "./DepositChoice";
+import { DepositChoice, useDepositChoice, useWalletRules } from "./DepositChoice";
 /**
  * v0.4.26 — диалог приёма оплаты по аренде.
  *
@@ -1756,8 +1756,10 @@ export function PaymentAcceptDialog({
   // пополняем депозит клиента (его «кошелёк»), не трогая долги/аренду.
   const unavailable = !debt || !paymentsQ.data || parkingQ.isPending ||
     debtQ.isError || parkingQ.isError || paymentsQ.isError;
-  const canPrepay = !unavailable && !forgiveDebt && !ignoring && totalDebt + unpaidParking === 0 &&
+  const {manualTopup,ready:walletReady}=useWalletRules();
+  const emptyPayment = !unavailable && !forgiveDebt && !ignoring && totalDebt + unpaidParking === 0 &&
     !periodTotal && !topupAmount && !hasOverdue;
+  const canPrepay=walletReady&&manualTopup&&emptyPayment;
   const prepayDisabled = saving || accepted <= 0 || (!method && !splitValid);
   const submitDepositTopup = async () => {
     if (!canPrepay || prepayDisabled || submitting.current) return;
@@ -4589,8 +4591,7 @@ export function PaymentAcceptDialog({
                       У клиента нет долгов
                     </div>
                     <div className="mt-0.5 text-[12px] text-emerald-700/80">
-                      Дальше можно продлить аренду; а если клиент просто вносит
-                      деньги — на шаге «Оплата» примите их как предоплату (депозит).
+                      {manualTopup?"Можно продлить аренду или внести аванс на шаге «Оплата».":"Для приёма платежа выберите срок продления."}
                     </div>
                   </div>
                 ) : (
@@ -4990,7 +4991,7 @@ export function PaymentAcceptDialog({
             {/* ----- ШАГ «ОПЛАТА» ----- */}
             {curStep === "pay" && (
               <div className="flex flex-col gap-3 pt-1">
-                {unavailable ? <p role="status">{depositIssue}</p> : isPrepay ? (
+                {unavailable ? <p role="status">{depositIssue}</p> : emptyPayment&&!canPrepay ? <p role="status">Нет начислений к оплате. Пополнение депозита вручную недоступно.</p> : isPrepay ? (
                   <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 px-4 py-5 text-center text-[13px] text-emerald-700">
                     Долгов и продления нет — принимаем как <b>предоплату</b>:
                     сумма ниже пойдёт на депозит клиента.
@@ -5091,14 +5092,14 @@ export function PaymentAcceptDialog({
                 )}
                 <button
                   type="button"
-                  disabled={curStep === "debt" && invalidParking}
+                  disabled={(curStep === "debt" && invalidParking)||(curStep==="extend"&&emptyPayment&&!canPrepay)}
                   onClick={nextPayStep}
                   className={cn(
                     "rounded-2xl bg-blue-600 font-bold text-white transition-transform active:scale-[0.98]",
                     tabletLayout ? "h-14 min-w-[320px] px-10 text-[17px]" : "h-12 flex-[2] text-[15px]",
                   )}
                 >
-                  Далее
+                  {curStep==="extend"&&emptyPayment&&!canPrepay?"Выберите срок":"Далее"}
                 </button>
               </div>
             ) : (
@@ -5146,7 +5147,7 @@ export function PaymentAcceptDialog({
                         });
                         if (ok) submit();
                       }}
-                      disabled={submitDisabled}
+                      disabled={submitDisabled||emptyPayment}
                       className={cn("inline-flex h-12 flex-[2] items-center justify-center gap-1.5 rounded-2xl text-[15px] font-bold text-white transition-transform active:scale-[0.98]", submitDisabled ? "bg-surface-soft text-muted-2" : "bg-green-600")}
                     >
                       <Check size={16} /> {settleLabel}

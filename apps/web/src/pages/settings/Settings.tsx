@@ -318,7 +318,7 @@ const sections:Category[]=[
   {id:"protection",label:"Защита аккаунта",icon:KeyRound,hint:"Ключ директора и резервные коды доступа",group:"Мой профиль"},
   {id:"approvals",label:"Согласования",icon:ShieldCheck,hint:"Включите ключ, чтобы сотрудники запрашивали ваше подтверждение перед операцией.",group:"Полномочия"},
   {id:"sales",label:"Доступ к продажам",icon:ChartNoAxesCombined,hint:"Какие суммы видят администраторы без ключа директора",group:"Полномочия"},
-  {id:"wallet",label:"Депозиты",icon:Wallet,hint:"Срок хранения переплат и оплата с баланса клиента",group:"Настройки CRM"},
+  {id:"wallet",label:"Депозиты",icon:Wallet,hint:"Срок действия, пополнение и оплата с баланса клиента",group:"Настройки CRM"},
   {id:"finance",label:"Период и часы работы",icon:CalendarDays,hint:"Расчётный период и график выручки",group:"Настройки CRM"},
   {id:"contacts",label:"Анкета аренды",icon:Contact,hint:"Телефон администратора, общий чат и подсказка для клиентов",group:"Настройки CRM"},
   {id:"storage",label:"Хранилище",icon:HardDrive,hint:"Файлы CRM и занятое место",group:"Настройки CRM"}

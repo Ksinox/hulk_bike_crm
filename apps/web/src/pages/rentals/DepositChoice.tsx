@@ -1,3 +1,4 @@
+import { DepositButton, DepositBreakdown, useDepositDetails } from "../clients/DepositBreakdown";
 import { useAppSettings } from "@/lib/api/app-settings";
 import { useApiClient } from "@/lib/api/clients";
 import { PayMethodPicker, type PayMethod } from "@/components/PayMethodPicker";
@@ -18,20 +19,23 @@ export function useWalletRules(){
   const q=useAppSettings();
   const raw=q.data?.find(x=>x.key==="client_wallet")?.value;
   const rules:Partial<Record<WalletOperation,boolean>>=raw?JSON.parse(raw):{};
-  return {rules,ready:q.isSuccess,failed:q.isError,surplusDays:Number(q.data?.find(x=>x.key==="surplus_days")?.value??7)};
+  return {rules,manualTopup:q.data?.some(row=>row.key==="deposit_topup"&&row.value==="true")??false,ready:q.isSuccess,failed:q.isError,surplusDays:Number(q.data?.find(x=>x.key==="surplus_days")?.value??7)};
 }
 export function useDepositChoice(clientId: number | null, balance: number, total: number, operation:WalletOperation) {
   const {rules,ready}=useWalletRules();
   const allowed=ready && rules[operation]!==false;
   const [choice, set] = useState<{ id: number | null; value: string } | null>(null);
-  const max = Math.min(allowed?balance:0, Math.max(total, 0));
+  const detail=useDepositDetails(clientId,allowed&&balance>0&&total>0);
+  const available=detail.data?.available??balance;
+  const changed=detail.data!=null&&(detail.data.balance!==balance||available!==balance);
+  const max = Math.min(allowed?available:0, Math.max(total, 0));
   const enabled = !!choice && choice.id === clientId && max > 0;
   const raw = enabled ? choice.value : "";
   const amount = enabled ? Math.min(Number(raw), max) : 0;
   const interrupted=!!choice&&choice.id===clientId&&!enabled&&total>0;
-  const invalid = interrupted || enabled && (amount <= 0 || Number(raw) > max);
+  const invalid = interrupted || enabled && (changed || detail.isError || amount <= 0 || Number(raw) > max);
   const payload=clientId&&amount&&!invalid?{clientId,amount,expectedBalance:balance}:undefined;
-  return { max, enabled, amount, invalid, balance, raw, payload, interrupted, due: Math.max(0, total - amount),
+  return { clientId, max, enabled, amount, invalid, balance:available, raw, payload, interrupted, changed, due: Math.max(0, total - amount),
     change(value: string | null) { set(value == null ? null : { id: clientId, value }); },
   };
 }
@@ -56,10 +60,10 @@ export function DepositChoice({ value: v, onChange, disabled, sourceChoice }: {
             {deposit ? "С депозита" : "От клиента"}
           </button>)}
       </div>
-      <div className="flex items-center justify-between gap-2 px-2 py-2 text-xs tabular-nums text-ink-2">
-        <span>На депозите {rub(v.balance)}</span>
-        {!v.enabled && <span>Списание 0 ₽</span>}
-      </div>
+      {!v.enabled&&<div className="flex items-center justify-between gap-2 px-2 text-sm tabular-nums text-ink-2">
+        <span>Доступно <b>{rub(v.balance)}</b></span>
+        {v.clientId&&<DepositButton id={v.clientId} balance={v.balance} mode="payment"/>}
+      </div>}
     </div> : <button type="button" disabled={disabled} aria-pressed={v.enabled} onClick={() => change(v.enabled ? null : String(v.max))}
       className="flex min-h-14 w-full items-center gap-3 rounded-2xl px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-blue-600">
       <Wallet className="shrink-0 text-blue-700" size={21}/>
@@ -72,6 +76,8 @@ export function DepositChoice({ value: v, onChange, disabled, sourceChoice }: {
       </span>
     </button>}
     {v.enabled && <div className="px-3 pb-3">
+      {v.clientId&&<DepositBreakdown clientId={v.clientId} compact/>}
+      {v.changed&&<p role="alert" className="my-2 text-sm text-red-ink">Остаток изменился. Откройте расчёт заново.</p>}
       <label className="flex items-center justify-between gap-2 text-sm text-ink">
         Списать
         <span className="flex min-h-11 items-center gap-1 rounded-xl border border-border bg-surface px-3 focus-within:ring-2 focus-within:ring-blue-600">

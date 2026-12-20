@@ -1,3 +1,5 @@
+import { registerSurplus } from "../services/walletSurplus.js";
+import { readDeposit } from "../services/depositTerms.js";
 import { requireDirectorApproval } from "./approvals.js";
 import { localDay } from "../services/overdueBill.js";
 import { mayManageResidence, residenceInput, saveResidence } from "../services/clientResidence.js";
@@ -627,12 +629,9 @@ export async function clientsRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>("/:id/deposit", async (req, reply) => {
     const id = Number(req.params.id);
     if (!Number.isFinite(id)) return reply.code(400).send({ error: "bad id" });
-    const [row] = await db
-      .select({ balance: clients.depositBalance, name: clients.name })
-      .from(clients)
-      .where(eq(clients.id, id));
-    if (!row) return reply.code(404).send({ error: "not found" });
-    return { balance: row.balance, clientName: row.name };
+    const wallet = await readDeposit(db, id);
+    if (!wallet) return reply.code(404).send({ error: "not found" });
+    return wallet;
   });
 
   /** Зачислить средства на депозит (например — переплата при оплате). */
@@ -664,6 +663,8 @@ export async function clientsRoutes(app: FastifyInstance) {
     if (localDay(paidAt) > localDay(new Date()) || (method === "mixed") !== !!split ||
         (split && split.cash + split.transfer !== amount)) return reply.code(400).send({error:"validation"});
     return db.transaction(async tx => {
+      const [policy]=await tx.execute(sql`SELECT value FROM app_settings WHERE key='deposit_topup' FOR SHARE`);
+      if(policy?.value!=="true")return reply.code(403).send({error:"topup_disabled",message:"Директор отключил пополнение депозита вручную."});
       if (rentalId) {
         const [r] = await tx.select({clientId:rentals.clientId,startAt:rentals.startAt}).from(rentals)
           .where(eq(rentals.id,rentalId)).for("update");
@@ -676,10 +677,11 @@ export async function clientsRoutes(app: FastifyInstance) {
         .where(and(eq(clients.id,id), expectedBalance == null ? undefined : eq(clients.depositBalance,expectedBalance)))
         .returning({id:clients.id,balance:clients.depositBalance,name:clients.name});
       if (!row) return reply.code(409).send({error:"balance_changed",message:"Остаток изменился. Обновите карточку."});
+      const lot=await registerSurplus(tx,id,rentalId??null,amount,"prepayment");
       await logActivity(req, {
         entity: "client", entityId:id, action:"deposit_charged",
         summary: `Депозит +${amount} ₽: ${row.name}${parsed.data.comment ? ` (${parsed.data.comment})` : ""}`,
-        meta: {rentalId,amount,method,split,source,paidOn:localDay(paidAt),paidAt:paidAt.toISOString()},
+        meta: {rentalId,amount,method,split,source,surplusId:lot.id,expiresAt:lot.expiresAt,paidOn:localDay(paidAt),paidAt:paidAt.toISOString()},
       },tx);
       return row;
     });
