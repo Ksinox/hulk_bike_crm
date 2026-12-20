@@ -478,7 +478,10 @@ export async function rentalsRoutes(app: FastifyInstance) {
           parkingTitle: parkingOnly ? "Оплата паркинга · " + parkingMoney(receiptAmount) : undefined,
           parkingFacts: parkResult?.parts, allocations: parkResult?.allocations,
           directorApproved: approvedBy ? true : undefined, confirmed: approvedBy,
-          extension: undefined, extensionStart: ext ? localDay(new Date(end.getTime() - (ext.days - 1) * 86400000)) : undefined, extra, extraDays: ext?.days, newRate: ext?.rate, newEndPlannedAt: end,
+          extension: undefined,
+          composition:ext ? {rate:ext.rate, rateUnit:ext.unit, days:ext.days, sum:extra, equipment:ext.equipment,
+            scooterId:old.scooterId, tariffPeriod:ext.period} : undefined,
+          extensionStart: ext ? localDay(new Date(end.getTime() - (ext.days - 1) * 86400000)) : undefined, extra, extraDays: ext?.days, newRate: ext?.rate, newEndPlannedAt: end,
           split: d.cash && d.transfer ? {cash:d.cash, transfer:d.transfer} : undefined,
           amount: d.deposit + d.cash + d.transfer, depositSpent: d.deposit, method },
       }, tx);
@@ -745,7 +748,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       meta: {
         ...(fromBalance ? { depositSpent: fromBalance, received: due } : {}),
         composition: {
-          rate: row.rate,
+          rate: row.rate, scooterId:row.scooterId, tariffPeriod:row.tariffPeriod,
           rateUnit: row.rateUnit,
           days: row.days,
           sum: row.sum,
@@ -2610,7 +2613,9 @@ export async function rentalsRoutes(app: FastifyInstance) {
         meta: {
           extraDays: d.extraDays,
           newRate: d.newRate,
-          newRateUnit: d.newRateUnit ?? "day",
+          newRateUnit: result.updated.rateUnit,
+          composition:{rate:result.updated.rate,rateUnit:result.updated.rateUnit,days:d.extraDays,sum:result.extraSum,
+            equipment:result.updated.equipmentJson,scooterId:result.updated.scooterId,tariffPeriod:result.updated.tariffPeriod},
           newEndPlannedAt: result.updated.endPlannedAt,
           // Способ оплаты — только если продление оплатили сразу (не «в долг»).
           method:
