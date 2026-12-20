@@ -288,6 +288,22 @@ export function formatActivitySummary(
     view.headline = {text:m.amount.toLocaleString("ru-RU")+" ₽",tone:"green"};
     view.change = null;
   }
+  if (item.action.endsWith("_rolled_back") || item.action==="revert_completion") {
+    const source=readRecord(m?.original);
+    const date=typeof source?.createdAt==="string" ? new Date(source.createdAt) : null;
+    const when=date && Number.isFinite(date.getTime()) ? date.toLocaleString("ru-RU", {
+      timeZone:"Europe/Moscow", day:"2-digit", month:"2-digit", year:"numeric", hour:"2-digit", minute:"2-digit",
+    }) : "";
+    const ref=typeof m?.paymentId==="number" ? "Платёж №"+m.paymentId : "Исходное действие";
+    if (source) view.extras.unshift([ref,source.userName,when].filter(Boolean).join(" · "));
+    if (item.action==="revert_completion" && m?.source) {
+      view.title=m.source==="history_rollback" ? "Откат завершения аренды" : "Аренда возвращена в активные";
+      const returned=Array.isArray(m.refunds) ? m.refunds.reduce<number>((sum,p)=>sum+Number(readRecord(p)?.amount??0),0) : 0;
+      if (returned>0) view.extras.push("Отменена запись о возврате залога "+returned.toLocaleString("ru-RU")+" ₽");
+      if (typeof m.earlyCredit==="number" && m.earlyCredit>0)
+        view.extras.push("Отменено зачисление на депозит "+m.earlyCredit.toLocaleString("ru-RU")+" ₽");
+    }
+  }
   const backdate = readRecord(m?.backdate);
   if (backdate && typeof backdate.paidOn === "string" && typeof backdate.enteredOn === "string") {
     const money = (n:number) => n.toLocaleString("ru-RU") + " ₽";

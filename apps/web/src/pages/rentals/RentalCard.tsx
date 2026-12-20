@@ -46,7 +46,8 @@ import {
 import { effectiveRentalStatus } from "@/lib/rentalStatus";
 import { useClientUnreachable, clientStore } from "@/pages/clients/clientStore";
 import { StickerStack, NoteComposer } from "@/components/StickerStack";
-import { useCanRollbackRental, rentalRollbackActor } from "./rentalRollbackAccess";
+import { useRole } from "@/lib/role";
+import { canRollbackRental } from "./rentalRollbackAccess";
 import { useRollbackTarget, RollbackButton } from "./RollbackLastAction";
 import {
   useRentalCardStickers,
@@ -104,7 +105,7 @@ import type { ParkingSelection } from "./rental-card/parkingDates";
 import { ParkingActions } from "./rental-card/ParkingActions";
 import { RentalActionsMenu, type MenuAction } from "./RentalActionsMenu";
 import {
-  rollbackCompletion,
+  reopenCompletedRental,
   computeCurrentPeriod,
   getRentalChainIds,
   patchRental,
@@ -497,7 +498,7 @@ export function RentalCard({
     else navigate({ route: "rentals", rentalId });
   };
   const { data: me } = useMe();
-  const canRollback = useCanRollbackRental();
+  const canRollback = canRollbackRental(me?.role, useRole());
   const deleteRental = useDeleteRental();
   const unarchiveRental = useUnarchiveRental();
   const purgeRental = usePurgeRental();
@@ -836,8 +837,7 @@ export function RentalCard({
   // v0.2.75: hasDamage опирается только на формальные акты о повреждениях.
   // Старое поле rental.damageAmount больше не учитываем — в UI его нет.
   const hasDamage = reports.length > 0;
-  const baseActions = statusActions(rental.status, { hasDamage, isUnreachable })
-    .filter(({ id }) => canRollback || (id !== "revert-completion" && id !== "resume-damage"));
+  const baseActions = statusActions(rental.status, { hasDamage, isUnreachable });
   // «Завершить аренду» — должна быть главной кнопкой в шапке (primary).
   // Если она доступна для статуса — ставим её первой, а «Изменить» уходит
   // во вторичные действия в дропдауне.
@@ -1012,7 +1012,6 @@ export function RentalCard({
     // v0.8.0: вход в режим паркинга (основная кнопка 🅿 — в календаре).
     if (id === "set-parking") return setArmParkingSignal((n) => n + 1);
     if (id === "revert-completion") {
-      if (rentalRollbackActor() === null) return;
       // v0.5.1: возврат завершённой аренды в active. Используется когда
       // оператор случайно нажал «Завершить» или клиент передумал.
       const okRevert = await confirmDialog({
@@ -1023,7 +1022,7 @@ export function RentalCard({
       });
       if (!okRevert) return;
       try {
-        await rollbackCompletion(rental.id);
+        await reopenCompletedRental(rental.id);
         toast.success(
           "Аренда возвращена в активные",
           "Завершение откатано — можно продолжать работу.",
@@ -1034,7 +1033,6 @@ export function RentalCard({
       return;
     }
     if (id === "resume-damage") {
-      if (rentalRollbackActor() === null) return;
       // v0.2.91: возобновление аренды требует ВАЛИДНОГО скутера —
       // active rental не может быть без скутера или со скутером в
       // статусе repair. Если такая ситуация — открываем диалог замены,
@@ -1054,7 +1052,7 @@ export function RentalCard({
           cancelText: "Отмена",
         });
         if (!ok) return;
-        if (rentalRollbackActor() !== null) setSwapOpen(true);
+        setSwapOpen(true);
         return;
       }
       // Стандартный путь — скутер на месте, просто возвращаем active.
@@ -1070,7 +1068,6 @@ export function RentalCard({
       });
       if (!ok) return;
       try {
-        if (rentalRollbackActor() === null) return;
         await api.patch(`/api/rentals/${rental.id}`, { status: "active" });
         toast.success(
           "Аренда возобновлена",
@@ -2931,7 +2928,7 @@ export function RentalCard({
         <MobileRentalClient key={mobileClientId} id={mobileClientId} onBack={()=>setMobileClientId(null)}/>,document.body
       )}
 
-      {swapOpen && (canRollback || rental.status === "active" || rental.status === "overdue") && (
+      {swapOpen && (
         <SwapScooterDialog
           key={`${rental.id}-${rental.scooterId}`}
           rental={rental}

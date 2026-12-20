@@ -1310,7 +1310,9 @@ export async function rentalsRoutes(app: FastifyInstance) {
   app.delete<{ Params: { swapId: string } }>(
     "/scooter-swaps/:swapId",
     async (req, reply) => {
-      if (!assertRentalRollback(req, reply)) return reply;
+      if (req.user.role !== "creator" && req.user.role !== "director") {
+        return reply.code(403).send({ error: "forbidden" });
+      }
       const sid = Number(req.params.swapId);
       if (!Number.isFinite(sid))
         return reply.code(400).send({ error: "bad id" });
@@ -2229,10 +2231,12 @@ export async function rentalsRoutes(app: FastifyInstance) {
    * НЕ трогает damage_reports — если оператор создал акт ущерба при
    * завершении, акт остаётся, его можно удалить/изменить отдельно.
    */
-  app.post<{ Params: { id: string } }>(
-    "/:id/revert-completion",
-    async (req, reply) => {
-      if (!assertRentalRollback(req, reply)) return reply;
+  // Возобновление из меню — штатная операция. Кнопка отката в истории доступна только директору.
+  const resumeRental = (fromHistory: boolean) => async (
+    req: import("fastify").FastifyRequest<{Params:{id:string}}>,
+    reply: import("fastify").FastifyReply,
+  ) => {
+      if (fromHistory ? !assertRentalRollback(req, reply) : !assertFinancialRole(req, reply)) return reply;
       const id = Number(req.params.id);
       if (!Number.isFinite(id))
         return reply.code(400).send({ error: "bad id" });
@@ -2286,10 +2290,10 @@ export async function rentalsRoutes(app: FastifyInstance) {
           .where(eq(returnInspections.rentalId, id));
         // Удаляем refund-платёж за возврат залога — он был создан в /complete,
         // теперь не актуален.
-        await tx
+        const refunds = await tx
           .delete(payments)
           .where(and(eq(payments.rentalId, id), eq(payments.type, "refund"),
-            eq(payments.note, "Залог возвращён клиенту при сдаче")));
+            eq(payments.note, "Залог возвращён клиенту при сдаче"))).returning({id:payments.id,amount:payments.amount,method:payments.method,paidAt:payments.paidAt});
         // Скутер обратно в rental_pool (если ещё назначен этой аренде).
         if (rental.scooterId) {
           await tx
@@ -2297,32 +2301,34 @@ export async function rentalsRoutes(app: FastifyInstance) {
             .set({ baseStatus: "rental_pool", updatedAt: sql`now()` })
             .where(eq(scooters.id, rental.scooterId));
         }
+        const [original] = await tx.select({id:activityLog.id, userId:activityLog.userId,
+          userName:activityLog.userName, createdAt:activityLog.createdAt}).from(activityLog)
+          .where(and(eq(activityLog.entity,"rental"),eq(activityLog.entityId,id),eq(activityLog.action,"completed")))
+          .orderBy(desc(activityLog.id)).limit(1);
+        const returned = refunds.reduce((sum,p)=>sum+p.amount,0);
+        await logActivity(req, {
+          entity: "rental", entityId: id, action: "revert_completion",
+          summary: (fromHistory ? "Откат из хронологии · " : "") + `Аренда #${id} возвращена из «завершённых» в активные` +
+            (credit ? " · отменено зачисление на депозит "+parkingMoney(credit) : "") +
+            (returned ? " · отменена запись о возврате залога "+parkingMoney(returned) : ""),
+          meta: {source:fromHistory ? "history_rollback" : "resume_rental", original, refunds,
+            earlyCredit:credit, fixedCharge:fixed ? {id:fixed.id,amount:fixed.amount} : null,
+            endActualAt:locked.endActualAt, depositReturned:locked.depositReturned, damageAmount:locked.damageAmount},
+          diff: { status:{label:"Статус",from:"completed",to:"active",kind:"text"} },
+        }, tx);
         return credit;
       });
       if (reversal === null) return reply.code(409).send({
         error: "cannot_revert", message: "Аренда уже открыта или на депозите недостаточно средств для отмены.",
-      });
-      await logActivity(req, {
-        entity: "rental",
-        entityId: id,
-        action: "revert_completion",
-        summary: `Аренда #${id} возвращена из «завершённых» в активные${reversal ? ` · отменено зачисление на депозит ${reversal} ₽` : ""}`,
-        diff: {
-          status: {
-            label: "Статус",
-            from: "completed",
-            to: "active",
-            kind: "text",
-          },
-        },
       });
       const [updated] = await db
         .select()
         .from(rentals)
         .where(eq(rentals.id, id));
       return updated;
-    },
-  );
+  };
+  app.post<{Params:{id:string}}>("/:id/revert-completion", resumeRental(false));
+  app.post<{Params:{id:string}}>("/:id/rollback-completion", resumeRental(true));
 
   /**
    * v0.4.57: legacy /extend перенаправлен на inplace-логику.
@@ -2839,6 +2845,8 @@ export async function rentalsRoutes(app: FastifyInstance) {
       };
       const todayMsk = mskDate(new Date());
 
+      type SourcePayment = {id:number;userId:number|null;userName:string|null;createdAt:Date;paidAt:Date|null;method:string;amount:number};
+      let original: SourcePayment | undefined;
       const undoPayment = async (tx: RentalTx) => {
         // Такой же порядок блокировок, как у постановки и оплаты паркинга.
         await tx.select({ id: rentals.id }).from(rentals).where(eq(rentals.id, id)).for("update");
@@ -2852,6 +2860,10 @@ export async function rentalsRoutes(app: FastifyInstance) {
             pay.note === "Возврат за неиспользованные дни аренды" || pay.note === "Залог возвращён клиенту при сдаче"))
           paymentConflict("Выдачу денег нельзя отменить отдельно от расчёта аренды.");
         if (pay.debtorReceiptId) return {ok:false as const,error:"debtor_receipt" as const};
+        const [operator] = pay.receivedByUserId ? await tx.select({name:usersTable.name}).from(usersTable)
+          .where(eq(usersTable.id,pay.receivedByUserId)) : [];
+        original = {id:pay.id, userId:pay.receivedByUserId, userName:operator?.name ?? null, createdAt:pay.createdAt,
+          paidAt:pay.paidAt, method:pay.method, amount:pay.amount};
         if (mskDate(pay.createdAt) !== todayMsk)
           return { ok: false as const, error: "too_late" as const };
 
@@ -3209,7 +3221,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
             entityId: id,
             action: "payment_rolled_back",
             summary: `Откат продления ${summary}${out.extraDays ? ` (−${out.extraDays} дн)` : ""} — снято ${returned.toLocaleString("ru-RU")} ₽${parkingText}`,
-            meta: { paymentId, amount: out.amount, parkingRefund: out.parkingRefund, surplus: out.surplus, kind: "extend", extraDays: out.extraDays },
+            meta: { original, paymentId, amount: out.amount, parkingRefund: out.parkingRefund, surplus: out.surplus, kind: "extend", extraDays: out.extraDays },
             diff: {
               endPlannedAt: {
                 label: "Возврат",
@@ -3231,7 +3243,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
             entityId: id,
             action: "payment_rolled_back",
             summary: `Откат создания аренды ${summary} — отправлена в архив, платёж ${out.amount.toLocaleString("ru-RU")} ₽ удалён`,
-            meta: { paymentId, kind: "created" },
+            meta: { original, paymentId, amount: out.amount, kind: "created" },
             diff: {
               status: {
                 label: "Аренда",
@@ -3253,7 +3265,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
             entityId: id,
             action: "payment_rolled_back",
             summary: `Откат ${label} ${summary} — снято ${out.amount.toLocaleString("ru-RU")} ₽${parkingText}`,
-            meta: { paymentId, amount: out.amount, parkingRefund: out.parkingRefund, surplus: out.surplus, kind: "payment", payKind: out.payKind },
+            meta: { original, paymentId, amount: out.amount, parkingRefund: out.parkingRefund, surplus: out.surplus, kind: "payment", payKind: out.payKind },
             diff:
               out.payKind === "overdue_days"
                 ? {
@@ -3285,7 +3297,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
             entityId: id,
             action: "payment_rolled_back",
             summary: `Откат пополнения залога ${summary} — ${out.amount.toLocaleString("ru-RU")} ₽ возвращено клиенту`,
-            meta: { paymentId, kind: "security" },
+            meta: { original, paymentId, amount: out.amount, kind: "security" },
             diff: {
               deposit: {
                 label: "Залог",
@@ -3301,7 +3313,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
             entityId: id,
             action: "payment_rolled_back",
             summary: `Откат оплаты паркинга ${summary} — снято ${out.amount.toLocaleString("ru-RU")} ₽, долг по паркингу снова открыт`,
-            meta: { paymentId, amount: out.amount, parkingRefund: out.parkingRefund, surplus: out.surplus, kind: "parking" },
+            meta: { original, paymentId, amount: out.amount, parkingRefund: out.parkingRefund, surplus: out.surplus, kind: "parking" },
             diff: {
               payment: {
                 label: "Снято",
@@ -3324,7 +3336,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
             entityId: id,
             action: "payment_rolled_back",
             summary: `Откат изменения экипировки ${summary} — отменён ${verb} ${out.amount.toLocaleString("ru-RU")} ₽`,
-            meta: { paymentId, kind: "equipment" },
+            meta: { original, paymentId, amount: out.amount, kind: "equipment" },
             diff: {
               items: {
                 label: "Экипировка",
@@ -5580,7 +5592,9 @@ export async function rentalsRoutes(app: FastifyInstance) {
     const entryId = Number(req.params.entryId);
     if (!Number.isFinite(id) || !Number.isFinite(entryId))
       return reply.code(400).send({ error: "bad id" });
-    if (!assertRentalRollback(req, reply)) return reply;
+    if (req.user?.role !== "director" && req.user?.role !== "creator") {
+      return reply.code(403).send({ error: "forbidden" });
+    }
     const deleted = await db.transaction(async tx => {
       await tx.select({id: rentals.id}).from(rentals).where(eq(rentals.id, id)).for("update");
       const [row] = await tx.select().from(debtEntries)
@@ -5616,7 +5630,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
    *                                   штраф, вернуть endPlannedAt из снимка);
    *   • debt_overdue_forgiven       — сброс всей просрочки (аналогично).
    *
-   * Условия — зеркало rollback-payment: финансовая роль; событие этой аренды
+   * Условия — зеркало rollback-payment: директор; событие этой аренды
    * и за СЕГОДНЯ по МСК; операция — последнее эффективное действие (по
    * журналу, с учётом «прозрачности» пар откат+операция); аренда не в архиве;
    * в meta есть entryId/entryIds (старые записи без них откату не подлежат).
@@ -5666,7 +5680,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         "parking_ended",
       ]);
 
-      const out = await db.transaction(async (tx) => {
+      const undoAction = async (tx: RentalTx) => {
         // Такой же порядок блокировок, как у постановки и оплаты паркинга.
         await tx.select({ id: rentals.id }).from(rentals).where(eq(rentals.id, id)).for("update");
         const [act] = await tx
@@ -6006,8 +6020,109 @@ export async function rentalsRoutes(app: FastifyInstance) {
           swapInfo: undefined,
           parkingInfo: undefined,
         };
-      });
+      };
 
+      const out = await db.transaction(async tx => {
+        const out = await undoAction(tx);
+        if (!out.ok) return out;
+        const summary = await summaryForRental(id, tx);
+        const [original] = await tx.select({id:activityLog.id, userId:activityLog.userId, userName:activityLog.userName,
+          createdAt:activityLog.createdAt}).from(activityLog).where(eq(activityLog.id,activityId));
+        const KIND_BY_ACTION: Record<string, string> = {
+          debt_manual: "manual_debt",
+          debt_overdue_fine_forgiven: "forgive_fine",
+          debt_overdue_days_forgiven: "forgive_days",
+          debt_overdue_forgiven: "forgive_all",
+          scooter_swapped: "swap",
+          parking_set: "parking_set",
+          parking_ended: "parking_end",
+        };
+        const TITLE_BY_ACTION: Record<string, string> = {
+          debt_manual: "начисления долга",
+          debt_overdue_fine_forgiven: "прощения штрафа",
+          debt_overdue_days_forgiven: "прощения дней просрочки",
+          debt_overdue_forgiven: "прощения просрочки",
+          scooter_swapped: "замены скутера",
+          parking_set: "постановки на паркинг",
+          parking_ended: "снятия с паркинга",
+        };
+
+        // Сводка и diff — по виду операции.
+        let logSummary: string;
+        let logDiff: DiffPayload;
+        if (out.action === "scooter_swapped") {
+          const ids = [
+            out.swapInfo?.prevScooterId,
+            out.swapInfo?.newScooterId,
+          ].filter((n): n is number => typeof n === "number");
+          const named = ids.length
+            ? await tx
+                .select({ id: scooters.id, name: scooters.name })
+                .from(scooters)
+                .where(inArray(scooters.id, ids))
+            : [];
+          const nameOf = (sid: number | null | undefined) =>
+            named.find((s) => s.id === sid)?.name ?? (sid ? `#${sid}` : "—");
+          logSummary = `Откат замены скутера ${summary} — вернулся ${nameOf(out.swapInfo?.prevScooterId)}${out.swapInfo?.cashRefundId ? ", отменён возврат наличными" : ""}${(out.swapInfo?.refundAmount ?? 0) > 0 ? `, возврат ${out.swapInfo!.refundAmount.toLocaleString("ru-RU")} ₽ снят с депозита` : ""}${out.restoredTotal > 0 ? `, доплата ${out.restoredTotal.toLocaleString("ru-RU")} ₽ отменена` : ""}`;
+          logDiff = {
+            scooter: {
+              label: "Скутер",
+              from: nameOf(out.swapInfo?.newScooterId),
+              to: nameOf(out.swapInfo?.prevScooterId),
+              kind: "text",
+            },
+          };
+        } else if (out.action === "parking_set") {
+          logSummary = `Откат постановки на паркинг ${summary} — сессия ${out.parkingInfo?.startDate ?? ""} удалена${(out.parkingInfo?.days ?? 0) > 0 ? `, возврат сдвинут назад на ${out.parkingInfo!.days} дн` : ""}`;
+          logDiff = {
+            parking: {
+              label: "Паркинг",
+              from: "поставлен",
+              to: "отменён",
+              kind: "text",
+            },
+          };
+        } else if (out.action === "parking_ended") {
+          logSummary = `Откат снятия с паркинга ${summary} — сессия снова открыта (${out.parkingInfo?.startDate ?? ""}–)`;
+          logDiff = {
+            parking: {
+              label: "Паркинг",
+              from: "снят",
+              to: "снова идёт",
+              kind: "text",
+            },
+          };
+        } else {
+          logSummary = `Откат ${TITLE_BY_ACTION[out.action] ?? "операции"} ${summary} — ${out.restoredTotal.toLocaleString("ru-RU")} ₽ ${out.action === "debt_manual" ? "снято с долга" : "вернулось в долг"}`;
+          logDiff = {
+            debt: {
+              label: out.action === "debt_manual" ? "Начисление" : "Прощение",
+              from: out.restoredTotal,
+              to: 0,
+              kind: "money",
+            },
+            ...(out.endBefore && out.endAfter
+              ? {
+                  endPlannedAt: {
+                    label: "Возврат",
+                    from: out.endBefore.toISOString(),
+                    to: out.endAfter.toISOString(),
+                    kind: "date",
+                  },
+                }
+              : {}),
+          };
+        }
+        await logActivity(req, {
+          entity: "rental",
+          entityId: id,
+          action: "action_rolled_back",
+          summary: logSummary,
+          meta: { original, activityId, amount: out.restoredTotal, kind: KIND_BY_ACTION[out.action] ?? null },
+          diff: logDiff,
+        }, tx);
+        return out;
+      });
       if (!out.ok) {
         const map: Record<string, [number, string]> = {
           activity_not_found: [404, "Событие не найдено или не относится к этой аренде."],
@@ -6027,100 +6142,6 @@ export async function rentalsRoutes(app: FastifyInstance) {
         return reply.code(code).send({ error: out.error, message });
       }
 
-      const summary = await summaryForRental(id);
-      const KIND_BY_ACTION: Record<string, string> = {
-        debt_manual: "manual_debt",
-        debt_overdue_fine_forgiven: "forgive_fine",
-        debt_overdue_days_forgiven: "forgive_days",
-        debt_overdue_forgiven: "forgive_all",
-        scooter_swapped: "swap",
-        parking_set: "parking_set",
-        parking_ended: "parking_end",
-      };
-      const TITLE_BY_ACTION: Record<string, string> = {
-        debt_manual: "начисления долга",
-        debt_overdue_fine_forgiven: "прощения штрафа",
-        debt_overdue_days_forgiven: "прощения дней просрочки",
-        debt_overdue_forgiven: "прощения просрочки",
-        scooter_swapped: "замены скутера",
-        parking_set: "постановки на паркинг",
-        parking_ended: "снятия с паркинга",
-      };
-
-      // Сводка и diff — по виду операции.
-      let logSummary: string;
-      let logDiff: DiffPayload;
-      if (out.action === "scooter_swapped") {
-        const ids = [
-          out.swapInfo?.prevScooterId,
-          out.swapInfo?.newScooterId,
-        ].filter((n): n is number => typeof n === "number");
-        const named = ids.length
-          ? await db
-              .select({ id: scooters.id, name: scooters.name })
-              .from(scooters)
-              .where(inArray(scooters.id, ids))
-          : [];
-        const nameOf = (sid: number | null | undefined) =>
-          named.find((s) => s.id === sid)?.name ?? (sid ? `#${sid}` : "—");
-        logSummary = `Откат замены скутера ${summary} — вернулся ${nameOf(out.swapInfo?.prevScooterId)}${out.swapInfo?.cashRefundId ? ", отменён возврат наличными" : ""}${(out.swapInfo?.refundAmount ?? 0) > 0 ? `, возврат ${out.swapInfo!.refundAmount.toLocaleString("ru-RU")} ₽ снят с депозита` : ""}${out.restoredTotal > 0 ? `, доплата ${out.restoredTotal.toLocaleString("ru-RU")} ₽ отменена` : ""}`;
-        logDiff = {
-          scooter: {
-            label: "Скутер",
-            from: nameOf(out.swapInfo?.newScooterId),
-            to: nameOf(out.swapInfo?.prevScooterId),
-            kind: "text",
-          },
-        };
-      } else if (out.action === "parking_set") {
-        logSummary = `Откат постановки на паркинг ${summary} — сессия ${out.parkingInfo?.startDate ?? ""} удалена${(out.parkingInfo?.days ?? 0) > 0 ? `, возврат сдвинут назад на ${out.parkingInfo!.days} дн` : ""}`;
-        logDiff = {
-          parking: {
-            label: "Паркинг",
-            from: "поставлен",
-            to: "отменён",
-            kind: "text",
-          },
-        };
-      } else if (out.action === "parking_ended") {
-        logSummary = `Откат снятия с паркинга ${summary} — сессия снова открыта (${out.parkingInfo?.startDate ?? ""}–)`;
-        logDiff = {
-          parking: {
-            label: "Паркинг",
-            from: "снят",
-            to: "снова идёт",
-            kind: "text",
-          },
-        };
-      } else {
-        logSummary = `Откат ${TITLE_BY_ACTION[out.action] ?? "операции"} ${summary} — ${out.restoredTotal.toLocaleString("ru-RU")} ₽ ${out.action === "debt_manual" ? "снято с долга" : "вернулось в долг"}`;
-        logDiff = {
-          debt: {
-            label: out.action === "debt_manual" ? "Начисление" : "Прощение",
-            from: out.restoredTotal,
-            to: 0,
-            kind: "money",
-          },
-          ...(out.endBefore && out.endAfter
-            ? {
-                endPlannedAt: {
-                  label: "Возврат",
-                  from: out.endBefore.toISOString(),
-                  to: out.endAfter.toISOString(),
-                  kind: "date",
-                },
-              }
-            : {}),
-        };
-      }
-      await logActivity(req, {
-        entity: "rental",
-        entityId: id,
-        action: "action_rolled_back",
-        summary: logSummary,
-        meta: { activityId, kind: KIND_BY_ACTION[out.action] ?? null },
-        diff: logDiff,
-      });
       return { ok: true };
     },
   );

@@ -50,3 +50,12 @@ it("исправление суммы не является поступлени
   expect(view.headline).toBeFalsy();
   expect(view.extras).toContain("Возврата не было.");
 });
+
+it("отличает возобновление из меню от отката директора и показывает автора исходного действия",()=>{
+  const meta={original:{userName:"Менеджер",createdAt:"2026-12-19T06:48:00Z"},refunds:[{amount:2000}]};
+  const resume=summary("revert_completion",{...meta,source:"resume_rental"});
+  expect(resume.title).toBe("Аренда возвращена в активные");
+  expect(resume.extras.join(" ")).toMatch(/Менеджер.*09:48.*залога/);
+  expect(summary("revert_completion",{...meta,source:"history_rollback"}).title).toBe("Откат завершения аренды");
+  expect(summary("payment_rolled_back",{...meta,kind:"extend",paymentId:97}).extras[0]).toContain("Платёж №97 · Менеджер");
+});
