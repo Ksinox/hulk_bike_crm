@@ -104,8 +104,24 @@ export async function paymentsRoutes(app: FastifyInstance) {
     }
     if (req.query.rentalId) return { items:rows };
     // Только самостоятельные дела. У аренды и акта уже есть реальные строки в payments.
-    const receiptCases = await db.select({receiptId:debtorPayments.receiptId,debtorId:debtorPayments.debtorId}).from(debtorPayments).where(isNotNull(debtorPayments.receiptId));
-    const links = new Map(receiptCases.map(r=>[r.receiptId,r.debtorId]));
+    // Одна квитанция может погасить несколько дел. Не подставляем последнее дело всем платежам.
+    const receiptCases = await db.select({receiptId:debtorPayments.receiptId, debtorId:debtors.id,
+      rentalId:debtors.relatedRentalId, damageReportId:debtors.damageReportId})
+      .from(debtorPayments).innerJoin(debtors,eq(debtors.id,debtorPayments.debtorId))
+      .where(isNotNull(debtorPayments.receiptId));
+    const links = new Map<string, Set<number>>();
+    for (const part of receiptCases) {
+      const key = part.receiptId + (part.damageReportId ? "/act/"+part.damageReportId : "/rental/"+part.rentalId);
+      const cases = links.get(key) ?? new Set<number>();
+      cases.add(part.debtorId);
+      links.set(key,cases);
+    }
+    const linked = rows.map(r => {
+      if (!r.debtorReceiptId) return r;
+      const key = r.debtorReceiptId + (r.damageReportId ? "/act/"+r.damageReportId : "/rental/"+r.rentalId);
+      const cases=links.get(key);
+      return cases?.size===1 ? {...r,debtorId:cases.values().next().value} : r;
+    });
     const extra = await db.select({ id:debtorPayments.id, debtorId:debtors.id,clientId:debtors.clientId,debtorReceiptId:debtorPayments.receiptId, paidAt:debtorPayments.paidAt,
       createdAt:debtorPayments.createdAt,amount:debtorPayments.paidAmount,method:debtorPayments.paidMethod,
       cash:debtorPayments.cashAmount,depositSpent:debtorPayments.depositSpent,receivedByUserId:debtorPayments.paidByUserId,note:debtors.caseNumber,
@@ -127,7 +143,7 @@ export async function paymentsRoutes(app: FastifyInstance) {
       ...p, amount, id:-20_000_000_000-p.id*2-i, type:"buyout", buyoutReceiptId:"buyout-"+p.id,
       createdAt:p.paidAt, rentalId:null, paid:true, method:i?"transfer":"cash", excludedFromRevenue:false,
     })).filter(r=>r.amount>0));
-    return {items:[...buyouts,...rows.map(r=>r.debtorReceiptId?{...r,debtorId:links.get(r.debtorReceiptId)}:r),...standalone]};
+    return {items:[...buyouts,...linked,...standalone]};
   });
 
   // POST /api/payments
