@@ -1,3 +1,5 @@
+import { parkingPlan, walletUse } from "../services/rentalCollection.js";
+import { paymentConflict } from "../services/rentalDeposit.js";
 import { debit, walletSchema, assertAllowed, depositNote } from "../services/clientWallet.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
@@ -6,7 +8,7 @@ import { db } from "../db/index.js";
 import { parkingSessions, payments, rentals, noteStickers, clients } from "../db/schema.js";
 import { logActivity } from "../services/activityLog.js";
 import { insertSplitPayment, splitMethodText } from "../services/splitPayment.js";
-import { requireDirectorApproval } from "./approvals.js";
+import { keyRequired, requireDirectorApproval } from "./approvals.js";
 import { DAY, MAX_DAYS, RATE, day, distance, finish, plus, price, ru, rub, running, withinReturnDate } from "../services/parkingTerms.js";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -58,6 +60,7 @@ function currentOnly(r: Rental) {
 }
 const range = (s: Pick<Session,"startDate"|"days"|"endDate">) => s.days === 0
   ? `с ${ru(s.startDate)} · 0 дн.` : `${ru(s.startDate)}–${ru(s.endDate)} · ${s.days} дн.`;
+export { range as parkingRange };
 const plan = (r: Rental, delta: number) => new Date(r.endPlannedAt.getTime() + delta * DAY);
 const terms = (s: Pick<Session,"waiver"|"ratePerDay"|"freeFirstDay">) =>
   s.waiver === "full" ? "Бесплатно весь период" : s.waiver === "balance" ? "Долг списан, внесённая оплата сохранена" :
@@ -106,17 +109,26 @@ function breakdown(r: Rental, s: Omit<Session, "id" | "stickerId" | "createdAt">
     ...(refund ? [{ label: "На депозит клиента", value: "+" + rub(refund) }] : []),
   ];
 }
+// В журнал пишется фактическое решение. При отключённом ключе его нет.
+const confirmations = new WeakMap<FastifyRequest, string>();
+function approve(app: FastifyInstance, req: FastifyRequest, reply: FastifyReply, action: string,
+  describe: Parameters<typeof requireDirectorApproval>[4]) {
+  return requireDirectorApproval(app, req, reply, action, describe, decision => {
+    confirmations.set(req, decision.requestId
+      ? `Подтверждение директора №${decision.requestId} · ${decision.name}`
+      : `Подтверждено из аккаунта директора · ${decision.name}`);
+  });
+}
+
 type Fact = { label: string; value: string };
 async function record(tx: Tx, req: FastifyRequest | null, r: Rental, s: Session, action: string,
   title: string, delta: number, prev?: Session, refund = 0, extra: Fact[] = [], meta: object = {}) {
   const facts = [...breakdown(r, s, delta, prev, refund), ...extra];
-  const approval = String(req?.headers["x-director-approval"] ?? "");
-  const confirmed = !req ? "Автоматически по условиям паркинга" :
-    approval === "self" ? "Подтверждено из аккаунта директора" : "Подтверждение директора №" + approval.slice(4);
+  const confirmed = !req ? "Автоматически по условиям паркинга" : confirmations.get(req);
   await logActivity(req, {
     entity: "rental", entityId: r.id, action,
-    summary: [title, ...facts.map(f => f.label + " " + f.value), confirmed].join(" · "),
-    meta: { directorApproved: !!req, sessionId: s.id, clientId: r.clientId, parking: state(s), before: prev && state(prev),
+    summary: [title, ...facts.map(f => f.label + " " + f.value), confirmed].filter(Boolean).join(" · "),
+    meta: { directorApproved: !!req && !!confirmed, sessionId: s.id, clientId: r.clientId, parking: state(s), before: prev && state(prev),
       delta, refund, endBefore: day(r.endPlannedAt), endAfter: day(plan(r, delta)),
       parkingTitle: title, parkingFacts: facts, confirmed, ...meta },
   }, tx);
@@ -145,20 +157,25 @@ async function advance(rentalId: number, sid: number, today: string) {
   });
 }
 
-async function collect(tx: Tx, req: FastifyRequest, r: Rental, sessions: Session[], p: Payment, createdWithSessionId?: number, paidAt = new Date()) {
-  let left = p.amount;
-  const allocations: { sessionId: number; amount: number }[] = [];
+// Порядок сессий — от первой к последней. Блокировки аренды и сессий
+// уже взяты вызывающей транзакцией. Снимок нужен для безопасной отмены.
+export async function allocateParking(tx: Tx, sessions: Session[], amount: number, expectedDue?: number) {
+  const allocations: { sessionId: number; amount: number; paidBefore: number }[] = [];
   const parts: Fact[] = [];
-  for (const s of sessions) {
-    const take = Math.min(left, due(s));
-    if (!take) continue;
+  for (const { session: s, take } of parkingPlan(sessions, amount, expectedDue)) {
     await tx.update(parkingSessions).set({ paidAmount: s.paidAmount + take }).where(eq(parkingSessions.id, s.id));
-    allocations.push({ sessionId: s.id, amount: take });
+    allocations.push({ sessionId: s.id, amount: take, paidBefore: s.paidAmount });
     parts.push({ label: range(s), value: `принято ${rub(take)}, долг ${rub(due(s))} → ${rub(due(s) - take)}` });
-    left -= take;
   }
-  if (left) throw changed();
+  return { allocations, parts };
+}
+
+async function collect(tx: Tx, req: FastifyRequest, r: Rental, sessions: Session[], p: Payment, createdWithSessionId?: number, paidAt = new Date()) {
+  const { allocations, parts } = await allocateParking(tx, sessions, p.amount);
   if(p.method==="deposit"&&p.wallet)throw changed();
+  if (p.method === "mixed" && (!p.cashAmount || p.cashAmount >= p.amount - (p.wallet?.amount ?? 0)))
+    paymentConflict("Введите обе части оплаты паркинга.");
+  const walletLots = await walletUse(tx, r.clientId, p.method === "deposit" ? p.amount : p.wallet?.amount ?? 0);
   const depositSpent = p.method === "deposit" ? p.amount : await debit(tx,"parking",r.clientId,p.amount,p.wallet);
   if (p.method==="deposit") {
     await assertAllowed(tx,"parking");
@@ -168,11 +185,10 @@ async function collect(tx: Tx, req: FastifyRequest, r: Rental, sessions: Session
   }
   const base = { rentalId: r.id, type: "parking" as const, paid: true, paidAt,
     receivedByUserId: req.user.userId, note: "Оплата паркинга" };
-  const snapshot = { kind: "parking", allocations, depositSpent, clientId: r.clientId };
+  const snapshot = { kind: "parking", allocations, depositSpent, walletLots, receiptAmount: p.amount, clientId: r.clientId };
   if (p.wallet) {
     const due=p.amount-depositSpent;
     const cash=p.method==="cash"?due:p.method==="mixed"?p.cashAmount??0:0;
-    if(p.method==="mixed"&&(cash<=0||cash>=due))throw changed();
     const parts=([{method:"deposit",amount:depositSpent},{method:"cash",amount:cash},
       {method:p.method==="card"?"card":"transfer",amount:due-cash}] as const).filter(x=>x.amount>0);
     const pairedPaymentIds:number[]=[];
@@ -184,11 +200,12 @@ async function collect(tx: Tx, req: FastifyRequest, r: Rental, sessions: Session
   } else if (p.method === "deposit" || p.method === "card")
     await tx.insert(payments).values({ ...base, amount: p.amount, method: p.method, rollbackSnapshot: snapshot });
   else await insertSplitPayment(tx, base, p.amount, p.method, p.cashAmount, snapshot);
+  const confirmed = confirmations.get(req);
   const title = `Оплата паркинга · ${rub(p.amount)} ${paymentText(p)}`;
   await logActivity(req, { entity: "rental", entityId: r.id, action: "parking_paid",
-    summary: `${title} · аренда #${r.id} · ${parts.map(f => f.label + " " + f.value).join(" · ")} · подтверждено директором`,
-    meta: { directorApproved: true, paidOn: day(paidAt), paidAt: paidAt.toISOString(), parking: { amount: p.amount }, parkingTitle: title, parkingFacts: parts,
-      method: depositSpent===p.amount?"deposit":p.method, depositSpent,allocations, createdWithSessionId, confirmed: "Подтверждено директором" },
+    summary: `${title} · аренда #${r.id} · ${parts.map(f => f.label + " " + f.value).join(" · ")}${confirmed ? " · " + confirmed : ""}`,
+    meta: { directorApproved: !!confirmed, paidOn: day(paidAt), paidAt: paidAt.toISOString(), parking: { amount: p.amount }, parkingTitle: title, parkingFacts: parts,
+      method: depositSpent===p.amount?"deposit":p.method, depositSpent,allocations, createdWithSessionId, confirmed },
   }, tx);
 }
 
@@ -257,7 +274,8 @@ export async function parkingRoutes(app: FastifyInstance) {
         ...(d.payment ? [{ label: "Принять сразу", value: rub(d.payment.amount) + " " + paymentText(d.payment) }]
           : endDate && amount > 0 ? [{ label: "Оплата", value: "Позже, к оплате " + rub(amount) }] : []),
       ];
-      if (!await requireDirectorApproval(app, req, reply, "parking_set", () => ({
+      const key = d.payment && !await keyRequired("parking_set") ? "parking_paid" : "parking_set";
+      if (!await approve(app, req, reply, key, () => ({
         summary: `${title} · аренда #${r.id}`,
         facts: [...breakdown(r, { ...session, paidAmount: d.payment?.amount ?? 0 }, period.days), ...extra],
       }))) return;
@@ -300,7 +318,7 @@ export async function parkingRoutes(app: FastifyInstance) {
       const patch = { days, endDate, amount, paidAmount, status: "ended", endedAt: new Date() };
       const title = atReturn ? "Паркинг завершён по " + ru(d.lastParkingDate) + " включительно" : "Аренда возобновлена с " + ru(resumeDate);
       const extra = atReturn ? [{ label: "Дата в форме возврата", value: ru(d.returnDate) }] : [];
-      if (!await requireDirectorApproval(app, req, reply, "parking_ended", () => ({
+      if (!await approve(app, req, reply, "parking_ended", () => ({
         summary: atReturn ? "Завершить паркинг по " + ru(d.lastParkingDate) + " включительно" : "Возобновить аренду с " + ru(resumeDate),
         facts: [...breakdown(r, { ...s, ...patch }, delta, s, refund), ...extra],
       }))) return;
@@ -330,7 +348,7 @@ export async function parkingRoutes(app: FastifyInstance) {
         ...(s.status === "active" && !s.prepaid ? [{ label: "До снятия", value: "Без новых начислений" }] : []),
         ...(d.reason ? [{ label: "Причина", value: d.reason }] : []),
       ];
-      if (!await requireDirectorApproval(app, req, reply, "parking_forgiven", () => ({
+      if (!await approve(app, req, reply, "parking_forgiven", () => ({
         summary,
         facts: [...breakdown(r, { ...s, ...patch }, 0, s, refund), ...extra],
       }))) return;
@@ -347,7 +365,7 @@ export async function parkingRoutes(app: FastifyInstance) {
       const s = sessions.find(x => x.id === Number(req.params.sid));
       if (!s || s.status !== "active") throw changed();
       const cleared = { ...s, days: 0, amount: 0, paidAmount: 0, status: "ended" };
-      if (!await requireDirectorApproval(app, req, reply, "parking_deleted", () => ({
+      if (!await approve(app, req, reply, "parking_deleted", () => ({
         summary: "Отменить паркинг", facts: breakdown(r, cleared, -s.days, s, s.paidAmount),
       }))) return;
       await tx.delete(parkingSessions).where(eq(parkingSessions.id, s.id));
@@ -368,7 +386,7 @@ export async function parkingRoutes(app: FastifyInstance) {
       const balance = list.reduce((sum, s) => sum + due(s), 0);
       // Сверяем под блокировкой, чтобы повторное подтверждение части долга не дало второй платёж.
       if (d.amount > balance || (d.expectedDue !== undefined && d.expectedDue !== balance)) throw changed();
-      if (!await requireDirectorApproval(app, req, reply, "parking_paid", () => ({
+      if (!await approve(app, req, reply, "parking_paid", () => ({
         summary: `Аренда #${r.id} · принять за паркинг ${rub(d.amount)}`,
         facts: [{ label: "Поступление", value: ru(day(paidAt)) }, { label: "Оплата", value: paymentText(d) }, { label: "Останется за паркинг", value: rub(balance - d.amount) },
           ...list.map(s => ({ label: range(s), value: "долг " + rub(due(s)) }))],
