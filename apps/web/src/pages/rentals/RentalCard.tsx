@@ -1753,7 +1753,8 @@ export function RentalCard({
       {(() => {
         // R9: метка «Осталось» вместо «Срок» — единообразно с активным кейсом.
         if (rental.status==="completed" || rental.status==="completed_damage") {
-          return <KpiCard label="Возврат" value={rental.endActual||"Завершена"} accent="muted" hint={rental.endActual?"Дата сдачи":"Дата не указана"}/>;
+          const date=rental.endActual;
+          return <KpiCard label="Сдано" value={date?(isMobile?date.slice(0,5):date):"—"} accent="muted" hint={date?(isMobile?"Дата сдачи · "+date:"Дата сдачи"):"Дата не указана"}/>;
         }
         let label = "Осталось";
         const totalDays = isExtended

@@ -181,6 +181,7 @@ export function CalendarPanel({
    *  через setLocalPeriod(null) — этот колбэк нужен только для host-режима. */
   onParkingCancel?: () => void;
 }) {
+  const returned=rental.status==="completed"||rental.status==="completed_damage";
   const startIso = ruToIso(rental.start);
   const endIso = ruToIso(rental.endPlanned);
   const isOverdue = effectiveStatus === "overdue";
@@ -565,7 +566,7 @@ export function CalendarPanel({
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
         {parkingMode ? <h3 className="inline-flex items-center gap-2 font-display text-base text-ink">
           <SquareParking size={19} className="text-yellow-700" /> <span>Паркинг<span className="max-[380px]:hidden"> на период</span></span>
-        </h3> : <div className="text-[13px] font-semibold uppercase tracking-wide text-muted-2">Дата возврата</div>}
+        </h3> : <div className="text-[13px] font-semibold uppercase tracking-wide text-muted-2">{returned?"Период по договору":"Дата возврата"}</div>}
         {!dragDisabled && (
           <div className="flex flex-wrap items-center justify-end gap-1">
             {/* v0.6.50: «Изменить период» — коррекция даты возврата. В режиме
@@ -830,7 +831,7 @@ export function CalendarPanel({
           <div className="h-px flex-1 bg-border" />
           <div className="text-right text-[12px]">
             <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-2">
-              Возврат
+              {returned?"По плану":"Возврат"}
             </div>
             <div className={cn("font-bold", isOverdue ? "text-red-ink" : "text-ink")}>
               {rental.endPlanned}
@@ -882,6 +883,7 @@ export function CalendarPanel({
           <DateTimeline
             startDate={rental.start}
             startTime={rental.startTime ?? "12:00"}
+            endLabel={returned?"По плану":"Возврат"}
             endDate={rental.endPlanned}
             endTime={rental.startTime ?? "12:00"}
             overdue={isOverdue}
@@ -963,6 +965,7 @@ function LegendDot({ swatch, label }: { swatch: string; label: string }) {
  * БЕЗ склада (его нет).
  */
 function DateTimeline({
+  endLabel,
   startDate,
   startTime,
   endDate,
@@ -970,6 +973,7 @@ function DateTimeline({
   overdue,
   overdueDays,
 }: {
+  endLabel: string;
   startDate: string;
   startTime: string;
   endDate: string;
@@ -990,7 +994,7 @@ function DateTimeline({
       {/* v0.7.13: Возврат — круг с обводкой БЕЗ заливки. Синий обычный /
           красный при просрочке. */}
       <TimelinePoint
-        label="Возврат"
+        label={endLabel}
         date={endDate}
         time={endTime}
         dotClass={cn(

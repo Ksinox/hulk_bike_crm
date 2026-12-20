@@ -1,3 +1,4 @@
+import { endShown } from "./returnSummary";
 import { useDashboardDrawer } from "@/pages/dashboard/DashboardDrawer";
 /**
  * RentalsList — список аренд в двух режимах (v0.7.23):
@@ -391,7 +392,7 @@ export function RentalsList({
       const daysLeft = delta > 0 ? delta : 0;
       // Завершённой аренде «дней до возврата» не бывает: раньше у неё
       // горел зелёный «2д», и список читался как живой (правка 04.09).
-      const finished = r.status === "completed" || r.status === "cancelled";
+      const finished = r.status === "completed" || r.status === "completed_damage" || r.status === "cancelled";
       const badgeText = finished
         ? "—"
         : isOverdue && overdueDays > 0
@@ -428,7 +429,7 @@ export function RentalsList({
         scooterAvatarSrc: fileUrl(model?.avatarKey, { variant: "view" }),
         mileage: scooter?.mileageNeedsCheck ? null : scooter?.mileage ?? null,
         startKey: dateKey(r.start),
-        endKey: dateKey(r.endPlanned),
+        endKey: dateKey(endShown(r)??""),
         delta,
         badgeText,
         badgeTone,
@@ -840,7 +841,7 @@ function RentalTableRow({
           COL.end(narrowAware),
         )}
       >
-        {row.rental.endPlanned}
+        {endShown(row.rental)??"—"}
       </td>
       <td className="px-4 py-5 text-center">
         <span
@@ -1003,7 +1004,7 @@ function RentalTile({
           <ContactToggle clientId={row.clientId} unreachable={row.unreachable} />
         </div>
         <div className="text-[11px] tabular-nums text-muted-2 whitespace-nowrap">
-          {row.rental.start} → {row.rental.endPlanned}
+          {row.rental.start} → {endShown(row.rental)??"—"}
         </div>
         <div className="mt-0.5 flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1">

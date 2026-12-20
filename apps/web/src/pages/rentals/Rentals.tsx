@@ -1,3 +1,4 @@
+import { endShown } from "./returnSummary";
 import { ReturnStats } from "@/pages/rentals/ReturnStats";
 import { DashboardDrawerStack, DRAWER_MIN_W, useDashboardDrawer } from "@/pages/dashboard/DashboardDrawer";
 import { useEffect, useMemo, useState, type RefObject } from "react";
@@ -534,7 +535,7 @@ export function Rentals({ railRef, railWidth }: {
       const ef = filters.endDateFrom ?? null;
       const et = filters.endDateTo ?? null;
       if (!ef && !et) return true;
-      const [d, m, y] = r.endPlanned.split(".").map(Number);
+      const [d, m, y] = (endShown(r) ?? "").split(".").map(Number);
       if (!d || !m || !y) return false;
       const endIso = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
       if (ef && endIso < ef) return false;

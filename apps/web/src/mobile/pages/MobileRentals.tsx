@@ -473,7 +473,7 @@ function RentalRow({
             </span>
           </div>
           <div className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-[12px] text-muted">
-            {naming.render(rental.scooter, { size: "sm" })} · до {rental.endPlanned}
+            {naming.render(rental.scooter, { size: "sm" })} · {rental.status==="completed"||rental.status==="completed_damage" ? rental.endActual?"сдан "+rental.endActual:"завершена" : "до "+rental.endPlanned}
           </div>
           {balance > 0 && (
             <div className="mt-1 text-[13px] font-bold tabular-nums text-red-ink">

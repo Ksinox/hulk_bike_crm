@@ -2,6 +2,10 @@ import type { Rental } from "@/lib/mock/rentals";
 
 type Row=Pick<Rental,"status"|"endActual"|"returnReason"|"id"|"parentRentalId"|"scooter">;
 
+export function endShown(r: Pick<Rental, "status" | "endActual" | "endPlanned">){
+  return r.status==="completed"||r.status==="completed_damage"?r.endActual:r.endPlanned;
+}
+
 function day(date:string){
   const [d,m,y]=date.split(".").map(Number);
   return Date.UTC(y!,m!-1,d!)/86400000;
