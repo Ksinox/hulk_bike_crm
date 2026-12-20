@@ -41,6 +41,7 @@ export const ACTION_META: Record<
   parking_set: { title: "Поставить на паркинг", generic: "Аренда приостановится на выбранные дни." },
   rental_change_cash: {title:"Выдать сдачу клиенту", generic:"Проверьте сумму и способ расчёта."},
   period_refund: {title:"Возврат при изменении периода", generic:"Сумма оплаченной аренды уменьшится."},
+  damage_settlement: {title:"Снижение суммы ущерба", generic:"Согласованная сумма уменьшит долг по акту."},
   equipment_cash: {title:"Возврат за экипировку", generic:"Клиент получит разницу за оставшиеся дни."},
   early_cash: {title:"Возврат за оставшиеся дни", generic:"Клиент получит деньги при сдаче."},
   swap_cash: {title:"Вернуть разницу при замене", generic:"Выдать разницу за новый тариф наличными."},
@@ -134,4 +135,4 @@ export async function acquireDirectorApproval(
 }
 
 export const detailedApproval = (action: string) => action.startsWith("parking_") ||
-  ["equipment_cash","period_refund","rental_change_cash","early_cash","swap_cash","wallet_payout","fine_forgive", "debt_forgive", "finance_edit", "finance_delete", "urgent_investment_remove", "buyout_custom", "buyout_settle", "buyout_agreed"].includes(action);
+  ["damage_settlement","equipment_cash","period_refund","rental_change_cash","early_cash","swap_cash","wallet_payout","fine_forgive", "debt_forgive", "finance_edit", "finance_delete", "urgent_investment_remove", "buyout_custom", "buyout_settle", "buyout_agreed"].includes(action);

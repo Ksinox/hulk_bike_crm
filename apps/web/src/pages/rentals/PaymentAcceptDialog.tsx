@@ -1265,6 +1265,17 @@ export function PaymentAcceptDialog({
     const recorded: string[] = [];
     try {
       // Подтверждаем только фактический излишек. При отмене проводок нет.
+      if (extEnabled && !completing) {
+        const previous = payments.find(p=>p.rentalId===rental.id && p.type==="rent" && p.paid && p.paidAt &&
+          new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Moscow"}).format(new Date(p.paidAt))===asOf &&
+          new RegExp("^продление на "+extDays+" дн","i").test(p.note??""));
+        if (previous && !await confirmDialog({
+          title:"В этот день уже было продление",
+          message:"По аренде №"+rental.id+" за "+asOf.split("-").reverse().join(".")+" уже записано продление на "+extDays+
+            " дн. Платёж №"+previous.id+". Проверьте, что клиент отдельно внёс ещё "+fmt(extCharged)+" ₽ за новый срок.",
+          confirmText:"Это другое продление",
+        })) return;
+      }
       const change = overpay;
       const destination = change ? await askRefund(change) : null;
       if (change && !destination) return;
@@ -1928,9 +1939,18 @@ export function PaymentAcceptDialog({
   const allocatedParking = Math.min(parkingDue, Math.max(0, accepted-topupAmount)+(parkingOnly?depositToUse:0));
   const rentLeft = overdueDaysBalance - toRent;
   const leftDays = dailyRateBase > 0 ? Math.ceil(rentLeft/dailyRateBase) : 0;
+  const unpaidPeriod = (() => {
+    if (!leftDays || !parsedDates || overdueDaysCount < leftDays) return "";
+    const start = new Date(parsedDates.anchor);
+    start.setDate(start.getDate()+1+overdueDaysCount-leftDays);
+    const end = new Date(start);
+    end.setDate(start.getDate()+leftDays-1);
+    const short = (day:Date) => fmtDDMMYYYY(day).slice(0,5);
+    return " · "+short(start)+(leftDays>1 ? "–"+short(end) : "");
+  })();
   const distribution = [
     {label:"Паркинг", now:allocatedParking, left:unpaidParking-allocatedParking},
-    {label:"Аренда", now:toRent, left:rentLeft, days:leftDays},
+    {label:"Аренда", now:toRent, left:rentLeft},
     {label:"Штраф", now:toFine, left:overdueFineBalance-toFine},
     {label:"Другие начисления", now:toOther, left:Math.max(0,totalDebt-overdueDaysBalance-overdueFineBalance-toOther)},
     {label:"Продление · "+extDays+" дн.", now:Math.max(0,Math.min(extCharged,totalReceived-allocatedParking-applied-topupAmount)), left:0},
@@ -1949,8 +1969,13 @@ export function PaymentAcceptDialog({
           </span>
         </div>)}
       </div>
+      {extCharged>0 && newEnd && <div className="mt-1.5 border-t border-border pt-1.5 text-xs font-medium text-ink-2">
+        {extIsWeekly ? extWeeks+" нед. × "+fmt(extRate)+" ₽" : extDays+" дн. × "+fmt(extDailyRate)+" ₽"}
+        {equipDaily > 0 && " + экипировка "+fmt(equipDaily*extDays)+" ₽"}
+        {!isBackdated && <span className="ml-1 inline-block font-semibold text-blue-700">до {fmtDDMMYYYY(newEnd)}</span>}
+      </div>}
       {leftDays>0 && <div className="mt-1.5 border-t border-border pt-1.5 text-xs text-muted-2">
-        В долге за аренду {leftDays} дн.{rentLeft % dailyRateBase ? " · за первые сутки осталось "+fmt(rentLeft % dailyRateBase)+" ₽" : ""}
+        За аренду останется {leftDays} дн.{unpaidPeriod}{rentLeft % dailyRateBase ? " · за первые сутки осталось "+fmt(rentLeft % dailyRateBase)+" ₽" : ""}
       </div>}
     </div>
   );
@@ -3098,6 +3123,10 @@ export function PaymentAcceptDialog({
               //   - депозит/topup
               const overdueAfterForgive = overdueDaysBalance + overdueFineBalance;
               const overdueForgiven = overdueBalanceRaw - overdueAfterForgive;
+              if (allocation) return <>
+                {overdueForgiven > 0 && <FooterRow label="Списать без оплаты" value={"−"+fmt(overdueForgiven)+" ₽"} tone="green" />}
+                {securityToUse > 0 && <FooterRow label="Из залога" value={fmt(securityToUse)+" ₽"} tone="green" />}
+              </>;
               // v0.9.1: ущерб по приёмке — ОТДЕЛЬНОЙ строкой ниже (не лумпим в
               // «прочий долг», иначе он дублировал блок «Ущерб по приёмке»).
               const otherDebt = pendingRent + damageBalance + manualBalance;

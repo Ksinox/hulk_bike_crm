@@ -327,7 +327,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       };
     }, decision => { approvedBy = decision.name; })) return;
     const userId = req.user?.userId ?? null;
-    const result = await db.transaction(async tx => {
+    const result = await withCaseLock(async tx => {
       const [old] = await tx.select().from(rentals).where(eq(rentals.id, id)).for("update");
       if (!old || old.archivedAt || old.status !== "active" || old.clientId !== d.clientId ||
           old.days !== d.expectedDays) paymentConflict();
@@ -440,6 +440,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       const paidOn = localDay(paidAt);
       const paidPeriod = d.daysDebt ? {
         endBefore: bill.end, days, amount: d.daysDebt, paidOn, finePaid: d.fine,
+        openFine: Math.max(0,days*fineRate - (bill.charge-bill.current) - Math.max(0,d.fine-bill.carried)),
         partial: bill.dayCredit + d.daysDebt - days * daily,
       } : undefined;
       const details = [d.deposit && `с депозита ${d.deposit} ₽`, d.cash && `наличными ${d.cash} ₽`,
@@ -460,6 +461,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           split: d.cash && d.transfer ? {cash:d.cash, transfer:d.transfer} : undefined,
           amount: d.deposit + d.cash + d.transfer, depositSpent: d.deposit, method },
       }, tx);
+      await syncCases(tx, id);
       return { balance };
     });
     return { balance: result.balance };
@@ -4964,6 +4966,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
 
       const paidPeriod = input.kind === "overdue_days_payment" ? {
         endBefore: bill.end, days: endPlannedShift, amount: input.amount,
+        openFine: Math.max(0,endPlannedShift*bill.perDay - (bill.charge-bill.current)),
         paidOn: localDay(payPaidAt), partial: bill.dayCredit + input.amount - endPlannedShift * bill.daily,
       } : undefined;
       await logActivity(req, {
