@@ -23,6 +23,7 @@ import { useApiClients } from "@/lib/api/clients";
 import { useApiScooters } from "@/lib/api/scooters";
 import { ElectricMark, PetrolMark } from "@/components/PowerTypeBadge";
 import { useDebtAggregate } from "@/lib/api/debt";
+import { rentalBalance } from "@/pages/rentals/rentalBalance";
 import { effectiveRentalStatus } from "@/lib/rentalStatus";
 import type { ApiClient } from "@/lib/api/types";
 import {
@@ -160,8 +161,9 @@ export function MobileRentals() {
   // Реальный долг аренды (как в десктоп-списке): просрочка + ручной.
   // Паркинг сюда НЕ входит — он не делает аренду просроченной. Ущерб — тоже
   // нет (23.10): он ведётся делом в «Должниках».
+  const debtById = useMemo(() => new Map(debtAgg.map(d => [d.rentalId, d])), [debtAgg]);
   const realDebtOf = (id: number): number => {
-    const d = debtAgg.find((x) => x.rentalId === id);
+    const d = debtById.get(id);
     return d ? d.overdueBalance + d.manualBalance : 0;
   };
 
@@ -370,6 +372,7 @@ export function MobileRentals() {
                 rental={r}
                 client={c}
                 debt={realDebtOf(r.id)}
+                balance={rentalBalance(debtById.get(r.id))}
                 currentPeriodSum={periodSums.get(r.id) ?? r.sum}
                 onClick={() => setOpenId(r.id)}
                 onCall={() =>
@@ -428,6 +431,7 @@ function RentalRow({
   rental,
   client,
   debt,
+  balance,
   currentPeriodSum,
   onClick,
   onCall,
@@ -435,6 +439,7 @@ function RentalRow({
   rental: Rental;
   client: ApiClient | null;
   debt: number;
+  balance: number;
   currentPeriodSum: number;
   onClick: () => void;
   onCall: () => void;
@@ -472,8 +477,14 @@ function RentalRow({
           <div className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-[12px] text-muted">
             {naming.render(rental.scooter, { size: "sm" })} · до {rental.endPlanned}
           </div>
+          {balance > 0 && (
+            <div className="mt-1 text-[13px] font-bold tabular-nums text-red-ink">
+              Долг {rub(balance)} ₽
+            </div>
+          )}
         </div>
         <div className="shrink-0 text-right">
+          {balance > 0 && <div className="text-[11px] text-muted">За период</div>}
           <div className="text-[14px] font-bold tabular-nums text-ink">
             {rub(currentPeriodSum)} ₽
           </div>
