@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useCanRollbackRental, requireRentalRollback } from "./rentalRollbackAccess";
 import { CheckCircle2, SquareParking } from "lucide-react";
 import { ApiError } from "@/lib/api";
 import { useEndParking, useDeleteParking, type ParkingSession } from "@/lib/api/parking";
@@ -27,6 +28,7 @@ function ParkingAtReturn({ rental, session: s, date, onSaved }: Props & { onSave
   const [error, setError] = useState("");
   const end = useEndParking();
   const cancel = useDeleteParking();
+  const canCancel = useCanRollbackRental();
   const busy = end.isPending || cancel.isPending;
   const finish = action === "finish";
   const plan = planDate(rental.endPlanned);
@@ -36,6 +38,7 @@ function ParkingAtReturn({ rental, session: s, date, onSaved }: Props & { onSave
     if (busy || !date || !action || (finish && (!last || finalDay > last))) return;
     setError("");
     try {
+      if (!finish) requireRentalRollback();
       const args = { rentalId: rental.id, sessionId: s.id };
       const result = finish ? await end.mutateAsync({ ...args, lastParkingDate: finalDay, returnDate: date })
         : await cancel.mutateAsync(args);
@@ -49,15 +52,15 @@ function ParkingAtReturn({ rental, session: s, date, onSaved }: Props & { onSave
   }
 
   return <ParkingReturnForm {...{ rental, session: s, date, action, setAction, finalDay, setFinalDay, error,
-    busy, close, submit, plan }} today={todayMsk()} />;
+    busy, close, submit, plan, canCancel }} today={todayMsk()} />;
 }
 
 export function ParkingReturnForm({
-  rental, session: s, date, action, setAction, finalDay, setFinalDay, error, busy, close, submit, plan, today, inline,
+  rental, session: s, date, action, setAction, finalDay, setFinalDay, error, busy, close, submit, plan, today, inline, canCancel = false,
 }: {
   rental: Pick<Rental, "id" | "scooter">; session: ParkingSession; date: string; action: "finish" | "cancel" | null;
   setAction: (v: "finish" | "cancel") => void; finalDay: string; setFinalDay: (v: string) => void;
-  error: string; busy: boolean; close: () => void; submit: () => void; plan: string; today: string; inline?: boolean;
+  error: string; busy: boolean; close: () => void; submit: () => void; plan: string; today: string; inline?: boolean; canCancel?: boolean;
 }) {
   const last = date && lastParkingDay(s, date);
   const finish = action === "finish";
@@ -75,16 +78,18 @@ export function ParkingReturnForm({
       </div>
       <p className="mt-1 text-[13px] text-yellow-900">
         {!date ? "Проверьте дату сдачи скутера." : !last
-          ? "Сдача раньше начала паркинга. Отмените период или измените дату возврата."
-          : "Выберите последний день стоянки. Если скутер не стоял, отмените весь период."}
+          ? canCancel ? "Сдача раньше начала паркинга. Отмените период или измените дату возврата."
+            : "Сдача раньше начала паркинга. Проверьте дату возврата. Отменить период может директор."
+          : canCancel ? "Выберите последний день стоянки. Если скутер не стоял, отмените весь период."
+            : "Выберите последний день стоянки. Если скутер не стоял, попросите директора отменить период."}
       </p>
-      {date && <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+      {date && (last || canCancel) && <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
         {last && <button type="button" className={cn(secondary, "bg-blue-600 text-white hover:bg-blue-700 max-sm:w-full")}
           onClick={() => setAction("finish")}>Завершить паркинг</button>}
-        <button type="button" className={cn(secondary, "max-sm:w-full", last ? "text-yellow-950 hover:bg-yellow-100" : "border border-yellow-300 bg-surface text-ink hover:bg-yellow-100")}
-          onClick={() => setAction("cancel")}>Отменить паркинг</button>
+        {canCancel && <button type="button" className={cn(secondary, "max-sm:w-full", last ? "text-yellow-950 hover:bg-yellow-100" : "border border-yellow-300 bg-surface text-ink hover:bg-yellow-100")}
+          onClick={() => setAction("cancel")}>Отменить паркинг</button>}
       </div>}
-      {action && <ParkingPanel inline={inline} rental={rental} title={title} busy={busy} onClose={close} error={error}
+      {action && (finish || canCancel) && <ParkingPanel inline={inline} rental={rental} title={title} busy={busy} onClose={close} error={error}
         footer={<ParkingSubmit label={finish ? "Завершить по " + dayLabel(finalDay) + " включительно" : "Отменить весь паркинг"}
           busy={busy} onClick={submit} />}>
         {finish && last ? <fieldset>

@@ -314,6 +314,8 @@ export async function parkingRoutes(app: FastifyInstance) {
       const result = finish(s, resumeDate);
       if (s.startDate > today || !result || resumeDate > plus(today, 1))
         throw new ParkingError("bad_resume", "Проверьте первый день возобновления аренды.", 400);
+      if (result.days === 0 && req.user?.role !== "director")
+        throw new ParkingError("director_only", "Отменить весь паркинг может только директор.", 403);
       const { days, delta, endDate, amount, paidAmount, refund } = result;
       const patch = { days, endDate, amount, paidAmount, status: "ended", endedAt: new Date() };
       const title = atReturn ? "Паркинг завершён по " + ru(d.lastParkingDate) + " включительно" : "Аренда возобновлена с " + ru(resumeDate);
@@ -360,7 +362,9 @@ export async function parkingRoutes(app: FastifyInstance) {
     }));
 
   app.delete<{ Params: Params }>("/:id/parking/:sid", async (req, reply) =>
-    change(req, reply, async (tx, r, sessions) => {
+    req.user?.role !== "director"
+      ? reply.code(403).send({error:"director_only",message:"Только директор может отменить оформленный паркинг."})
+      : change(req, reply, async (tx, r, sessions) => {
       currentOnly(r);
       const s = sessions.find(x => x.id === Number(req.params.sid));
       if (!s || s.status !== "active") throw changed();

@@ -90,3 +90,14 @@ it.each([3, 5, 7])("оплата на день позже срока, затем
     expect(lateEntry).toMatchObject({daysCharge: unpaid * 600, current: unpaid * 300, carried: 0});
   }
 });
+
+import { backdateAudit } from "./overdueBill.js";
+it("отделяет снижение штрафа задним числом от принятого штрафа",()=>{
+  const at=(end:number)=>overdueBill({status:"active",rate:600,rateUnit:"day",equipmentJson:[],
+    endPlannedAt:new Date("2026-12-"+end+"T10:06:00Z")},[],"2026-12-19");
+  const check=(paid:number)=>backdateAudit("2026-12-19","2026-12-15",at(15),at(18),1800,paid);
+  expect(check(0)).toMatchObject({before:{rent:2400,fine:1200},after:{rent:600,fine:300},
+    recalculatedFine:900,rentPaid:1800,finePaid:0});
+  expect(check(300)?.recalculatedFine).toBe(600);
+  expect(backdateAudit("2026-12-19","2026-12-19",at(15),at(18),1800,900)).toBeUndefined();
+});

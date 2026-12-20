@@ -2,7 +2,7 @@ import { splitParkingFunds, walletUse, restoreWalletUse, type WalletUse } from "
 import { allocateParking, parkingRange } from "./parking.js";
 import { collectiblePayment, needsExtensionReview } from "../services/extensionReview.js";
 import { registerSurplus, reverseSwapCredit } from "../services/walletSurplus.js";
-import { overdueBill, localDay } from "../services/overdueBill.js";
+import { overdueBill, localDay, backdateAudit } from "../services/overdueBill.js";
 import { assertAllowed } from "../services/clientWallet.js";
 import { allocateFunds, spendBalance, paymentConflict, extensionCost, type Charge } from "../services/rentalDeposit.js";
 import { repairJobs } from "../db/schema.js";
@@ -257,6 +257,15 @@ async function summaryForRental(rentalId: number, source: Pick<typeof db, "selec
 /** Сколько после операции её можно отменить без ключа директора (22.10). */
 const UNDO_FREE_MS = 10 * 60 * 1000;
 
+function assertRentalRollback(
+  req: { user?: { role?: string } },
+  reply: { code: (n: number) => { send: (b: unknown) => unknown } },
+): boolean {
+  if (req.user?.role === "director") return true;
+  reply.code(403).send({ error: "director_only", message: "Только директор может откатить операцию аренды." });
+  return false;
+}
+
 function assertFinancialRole(
   req: { user?: { role?: string } },
   reply: { code: (n: number) => { send: (b: unknown) => unknown } },
@@ -438,6 +447,11 @@ export async function rentalsRoutes(app: FastifyInstance) {
         pairedPaymentIds.push(posted!.id);
       }
       const paidOn = localDay(paidAt);
+      const enteredOn=localDay(new Date());
+      const backdate = paidOn<enteredOn ? backdateAudit(enteredOn,paidOn,overdueBill(old,events,enteredOn),
+        overdueBill({...old,endPlannedAt:end,...(ext?{rate:ext.rate,rateUnit:ext.unit,equipmentJson:ext.equipment}:{})},
+          await tx.select().from(debtEntries).where(eq(debtEntries.rentalId,id)),enteredOn),
+        d.daysDebt+d.rent+extra,d.fine) : undefined;
       const paidPeriod = d.daysDebt ? {
         endBefore: bill.end, days, amount: d.daysDebt, paidOn, finePaid: d.fine,
         openFine: Math.max(0,days*fineRate - (bill.charge-bill.current) - Math.max(0,d.fine-bill.carried)),
@@ -449,10 +463,11 @@ export async function rentalsRoutes(app: FastifyInstance) {
         : d.deposit ? "deposit" : d.cash ? "cash" : "transfer";
       await logActivity(req, {
         entity: "rental", entityId: id, action: ext ? "rental_extended" : parkingOnly ? "parking_paid" : "debt_payment",
-        summary: `${ext ? "Продление на " + ext.days + " дн." : parkingOnly ? "Оплата паркинга" : "Оплата долга"} ${label} · ${details}` +
+        summary: (backdate ? "Задним числом · поступление "+parkingDate(paidOn)+" · пересчёт штрафа −"+parkingMoney(backdate.recalculatedFine)+" · " : "") +
+          `${ext ? "Продление на " + ext.days + " дн." : parkingOnly ? "Оплата паркинга" : "Оплата долга"} ${label} · ${details}` +
           (parking && !parkingOnly ? " · в том числе паркинг " + parkingMoney(parking.amount) : "") +
           (surplus ? (surplus.destination==="cash" ? " · сдача " : " · на депозит ") + parkingMoney(surplus.amount) : ""),
-        meta: { ...d, surplus, expected: undefined, paidOn, paidAt: paidAt.toISOString(), paidPeriod,
+        meta: { ...d, surplus, backdate, expected: undefined, paidOn, paidAt: paidAt.toISOString(), paidPeriod,
           paymentId: pairedPaymentIds.at(-1), payKind, paymentIds: pairedPaymentIds,
           parkingTitle: parkingOnly ? "Оплата паркинга · " + parkingMoney(receiptAmount) : undefined,
           parkingFacts: parkResult?.parts, allocations: parkResult?.allocations,
@@ -1295,9 +1310,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
   app.delete<{ Params: { swapId: string } }>(
     "/scooter-swaps/:swapId",
     async (req, reply) => {
-      if (req.user.role !== "creator" && req.user.role !== "director") {
-        return reply.code(403).send({ error: "forbidden" });
-      }
+      if (!assertRentalRollback(req, reply)) return;
       const sid = Number(req.params.swapId);
       if (!Number.isFinite(sid))
         return reply.code(400).send({ error: "bad id" });
@@ -2219,7 +2232,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>(
     "/:id/revert-completion",
     async (req, reply) => {
-      if (!assertFinancialRole(req, reply)) return;
+      if (!assertRentalRollback(req, reply)) return;
       const id = Number(req.params.id);
       if (!Number.isFinite(id))
         return reply.code(400).send({ error: "bad id" });
@@ -2769,7 +2782,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>(
     "/:id/rollback-payment",
     async (req, reply) => {
-      if (!assertFinancialRole(req, reply)) return;
+      if (!assertRentalRollback(req, reply)) return;
       const id = Number(req.params.id);
       if (!Number.isFinite(id))
         return reply.code(400).send({ error: "bad id" });
@@ -4964,6 +4977,12 @@ export async function rentalsRoutes(app: FastifyInstance) {
         });
       }
 
+      const enteredOn=localDay(new Date());
+      const paidOn=localDay(payPaidAt);
+      const backdate=paidOn<enteredOn ? backdateAudit(enteredOn,paidOn,overdueBill(locked,before,enteredOn),
+        overdueBill({...locked,endPlannedAt:new Date(locked.endPlannedAt.getTime()+endPlannedShift*86_400_000)},
+          await tx.select().from(debtEntries).where(eq(debtEntries.rentalId,id)),enteredOn),
+        input.kind==="overdue_days_payment" ? input.amount : 0,input.kind==="overdue_fine_payment" ? input.amount : 0) : undefined;
       const paidPeriod = input.kind === "overdue_days_payment" ? {
         endBefore: bill.end, days: endPlannedShift, amount: input.amount,
         openFine: Math.max(0,endPlannedShift*bill.perDay - (bill.charge-bill.current)),
@@ -4973,10 +4992,10 @@ export async function rentalsRoutes(app: FastifyInstance) {
         entity: "rental",
         entityId: id,
         action: "debt_payment",
-        summary:
+        summary: (backdate ? "Задним числом · поступление "+parkingDate(paidOn)+" · " : "") + (
           endPlannedShift > 0
             ? `Оплата ${input.amount} ₽ по аренде #${id} (${input.kind}) — срок сдвинут на ${endPlannedShift} дн${newStatus ? ", статус → active" : ""}${residualToDeposit > 0 ? `, остаток ${residualToDeposit} ₽ → депозит клиента` : ""}`
-            : `Оплата ${input.amount} ₽ по аренде #${id} (${input.kind})`,
+            : `Оплата ${input.amount} ₽ по аренде #${id} (${input.kind})`),
         // v0.8.25 (F9): фиксируем НАЗНАЧЕНИЕ платежа (за что) + комментарий +
         // сдвиг/депозит — чтобы в ленте было понятно, что оплачивалось.
         meta: {
@@ -4988,7 +5007,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           amount: input.amount,
           method: payMethod,
           parts: input.parts,
-          paidPeriod,
+          paidPeriod, backdate,
           paidAt: payPaidAt.toISOString(), paidOn: localDay(payPaidAt),
         },
         diff: {
@@ -5561,9 +5580,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
     const entryId = Number(req.params.entryId);
     if (!Number.isFinite(id) || !Number.isFinite(entryId))
       return reply.code(400).send({ error: "bad id" });
-    if (req.user?.role !== "director" && req.user?.role !== "creator") {
-      return reply.code(403).send({ error: "forbidden" });
-    }
+    if (!assertRentalRollback(req, reply)) return;
     const deleted = await db.transaction(async tx => {
       await tx.select({id: rentals.id}).from(rentals).where(eq(rentals.id, id)).for("update");
       const [row] = await tx.select().from(debtEntries)
@@ -5607,7 +5624,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>(
     "/:id/rollback-action",
     async (req, reply) => {
-      if (!assertFinancialRole(req, reply)) return;
+      if (!assertRentalRollback(req, reply)) return;
       const id = Number(req.params.id);
       if (!Number.isFinite(id))
         return reply.code(400).send({ error: "bad id" });
