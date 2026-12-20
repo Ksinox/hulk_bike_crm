@@ -15,3 +15,8 @@ export function rentalRollbackActor() {
 export function requireRentalRollback() {
   if (rentalRollbackActor() === null) throw new Error("Откат аренды доступен только директору.");
 }
+
+export function quickUndoActor() {
+  const user=queryClient.getQueryData<AuthUser|null>(authKeys.me);
+  return user?.role==="admin" ? user.id : rentalRollbackActor();
+}

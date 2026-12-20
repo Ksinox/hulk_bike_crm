@@ -125,7 +125,7 @@ function subscribe(fn: () => void) {
  * через ~200–500 мс на следующем refetch.
  */
 
-function invAll() {
+export function invAll() {
   queryClient.invalidateQueries({ queryKey: rentalsKeys.all });
   queryClient.invalidateQueries({ queryKey: paymentsKeys.all });
   // v0.6.51: чтобы хронология/лента событий обновилась сразу после правок
