@@ -1,5 +1,5 @@
 import { rentalBalance, withOpenFines } from "./rentalBalance";
-import { FineDetail } from "./FineDetail";
+import { FineDetail, PendingRentDetail } from "./FineDetail";
 import { ResidenceSheet } from "../clients/ClientResidence";
 import { isRentalIncome } from "@/lib/clientTurnover";
 import { RentalDebtDocuments } from "@/pages/debtors/RentalDebtDocuments";
@@ -960,9 +960,6 @@ export function RentalCard({
       period: opPeriod(p),
     }));
   // Только текущий договор. Соседние договоры в цепочке нужны для истории.
-  const uncollected = chainPayments.filter(p =>
-    p.rentalId === rental.id && !p.paid && p.type === "rent");
-  const pendingOther = debtSummary?.pendingRent ?? 0;
   const swapFeePending = chainPayments
     .filter(p => p.rentalId === rental.id && !p.paid && p.type === "swap_fee")
     .reduce((sum,p) => sum + p.amount, 0);
@@ -1905,9 +1902,7 @@ export function RentalCard({
                   пересчёт по замене модели: <b>{fmt(swapFeePending)} ₽</b>
                 </div>
               )}
-              {pendingOther > 0 && (
-                <div>Неоплаченная аренда <b>{fmt(pendingOther)} ₽</b></div>
-              )}
+              {debtSummary && <PendingRentDetail data={debtSummary}/> }
               {debtSummary?.fineDetail
                 ? <FineDetail bill={debtSummary.fineDetail} equipment={equipDailyForOverdue} layout="hint" />
                 : overdueBalance > 0 && <div>Просрочка <b>{fmt(overdueBalance)} ₽</b></div>}
@@ -2562,14 +2557,13 @@ export function RentalCard({
                   Состав долга
                 </div>
                 {!debtSummary ? <div role="status">{debtQ.isError ? "Не удалось получить долг" : "Проверяем долг…"}</div> : debtTotal > 0 ? (
-                  <div className="mt-2 space-y-2 text-[13px] text-ink-2">
+                  <div className="mt-3 space-y-2.5 text-[13px] text-ink-2">
                     {debtSummary?.fineDetail
                       ? <FineDetail bill={debtSummary.fineDetail} equipment={equipDailyForOverdue} layout="finance" />
                       : overdueBalance > 0 && <DebtRow label="Просрочка" value={overdueBalance} />}
                     {equipmentManualBalance > 0 && (
                       <DebtRow
                         label="За экипировку"
-                        formula="доплата за изменение экипировки на аренде"
                         value={equipmentManualBalance}
                       />
                     )}
@@ -2585,18 +2579,14 @@ export function RentalCard({
                     {swapFeePending > 0 && (
                       <DebtRow
                         label="Пересчёт по замене модели"
-                        formula="разница ставок × остаток дней"
                         value={swapFeePending}
                       />
                     )}
-                    {pendingOther > 0 && (uncollected.reduce((total,p) => total + p.amount,0) === pendingOther ? uncollected.map(p => (
-                      <DebtRow key={p.id} label={"Не оплачено · " + p.date}
-                        formula={p.note?.split(" (ожидает оплаты)")[0] || "Платёж за аренду"} value={p.amount} />
-                    )) : <DebtRow label="Неоплаченная аренда" value={pendingOther} />)}
+                    <PendingRentDetail data={debtSummary}/>
                     {parkingBalance > 0 && (unpaidSessions.reduce((total,s) => total + s.amount - s.paidAmount,0) === parkingBalance
                       ? unpaidSessions.map(s => <DebtRow key={"park"+s.id}
                           label={"Паркинг · " + s.startDate.slice(5).split("-").reverse().join(".") + " – " + s.endDate.slice(5).split("-").reverse().join(".")}
-                          formula={`Начислено ${fmt(s.amount)} ₽ · оплачено ${fmt(s.paidAmount)} ₽`} value={s.amount-s.paidAmount} />)
+                          value={s.amount-s.paidAmount} />)
                       : <DebtRow label="Паркинг" value={parkingBalance} />)}
                     <div className="mt-1.5 flex items-center justify-between border-t border-border pt-2 text-[15px] font-extrabold text-red-ink">
                       <span>Итого долг</span>

@@ -1,5 +1,5 @@
 import { withOpenFines } from "./rentalBalance";
-import { FineDetail } from "./FineDetail";
+import { FineDetail, PendingRentDetail } from "./FineDetail";
 import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useState } from "react";
 import {
@@ -2548,7 +2548,7 @@ export function DebtHistoryTab({ rental }: { rental: Rental }) {
       </div>
 
       {/* === Компактная раскладка просрочки (v0.4.5) === */}
-      {(data.pendingRent ?? 0) > 0 && <div>Неоплаченная аренда · {fmt(data.pendingRent!)} ₽</div>}
+      <PendingRentDetail data={data}/>
       {(data.parkingBalance ?? 0) > 0 && <div>Паркинг · {fmt(data.parkingBalance!)} ₽</div>}
       {data.fineDetail ? <FineDetail bill={data.fineDetail}/> : (data.overdueCharge > 0 || data.overdueForgiven > 0) && (() => {
         // Ищем последние списания / оплаты по компонентам — чтобы вывести

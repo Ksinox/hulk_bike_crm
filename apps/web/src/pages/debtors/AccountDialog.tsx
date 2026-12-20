@@ -1,4 +1,4 @@
-import { FineDetail } from "../rentals/FineDetail";
+import { FineDetail, PendingRentDetail } from "../rentals/FineDetail";
 import { useRentalDebt } from "@/lib/api/debt";
 import { DepositChoice, useWallet } from "../rentals/DepositChoice";
 import { useEffect, useRef, useState } from "react";
@@ -41,7 +41,7 @@ export function Basis({ d, open }: { d: RecordCase; open: (id: number) => void }
         <FineDetail bill={rental.fineDetail} />
         {rental.events.filter(e => e.kind === "manual_charge" && e.comment?.startsWith("Остаток при возврате")).map(e =>
           <small key={e.id}>{e.comment}</small>)}
-        {(rental.pendingRent ?? 0) > 0 && <small>Неоплаченная аренда · {money(rental.pendingRent!)}</small>}
+        <PendingRentDetail data={rental}/>
         {(rental.parkingBalance ?? 0) > 0 && <small>Паркинг · {money(rental.parkingBalance!)}</small>}
         {rental.manualBalance > 0 && <small>Остаток начислений · {money(rental.manualBalance)}</small>}
       </>}

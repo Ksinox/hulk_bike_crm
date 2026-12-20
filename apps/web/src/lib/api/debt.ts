@@ -107,6 +107,7 @@ export type DebtSummary = {
     paid: boolean;
     paidAt: string | null;
     method: "cash" | "card" | "transfer" | "deposit";
+    rollbackSnapshot?: { kind?: string; extraDays?: number; endPlannedAt?: string } | null;
     damageReportId: number | null;
     createdAt: string;
     note: string | null;
