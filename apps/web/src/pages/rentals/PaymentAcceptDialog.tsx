@@ -1,3 +1,4 @@
+import { extensionShortfall, limitPriorCharges } from "./extensionFunding";
 import { ParkingAmount, useParkingAmount } from "./ParkingAmount";
 import { askRefund } from "./RefundChoice";
 import { FineDetail } from "./FineDetail";
@@ -1126,6 +1127,7 @@ export function PaymentAcceptDialog({
     // быть periodTotal (а не чистый extSum), иначе equip-часть
     // placeholder'а останется неоплаченным долгом при PATCH-погашении.
     if (extEnabled && periodTotal > 0) {
+      queue.splice(0, queue.length, ...limitPriorCharges(queue, paidDebtNow));
       queue.push({ cap: periodTotal, target: "rent", damageReportId: -1 });
     }
 
@@ -1207,7 +1209,7 @@ export function PaymentAcceptDialog({
     reason="Для продления уточните фактический адрес проживания. Затем повторите оплату."
     close={()=>setAskAddress(false)}/>;
   const submit = async () => {
-    if (saving || (completing && submitDisabled) || depositIssue) return;
+    if (saving || (completing && submitDisabled) || depositIssue || extensionGap) return;
     if (needsAddress && (!residence.data?.address || residence.isError || residence.isFetching)) {
       setAskAddress(true);
       return;
@@ -1493,11 +1495,20 @@ export function PaymentAcceptDialog({
           paid: boolean;
         }>;
       }>(`/api/payments?rentalId=${rental.id}`);
-      // Правки 7.0 (п.16): при «Игнорировать долг» деньги — за продление, и
-      // гасить надо его строку (самую новую), а не старую неоплаченную аренду.
+      // Не смешиваем старый долг и новый срок. При параллельной правке
+      // нельзя угадывать нужную строку по порядку или повторно создавать платёж.
       const unpaidRent = (freshPayments.items ?? [])
         .filter((p) => p.rentalId === rental.id && p.type === "rent" && !p.paid)
-        .sort((a, b) => (ignoring ? b.id - a.id : a.id - b.id));
+        .sort((a, b) => a.id - b.id);
+      const currentExtension: typeof unpaidRent = [];
+      if (!depositToUse && extEnabled && extSum > 0) {
+        const previous = new Set(payments.filter(p => p.rentalId === rental.id).map(p => p.id));
+        const added = unpaidRent.filter(p => !previous.has(p.id));
+        if (added.length !== 1 || added[0]?.amount !== periodTotal) {
+          throw new Error("Срок уже изменён. Сверьте платежи в истории перед повторной оплатой.");
+        }
+        currentExtension.push(...unpaidRent.splice(unpaidRent.indexOf(added[0]), 1));
+      }
       const ignoreNote = ignoring
         ? { note: `Продление без погашения долга: ${fmt(ignoredDebt + unpaidParking)} ₽ остаётся за клиентом по договорённости` }
         : {};
@@ -1518,8 +1529,9 @@ export function PaymentAcceptDialog({
           //   POST новый paid=true с op.amount.
           // Если placeholder'ов не хватило → POST новый paid=true.
           let amountLeft = op.amount;
-          while (amountLeft > 0 && unpaidRent.length > 0) {
-            const ph = unpaidRent[0]!;
+          const targets = op.damageReportId === -1 ? currentExtension : unpaidRent;
+          while (amountLeft > 0 && targets.length > 0) {
+            const ph = targets[0]!;
             if (ph.amount <= amountLeft) {
               await api.patch(`/api/payments/${ph.id}`, {
                 paid: true,
@@ -1528,7 +1540,7 @@ export function PaymentAcceptDialog({
                 ...ignoreNote,
               });
               amountLeft -= ph.amount;
-              unpaidRent.shift();
+              targets.shift();
             } else {
               // Частичное погашение placeholder: уменьшаем его сумму
               // на amountLeft, создаём отдельный paid=true на amountLeft.
@@ -1908,8 +1920,23 @@ export function PaymentAcceptDialog({
   ) : null;
   const paymentHint = depositIssue ?? (accepted > 0 && method === null && !splitValid
     ? splitMode ? "Укажите обе части оплаты" : "Выберите способ оплаты" : null);
+  const extensionGap = completing ? 0 : extensionShortfall(
+    extCharged, overdueDaysBalance, paidDebtNow, totalReceived - parkingDue - topupAmount,
+  );
+  const extensionWarning = extensionGap > 0 && (
+    <div role="alert" className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-950">
+      {paidDebtNow < overdueDaysBalance
+        ? `До продления нужно покрыть дни просрочки. За них осталось ${fmt(overdueDaysBalance - paidDebtNow)} ₽.`
+        : `Для продления не хватает ${fmt(extensionGap)} ₽.`}
+      <button type="button" className="block min-h-11 font-semibold text-blue-700" onClick={() => {
+        setMode("days"); setExtendOn(false); setExtInputOverride(0); setIgnoreDebt(false);
+        setCashTouched(false); setSplitCashStr(""); wallet.change(null); setUseSecurity(false);
+        setDebtPayStr(String(Math.min(totalDebt, Math.max(0, accepted - parkingDue - topupAmount))));
+      }}>Убрать продление</button>
+    </div>
+  );
   const submitDisabled =
-    saving || !!quoteIssue || !!depositIssue ||
+    saving || !!quoteIssue || !!depositIssue || extensionGap > 0 ||
     (ignoring && extDays <= 0) ||
     (accepted > 0 && method === null && !splitValid) ||
     (completing ? cStep !== 2 || intake.blocked : totalReceived <= 0 && !forgiveDebt);
@@ -3162,7 +3189,7 @@ export function PaymentAcceptDialog({
                 )}
               </div>
             )}
-            {allocation}
+            {allocation}{extensionWarning}
             {walletField}
           </div>
 
@@ -4927,7 +4954,7 @@ export function PaymentAcceptDialog({
                 {parkingDue > 0 && <div className="flex justify-between gap-2 px-2 text-sm">
                   <span>В счёт паркинга</span><b>{money(Math.min(parkingDue, coveredNow))}</b>
                 </div>}
-                {allocation}
+                {allocation}{extensionWarning}
                 {walletField}
                 {/* Сводка: сколько закрываем сейчас / останется долгом.
                     Наличные («принимаем») вынесены ВНИЗ к кнопке — без дублей. */}
