@@ -1,3 +1,4 @@
+import { withOpenFines } from "./rentalBalance";
 import { FineDetail } from "./FineDetail";
 import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useState } from "react";
@@ -2046,7 +2047,8 @@ export function HistoryTab({
   // изменения статуса, акты о повреждениях, etc — всё что писалось
   // через logActivity на бэке. Сверху самые свежие.
   const timelineQ = useActivityTimeline("rental", rental.id);
-  const timeline = timelineQ.data?.items ?? [];
+  const debt = useRentalDebt(rental.id);
+  const timeline = withOpenFines(timelineQ.data?.items ?? [], rental.id, debt.data?.fineDetail);
   // Объединяем события и сортируем по ISO-времени
   type RentalEv = {
     kind: "rental";

@@ -1,3 +1,4 @@
+import { rentalBalance, withOpenFines } from "./rentalBalance";
 import { FineDetail } from "./FineDetail";
 import { ResidenceSheet } from "../clients/ClientResidence";
 import { isRentalIncome } from "@/lib/clientTurnover";
@@ -958,44 +959,14 @@ export function RentalCard({
       date: p.date ? p.date.slice(0, 5) : null,
       period: opPeriod(p),
     }));
-  // pending (плашка «Долг») — суммируем неоплаченные платежи ТОЛЬКО
-  // по полностью активным связкам цепочки (archivedAt == null).
-  // Auto-archived родители (после extend) могли оставить orphan-платежи
-  // от старой логики — они задолженности не отражают, бизнес-периодически
-  // закрыты следующей связкой. Без этого фильтра карточка показывала
-  // фантомный долг типа 3000 ₽ при полностью оплаченной активной аренде.
-  const activeRentalIdsForPending = useMemo(
-    () =>
-      new Set(
-        allRentals
-          .filter(
-            (r) =>
-              chainIds.includes(r.id) &&
-              !r.archivedBy &&
-              r.archivedAt == null,
-          )
-          .map((r) => r.id),
-      ),
-    [allRentals, chainIds],
-  );
-  const pending = chainPayments
-    .filter((p) => !p.paid && p.type !== "deposit")
-    .filter((p) => activeRentalIdsForPending.has(p.rentalId))
-    .reduce((s, p) => s + p.amount, 0);
-  // chainExpected больше не используется в UI карточки (убрали «X% по
-  // цепочке»). Оставляем переменную для будущих метрик/отчётов —
-  // void чтобы линтер не ругался.
-  void chainExpected;
-
-  // swap_fee (пересчёт по замене модели) — отделяем из обезличенного
-  // «не оплачено по аренде», чтобы в составе долга было видно ИЗ-ЗА ЧЕГО долг
-  // (а не подписывать доплату за замену как «плановая оплата аренды»).
+  // Только текущий договор. Соседние договоры в цепочке нужны для истории.
+  const uncollected = chainPayments.filter(p =>
+    p.rentalId === rental.id && !p.paid && p.type === "rent");
+  const pendingOther = debtSummary?.pendingRent ?? 0;
   const swapFeePending = chainPayments
-    .filter((p) => !p.paid && p.type === "swap_fee")
-    .filter((p) => activeRentalIdsForPending.has(p.rentalId))
-    .reduce((s, p) => s + p.amount, 0);
-  const pendingOther = Math.max(0, pending - swapFeePending);
-
+    .filter(p => p.rentalId === rental.id && !p.paid && p.type === "swap_fee")
+    .reduce((sum,p) => sum + p.amount, 0);
+  void chainExpected;
   // v0.7.8: состав долга/просрочки — единый источник для KPI-плашек,
   // их hover-поповеров и accordion-секции «Финансовая информация».
   // Логика НЕ меняется: те же поля debtSummary что и в KPI-плашке ниже.
@@ -1030,10 +1001,8 @@ export function RentalCard({
   // v0.8.0: неоплаченный паркинг — часть долга (с подписью «паркинг»).
   const parkingBalance = debtSummary?.parkingBalance ?? 0;
   const unpaidSessions = parkingList.filter(s => s.amount > s.paidAmount);
-  const uncollected = chainPayments.filter(p => !p.paid && p.type !== "deposit" && p.type !== "swap_fee" &&
-    activeRentalIdsForPending.has(p.rentalId));
-  // Партия 23.10: долг аренды — без ущерба (ущерб ведётся в «Должниках»).
-  const debtTotal = pending + overdueBalance + manualBalance + parkingBalance;
+  const debtTotal = rentalBalance(debtSummary) + swapFeePending;
+  const historyItems = withOpenFines(activityItems, rental.id, debtSummary?.fineDetail);
   // C4: длинная строка-состав долга (debtParts/debtHint) убрана из KPI —
   // состав теперь только в hover-поповере «Долг». Карточка не растягивается.
 
@@ -1937,7 +1906,7 @@ export function RentalCard({
                 </div>
               )}
               {pendingOther > 0 && (
-                <div>не оплачено: <b>{fmt(pendingOther)} ₽</b></div>
+                <div>Неоплаченная аренда <b>{fmt(pendingOther)} ₽</b></div>
               )}
               {debtSummary?.fineDetail
                 ? <FineDetail bill={debtSummary.fineDetail} equipment={equipDailyForOverdue} layout="hint" />
@@ -2620,10 +2589,10 @@ export function RentalCard({
                         value={swapFeePending}
                       />
                     )}
-                    {uncollected.map(p => (
+                    {pendingOther > 0 && (uncollected.reduce((total,p) => total + p.amount,0) === pendingOther ? uncollected.map(p => (
                       <DebtRow key={p.id} label={"Не оплачено · " + p.date}
                         formula={p.note?.split(" (ожидает оплаты)")[0] || "Платёж за аренду"} value={p.amount} />
-                    ))}
+                    )) : <DebtRow label="Неоплаченная аренда" value={pendingOther} />)}
                     {parkingBalance > 0 && (unpaidSessions.reduce((total,s) => total + s.amount - s.paidAmount,0) === parkingBalance
                       ? unpaidSessions.map(s => <DebtRow key={"park"+s.id}
                           label={"Паркинг · " + s.startDate.slice(5).split("-").reverse().join(".") + " – " + s.endDate.slice(5).split("-").reverse().join(".")}
@@ -2756,7 +2725,7 @@ export function RentalCard({
             defaultOpen={false}
           >
             <InlineHistory
-              items={activityItems}
+              items={historyItems}
               loading={activityQ.isLoading}
               onExpand={requestHistory}
               limit={5}
@@ -2894,7 +2863,7 @@ export function RentalCard({
             />
             {/* v0.6.50: «Последние события» — InlineHistory под календарём. */}
             <InlineHistory
-              items={activityItems}
+              items={historyItems}
               loading={activityQ.isLoading}
               onExpand={requestHistory}
               limit={5}
