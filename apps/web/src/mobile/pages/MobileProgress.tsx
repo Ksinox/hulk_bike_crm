@@ -1,3 +1,4 @@
+import {PaymentComparison} from "@/pages/progress/PaymentComparison";
 import { ProgressBoard } from "@/pages/progress/ProgressBoard";
 import { BottomTabs } from "../BottomTabs";
 import { DevTabs } from "@/pages/progress/DevTabs";
@@ -15,7 +16,7 @@ export function MobileProgress() {
       <BottomTabs>
         <DevTabs tab={tab} onTab={setTab} touch />
       </BottomTabs>
-      {tab === "now" ? <ProgressBoard /> : <MobileWhatsNew />}
+      {tab === "bugs" ? <PaymentComparison/> : tab === "now" ? <ProgressBoard /> : <MobileWhatsNew />}
     </div>
   );
 }

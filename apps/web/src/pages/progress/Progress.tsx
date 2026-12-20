@@ -1,3 +1,4 @@
+import {PaymentComparison} from "@/pages/progress/PaymentComparison";
 import { Topbar } from "@/pages/dashboard/Topbar";
 import { useDevTab } from "@/app/sectionTabs";
 import { WhatsNewContent } from "@/pages/whats-new/WhatsNew";
@@ -15,7 +16,7 @@ export function Progress() {
     <main className="flex min-w-0 flex-1 flex-col gap-4">
       <Topbar />
       <DevTabs tab={tab} onTab={setTab} />
-      {tab === "now" ? (
+      {tab === "bugs" ? <PaymentComparison/> : tab === "now" ? (
         <div className="w-full min-w-0 pb-4">
           <ProgressBoard />
         </div>

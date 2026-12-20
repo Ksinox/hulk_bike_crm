@@ -20,6 +20,26 @@ type Example = {
 // Учебные данные. Сравнение не запрашивает карточки и не создаёт платежей.
 const examples: Example[] = [
   {
+    title:"Отмена в журнале", icon:Undo2,
+    context:"Менеджер принял деньги за продление. Затем платёж отменили. Сравните, что увидит директор.",
+    field:"Принято переводом", input:{initial:1800,max:100000},
+    compare:n=>[
+      [["Принято",n],["Отмена","Без связи"],["Кто принял","Не видно"]],
+      [["Принято",n],["Отмена","−"+rub(n)],["Кто принял","Менеджер"]],
+      "Оборот после отмены — 0 ₽. В журнале остаются обе записи с номером платежа, суммой и именами сотрудников.",
+    ],
+  },
+  {
+    title:"Период продления",icon:CalendarDays,
+    context:"Аренда с 7 августа оплачена до 15 декабря. Продлеваем её с 16 декабря по 600 ₽ в сутки.",
+    field:"Дней продления",input:{initial:3,max:15,unit:"дн."},
+    compare:n=>[
+      [["Период","07.08 – "+(15+n)+".12"],["Зачислено",600*n],["Срок","Вся аренда"]],
+      [["Период","16.12 – "+(15+n)+".12"],["Зачислено",600*n],["Срок",n+" дн."]],
+      "В деталях видны оплаченные даты и тариф. Оборот тот же, меняется только расшифровка платежа.",
+    ],
+  },
+  {
     title: "Часть суток", icon: Clock3,
     context: "Просрочка за день — 600 ₽ аренды и 300 ₽ штрафа.",
     field: "Клиент вносит", input: { initial: 200, max: 600 },
@@ -204,10 +224,10 @@ const examples: Example[] = [
   },
 ];
 
-function Ledger({ fixed, rows }: { fixed?: boolean; rows: Result }) {
+function Ledger({ fixed, rows, other }: { fixed?: boolean; rows: Result; other:Result }) {
   const Mark = fixed ? BadgeCheck : History;
   return (
-    <div className={cn("min-w-0 rounded-2xl border px-3 py-3 sm:p-4",
+    <div className={cn("pc-side min-w-0 rounded-2xl border px-3 py-3 sm:p-4",
       fixed ? "border-green-600/25 bg-green-soft/50" : "border-border bg-surface-soft")}>
       <div className={cn("mb-3 flex items-center gap-1.5 font-bold", fixed ? "text-green-ink" : "text-muted")}>
         <Mark aria-hidden size={17} />{fixed ? "Исправлено" : "Было"}
@@ -219,6 +239,8 @@ function Ledger({ fixed, rows }: { fixed?: boolean; rows: Result }) {
             <dd className={cn("font-bold tabular-nums", i === 2 && "pc-total font-display", fixed && i === 2 && "text-green-ink")}>
               {typeof value === "number" ? rub(value) : value}
             </dd>
+            {typeof value==="number" && typeof other[i]?.[1]==="number" && (value!==0 || other[i]?.[1]!==0) &&
+              <div aria-hidden className="pc-meter"><i style={{width:(100*Math.abs(value)/Math.max(1,Math.abs(value),Math.abs(Number(other[i]?.[1]))))+"%",background:fixed?"#07986a":"#99a9c5"}}/></div>}
           </div>
         ))}
       </dl>
@@ -275,8 +297,8 @@ function ComparisonExample({ example }: { example: Example }) {
         </p> : (
           <div key={run + "-" + draft} className="pc-comparison mt-4">
             <div className="grid grid-cols-2 gap-2 sm:gap-3">
-              <Ledger rows={before} />
-              <Ledger fixed rows={after} />
+              <Ledger rows={before} other={after} />
+              <Ledger fixed rows={after} other={before} />
             </div>
             <p className="pc-why mt-4 flex items-start gap-2 text-[13px] leading-relaxed text-ink-2">
               <BadgeCheck aria-hidden className="mt-0.5 shrink-0 text-green-ink" size={18} />
@@ -290,7 +312,7 @@ function ComparisonExample({ example }: { example: Example }) {
 }
 
 export function PaymentComparison() {
-  const [selected, setSelected] = useState(0);
+  const [selected, setSelected] = useState(2);
   const example = examples[selected];
   const move = (delta:number) => setSelected(i=>(i+delta+examples.length)%examples.length);
   return (
@@ -299,9 +321,9 @@ export function PaymentComparison() {
       <style>{styles}</style>
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-4 sm:px-6">
         <h3 className="flex items-center gap-2 font-display text-lg font-extrabold">
-          <ReceiptText aria-hidden className="text-blue-600" size={21} /> Расчёты по аренде
+          <ReceiptText aria-hidden className="text-blue-600" size={21} /> Исправленные баги
         </h3>
-        <span className="text-[12px] font-semibold text-muted">{examples.length} учебных примеров · без списаний</span>
+        <span className="text-[12px] font-semibold text-muted">{examples.length} сценариев · учебный режим</span>
       </header>
       <div className="pc-layout">
         <nav className="pc-desktop space-y-0.5 overflow-y-auto overscroll-contain border-r border-border p-3" aria-label="Финансовые ситуации">
@@ -366,7 +388,31 @@ const styles = `
   .pc-comparison svg { display:none; }
   .pc-comparison .pc-total { font-size:16px; }
 }
+ .pc :is(button,input,select):focus { outline:none; }
+.pc :is(button,input,select):focus-visible,[data-dev-tab]:focus-visible {outline:3px solid #82acff;outline-offset:1px}
+.pc-layout nav{max-height:min(65dvh,670px)}
+.pc nav button{min-height:42px;font-size:14px}
+.pc .pc-line{display:grid;grid-template-columns:1fr;gap:4px;padding-block:9px;min-height:80px;align-content:start}
+.pc .pc-line dt{font-size:14px;line-height:1.32}
+.pc .pc-line dd{font-size:clamp(16px,2.1cqw,20px);line-height:1.2;text-align:left;overflow-wrap:anywhere}
+.pc .pc-line .pc-total{font-size:clamp(18px,2.45cqw,25px)}
+.pc-meter{margin-top:4px;border-radius:8px;background:#d7e0ed99;height:6px;overflow:hidden}
+.pc-meter i{display:block;height:100%;border-radius:8px;transform-origin:left}
+.pc .pc-why{font-size:14px;line-height:1.45;background:#eff5ff;color:#203e6b;border-radius:15px;padding:13px}
+.pc-side dl{display:grid;grid-template-rows:1fr 1fr auto}
+.pc-side .pc-line:last-child{margin-top:0}
+.pc .pc-main:has(.pc-mobile select) select{font-size:15px}
+@container payments (max-width:620px){
+.pc .pc-line dt{font-size:13px}
+.pc .pc-line{min-height:73px;padding-block:6px}
+.pc-side{padding:10px}
+.pc-side>div:first-child{margin-bottom:5px}
+.pc-comparison>.grid{grid-template-rows:auto;align-items:stretch}
+.pc .pc-side dl{grid-template-rows:repeat(3,minmax(78px,auto))}
+}
 @media (prefers-reduced-motion:no-preference) {
+  @keyframes pc-fill{from{transform:scaleX(0)}}
+  .pc-meter i{animation:pc-fill .46s .14s ease-out both}
   @keyframes pc-in {from { opacity:0; transform:translateY(7px); } to { opacity:1; transform:none; }}
   @keyframes pc-balance {from { opacity:0; transform:scale(.91); } to { opacity:1; transform:none; }}
   .pc-line { animation:pc-in .3s ease-out both; }
