@@ -1,3 +1,4 @@
+import { rentalTrace, RentalAudit } from "@/components/RentalAudit";
 import {
   ArrowRight,
   History,
@@ -180,10 +181,11 @@ export function EventDetails({
   const total = receipt?.reduce((sum, r) => sum + r.amount, 0);
   const remaining = meta.remaining ?? meta.left;
   const allocated = allocation(item);
+  const trace = rentalTrace(item);
   const diff = changes(meta);
   const title = payment?.initial ? "Договор подписан" : line.title.length < 76 ? line.title : "Подробности действия";
   const req = approval ? item.summary.replace(/^[^:]+:\s*/, "") : "";
-  const text =
+  const text = !trace &&
     !payment &&
     !(item.action === "payment_received" && op) &&
     !approval &&
@@ -237,6 +239,7 @@ export function EventDetails({
             {line.amount?.text}
           </div>
         )}
+        {trace && <RentalAudit item={item}/>}
         {method &&
           (split ? (
             <div className="jr-split">
@@ -321,7 +324,7 @@ export function EventDetails({
                 />
               </div>
             )}
-            {!view.parkingFacts && diff.length > 0 && (
+            {!trace && !view.parkingFacts && diff.length > 0 && (
               <div className="jr-diff">
                 {diff.map((d, i) => (
                   <div key={i}>

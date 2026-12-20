@@ -1,3 +1,4 @@
+import { rentalTrace } from "@/components/RentalAudit";
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -339,6 +340,15 @@ export function journalLine(item: ApiActivityItem) {
   if (item.entity === "user" && a.includes("release")) {
     line.icon = History;
     line.tone = "ink";
+  }
+  const trace=rentalTrace(item);
+  if(trace){
+    line.title=trace.title;
+    line.subtitle=[id,trace.payment&&"платёж №"+trace.payment].filter(Boolean).join(" · ");
+    if(trace.amount!=null)line.amount={text:(trace.undo?"−":"+")+money(trace.amount),tone:trace.undo?"red":"green"};
+  } else if (item.entity==="rental" && (item.meta as {source?:string}|null)?.source==="quick_undo") {
+    line.title="Быстрая отмена · "+line.title;
+    if(meta.amount)line.amount={text:money(meta.amount),tone:"ink"};
   }
   return line;
 }
