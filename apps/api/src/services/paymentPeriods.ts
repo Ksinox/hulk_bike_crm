@@ -78,7 +78,7 @@ export async function paymentPeriods(rows: LogRow[], conn: Pick<typeof db,"execu
       from matches where candidates=1
     )
     select m.id, case when m.type='rent' and m.snap is not null then jsonb_build_object(
-      'endBefore', ((m.snap->>'endPlannedAt')::timestamptz at time zone 'Europe/Moscow')::date,
+      'paymentId', m.payment_id, 'endBefore', ((m.snap->>'endPlannedAt')::timestamptz at time zone 'Europe/Moscow')::date,
       'paidOn', m.paid_on, 'amount', m.amount, 'finePaid', m.paired_fine,
       'days', coalesce(m.meta->'endPlannedShift',m.meta->'extraDays')
     ) end as period,
