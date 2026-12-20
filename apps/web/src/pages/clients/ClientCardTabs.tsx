@@ -1,3 +1,4 @@
+import {DisclosureSummary} from "@/components/ui/DisclosureSummary";
 import { rentalProgress } from "./clientRentalView";
 import { useChainDamageReports } from "@/lib/api/damage-reports";
 import { useClientRentalHistory } from "@/lib/api/rentals";
@@ -450,7 +451,7 @@ export function DocsTab({ client, d }: { client: Client; d: ClientDetails }) {
       )}
 
       <details className="rounded-2xl border border-border px-4">
-        <summary className="cursor-pointer py-3.5 text-sm font-bold text-ink">Паспортные данные и адрес</summary>
+        <DisclosureSummary className="cursor-pointer py-3.5 text-sm font-bold text-ink">Паспортные данные и адрес</DisclosureSummary>
         <PassportBlock d={d} client={client} />
       </details>
       <div className="flex items-center justify-between gap-2">

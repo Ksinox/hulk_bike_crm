@@ -104,8 +104,6 @@
 .nr-pay {display:grid;gap:8px}
 .nr-ways button {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;height:78px;border-radius:15px}
 .nr-note summary,.nr-phone-summary summary {display:flex;align-items:center;min-height:44px;color:var(--nr-blue);font-size:14px;font-weight:600}
-.nr-shell summary::before {content:"+";font-size:19px;margin-right:8px}
-.nr-shell details[open] summary::before {content:"−"}
 .nr-note textarea {width:100%;padding:10px;resize:vertical}
 .nr-pane footer {padding:16px var(--nr-gap) 22px;border-top:1px solid var(--nr-line)}
 .nr-pane [role=alert] {color:hsl(var(--red-ink));font-size:14px;padding-bottom:10px}

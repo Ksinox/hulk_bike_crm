@@ -588,13 +588,25 @@
   visibility: hidden;
 }
 .jr-raw {
-  font-size: 13px;
-  margin-top: 4px;
+  margin-top: 8px;
+  background: var(--low);
+  border-radius: 15px;
+  color: var(--sub);
+  font-size: 14px;
 }
-.jr-raw summary {
-  padding: 11px 0;
-  cursor: pointer;
-  font-weight: 600;
+.jr-raw summary.crm-disclosure {
+  padding: 10px 12px;
+  font-weight: 650;
+  color: hsl(var(--ink-2));
+}
+.jr-raw[open] summary { color: var(--accent); }
+.jr-raw > p {
+  margin: 0 12px;
+  padding: 11px 0 14px;
+  line-height: 1.55;
+  border-top: 1px solid hsl(var(--border));
+  overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 .jr-detail footer {
   padding: 16px var(--pad) max(20px, env(safe-area-inset-bottom));

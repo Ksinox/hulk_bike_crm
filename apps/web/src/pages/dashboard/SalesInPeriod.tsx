@@ -1,3 +1,4 @@
+import {DisclosureSummary} from "@/components/ui/DisclosureSummary";
 import { dealProfit, useSaleDeals } from "@/lib/api/sales";
 import { Sensitive, useSaleAccess } from "../sales/SalesAccess";
 import { fmt } from "../sales/salesUtils";
@@ -21,7 +22,7 @@ export function SalesInPeriod({start,end,method,compact=false,onDetails}:{
     <span>Отдельно · продажи техники ({items.length})</span><strong>{fmt(total)} ₽</strong>
   </div>;
   return <details className="mb-3 rounded-2xl bg-surface px-4 py-1 text-sm text-ink shadow-card-sm">
-    <summary className="cursor-pointer py-3 font-semibold">Продажи техники · {items.length} шт. · {fmt(total)} ₽</summary>
+    <DisclosureSummary className="cursor-pointer py-3 font-semibold">Продажи техники · {items.length} шт. · {fmt(total)} ₽</DisclosureSummary>
     <p className="pb-2 text-[13px] text-muted">Отдельно от платежей аренды за выбранный период.</p>
     {canProfit&&method==="all"&&<div className="mb-2">Прибыль до вознаграждений <Sensitive>{fmt(profit)} ₽</Sensitive></div>}
     {items.map(d=><div key={d.id} className="flex items-center justify-between gap-3 border-t border-border py-3">

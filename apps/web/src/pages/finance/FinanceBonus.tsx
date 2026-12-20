@@ -1,3 +1,4 @@
+import {DisclosureSummary} from "@/components/ui/DisclosureSummary";
 import { useState } from "react";
 import { CheckCircle2, ChevronRight, CircleAlert, Link2, ReceiptText, Undo2 } from "lucide-react";
 import {
@@ -40,7 +41,7 @@ export function BonusInbox({periods,rows,open}:{periods:PayrollPeriod[];rows:Row
         <span className="fw-value">{fmtMoney(amount(seller.deals))}<small>{label}</small></span>
         <ChevronRight size={17}/>
       </button>)}
-    {!!missing.length&&<details className="fw-deals"><summary>Без продавца · {missing.length}</summary>
+    {!!missing.length&&<details className="fw-deals"><DisclosureSummary>Без продавца · {missing.length}</DisclosureSummary>
       <p className="fw-hint">Укажите продавца в разделе «Продажи» для сделок {missing.map(dealId).join(", ")}.</p>
     </details>}
   </section>;
@@ -121,7 +122,7 @@ export function BonusSheet({page,periodLabel,close,link}:{
       <div className="fb-owner"><b>{row.personName}</b><small>{periodLabel}</small></div>
       {undo?<p>Из зарплаты и расходов уйдёт {fmtMoney(row.salesBonus)}. Сделки сохранятся, премию можно будет подтвердить снова.</p>:<>
         {seller.name!==row.personName&&<p className="fw-hint">В сделках — {seller.name}</p>}
-        {changed&&<details className="fb-prior fw-deals"><summary>Продажи изменились · было {fmtMoney(row.salesBonus)}</summary>
+        {changed&&<details className="fb-prior fw-deals"><DisclosureSummary>Продажи изменились · было {fmtMoney(row.salesBonus)}</DisclosureSummary>
           <Deals deals={approved!.deals}/></details>}
         {replacing&&<p className="fw-error">Новая сумма заменит ручную премию {fmtMoney(row.salesBonus)}.</p>}
         {final&&<div className="fb-status"><CheckCircle2 size={18}/>Подтверждено {new Date(approved.at).toLocaleDateString("ru-RU",{timeZone:"Europe/Moscow"})}</div>}

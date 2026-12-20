@@ -1,3 +1,4 @@
+import {DisclosureSummary} from "@/components/ui/DisclosureSummary";
 import { ResidenceSheet } from "../clients/ClientResidence";
 import { useResidence } from "../clients/useResidence";
 import { DepositChoice, useDepositChoice } from "./DepositChoice";
@@ -917,12 +918,12 @@ export function NewRentalModal({
                   </>}
                 </div>
                 <details className="nr-note" open={!!note || undefined}>
-                  <summary>{note ? "Заметка к аренде" : "Добавить заметку"}</summary>
+                  <DisclosureSummary>{note ? "Заметка к аренде" : "Добавить заметку"}</DisclosureSummary>
                   <textarea rows={2} value={note} aria-label="Заметка" onChange={e=>setNote(e.target.value)} placeholder="Договорённости с клиентом"/>
                 </details>
                 <div className="nr-phone-summary">
                   <details>
-                    <summary>Проверить выдачу и расчёт</summary>
+                    <DisclosureSummary>Проверить выдачу и расчёт</DisclosureSummary>
                     <div className="nr-line"><span>Тариф</span><b>{unitRate}</b></div>
                     <div className="nr-line"><span>Выдача</span><b>{start} · {startTime}</b></div>
                     <div className="nr-line"><span>Возврат</span><b>{endPlanned} · {startTime}</b></div>
