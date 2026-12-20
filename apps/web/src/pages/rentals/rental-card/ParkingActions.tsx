@@ -8,7 +8,6 @@ import { PARKING_MAX_DAYS, useEndParking, useDeleteParking, useForgiveParking, t
 import { ParkingDrawer } from "./ParkingDialog";
 import { Change, focusRing, Outcome, ParkingPanel, ParkingSubmit, ReturnDate, secondary } from "./ParkingPanel";
 import { dayCount, dayLabel, dayOfWeek, distance, money, planDate, plus, rangeLabel, resumeQuote, ru, todayMsk } from "./parkingDates";
-import { useCanRollbackRental, requireRentalRollback } from "../rentalRollbackAccess";
 import { toastRentalDone } from "../rentalUndo";
 
 type Operation = "resume" | "cancel" | "forgive" | "pay";
@@ -21,8 +20,7 @@ export function ParkingActions({ rental, session: s, banner = false }: Props & {
   const future = s.startDate > todayMsk();
   const due = Math.max(0, s.amount - s.paidAmount);
   const canForgive = !s.waiver && s.amount > 0;
-  const canCancel = useCanRollbackRental();
-  const canResume = active && rental.status === "active" && (!future || canCancel);
+  const canResume = active && rental.status === "active";
   const actions = (
     <>
       {canResume && (
@@ -44,7 +42,7 @@ export function ParkingActions({ rental, session: s, banner = false }: Props & {
       )}
       {action === "pay" && due > 0 && <ParkingDrawer rental={rental} startIso={s.startDate} days={s.days}
         settle={{ sessionId: s.id, amount: due }} onClose={close} />}
-      {action && action !== "pay" && (action !== "cancel" || canCancel) && <ParkingChange rental={rental} session={s} action={action} onClose={close} />}
+      {action && action !== "pay" && <ParkingChange rental={rental} session={s} action={action} onClose={close} />}
     </>
   );
   if (banner) return actions;
@@ -81,7 +79,7 @@ export function ParkingSessionLine({ session: s, today, actions }: {
   );
 }
 
-function ResumeDates({ session: s, value, onChange, today, canCancel }: { canCancel: boolean; session: ParkingSession; value: string; onChange: (date: string) => void; today: string }) {
+function ResumeDates({ session: s, value, onChange, today }: { session: ParkingSession; value: string; onChange: (date: string) => void; today: string }) {
   const last = s.prepaid ? s.endDate : plus(s.startDate, PARKING_MAX_DAYS - 1);
   const latest = plus(last < today ? last : today, 1);
   const showUntil = s.prepaid && last > latest ? last : latest;
@@ -94,11 +92,10 @@ function ResumeDates({ session: s, value, onChange, today, canCancel }: { canCan
           const iso = plus(s.startDate, n);
           const selected = iso === value;
           const before = iso < value;
-          const rollback = !n && !canCancel;
-          const disabled = rollback || iso > latest;
+          const disabled = iso > latest;
           return (
             <label key={iso} className={cn("relative flex flex-col items-center pb-0.5",
-              disabled ? "cursor-not-allowed" : "cursor-pointer")} title={rollback ? "Отменить период может только директор" : disabled ? "Можно выбрать не позднее завтрашнего дня" : ru(iso)}>
+              disabled ? "cursor-not-allowed" : "cursor-pointer")} title={disabled ? "Можно выбрать не позднее завтрашнего дня" : ru(iso)}>
               <span className="mb-1.5 text-xs font-medium capitalize text-muted">{dayOfWeek(iso)}</span>
               <input type="radio" name="resume" className="peer sr-only" value={iso} aria-label={ru(iso)}
                 disabled={disabled} checked={selected} onChange={() => onChange(iso)} />
@@ -156,10 +153,7 @@ function ParkingChange({ rental, session: s, action, onClose, atReturn }: Props 
   const today = todayMsk();
   const last = s.prepaid ? s.endDate : plus(s.startDate, PARKING_MAX_DAYS - 1);
   const lastOption = plus(last < today ? last : today, 1);
-  const canCancel = useCanRollbackRental();
-  const [selected, setResume] = useState(today > lastOption ? lastOption : today);
-  // Выезд в первый день возвращает всю сумму и фактически отменяет период.
-  const resume = !canCancel && selected <= s.startDate ? plus(s.startDate, 1) : selected;
+  const [resume, setResume] = useState(today > lastOption ? lastOption : today);
   const [reason, setReason] = useState("");
   const due = Math.max(0, s.amount - s.paidAmount);
   const [mode, setMode] = useState<"full" | "balance">(due && s.paidAmount ? "balance" : "full");
@@ -176,7 +170,6 @@ function ParkingChange({ rental, session: s, action, onClose, atReturn }: Props 
     setError("");
     try {
       const args = { rentalId: rental.id, sessionId: s.id };
-      if (action === "cancel" || (action === "resume" && resume <= s.startDate)) requireRentalRollback();
       if (action === "resume") await end.mutateAsync({ ...args, resumeDate: resume });
       else if (action === "cancel") await cancel.mutateAsync(args);
       else await forgive.mutateAsync({ session: s, mode, reason });
@@ -192,7 +185,7 @@ function ParkingChange({ rental, session: s, action, onClose, atReturn }: Props 
   };
 
   return <ParkingChangeForm {...{ rental, session: s, action, onClose, atReturn, today, resume, setResume, reason,
-    setReason, mode, setMode, busy, error, plan, submit, canCancel }} />;
+    setReason, mode, setMode, busy, error, plan, submit }} />;
 }
 
 type ChangeAction = Exclude<Operation, "pay">;
@@ -210,12 +203,12 @@ export function parkingChangeQuote(s: ParkingSession, action: ChangeAction, resu
 
 export function ParkingChangeForm({
   rental, session: s, action, onClose, atReturn, today, resume, setResume, reason, setReason, mode, setMode,
-  busy, error, plan, submit, inline, canCancel = false,
+  busy, error, plan, submit, inline,
 }: {
   rental: Pick<Rental, "id" | "scooter">; session: ParkingSession; action: ChangeAction; onClose: () => void;
   atReturn?: boolean; today: string; resume: string; setResume: (v: string) => void; reason: string;
   setReason: (v: string) => void; mode: Waiver; setMode: (v: Waiver) => void;
-  busy: boolean; error: string; plan: string; submit: () => void; inline?: boolean; canCancel?: boolean;
+  busy: boolean; error: string; plan: string; submit: () => void; inline?: boolean;
 }) {
   const due = Math.max(0, s.amount - s.paidAmount);
   const { title, days, amount, refund, newPlan } = parkingChangeQuote(s, action, resume, mode, plan);
@@ -227,7 +220,7 @@ export function ParkingChangeForm({
   return (
     <ParkingPanel inline={inline} rental={rental} title={title} busy={busy} onClose={onClose} error={error}
       footer={<ParkingSubmit label={cta} busy={busy} onClick={submit} />}>
-      {action === "resume" ? <ResumeDates canCancel={canCancel} today={today} session={s} value={resume} onChange={setResume} /> : (
+      {action === "resume" ? <ResumeDates today={today} session={s} value={resume} onChange={setResume} /> : (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-display text-lg">{rangeLabel(s.startDate, s.endDate)}</h3>
