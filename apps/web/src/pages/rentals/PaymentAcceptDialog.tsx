@@ -424,7 +424,7 @@ export function PaymentAcceptDialog({
   void forgiveShiftDays;
 
   // Обратносовместимые алиасы для существующего UI/submit-кода.
-  const forgiveDebt = forgiveChoice !== "clear";
+  const forgiveDebt = hasOverdue && forgiveChoice !== "clear";
   const setClearDebt = () => setForgiveChoice("clear");
 
   // v0.6.3: Step 2 — toggle режима ввода периода продления.
@@ -1944,6 +1944,9 @@ export function PaymentAcceptDialog({
       setCashTouched(false); setSplitCashStr(""); parkingWallet.change(null);
     }}/>
   ) : null;
+  const settleLabel = forgiveDebt
+    ? totalReceived === 0 ? "Подтвердить прощение" : "Простить и зачесть платёж"
+    : depositToUse && !accepted ? "Списать с депозита" : "Принять";
   const emptyExtension = !completing && extendOn && !extDays && mode !== "amount";
   const paymentHint = depositIssue ?? (emptyExtension ? "Укажите срок продления" : accepted > 0 && method === null && !splitValid
     ? splitMode ? "Укажите обе части оплаты" : "Выберите способ оплаты" : null);
@@ -3278,9 +3281,7 @@ export function PaymentAcceptDialog({
                     : "Завершить аренду"
                   : extDays > 0
                     ? (depositToUse && !accepted ? "Списать и продлить" : "Принять и продлить")
-                    : forgiveDebt
-                      ? "Простить и закрыть"
-                      : depositToUse && !accepted ? "Списать с депозита" : "Принять"}
+                    : settleLabel}
               </button>
             </div>
           </div>
@@ -3309,7 +3310,7 @@ export function PaymentAcceptDialog({
     rental.endPlanned,
     paymentDateIso,
   );
-  const dateRemovedAmount = Math.max(0, overdueBalanceRaw -
+  const dateRemovedAmount = Math.max(0, (debt?.overdueBalance ?? 0) -
     Math.max(0, dateEffDays * dailyRateBase - partPaid) -
     Math.max(0, dateEffDays * fineDailyRate - settled) - carriedFine);
   const paymentRu = paymentDateIso.split("-").reverse().join(".");
@@ -3337,11 +3338,11 @@ export function PaymentAcceptDialog({
     <>
       <div className="rounded-[12px] border border-border bg-surface-soft/50 px-3 py-2 text-[12px] text-ink-2">
         Аренда: <b>{rental.start}</b> → <b>{rental.endPlanned}</b>
-        {overdueDaysCount > 0 && (
+        {(debt?.overdueDays ?? 0) > 0 && (
           <>
             {" "}
             · сегодня просрочка{" "}
-            <b className="text-red-ink">{overdueDaysCount} дн</b>
+            <b className="text-red-ink">{debt?.overdueDays} дн</b>
           </>
         )}
         <div className="mt-1 text-[11px] text-muted">
@@ -3359,6 +3360,11 @@ export function PaymentAcceptDialog({
             onChange={(d) => {
               if (d) {
                 const cd = d as CalendarDate;
+                if (cd.toString() !== paymentDateIso) {
+                  setClearDebt();
+                  setUseSecurity(false);
+                  wallet.change(null);
+                }
                 setPaymentDateIso(
                   `${cd.year}-${String(cd.month).padStart(2, "0")}-${String(cd.day).padStart(2, "0")}`,
                 );
@@ -3639,7 +3645,7 @@ export function PaymentAcceptDialog({
                   <FineDetail bill={bill} days={overdueDaysCount} equipment={equipDailyForOverdue} />
                   {overdueForgivenAmt > 0 && (
                     <div className="mt-1 flex animate-toast-in items-center justify-between text-[12px]">
-                      <span className="text-green-ink">прощено: {forgiveLabel}</span>
+                      <span className="text-green-ink">К списанию · {forgiveLabel}</span>
                       <b className="tabular-nums text-green-ink">
                         −{fmt(overdueForgivenAmt)} ₽
                       </b>
@@ -3651,7 +3657,7 @@ export function PaymentAcceptDialog({
                         Простить просрочку
                       </div>
                       {[
-                        { key: "all", label: "Всё — дни и штраф", amount: overdueBalanceRaw, show: true },
+                        { key: "all", label: "Вся просрочка", amount: overdueBalanceRaw, show: true },
                         { key: "days-all", label: "Дни и штраф за них", amount: overdueDaysBalanceRaw + currentFine, show: hasOverdueDays && carriedFine > 0 },
                         { key: "fine", label: "Только штраф 50%", amount: overdueFineBalanceRaw, show: hasOverdueFine },
                       ]
@@ -3940,7 +3946,7 @@ export function PaymentAcceptDialog({
       pendingSwapFee > 0
     );
     const forgiveOptions = [
-      { key: "all", label: "Всё — дни и штраф", amount: overdueBalanceRaw, show: true },
+      { key: "all", label: "Вся просрочка", amount: overdueBalanceRaw, show: true },
       {
         key: "days-all",
         label: "Дни и штраф за них",
@@ -4063,7 +4069,7 @@ export function PaymentAcceptDialog({
                         {overdueForgivenAmt > 0 && (
                           <div className="mt-1 flex animate-toast-in items-center justify-between text-[12.5px]">
                             <span className="text-green-ink">
-                              прощено: {forgiveLabel}
+                              К списанию · {forgiveLabel}
                             </span>
                             <b className="tabular-nums text-green-ink">
                               −{fmt(overdueForgivenAmt)} ₽
@@ -4312,7 +4318,7 @@ export function PaymentAcceptDialog({
                         ) : (
                           <Circle size={18} className="text-muted-2" />
                         )}
-                        <span>N дней</span>
+                        <span>Дни и штраф</span>
                       </button>
                       <span className="ml-auto flex items-center gap-2">
                         <span className="flex items-center overflow-hidden rounded-lg border border-border">
@@ -4398,8 +4404,8 @@ export function PaymentAcceptDialog({
     // оплаты (как окно «Когда поступила оплата?»); шаг «Долг» есть, пока
     // у клиента вообще есть долг — даже если его сейчас не берём.
     const wizSteps: ("date" | "debt" | "extend" | "pay")[] = [
-      ...(hasOverdue ? (["date"] as const) : []),
-      ...(totalDebt + unpaidParking > 0 || crossDebtTotal > 0 ? (["debt"] as const) : []),
+      "date",
+      ...(hasOverdue || totalDebt + unpaidParking > 0 || crossDebtTotal > 0 ? (["debt"] as const) : []),
       ...(canExtend ? (["extend"] as const) : []),
       "pay",
     ];
@@ -4418,7 +4424,7 @@ export function PaymentAcceptDialog({
     };
     const pAnim = payStepDir === "fwd" ? "animate-wz-fwd" : "animate-wz-back";
     const forgiveOptions = [
-      { key: "all", label: "Всё — дни и штраф", amount: overdueBalanceRaw, show: true },
+      { key: "all", label: "Вся просрочка", amount: overdueBalanceRaw, show: true },
       {
         key: "days-all",
         label: "Дни и штраф за них",
@@ -4434,7 +4440,7 @@ export function PaymentAcceptDialog({
     ].filter((o) => o.show);
     const totalDue = totalDebt + unpaidParking;
     // Долг показываем весь, даже если паркинг или прочее сейчас не берём.
-    const noDebt = totalDebt + unpaidParking <= 0;
+    const noDebt = !hasOverdue && totalDebt + unpaidParking <= 0;
     // Предоплата = нечего гасить И не продлеваем (клиент просто кладёт на депозит).
     const isPrepay = canPrepay;
     // Всё к сбору = долг(+паркинг) + продление; наличные = это минус источники.
@@ -4502,7 +4508,7 @@ export function PaymentAcceptDialog({
               pAnim,
             )}
           >
-            {/* ----- ШАГ «ДАТА ОПЛАТЫ» (только при просрочке) ----- */}
+            {/* ----- ШАГ «ДАТА ОПЛАТЫ» ----- */}
             {curStep === "date" && (
               <div className="flex flex-col gap-3 pt-1 [&_table]:mx-auto" data-pay-date-step>
                 {dateStepBody}
@@ -4539,7 +4545,7 @@ export function PaymentAcceptDialog({
                           <FineDetail bill={bill} days={overdueDaysCount} equipment={equipDailyForOverdue} />
                           {overdueForgivenAmt > 0 && (
                             <div className="mt-1 flex items-center justify-between text-[12.5px]">
-                              <span className="text-green-ink">прощено: {forgiveLabel}</span>
+                              <span className="text-green-ink">К списанию · {forgiveLabel}</span>
                               <b className="tabular-nums text-green-ink">−{fmt(overdueForgivenAmt)} ₽</b>
                             </div>
                           )}
@@ -5069,16 +5075,19 @@ export function PaymentAcceptDialog({
                       type="button"
                       onClick={async () => {
                         const ok = await confirmDialog({
-                          title: "Принять оплату?",
-                          message: `${depositToUse ? `С депозита ${fmt(depositToUse)} ₽. Принять от клиента ${fmt(accepted)} ₽. ` : ""}Закрываем ${fmt(coveredNow)} ₽${remainDebt > 0 ? `, останется долгом ${fmt(remainDebt)} ₽` : " — всё закрывается полностью"}.${ignoring ? ` Долг ${fmt(ignorableDebt + unpaidParking)} ₽ не трогаем — останется за клиентом.` : ""}`,
-                          confirmText: "Да, принять",
+                          title: forgiveDebt ? "Подтвердить прощение?" : "Принять оплату?",
+                          message: (forgiveDebt ? `Списать ${fmt(overdueForgivenAmt)} ₽. ` : "") +
+                            (forgiveDebt && !totalReceived
+                              ? `Без приёма денег. Остаток долга ${fmt(remainDebt)} ₽.`
+                              : `${depositToUse ? `С депозита ${fmt(depositToUse)} ₽. Принять от клиента ${fmt(accepted)} ₽. ` : ""}Закрываем ${fmt(coveredNow)} ₽${remainDebt > 0 ? `, останется долгом ${fmt(remainDebt)} ₽` : " — всё закрывается полностью"}.${ignoring ? ` Долг ${fmt(ignorableDebt + unpaidParking)} ₽ не трогаем — останется за клиентом.` : ""}`),
+                          confirmText: forgiveDebt ? "Подтвердить" : "Да, принять",
                         });
                         if (ok) submit();
                       }}
                       disabled={submitDisabled}
                       className={cn("inline-flex h-12 flex-[2] items-center justify-center gap-1.5 rounded-2xl text-[15px] font-bold text-white transition-transform active:scale-[0.98]", submitDisabled ? "bg-surface-soft text-muted-2" : "bg-green-600")}
                     >
-                      <Check size={16} /> {depositToUse && !accepted ? "Списать с депозита" : "Принять"}
+                      <Check size={16} /> {settleLabel}
                     </button>
                   )}
                 </div>
@@ -5125,7 +5134,7 @@ export function PaymentAcceptDialog({
                     <div className={cn("mb-2 flex items-center gap-3 rounded-2xl border px-4 py-3 text-[14px] transition-colors", forgiveChoice === "days-n" ? "border-blue-500 bg-blue-soft/40 text-blue-700" : "border-border bg-surface text-ink")}>
                       <button type="button" onClick={() => setForgiveChoice("days-n")} className="flex items-center gap-3">
                         {forgiveChoice === "days-n" ? <CheckCircle2 size={18} className="text-blue-600" /> : <Circle size={18} className="text-muted-2" />}
-                        <span>N дней</span>
+                        <span>Дни и штраф</span>
                       </button>
                       <span className="ml-auto flex items-center gap-2">
                         <span className="flex items-center overflow-hidden rounded-lg border border-border">
@@ -5327,7 +5336,7 @@ function FooterRow({
  * Карточка «Простить» на hover (с 200ms delay) или click открывает side
  * popover со списком 4 вариантов:
  *   • Все неоплаченные дни ({overdueDaysCount} дн)
- *   • Только N дней (укажу сколько) — inline-input для N
+ *   • Дни и штраф за них — inline-input для N
  *   • Только штраф (без дней)
  *   • Всю просрочку (дни + штраф)
  *
@@ -5460,7 +5469,7 @@ function ForgiveStepCards({
     forgiveChoice === "days-all"
       ? "Все дни (+штраф за них)"
       : forgiveChoice === "days-n"
-        ? `Только ${forgiveDaysN} ${forgiveDaysN === 1 ? "день" : forgiveDaysN < 5 ? "дня" : "дней"}`
+        ? `${forgiveDaysN} дн. и штраф за них`
         : forgiveChoice === "fine"
           ? "Только штраф"
           : forgiveChoice === "fine-n"
@@ -5583,7 +5592,7 @@ function ForgiveStepCards({
                     className="w-full px-3 py-2.5 text-left hover:bg-surface-soft"
                   >
                     <div className="text-[12.5px] font-bold text-ink">
-                      Только N дней (укажу сколько)
+                      Выбрать дни и штраф за них
                     </div>
                     <div className="mt-0.5 text-[11px] text-muted">
                       Простит выбранные дни (включая штраф за эти же дни).
