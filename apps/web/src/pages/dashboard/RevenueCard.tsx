@@ -1,3 +1,4 @@
+import { isRentalIncome, rentalIncomeAmount } from "@/lib/clientTurnover";
 import { moscowDay } from "@/lib/moscowDay";
 import { SalesInPeriod } from "@/pages/dashboard/SalesInPeriod";
 import { useMemo, useState } from "react";
@@ -82,15 +83,8 @@ export function RevenueCard({
   const { total, chart, paymentsCount } = useMemo(() => {
     const today = new Date();
 
-    // Платежи-выручка в окне: paid, не залог/возврат, не из депозита
-    // (method=deposit — внутренний, нал+безнал = total).
     const inWindow = payments.filter((p) => {
-      if (!p.paid || !p.paidAt) return false;
-      if (p.excludedFromRevenue) return false; // пункт 2: аренда удалена
-      if (p.type === "deposit" || p.type === "refund") return false;
-      // deposit_forfeit (удержанный в ущерб залог) — доход, остальные
-      // method='deposit' — внутренние, в выручку не идут.
-      if (p.method === "deposit" && p.type !== "deposit_forfeit") return false;
+      if (!p.paidAt || !isRentalIncome(p)) return false;
       const t = new Date(p.paidAt).getTime();
       return t >= win.start.getTime() && t < win.end.getTime();
     });
@@ -105,16 +99,16 @@ export function RevenueCard({
       ids.add(key);return true;
     });
     const first=new Set(transactions);
-    const totalSum = ownOnly.reduce((s, p) => s + p.amount, 0);
+    const totalSum = ownOnly.reduce((s, p) => s + rentalIncomeAmount(p), 0);
     // Разбивка «наше / партнёрское / инвестору» за то же окно (п.12).
     let pGross = 0;
     let pCut = 0;
     let own = 0;
     for (const p of partnerOnly) {
-      pGross += p.amount;
-      pCut += partnerCutOf(p, shareByRental);
+      pGross += rentalIncomeAmount(p);
+      pCut += partnerCutOf({rentalId: p.rentalId, amount: rentalIncomeAmount(p)}, shareByRental);
     }
-    for (const p of ownOnly) own += p.amount;
+    for (const p of ownOnly) own += rentalIncomeAmount(p);
 
     // На произвольном диапазоне график не строим (может быть длинным) —
     // показываем сумму + разбивку + список за период.
@@ -132,7 +126,7 @@ export function RevenueCard({
       const d = moscowDay(p.paidAt ?? "");
       if (!d) continue;
       const cur = byDay.get(d) ?? { sum: 0, count: 0 };
-      cur.sum += p.amount;
+      cur.sum += rentalIncomeAmount(p);
       if(first.has(p))cur.count += 1;
       byDay.set(d, cur);
     }
@@ -147,7 +141,7 @@ export function RevenueCard({
         if (!p.paidAt) continue;
         const h = Number(moscowHour.format(new Date(p.paidAt)));
         const cur = byHour.get(h) ?? { sum: 0, count: 0 };
-        cur.sum += p.amount;
+        cur.sum += rentalIncomeAmount(p);
         if(first.has(p))cur.count += 1;
         byHour.set(h, cur);
       }
@@ -218,24 +212,21 @@ export function RevenueCard({
     let cash = 0;
     let cashless = 0;
     for (const p of payments) {
-      if (!p.paid || !p.paidAt) continue;
-      if (p.excludedFromRevenue) continue; // пункт 2: аренда удалена
-      if (p.type === "deposit" || p.type === "refund") continue;
-      if (p.method === "deposit" && p.type !== "deposit_forfeit") continue;
+      if (!p.paidAt || !isRentalIncome(p)) continue;
       const t = new Date(p.paidAt).getTime();
       if (t < win.start.getTime() || t >= win.end.getTime()) continue;
       if (!customRange && selectedDay && moscowDay(p.paidAt) !== selectedDay)
         continue;
       // Электротранспорт инвесторов в нал/безнал не попадает (31.08).
       if (isPartnerPayment(p)) continue;
-      if (p.method === "cash") cash += p.amount;
-      else cashless += p.amount;
+      if (p.method === "cash") cash += rentalIncomeAmount(p);
+      else cashless += rentalIncomeAmount(p);
     }
     return { cash, cashless };
   }, [payments, win, selectedDay, customRange, excludedRentals]);
   const breakdownTotal = breakdown.cash + breakdown.cashless;
   const cashPct =
-    breakdownTotal > 0 ? (breakdown.cash / breakdownTotal) * 100 : 0;
+    breakdownTotal > 0 ? Math.min(100, Math.max(0, (breakdown.cash / breakdownTotal) * 100)) : 0;
 
   const selectedBar =
     !customRange && selectedDay
@@ -244,8 +235,8 @@ export function RevenueCard({
   const displayTotal = selectedBar ? selectedBar.sum : total;
   const displayCount = selectedBar ? selectedBar.count : paymentsCount;
 
-  const max = Math.max(...chart.map((b) => b.sum), 1);
-  const isEmpty = displayTotal === 0;
+  const max = Math.max(...chart.map((b) => Math.abs(b.sum)), 1);
+  const isEmpty = displayCount === 0;
 
   // Подпись текущего среза для шапки списка.
   const rangeLabel = customRange
@@ -421,9 +412,9 @@ export function RevenueCard({
 
       {/* Деление нал/безнал — кликабельно: фильтрует список ниже (для сверки
           бухгалтерии «сколько наличкой / сколько переводами»). */}
-      {breakdownTotal > 0 && (
+      {(breakdown.cash !== 0 || breakdown.cashless !== 0) && (
         <div className={compact ? "mt-1.5" : "mt-3.5"}>
-          <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-white/20">
+          {breakdown.cash >= 0 && breakdown.cashless >= 0 && <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-white/20">
             <div
               className="bg-white transition-all"
               style={{ width: `${cashPct}%` }}
@@ -432,7 +423,7 @@ export function RevenueCard({
               className="bg-white/40 transition-all"
               style={{ width: `${100 - cashPct}%` }}
             />
-          </div>
+          </div>}
           <div
             className={cn(
               "flex items-center justify-between gap-2",
@@ -502,8 +493,8 @@ export function RevenueCard({
           {chart.map((b) => {
             const isSelected = b.date === selectedDay;
             const heightPx = Math.max(
-              (b.sum / max) * (compact ? 40 : 80),
-              b.sum > 0 ? 2 : 1,
+              (Math.abs(b.sum) / max) * (compact ? 40 : 80),
+              b.sum !== 0 ? 2 : 1,
             );
             const showLabel =
               chart.length <= 7 ||
@@ -519,7 +510,7 @@ export function RevenueCard({
                 <div
                   className={cn(
                     "w-full rounded-t transition-colors",
-                    isSelected
+                    b.sum < 0 ? "bg-rose-200" : isSelected
                       ? "bg-white"
                       : b.sum > 0
                         ? "bg-white/55 group-hover:bg-white"
@@ -532,7 +523,7 @@ export function RevenueCard({
                     {b.label}
                   </span>
                 )}
-                {b.sum > 0 && (
+                {b.sum !== 0 && (
                   <div className="pointer-events-none absolute -top-2 left-1/2 z-10 hidden -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-[8px] bg-ink px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-lg group-hover:block">
                     <div className="text-white/70">{formatBarDate(b.date)}</div>
                     <div className="font-bold tabular-nums">

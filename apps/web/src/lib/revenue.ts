@@ -1,17 +1,11 @@
-import { isRentalIncome } from "./clientTurnover";
+import { isRentalIncome, rentalIncomeAmount } from "./clientTurnover";
 import type { ApiPayment } from "@/lib/api/payments";
 
 /**
  * Единая формула «выручки» для всей системы.
  *
- * В выручку попадают только фактически оплаченные платежи (paid=true)
- * любого типа КРОМЕ:
- *  - 'deposit'  — залог возвратный, не доход
- *  - 'refund'   — возврат денег клиенту, отрицательная операция
- *
- * Платежи типа 'rent', 'damage', 'fine', 'swap_fee' учитываются как
- * выручка. Эта же формула используется на дашборде и в бейдже /rentals —
- * чтобы цифры везде совпадали.
+ * Выданные клиенту деньги уменьшают доход в периоде возврата.
+ * Формула общая с выпиской и оборотом клиента.
  *
  * Окно фильтрации (v0.4.0 после аудита):
  *  - rangeStart — включительно (paidAt >= rangeStart)
@@ -37,5 +31,5 @@ export function revenueFromPayments(
       }
       return true;
     })
-    .reduce((s, p) => s + p.amount, 0);
+    .reduce((s, p) => s + rentalIncomeAmount(p), 0);
 }

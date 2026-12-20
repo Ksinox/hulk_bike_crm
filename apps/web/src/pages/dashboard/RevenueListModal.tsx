@@ -40,6 +40,7 @@ const TYPE_CHIPS: RevenueTypeKey[] = [
   "equipment_fee",
   "swap_fee",
   "parking",
+  "refund",
 ];
 
 /**

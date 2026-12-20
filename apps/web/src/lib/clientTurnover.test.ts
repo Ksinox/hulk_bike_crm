@@ -1,3 +1,4 @@
+import { revenueFromPayments } from "./revenue";
 import { expect, it } from "vitest";
 import { clientTurnover, rentalDays } from "./clientTurnover";
 import { rentalHistory } from "./clientRentalHistory";
@@ -25,4 +26,22 @@ it("показывает зачёт отдельно и не задваивае�
     {...pay(900),excludedFromRevenue:true}]);
   expect(totals.totalPaid).toBe(2000);
   expect(totals.periods[0]?.fromDeposit).toBe(2500);
+});
+
+it("оборот клиента и выручка вычитают возврат в день выдачи, без повторного зачёта залога и служебного списания", () => {
+  const today = "2026-12-20T05:10:00Z";
+  const items = [
+    { ...pay(5000), paidAt: "2026-12-18T05:10:00Z" },
+    { ...pay(700,"refund","cash"), paidAt: today, note:"Возврат за неиспользованные дни аренды" },
+    { ...pay(2000,"refund","cash"), paidAt: today, note:"Залог возвращён клиенту при сдаче" },
+    { ...pay(900,"swap_fee","deposit"), paidAt:null, note:"Списано: ошибочный долг по замене (исправлено пересчётом v1.0.1)" },
+    { ...pay(1000,"deposit_forfeit","deposit"), paidAt: today },
+    { ...pay(1000,"damage","deposit"), paidAt: today, note:"Оплата по акту" },
+  ];
+  const stats = clientTurnover([old],items);
+  expect(stats.totalPaid).toBe(5300);
+  expect(stats.periods[0]).toMatchObject({fromDeposit:0, fromSecurity:1000, refunded:700});
+  expect(revenueFromPayments(items)).toBe(stats.totalPaid);
+  expect(revenueFromPayments(items,new Date("2026-12-19T21:00:00Z"))).toBe(300);
+  expect(revenueFromPayments(items,undefined,new Date("2026-12-19T21:00:00Z"))).toBe(5000);
 });

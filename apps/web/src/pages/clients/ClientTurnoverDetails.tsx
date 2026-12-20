@@ -21,10 +21,12 @@ export function ClientTurnoverDetails({clientId}: {clientId: number}) {
         </div>
         <div className="ml-auto text-right">
           <strong>{rub(p.paid)}</strong>
+          {p.fromSecurity>0 && <div className="text-xs text-muted">В том числе из залога {rub(p.fromSecurity)}</div>}
+          {p.refunded>0 && <div className="text-xs text-muted">Вычтены возвраты {rub(p.refunded)}</div>}
           {p.fromDeposit>0 && <div className="text-xs text-muted">С депозита {rub(p.fromDeposit)}</div>}
         </div>
       </div>)}
     </div>
-    <p className="py-2 text-xs leading-relaxed text-muted">Залог и оплата с депозита не входят в оборот.</p>
+    <p className="py-2 text-xs leading-relaxed text-muted">Оборот учитывает удержанный залог и выданные возвраты. Возвратный залог и повторная оплата с депозита исключены.</p>
   </div>;
 }

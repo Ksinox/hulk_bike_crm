@@ -53,8 +53,8 @@ export function RevenueDashboard({
   start: Date;
   end: Date;
 }) {
-  const cashPct =
-    a.total > 0 ? Math.round((a.cashTotal / a.total) * 100) : 0;
+  const cashPct = a.total > 0 && a.cashTotal >= 0 && a.cashlessTotal >= 0
+    ? Math.round((a.cashTotal / a.total) * 100) : null;
   const donut = useMemo(
     () => [
       { name: "Наличные", value: a.cashTotal, color: "#16A34A" },
@@ -62,9 +62,9 @@ export function RevenueDashboard({
     ],
     [a.cashTotal, a.cashlessTotal],
   );
-  const maxType = Math.max(1, ...a.byType.map((t) => t.sum));
-  const maxClient = Math.max(1, ...a.topClients.map((c) => c.sum));
-  const maxModel = Math.max(1, ...a.byModel.map((m) => m.sum));
+  const maxType = Math.max(1, ...a.byType.map((t) => Math.abs(t.sum)));
+  const maxClient = Math.max(1, ...a.topClients.map((c) => Math.abs(c.sum)));
+  const maxModel = Math.max(1, ...a.byModel.map((m) => Math.abs(m.sum)));
   const maxTariff = Math.max(1, ...a.topTariffs.map((t) => t.count));
   const up = (a.deltaPct ?? 0) >= 0;
 
@@ -157,7 +157,7 @@ export function RevenueDashboard({
           </div>
           <div className="mt-1 flex items-center gap-3">
             <div className="relative h-[92px] w-[92px] shrink-0">
-              {a.total > 0 ? (
+              {cashPct !== null ? (
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie
@@ -179,7 +179,7 @@ export function RevenueDashboard({
               )}
               <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
                 <span className="font-display text-[16px] font-extrabold leading-none text-ink">
-                  {cashPct}%
+                  {cashPct === null ? "—" : cashPct + "%"}
                 </span>
                 <span className="text-[9px] text-muted-2">нал</span>
               </div>
@@ -403,7 +403,7 @@ export function RevenueDashboard({
                     <div
                       className="h-full rounded-full"
                       style={{
-                        width: `${Math.max(4, (t.sum / maxType) * 100)}%`,
+                        width: `${Math.max(4, (Math.abs(t.sum) / maxType) * 100)}%`,
                         background: t.color,
                       }}
                     />
@@ -439,7 +439,7 @@ export function RevenueDashboard({
                     <div
                       className="h-full rounded-full bg-blue-500"
                       style={{
-                        width: `${Math.max(4, (c.sum / maxClient) * 100)}%`,
+                        width: `${Math.max(4, (Math.abs(c.sum) / maxClient) * 100)}%`,
                       }}
                     />
                   </div>
@@ -472,7 +472,7 @@ export function RevenueDashboard({
                     <div
                       className="h-full rounded-full"
                       style={{
-                        width: `${Math.max(4, (m.sum / maxModel) * 100)}%`,
+                        width: `${Math.max(4, (Math.abs(m.sum) / maxModel) * 100)}%`,
                         background: m.color,
                       }}
                     />

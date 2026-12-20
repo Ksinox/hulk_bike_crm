@@ -1,3 +1,4 @@
+import { isRentalIncome, rentalIncomeAmount } from "@/lib/clientTurnover";
 import { moscowDay } from "@/lib/moscowDay";
 /**
  * v0.4.10 — единая точка правды для выручки.
@@ -53,18 +54,11 @@ export type RevenueResult = {
 /**
  * Учитываем платёж в выручке если он:
  *  • paid=true и paidAt задан;
- *  • тип НЕ deposit (залог возвратный) и НЕ refund (это вывод);
+ *  • есть денежное поступление, удержание залога или возврат клиенту;
  *  • paidAt попадает в период [start, end).
  */
 export function revenuePayment(p: ApiPayment, start: number, endExclusive: number): boolean {
-  if (!p.paid) return false;
-  if (!p.paidAt) return false;
-  if (p.excludedFromRevenue) return false; // пункт 2: аренда удалена
-  if (p.type === "deposit" || p.type === "refund") return false;
-  // v0.4.34: исключаем method='deposit' — оплата за счёт залога/депозита
-  // клиента, не должна попадать в выручку повторно. ИСКЛЮЧЕНИЕ:
-  // deposit_forfeit — удержанный в счёт ущерба залог = доход.
-  if (p.method === "deposit" && p.type !== "deposit_forfeit") return false;
+  if (!p.paidAt || !isRentalIncome(p)) return false;
   const t = new Date(p.paidAt).getTime();
   return t >= start && t < endExclusive;
 }
@@ -133,20 +127,20 @@ export function useBillingPeriodRevenue(
     const byDayMap = new Map<string, number>();
     // В filtered партнёрских операций уже нет — считаем прямо по сумме.
     for (const p of filtered) {
-      total += p.amount;
-      ownTotal += p.amount;
+      total += rentalIncomeAmount(p);
+      ownTotal += rentalIncomeAmount(p);
       if (p.paidAt) {
         const day = moscowDay(p.paidAt);
-        byDayMap.set(day, (byDayMap.get(day) ?? 0) + p.amount);
+        byDayMap.set(day, (byDayMap.get(day) ?? 0) + rentalIncomeAmount(p));
       }
     }
     // Партнёрская выручка считается ОТДЕЛЬНО (для раздела «Партнёрка» и
     // подписи), в общий total она больше не входит ни в каком виде.
     for (const p of scoped) {
       if (p.rentalId == null || !shareByRental.has(p.rentalId)) continue;
-      const cut = partnerCutOf(p, shareByRental);
+      const cut = partnerCutOf({rentalId: p.rentalId, amount: rentalIncomeAmount(p)}, shareByRental);
       partnerCut += cut;
-      partnerGross += p.amount;
+      partnerGross += rentalIncomeAmount(p);
     }
     const byDay = Array.from(byDayMap.entries())
       .map(([date, sum]) => ({ date, sum }))

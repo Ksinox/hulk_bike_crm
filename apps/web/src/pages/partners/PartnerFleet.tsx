@@ -1,3 +1,4 @@
+import { isRentalIncome, rentalIncomeAmount } from "@/lib/clientTurnover";
 import { useMemo, useState } from "react";
 import { useCan } from "@/lib/permissions";
 import { Handshake, Plus } from "lucide-react";
@@ -32,11 +33,7 @@ const fmt = (n: number) => n.toLocaleString("ru-RU");
 
 /** Критерии выручки — те же, что в useRevenue.ts. */
 function countsAsRevenue(p: ApiPayment): boolean {
-  if (!p.paid || !p.paidAt) return false;
-  if (p.excludedFromRevenue) return false;
-  if (p.type === "deposit" || p.type === "refund") return false;
-  if (p.method === "deposit" && p.type !== "deposit_forfeit") return false;
-  return true;
+  return !!p.paidAt && isRentalIncome(p);
 }
 
 export function PartnerFleet({
@@ -87,7 +84,7 @@ export function PartnerFleet({
       if (t < period.start.getTime() || t >= period.end.getTime()) continue;
       revenueByScooter.set(
         scooterId,
-        (revenueByScooter.get(scooterId) ?? 0) + p.amount,
+        (revenueByScooter.get(scooterId) ?? 0) + rentalIncomeAmount(p),
       );
     }
     const items = partnerScooters.map((s) => {

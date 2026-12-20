@@ -1,3 +1,4 @@
+import { isCorrection, isSecurityCredit, isCashRefund, rentalIncomeAmount } from "../services/rentalIncome.js";
 /**
  * Финансовая выписка по клиенту — печатная форма для судебных
  * разбирательств / претензий / внутренней отчётности.
@@ -57,12 +58,16 @@ const PAYMENT_TYPE_RU: Record<string, string> = {
   fine: "Штраф",
   damage: "Ущерб",
   refund: "Возврат",
+  deposit_forfeit: "Удержание залога",
+  parking: "Паркинг",
+  equipment_fee: "Экипировка",
+  swap_fee: "Замена скутера",
 };
 const PAYMENT_METHOD_RU: Record<string, string> = {
   cash: "наличные",
   card: "карта",
   transfer: "перевод",
-  deposit: "из залога/депозита",
+  deposit: "с депозита",
 };
 
 export async function loadStatementBundle(
@@ -116,7 +121,7 @@ export async function loadStatementBundle(
     : [];
   const receiverMap = new Map(receiverRows.map((u) => [u.id, u.name]));
 
-  const paymentsWithUser: PaymentRow[] = paymentRows.map((p) => ({
+  const paymentsWithUser: PaymentRow[] = paymentRows.filter(p => !isCorrection(p)).map((p) => ({
     ...p,
     receivedByName: p.receivedByUserId
       ? receiverMap.get(p.receivedByUserId) ?? null
@@ -157,7 +162,7 @@ export async function loadStatementBundle(
   const damageFull: DamageRow[] = damageRows.map((d) => {
     const items = damageItemRows.filter((i) => i.reportId === d.id);
     const paymentsForReport = paymentsWithUser.filter(
-      (p) => p.damageReportId === d.id,
+      (p) => p.damageReportId === d.id && p.type === "damage",
     );
     const paidSum = paymentsForReport
       .filter((p) => p.paid)
@@ -261,16 +266,15 @@ export function renderStatementHtml(b: StatementBundle): string {
   const allPayments = rentalRows.flatMap((r) => r.paymentsForRental);
   const totalRentSum = rentalRows.reduce((s, r) => s + (r.sum ?? 0), 0);
   const totalDamageSum = damageRows.reduce((s, d) => s + d.total, 0);
-  const totalReceived = allPayments
-    .filter(
-      (p) => p.paid && p.type !== "deposit" && p.type !== "refund",
-    )
-    .reduce((s, p) => s + p.amount, 0);
+  const totalReceived = allPayments.reduce((sum, p) => sum + rentalIncomeAmount(p), 0);
+  const securityReturned = allPayments
+    .filter(p => p.paid && p.type === "refund" && p.note?.startsWith("Залог возвращён"))
+    .reduce((sum, p) => sum + p.amount, 0);
   const totalDeposited = allPayments
     .filter((p) => p.paid && p.type === "deposit")
     .reduce((s, p) => s + p.amount, 0);
   const totalRefunded = allPayments
-    .filter((p) => p.paid && p.type === "refund")
+    .filter((p) => p.paid && !p.excludedFromRevenue && isCashRefund(p))
     .reduce((s, p) => s + p.amount, 0);
   const totalDebtFromDamage = damageRows.reduce((s, d) => s + d.debt, 0);
 
@@ -339,7 +343,7 @@ export function renderStatementHtml(b: StatementBundle): string {
                   <td>${fmtDateRu(p.paidAt ?? p.createdAt)}</td>
                   <td class="center">${String(p.rentalId).padStart(4, "0")}</td>
                   <td>${PAYMENT_TYPE_RU[p.type] ?? p.type}${p.paid ? "" : ' <span class="small">(ожидается)</span>'}</td>
-                  <td>${PAYMENT_METHOD_RU[p.method] ?? p.method}</td>
+                  <td>${isSecurityCredit(p) ? "из залога" : p.method === "deposit" && p.type === "refund" ? "на депозит" : PAYMENT_METHOD_RU[p.method] ?? p.method}</td>
                   <td class="num"><b>${fmtMoney(p.amount)}</b></td>
                   <td>${escape(p.receivedByName ?? "—")}</td>
                   <td>${escape(p.note ?? "")}</td>
@@ -420,7 +424,7 @@ export function renderStatementHtml(b: StatementBundle): string {
                             <td class="center">${i + 1}</td>
                             <td>${fmtDateRu(p.paidAt ?? p.createdAt)}</td>
                             <td class="num">${fmtMoney(p.amount)}</td>
-                            <td>${PAYMENT_METHOD_RU[p.method] ?? p.method}</td>
+                            <td>${isSecurityCredit(p) ? "из залога" : p.method === "deposit" && p.type === "refund" ? "на депозит" : PAYMENT_METHOD_RU[p.method] ?? p.method}</td>
                             <td>${escape(p.receivedByName ?? "—")}</td>
                             <td>${escape(p.note ?? "")}</td>
                           </tr>`,
@@ -478,9 +482,10 @@ export function renderStatementHtml(b: StatementBundle): string {
   <div class="summary">
     <div class="summary-row"><span>Всего начислено по арендам</span><span><b>${fmtMoney(totalRentSum)} ₽</b></span></div>
     <div class="summary-row"><span>Всего начислено по актам ущерба</span><span><b>${fmtMoney(totalDamageSum)} ₽</b></span></div>
-    <div class="summary-row"><span>Получено от клиента (без залогов и возвратов)</span><span><b>${fmtMoney(totalReceived)} ₽</b></span></div>
+    <div class="summary-row"><span>Оборот по арендам за вычетом возвратов</span><span><b>${fmtMoney(totalReceived)} ₽</b></span></div>
     <div class="summary-row"><span>Внесено залогом</span><span>${fmtMoney(totalDeposited)} ₽</span></div>
-    ${totalRefunded > 0 ? `<div class="summary-row"><span>Возвращено клиенту</span><span>${fmtMoney(totalRefunded)} ₽</span></div>` : ""}
+    ${securityReturned > 0 ? `<div class="summary-row"><span>Возвращено залога</span><span>${fmtMoney(securityReturned)} ₽</span></div>` : ""}
+    ${totalRefunded > 0 ? `<div class="summary-row"><span>Вычтены возвраты клиенту</span><span>${fmtMoney(totalRefunded)} ₽</span></div>` : ""}
     <div class="summary-row bold"><span>Остаток долга по актам ущерба</span><span style="color:${totalDebtFromDamage > 0 ? "#a00" : "#070"}">${fmtMoney(totalDebtFromDamage)} ₽</span></div>
   </div>
 
