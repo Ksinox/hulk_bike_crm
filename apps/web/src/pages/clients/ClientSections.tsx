@@ -113,7 +113,7 @@ function ClientEvent({item}:{item:ApiActivityItem}) {
   const heading = item.action === "note_added" && item.entity === "client" && source
     ? "Копия из аренды №" + String(source).padStart(4,"0")
     : isNote && item.entity === "rental" && ref ? lead + " · " + ref : lead;
-  const period = item.meta && typeof item.meta === "object" && "paidPeriod" in item.meta && item.meta.paidPeriod ? extras[0] : "";
+  const period = item.meta && typeof item.meta === "object" && ("paidPeriod" in item.meta && item.meta.paidPeriod || "paidOn" in item.meta || item.action.includes("forgiv")) ? extras[0] : "";
   const detail = note || period || context.join(" · ") || ref || item.userName;
   return <li className="cp-event">
     <button type="button" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
