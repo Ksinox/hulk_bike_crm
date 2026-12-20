@@ -294,7 +294,7 @@ function Version({fixed,children,caption}:{fixed?:boolean;children:ReactNode;cap
   return <section className="pc-side" data-fixed={fixed}>
     <h5><Icon size={17}/>{fixed?"Исправлено":"Было"}</h5>
     <div className="pc-stage">
-      <div className="pc-surround" aria-hidden="true" inert>
+      <div className="pc-surround" aria-hidden="true">
         <KpiCard label="Аренда" value="№0275"/><KpiCard label="За сутки" value="600 ₽"/>
       </div>
       <div className="pc-total">{children}</div>
@@ -463,7 +463,7 @@ const styles = `
 .pc-side h5{display:flex;align-items:center;gap:6px;color:#576889;font-size:15px;font-weight:700;margin-bottom:10px}
 .pc-side[data-fixed] h5{color:#067352}
 .pc-side{display:flex;flex-direction:column;overflow:hidden}
-.pc-stage{position:relative;isolation:isolate;padding:4px clamp(4px,3cqw,38px)}
+.pc-stage{position:relative;isolation:isolate;padding:10px clamp(8px,3cqw,38px);overflow:clip;border-radius:12px}
 .pc-surround{position:absolute;inset:5px -25%;display:flex;align-items:flex-start;justify-content:space-between;filter:blur(3px);opacity:.55;pointer-events:none;z-index:-1}
 .pc-surround>div{width:37%;background:white}
 .pc-total{display:grid;gap:9px;overflow-wrap:anywhere;box-shadow:0 6px 20px #16356114;background:white;border-radius:14px;padding:10px;position:relative}
@@ -474,7 +474,7 @@ const styles = `
 .pc-side .pc-total>.pc-chip:only-child{margin:-6px}
 .pc-side .pc-chip>div{box-shadow:none;padding:6px}
 @container payments (max-width:620px){
-  .pc-stage{padding:3px 4px}
+  .pc-stage{padding:6px}
   .pc-total{padding:6px}
   .pc-caption{padding-top:8px;font-size:13px}
   .pc-surround{inset:5px -38%}
