@@ -248,7 +248,11 @@ export function formatActivitySummary(
     const purpose = period.days ? "Аренда за " + interval : "Часть оплаты за " + interval;
     const tail = period.days && typeof period.partial === "number" && period.partial > 0
       ? " · за " + at(period.days + 1) + " зачтено " + money(period.partial) : "";
-    const receipt = "Оплата " + short(period.paidOn) + " · " + money(period.amount) + " · " + purpose + tail;
+    const receipt = "Оплата " + short(period.paidOn) + " · " + money(period.amount) + " · " + purpose + tail +
+      (typeof period.finePaid === "number" && period.finePaid > 0
+        ? " · На штраф направлено " + money(period.finePaid) : "") +
+      (typeof period.openFine === "number" && period.openFine > 0
+        ? " · Не оплачен штраф за эти дни: " + money(period.openFine) : "");
     view.extras = [receipt, ...view.extras.filter(x=>!x.startsWith("Назначение: за просроченные дни"))];
     if (item.action === "debt_payment" && m?.kind === "overdue_days_payment") view.title = "Принят платёж за аренду";
   }

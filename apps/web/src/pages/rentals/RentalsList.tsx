@@ -37,6 +37,7 @@ import {
 import { useApiClients } from "@/lib/api/clients";
 import { useApiScooters } from "@/lib/api/scooters";
 import { useApiScooterModels } from "@/lib/api/scooter-models";
+import { rentalBalance } from "./rentalBalance";
 import { useDebtAggregate } from "@/lib/api/debt";
 import { useParkingSessions } from "@/lib/api/parking";
 import {
@@ -381,8 +382,8 @@ export function RentalsList({
         : 0;
       const parkingBalance = myDebt?.parkingBalance ?? 0;
       const pendingRent = myDebt?.pendingRent ?? 0;
-      const displayDebt = realDebt + parkingBalance;
-      const hasDebt = displayDebt > 0;
+      const displayDebt = rentalBalance(myDebt);
+      const hasDebt = realDebt + parkingBalance > 0;
       const effStatus = effectiveRentalStatus(r.status, r.endPlanned, realDebt);
       const isOverdue = effStatus === "overdue";
       const delta = daysToEnd(r.endPlanned);
@@ -433,7 +434,7 @@ export function RentalsList({
         badgeTone,
         effStatus,
         hasDebt,
-        rightSum: hasDebt ? displayDebt : pendingRent,
+        rightSum: displayDebt,
         pendingRent,
         currentPeriodSum: periodSums.get(r.id) ?? r.sum,
         danger: isOverdue || hasDebt,
