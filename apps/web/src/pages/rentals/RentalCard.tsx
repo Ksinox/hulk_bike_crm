@@ -1614,7 +1614,7 @@ export function RentalCard({
       );
       if (creditToDeposit && overpay > 0) {
         await api.post(`/api/clients/${rental.clientId}/deposit/charge`, {
-          amount: overpay,
+          amount: overpay, source:"period",
           comment: `Излишек по коррекции периода аренды #${rental.id}`,
           rentalId: rental.id,
         });

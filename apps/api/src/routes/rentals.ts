@@ -1,3 +1,4 @@
+import { registerSurplus, reverseSwapCredit } from "../services/walletSurplus.js";
 import { overdueBill, localDay } from "../services/overdueBill.js";
 import { assertAllowed } from "../services/clientWallet.js";
 import { allocateFunds, spendBalance, paymentConflict, extensionCost, type Charge } from "../services/rentalDeposit.js";
@@ -4139,6 +4140,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         // (Jog→Gear→Jog) плодила «долг 700 + депозит 700» вместо честного 0.
         let canceledFee = 0;
         let refundToDeposit = 0;
+        let surplusId:number|undefined;
         let cashRefundId: number | null = null;
         const reducedFees: {id:number; amount:number; reduced:number; createdAt:Date; method:typeof payments.$inferSelect.method; note:string|null}[] = [];
         if (refundAmount > 0) {
@@ -4185,6 +4187,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
                 depositBalance: sql`${clients.depositBalance} + ${refundToDeposit}`,
               })
               .where(eq(clients.id, old.clientId));
+            surplusId=(await registerSurplus(tx,old.clientId,id,refundToDeposit,"swap")).id;
           }
         }
 
@@ -4205,7 +4208,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           feeAmount,
           refundAmount,
           canceledFee,
-          refundToDeposit, cashRefundId, reducedFees,
+          refundToDeposit, cashRefundId, reducedFees, surplusId,
           prevScooterId,
           swapId: swapRow?.id ?? null,
           feePaymentId,
@@ -4265,7 +4268,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           feeAmount: result.feeAmount,
           refundAmount: result.refundAmount,
           canceledFee: result.canceledFee,
-          refundToDeposit: result.refundToDeposit,
+          refundToDeposit: result.refundToDeposit, surplusId:result.surplusId,
           cashRefundId: result.cashRefundId,
           reducedFees: result.reducedFees,
           reason: comment,
@@ -5693,7 +5696,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           mileageAtStartBefore?: number | null;
           noteBefore?: string | null;
           refundAmount?: number;
-          refundToDeposit?: number;
+          refundToDeposit?: number; surplusId?:number;
           cashRefundId?: number;
           reducedFees?: {id:number; amount:number; reduced:number; createdAt:string; method:typeof payments.$inferSelect.method; note:string|null}[];
           clientId?: number | null;
@@ -5785,7 +5788,10 @@ export async function rentalsRoutes(app: FastifyInstance) {
             }
           }
           const credit=meta.refundToDeposit ?? meta.refundAmount ?? 0;
-          if (credit && meta.clientId) await spendBalance(tx,meta.clientId,credit);
+          if (credit && meta.clientId) {
+            if(meta.surplusId) await reverseSwapCredit(tx,meta.clientId,credit,meta.surplusId);
+            else await spendBalance(tx,meta.clientId,credit);
+          }
           if (meta.cashRefundId) {
             const gone = await tx.delete(payments).where(and(eq(payments.rentalId,id),eq(payments.id,meta.cashRefundId),
               eq(payments.type,"refund"))).returning({id:payments.id});
