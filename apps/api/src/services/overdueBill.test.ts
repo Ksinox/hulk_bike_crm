@@ -65,3 +65,11 @@ it.each([[600,"day",1200,600],[4200,"week",1200,600],[450,"day",900,450]] as con
     expect(overdueBill(r,[],date(20))).toMatchObject({days:2,daysCharge,fine,total:daysCharge+fine});
     expect(overdueBill(r,[event(1,"forgive",fine,20)],date(20))).toMatchObject({daysCharge,fine:0});
   });
+
+it("платёж датой 15-го продлевает срок до 18-го без штрафа за 16–18-е",()=>{
+  expect(overdueBill(rent(15,600),[],date(15)).total).toBe(0);
+  const extended=rent(18,600);
+  for(const d of [16,17,18])expect(overdueBill(extended,[],date(d)).total).toBe(0);
+  expect(overdueBill(extended,[],date(19))).toMatchObject({days:1,fine:300,total:900});
+  expect(overdueBill(extended,[],date(20))).toMatchObject({days:2,carried:0,fine:600,total:1800});
+});

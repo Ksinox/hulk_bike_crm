@@ -1937,6 +1937,18 @@ export function PaymentAcceptDialog({
   const extensionGap = completing ? 0 : extensionShortfall(
     extCharged, overdueDaysBalance, paidDebtNow, totalReceived - parkingDue - topupAmount,
   );
+  const backdatedPeriod = (() => {
+    if (!isBackdated || completing || !parsedDates || !newEnd || !extEnabled || extensionGap) return null;
+    const first = new Date(parsedDates.extBase);
+    first.setDate(first.getDate()+1);
+    const next = new Date(newEnd);
+    next.setDate(next.getDate()+1);
+    const stillLate = effectiveOverdueDaysAsOf(fmtDDMMYYYY(newEnd),todayIso)>0;
+    return <div data-backdated-period role="status" className="rounded-xl bg-blue-50 px-3 py-2 text-xs leading-relaxed text-blue-900">
+      <div className="font-semibold">Продление с {fmtDDMMYYYY(first)} по {fmtDDMMYYYY(newEnd)}</div>
+      {stillLate ? "Новая просрочка с "+fmtDDMMYYYY(next) : "За этот период штрафа нет"}
+    </div>;
+  })();
   const extensionWarning = extensionGap > 0 && (
     <div role="alert" className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-950">
       {paidDebtNow < overdueDaysBalance
@@ -3204,7 +3216,7 @@ export function PaymentAcceptDialog({
                 )}
               </div>
             )}
-            {allocation}{extensionWarning}
+            {allocation}{backdatedPeriod}{extensionWarning}
             {walletField}
           </div>
 
@@ -3361,7 +3373,7 @@ export function PaymentAcceptDialog({
       <div className="rounded-xl bg-surface-soft px-3 py-2.5 text-[13px]" role="status">
         <b>{paymentRu}</b> · {dateEffDays ? "просрочка " + dateEffDays + " дн." : "без новых дней просрочки"}
         {dateDelayDays > 0 && dateRemovedAmount > 0 && <div className="mt-1 text-xs text-muted">
-          На выбранную дату начислено на {fmt(dateRemovedAmount)} ₽ меньше. Долг изменится после проведения операции.
+          Расчёт на дату поступления. За дни, которые покроет продление, штрафа не будет.
         </div>}
       </div>
     </>
@@ -4956,7 +4968,7 @@ export function PaymentAcceptDialog({
                 {parkingDue > 0 && <div className="flex justify-between gap-2 px-2 text-sm">
                   <span>В счёт паркинга</span><b>{money(Math.min(parkingDue, coveredNow))}</b>
                 </div>}
-                {allocation}{extensionWarning}
+                {allocation}{backdatedPeriod}{extensionWarning}
                 {walletField}
                 {/* Сводка: сколько закрываем сейчас / останется долгом.
                     Наличные («принимаем») вынесены ВНИЗ к кнопке — без дублей. */}
