@@ -58,3 +58,10 @@ it("часть суток уменьшает долг и доплата закр
   const fine = event(3,"carry",350,19,{end:date(18),days:1,perDay:350});
   expect(overdueBill(rent(19,700),[first,rest,fine],date(20))).toMatchObject({daysCharge:700,carried:350,total:1400});
 });
+
+it.each([[600,"day",1200,600],[4200,"week",1200,600],[450,"day",900,450]] as const)(
+  "19 и 20 декабря после тарифа %i за %s", (rate,rateUnit,daysCharge,fine)=>{
+    const r={...rent(18,rate),rateUnit};
+    expect(overdueBill(r,[],date(20))).toMatchObject({days:2,daysCharge,fine,total:daysCharge+fine});
+    expect(overdueBill(r,[event(1,"forgive",fine,20)],date(20))).toMatchObject({daysCharge,fine:0});
+  });

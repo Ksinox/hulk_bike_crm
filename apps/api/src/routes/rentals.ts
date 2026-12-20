@@ -2396,7 +2396,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           newRate: z.number().int().positive(),
           newTariffPeriod: z.enum(["short", "week", "month"]),
           newRateUnit: z.enum(["day", "week"]).optional(),
-          autoMarkPaid: z.boolean().optional().default(true),
+          autoMarkPaid: z.literal(true),
         })
         .strict();
       const parsed = schema.safeParse(req.body);
@@ -2410,7 +2410,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         const [old] = await tx
           .select()
           .from(rentals)
-          .where(eq(rentals.id, id));
+          .where(eq(rentals.id, id)).for("update");
         if (!old) throw new Error("not found");
 
         if (old.status !== "active") {
@@ -2425,7 +2425,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           }>
         ).reduce((s, it) => s + (it.free ? 0 : it.price ?? 0), 0);
 
-        const extraSum = extensionCost(d.newRate, d.newRateUnit === "week", d.extraDays, equipmentDaily);
+        const extraSum = extensionCost(d.newRate, (d.newRateUnit ?? old.rateUnit) === "week", d.extraDays, equipmentDaily);
 
         const newEndPlanned = new Date(
           old.endPlannedAt.getTime() + d.extraDays * 86_400_000,
@@ -2457,11 +2457,9 @@ export async function rentalsRoutes(app: FastifyInstance) {
             type: "rent",
             amount: extraSum,
             method: updated.paymentMethod === "deposit" ? "cash" : updated.paymentMethod,
-            paid: d.autoMarkPaid,
-            paidAt: d.autoMarkPaid ? new Date() : null,
-            note: d.autoMarkPaid
-              ? `продление на ${d.extraDays} дн (оплачено)${equipNote}`
-              : `продление на ${d.extraDays} дн (ожидает оплаты)${equipNote}`,
+            paid: true,
+            paidAt: new Date(),
+            note: `продление на ${d.extraDays} дн (оплачено)${equipNote}`,
             // Снимок пред-состояния — для «отката продления в день действия».
             rollbackSnapshot: {
               kind: "extend",
@@ -2526,7 +2524,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           newRate: z.number().int().positive(),
           newTariffPeriod: z.enum(["short", "week", "month"]),
           newRateUnit: z.enum(["day", "week"]).optional(),
-          autoMarkPaid: z.boolean().optional().default(true),
+          autoMarkPaid: z.literal(true),
           // #177: экипировка НА НОВЫЙ ПЕРИОД. Если прислана — это полный
           // набор экипировки для продления (может отличаться от текущего:
           // клиент мог что-то вернуть/добавить). Дневная стоимость платной
@@ -2547,7 +2545,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         const [old] = await tx
           .select()
           .from(rentals)
-          .where(eq(rentals.id, id));
+          .where(eq(rentals.id, id)).for("update");
         if (!old) throw new Error("not found");
 
         if (old.status !== "active") {
@@ -2566,7 +2564,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           }>
         ).reduce((s, it) => s + (it.free ? 0 : it.price ?? 0), 0);
 
-        const extraSum = extensionCost(d.newRate, d.newRateUnit === "week", d.extraDays, equipmentDaily);
+        const extraSum = extensionCost(d.newRate, (d.newRateUnit ?? old.rateUnit) === "week", d.extraDays, equipmentDaily);
 
         const newEndPlanned = new Date(
           old.endPlannedAt.getTime() + d.extraDays * 86_400_000,
@@ -2613,11 +2611,9 @@ export async function rentalsRoutes(app: FastifyInstance) {
             type: "rent",
             amount: extraSum,
             method: updated.paymentMethod === "deposit" ? "cash" : updated.paymentMethod,
-            paid: d.autoMarkPaid,
-            paidAt: d.autoMarkPaid ? new Date() : null,
-            note: d.autoMarkPaid
-              ? `продление на ${d.extraDays} дн (оплачено)${equipNote}`
-              : `продление на ${d.extraDays} дн (ожидает оплаты)${equipNote}`,
+            paid: true,
+            paidAt: new Date(),
+            note: `продление на ${d.extraDays} дн (оплачено)${equipNote}`,
             // Снимок пред-состояния — для «отката продления в день действия».
             rollbackSnapshot: {
               kind: "extend",
@@ -5007,7 +5003,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         },
       },
     });
-    return row;
+    return { ...row, endPlannedShift };
   });
 
   app.post<{

@@ -65,7 +65,6 @@ import { useRentalDebt, equipmentDebtPortion } from "@/lib/api/debt";
 import { useRentalParking, unpaidParkingTotal } from "@/lib/api/parking";
 import { SquareParking } from "lucide-react";
 import {
-  extendInplaceAsync,
   getRentalChainIds,
   useRentals,
   useArchivedRentals,
@@ -1417,7 +1416,11 @@ export function PaymentAcceptDialog({
       );
       // Один расчёт, одна транзакция для всех частей оплаты и продления.
       const combined = !parkingOnly && (depositToUse > 0 ||
-        (!completing && !securityToUse && !change && rental.status === "active" && acceptedForDistribute > 0));
+        (!completing && !securityToUse && (!change || extEnabled) && rental.status === "active" && acceptedForDistribute > 0));
+      const extension = extEnabled ? {
+        days: extDays, rate: extRate, period: extEffectivePeriod, unit: extIsWeekly ? "week" : "day",
+        equipment: extEquipment, previous: rental.equipmentJson ?? [],
+      } : undefined;
       if (combined) {
         // Раскладываем долг по тому же приоритету, что и при оплате без депозита.
         // Сервер получает весь платёж сразу, в том числе части одного дня просрочки.
@@ -1437,10 +1440,7 @@ export function PaymentAcceptDialog({
           daysDebt: take(overdueDaysBalance), fine: take(ignoring ? 0 : overdueFineBalance),
           manual: take(ignoring ? 0 : manualBalance), swap: take(ignoring ? 0 : pendingSwapFee),
           rent: take(ignoring ? 0 : pendingRent),
-          extension: extEnabled ? {
-            days: extDays, rate: extRate, period: extEffectivePeriod, unit: extIsWeekly ? "week" : "day",
-            equipment: extEquipment, previous: rental.equipmentJson ?? [],
-          } : undefined,
+          extension,
         });
       }
       if (!combined && !parkingOnly) {
@@ -1452,6 +1452,13 @@ export function PaymentAcceptDialog({
         );
         // C3: при частичном погашении добавляем в комментарий «X из Y», чтобы в
         // истории было видно «погасил долг … из …».
+        let expectedDays = rental.days;
+        const renewal = ops.filter(op=>op.target==="rent" && op.damageReportId===-1);
+        const renewalPart = (method: string) => renewal.reduce((sum,op)=>sum+(op.method===method?op.amount:0),0);
+        const extensionCash = renewalPart("cash");
+        const extensionTransfer = renewalPart("transfer");
+        if (extension && (!periodTotal || extensionCash+extensionTransfer!==periodTotal))
+          throw new Error("Для продления нужна полная оплата нового срока.");
         const debtNote = isPartialDebt
           ? ` · частичное погашение долга ${fmt(paidDebtNow)} из ${fmt(totalDebt)} ₽`
           : "";
@@ -1462,7 +1469,7 @@ export function PaymentAcceptDialog({
           if (op.target === "overdue_days") {
             const days = ops.filter(x => x.target === "overdue_days" && x.amount > 0);
             if (op !== days[0]) continue;
-            await api.post(`/api/rentals/${rental.id}/debt/payment`, {
+            const payment = await api.post<{endPlannedShift:number}>(`/api/rentals/${rental.id}/debt/payment`, {
               kind: "overdue_days_payment",
               amount: days.reduce((sum,x)=>sum+x.amount,0),
               parts: days.length > 1 ? days.map(({method,amount})=>({method,amount})) : undefined,
@@ -1470,6 +1477,7 @@ export function PaymentAcceptDialog({
               paidAt: paymentTimestamp ?? undefined,
               comment: `Оплата клиента (${methodLabel(op.method)})${debtNote}`,
             });
+            expectedDays += payment.endPlannedShift;
           } else if (op.target === "overdue_fine") {
             await api.post(`/api/rentals/${rental.id}/debt/payment`, {
               kind: "overdue_fine_payment",
@@ -1497,34 +1505,9 @@ export function PaymentAcceptDialog({
               amount: op.amount,
               comment: `Оплата клиента (${methodLabel(op.method)})${debtNote}`,
             });
-          } else if (op.target === "deposit") {
-            if (destination === "deposit" && change === op.amount) {
-              await api.post(`/api/clients/${rental.clientId}/deposit/charge`, {
-                amount: op.amount, comment: `Переплата по аренде #${rental.id}`, rentalId:rental.id,
-                paidAt: paymentTimestamp ?? undefined, expectedBalance: depositBalance,
-              });
-            }
           }
         }
 
-        // 3b. Extend (после payments просрочки → endPlanned уже на today,
-        // extend сдвинет дальше).
-        if (!depositToUse && extEnabled && extSum > 0) {
-          await extendInplaceAsync(
-            rental.id,
-            extDays,
-            extRate,
-            extEffectivePeriod,
-            extIsWeekly ? "week" : "day",
-            false, // autoMarkPaid=false → rent payment paid=false placeholder
-            // #177: экипировка нового периода — бэк посчитает equipDaily × extDays
-            // (НЕ остаток текущего периода) и зафиксирует набор как текущую
-            // экипировку аренды. periodTotal/«К приёму» уже учитывают её.
-            extEquipment,
-          );
-        }
-
-        // 3c. Получаем unpaid rent placeholders (после extend) для PATCH.
         const freshPayments = await api.get<{
           items: Array<{
             id: number;
@@ -1539,36 +1522,16 @@ export function PaymentAcceptDialog({
         const unpaidRent = (freshPayments.items ?? [])
           .filter((p) => p.rentalId === rental.id && p.type === "rent" && !p.paid)
           .sort((a, b) => a.id - b.id);
-        const currentExtension: typeof unpaidRent = [];
-        if (!depositToUse && extEnabled && extSum > 0) {
-          const previous = new Set(payments.filter(p => p.rentalId === rental.id).map(p => p.id));
-          const added = unpaidRent.filter(p => !previous.has(p.id));
-          if (added.length !== 1 || added[0]?.amount !== periodTotal) {
-            throw new Error("Срок уже изменён. Сверьте платежи в истории перед повторной оплатой.");
-          }
-          currentExtension.push(...unpaidRent.splice(unpaidRent.indexOf(added[0]), 1));
-        }
         const ignoreNote = ignoring
           ? { note: `Продление без погашения долга: ${fmt(ignoredDebt + unpaidParking)} ₽ остаётся за клиентом по договорённости` }
           : {};
 
         // Второй проход: только rent.
         for (const op of ops) {
-          if (op.amount <= 0 || op.target !== "rent") continue;
+          if (op.amount <= 0 || op.target !== "rent" || op.damageReportId === -1) continue;
           {
-            // v0.4.50: вместо POST нового rent-платежа PATCH'аем
-            // существующие placeholder'ы paid=false (созданные
-            // extend-inplace или другими flow). FIFO по id —
-            // погашаем старые в первую очередь.
-            //
-            // Если placeholder.amount <= op.amount → PATCH paid=true,
-            //   списываем его сумму с op.amount.
-            // Если placeholder.amount > op.amount → разделяем:
-            //   PATCH placeholder.amount -= op.amount (остаток в долг),
-            //   POST новый paid=true с op.amount.
-            // Если placeholder'ов не хватило → POST новый paid=true.
             let amountLeft = op.amount;
-            const targets = op.damageReportId === -1 ? currentExtension : unpaidRent;
+            const targets = unpaidRent;
             while (amountLeft > 0 && targets.length > 0) {
               const ph = targets[0]!;
               if (ph.amount <= amountLeft) {
@@ -1647,6 +1610,20 @@ export function PaymentAcceptDialog({
         // Этап 2: завершение аренды — ПОСЛЕ всех платежей (акт+погашения
         // уже проведены, остаток ущерба остаётся мягким долгом). Судьбу
         // скутера задаёт scooterNextStatus из приёмки.
+        // Залог покрывает прежний долг. Новый срок и его оплата всегда записываются вместе.
+        if (extension) {
+          await api.post(`/api/rentals/${rental.id}/pay-from-deposit`, {
+            clientId:rental.clientId, expectedBalance:depositBalance, expectedDays,
+            deposit:0, cash:extensionCash, transfer:extensionTransfer, paidAt:paymentTimestamp ?? undefined,
+            daysDebt:0, fine:0, manual:0, swap:0, rent:0, extension,
+          });
+        }
+      }
+      if (change && destination === "deposit") {
+        await api.post(`/api/clients/${rental.clientId}/deposit/charge`, {
+          amount:change, source:"surplus", comment:`Переплата по аренде #${rental.id}`, rentalId:rental.id,
+          paidAt:paymentTimestamp ?? undefined, expectedBalance:depositBalance,
+        });
       }
       if (finish) await finish();
       // v0.4.50: инвалидируем все связанные queries — фронт сразу
