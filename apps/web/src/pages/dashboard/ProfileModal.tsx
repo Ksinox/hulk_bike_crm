@@ -1,6 +1,5 @@
-import { DirectorRules } from "./DirectorRules";
-import { useEffect, useState } from "react";
-import { Check, Eye, EyeOff, Loader2, X } from "lucide-react";
+import { useState } from "react";
+import { Check, Eye, EyeOff, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   useChangePassword,
@@ -8,9 +7,9 @@ import {
   useUpdateMe,
 } from "@/lib/api/auth";
 import { ApiError } from "@/lib/api";
-import { RentalContactSettings } from "./RentalContactSettings";
 
-export function ProfileModal({ onClose }: { onClose: () => void }) {
+
+export function ProfileForm() {
   const { data: me } = useMe();
   const updateMut = useUpdateMe();
   const pwdMut = useChangePassword();
@@ -27,14 +26,6 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
   const [pwdMsg, setPwdMsg] = useState<
     { kind: "ok" | "err"; text: string } | null
   >(null);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   const nameDirty = name.trim() !== (me?.name ?? "").trim() && name.trim().length >= 1;
 
@@ -84,26 +75,7 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto overflow-x-hidden bg-ink/55 p-0 backdrop-blur-sm sm:p-6"
-    >
-      <div
-        className="flex min-h-[100dvh] w-full flex-col overflow-hidden bg-surface shadow-card-lg sm:block sm:min-h-0 sm:mt-16 sm:max-w-[460px] sm:rounded-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-border bg-surface-soft px-5 py-3">
-          <div className="text-[15px] font-bold text-ink">Профиль</div>
-          <button
-            type="button"
-            aria-label="Закрыть профиль"
-            onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-2 hover:bg-white hover:text-ink"
-          >
-            <X size={16} />
-          </button>
-        </div>
-
-        <div className="flex flex-col gap-5 px-5 py-5">
+    <div className="account-form grid gap-6 lg:grid-cols-2">
           {/* Имя */}
           <Section title="Как к вам обращаться">
             <input
@@ -152,7 +124,7 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
             </div>
           </Section>
 
-          {(me?.role === "director" || me?.role === "creator") && <><RentalContactSettings /><DirectorRules /></>}
+
 
           {/* Пароль. 14.09: сотруднику пароль задаёт директор — сам он его
               не меняет, поэтому вместо формы короткое пояснение. */}
@@ -238,8 +210,6 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
               </div>
             </Section>
           )}
-        </div>
-      </div>
     </div>
   );
 }
@@ -253,7 +223,7 @@ function Section({
 }) {
   return (
     <div>
-      <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-muted-2">
+      <div className="mb-2 text-base font-bold text-ink">
         {title}
       </div>
       {children}

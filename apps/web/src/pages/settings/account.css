@@ -1,0 +1,27 @@
+.account-page{font-size:14px;color:hsl(var(--ink));padding-bottom:max(28px,env(safe-area-inset-bottom))}
+.account-layout{display:grid;grid-template-columns:clamp(246px,23%,306px) minmax(0,1fr);gap:18px;align-items:start}
+.account-menu,.account-content{background:hsl(var(--surface));border-radius:22px;box-shadow:0 2px 6px #19396b08,0 0 0 1px #19396b08}
+.account-content{padding:clamp(16px,2vw,30px);container:account / inline-size}
+.account-menu{padding:14px;position:sticky;top:10px;overflow:auto;max-height:calc(100dvh - 30px);scrollbar-width:thin}
+.account-menu nav button{width:100%;display:flex;align-items:center;text-align:left;gap:10px;min-height:44px;font-weight:600;border-radius:12px;padding:8px 11px}
+.account-menu nav button svg{color:hsl(var(--muted));flex-shrink:0}
+.account-menu nav button:hover{background:#f5f8fc}
+.account-menu nav button[aria-current]{background:#eaf1ff;color:#2154d5}
+.account-menu nav button[aria-current] svg{color:inherit}
+.account-groups{display:grid;gap:14px;align-items:start}
+.account-switch+.account-switch{border-top:1px solid hsl(var(--border))}
+.account-page :is(button,input,textarea):focus-visible{outline:2px solid #3264ed;outline-offset:1px}
+.account-page [data-surplus-term]{margin:0 0 20px;background:#eef4ff;padding:16px}
+.account-page [data-surplus-term]>div,.account-page [data-surplus-term] label{max-width:620px}
+.account-form>div{border-radius:16px;padding:18px;background:hsl(var(--surface-soft))}
+.account-form input{background:white;min-height:44px;font-size:15px}
+.account-finance .flex.items-baseline{flex-wrap:wrap}
+.account-finance table{font-variant-numeric:tabular-nums}
+.account-finance div:has(>table){overflow:auto}
+.account-page[data-mobile=true] .account-layout{display:block}
+.account-page[data-mobile=true] .account-menu{position:static;max-height:none}
+.account-page[data-mobile=true] .account-content{padding:14px}
+.account-page[data-mobile=true] input{font-size:16px}
+@container account (min-width:760px){.account-groups{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container account (min-width:1240px){.account-groups{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@container account (max-width:575px){.account-form{grid-template-columns:1fr}.account-form>div{padding:12px}}

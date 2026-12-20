@@ -71,7 +71,7 @@ export function buildMoreItems(
   // 18.09: «Что нового» — вкладка «Развития», «Хранилище» — «Настроек».
   items.push(
     { id: "progress", label: "Развитие", icon: TrendingUp, ready: true },
-    { id: "settings", label: "Настройки", icon: Settings, ready: false },
+    { id: "settings", label: "Настройки", icon: Settings, ready: true },
   );
   return items;
 }

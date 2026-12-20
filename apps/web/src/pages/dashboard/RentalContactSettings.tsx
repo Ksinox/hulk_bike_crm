@@ -1,7 +1,7 @@
 import { SectionLoader } from "@/components/SectionLoader";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Check } from "lucide-react";
+import { Check } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { applicationApi, type RentalContacts } from "@/public/applicationApi";
 
@@ -13,11 +13,11 @@ const validation = {
 };
 
 export function RentalContactSettings() {
-  const [open, setOpen] = useState(false);
+
   const [draft, setDraft] = useState<RentalContacts>();
   const cache = useQueryClient();
   const { data, isError, refetch } = useQuery({
-    queryKey, queryFn: applicationApi.rentalContacts, enabled: open, retry: 1,
+    queryKey, queryFn: applicationApi.rentalContacts, retry: 1,
   });
   const save = useMutation({
     mutationFn: (next: RentalContacts) => api.put<RentalContacts>("/api/app-settings/rental-contacts", next),
@@ -45,14 +45,7 @@ export function RentalContactSettings() {
   }
 
   return (
-    <details className="group border-y border-border" onToggle={e => setOpen(e.currentTarget.open)}>
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 py-4 [&::-webkit-details-marker]:hidden">
-        <span>
-          <span className="block text-sm font-bold text-ink">Анкета аренды</span>
-          <span className="mt-1 block text-xs text-muted">Общий чат и телефон администратора</span>
-        </span>
-        <ChevronDown size={18} aria-hidden className="shrink-0 text-muted group-open:rotate-180" />
-      </summary>
+    <div>
       {isError ? (
         <div role="alert" className="pb-4 text-sm">
           Не удалось загрузить контакты.{" "}
@@ -91,6 +84,6 @@ export function RentalContactSettings() {
           </p>
         </form>
       )}
-    </details>
+    </div>
   );
 }
