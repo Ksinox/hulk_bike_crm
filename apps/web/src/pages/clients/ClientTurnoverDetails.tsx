@@ -1,3 +1,4 @@
+import {FinanceHistoryButton} from "../rentals/RentalFinanceHistory";
 import { useClientStats } from "@/lib/useClientStats";
 
 const rub = (value: number) => value.toLocaleString("ru-RU") + " ₽";
@@ -7,12 +8,13 @@ export function ClientTurnoverDetails({clientId}: {clientId: number}) {
   const stats=useClientStats(clientId);
   if (stats.failed) return <p role="alert" className="mt-2 text-sm text-red-ink">Не удалось загрузить историю оплат</p>;
   if (!stats.ready) return <p role="status" className="text-muted">Загружаем оплаты…</p>;
-  if (!stats.periods.length) return <p className="text-muted">У клиента ещё не было аренд</p>;
+  if (!stats.periods.length) return <FinanceHistoryButton clientId={clientId}/>;
   return <div data-turnover="">
     <div className="cp-totals">
       <div><span>Оборот по арендам</span><strong>{rub(stats.totalPaid)}</strong></div>
       <div><span>Дней в аренде</span><strong>{stats.totalDays}</strong></div>
     </div>
+    <FinanceHistoryButton clientId={clientId}/>
     <div className="divide-y divide-border border-b border-border tabular-nums">
       {stats.periods.map(p=><div key={p.id} className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 py-2.5">
         <div>

@@ -1,3 +1,4 @@
+import {FinanceHistoryButton} from "./RentalFinanceHistory";
 import { rentalBalance, withOpenFines } from "./rentalBalance";
 import { FineDetail, PendingRentDetail } from "./FineDetail";
 import { ResidenceSheet } from "../clients/ClientResidence";
@@ -917,53 +918,6 @@ export function RentalCard({
   const paidIn = chainPayments
     .filter(isRentalIncome)
     .reduce((s, p) => s + rentalIncomeAmount(p), 0);
-  // v0.8.8: список финопераций для ховера «За всё время» (оплаченные,
-  // кроме залога/возврата). Сверху — свежие.
-  const FIN_TYPE_LABEL: Record<string, string> = {
-    rent: "Аренда",
-    refund: "Возврат клиенту",
-    fine: "Штраф",
-    damage: "Оплата ущерба",
-    swap_fee: "Замена скутера",
-    equipment_fee: "Экипировка",
-    parking: "Паркинг",
-    deposit_forfeit: "Зачёт залога в ущерб",
-    debtor: "Долг по делу («Должники»)",
-  };
-  // v0.8.16 (C2): период каждой финоперации для ховера «За всё время».
-  // Аренда/штраф/замена/экипировка → период аренды (по rentalId платежа);
-  // паркинг → период парковочных сессий этой аренды (min..max).
-  const rentalByIdFin = new Map(chainRentals.map((r) => [r.id, r]));
-  const ruShort = (s?: string | null) => (s ? s.slice(0, 5) : "");
-  const ymdShort = (ymd?: string | null) => {
-    const m = (ymd ?? "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    return m ? `${m[3]}.${m[2]}` : "";
-  };
-  const opPeriod = (p: { type: string; rentalId: number }): string | null => {
-    if (p.type === "parking") {
-      const ss = parkingList.filter((s) => s.rentalId === p.rentalId);
-      if (!ss.length) return null;
-      const start = ss.reduce((m, s) => (s.startDate < m ? s.startDate : m), ss[0]!.startDate);
-      const end = ss.reduce((m, s) => (s.endDate > m ? s.endDate : m), ss[0]!.endDate);
-      return `${ymdShort(start)}–${ymdShort(end)}`;
-    }
-    const r = rentalByIdFin.get(p.rentalId);
-    if (r) return `${ruShort(r.start)}–${ruShort(r.endPlanned)}`;
-    return null;
-  };
-  const financeOps = chainPayments
-    .filter(isRentalIncome)
-    .slice()
-    .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""))
-    .map((p) => ({
-      label: FIN_TYPE_LABEL[p.type] ?? p.type,
-      amount: rentalIncomeAmount(p),
-      // p.date уже в русском формате «dd.mm.yyyy[ HH:MM]» (isoToRu),
-      // new Date() его не парсит → берём «dd.mm» напрямую из строки.
-      date: p.date ? p.date.slice(0, 5) : null,
-      period: opPeriod(p),
-    }));
-  // Только текущий договор. Соседние договоры в цепочке нужны для истории.
   const swapFeePending = debtSummary?.pendingSwap ?? chainPayments
     .filter(p => p.rentalId === rental.id && !p.paid && p.type === "swap_fee")
     .reduce((sum,p) => sum + p.amount, 0);
@@ -1656,14 +1610,6 @@ export function RentalCard({
     if (onOpenHistory) onOpenHistory(rental.id);
     else setHistoryOpen(true);
   };
-  // v0.8.8: открыть историю сразу с фильтром «Долги и платежи».
-  const requestFinanceHistory = () => {
-    if (onOpenHistory) onOpenHistory(rental.id, "money");
-    else setHistoryOpen(true);
-  };
-
-  // v0.7.8: общие обработчики MasterBlock — используются и в обычном
-  // layout'е, и в accordion-секциях drawer-режима (не дублируем).
   const handleSwapScooter = () => {
     if (!rental.scooterId) {
       toast.info("Нет скутера", "К аренде не привязан скутер");
@@ -2601,30 +2547,7 @@ export function RentalCard({
                 onTopupDeposit={() => setTopupOpen(true)}
                 onWithholdDeposit={() => handleAction("withhold-deposit")}
               />
-              {/* v0.7.11: «За всё время аренд клиента» (paidIn). v0.8.8: при
-                  наведении — ховер со сводкой финопераций + «Подробнее» →
-                  история по фильтру «Долги и платежи». */}
-              <FinanceHoverCard
-                total={paidIn}
-                ops={financeOps}
-                onDetails={requestFinanceHistory}
-              >
-                <div className="flex cursor-default items-center justify-between rounded-[12px] border border-border bg-surface-soft/40 px-4 py-3 transition-colors hover:border-blue-200 hover:bg-blue-50/40">
-                  <div className="min-w-0">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-2">
-                      За всё время аренд клиента
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-muted">
-                      {isExtended
-                        ? `всего получено за ${chainRentals.length} ${pluralRental(chainRentals.length)}: аренда, продления, штрафы, ущерб, паркинг`
-                        : "всего получено от клиента: аренда, продления, штрафы, ущерб, паркинг"}
-                    </div>
-                  </div>
-                  <div className="shrink-0 font-display text-[18px] font-extrabold tabular-nums text-blue-700">
-                    {fmt(paidIn)} ₽
-                  </div>
-                </div>
-              </FinanceHoverCard>
+              <FinanceHistoryButton clientId={rental.clientId} rentalId={rental.id}/>
               {/* R6: долг с прошлых аренд (сквозной) — кликабельно, провал в
                   ту аренду. Дублирует значок-алёрт у клиента, но тут — в финансах,
                   как полноценная строка с переходом. */}
@@ -3179,125 +3102,6 @@ function PaymentAcceptDialogContainer({
  * было прокидывать вычисленные данные. Внутри — заголовок «История аренды
  * #N» + кнопка X + скроллируемый HistoryTab.
  */
-/**
- * v0.8.8: ховер на «За всё время» — портальный поповер со сводкой
- * финансовых операций (платежи: аренда/продление/штраф/ущерб/паркинг) +
- * кнопка «Подробнее» → полная история, отфильтрованная по финансам.
- * Портал — чтобы не обрезался overflow-hidden аккордеона.
- */
-function FinanceHoverCard({
-  total,
-  ops,
-  onDetails,
-  children,
-}: {
-  total: number;
-  ops: {
-    label: string;
-    amount: number;
-    date: string | null;
-    period?: string | null;
-  }[];
-  onDetails: () => void;
-  children: React.ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{
-    top: number;
-    left: number;
-    width: number;
-  } | null>(null);
-  const ref = useRef<HTMLDivElement>(null);
-  // Hover-intent: задержка закрытия, чтобы успеть увести курсор на поповер
-  // (между ними зазор). Вход в поповер отменяет закрытие.
-  const closeTimer = useRef<number | null>(null);
-  const cancelClose = () => {
-    if (closeTimer.current != null) {
-      window.clearTimeout(closeTimer.current);
-      closeTimer.current = null;
-    }
-  };
-  const scheduleClose = () => {
-    cancelClose();
-    closeTimer.current = window.setTimeout(() => setOpen(false), 250);
-  };
-  useEffect(() => () => cancelClose(), []);
-  const show = () => {
-    cancelClose();
-    const r = ref.current?.getBoundingClientRect();
-    if (r) setPos({ top: r.bottom, left: r.left, width: r.width });
-    setOpen(true);
-  };
-  return (
-    <div ref={ref} onMouseEnter={show} onMouseLeave={scheduleClose}>
-      {children}
-      {open &&
-        pos &&
-        createPortal(
-          <div
-            onMouseEnter={cancelClose}
-            onMouseLeave={scheduleClose}
-            style={{
-              position: "fixed",
-              top: pos.top + 4,
-              left: pos.left,
-              minWidth: Math.max(pos.width, 300),
-              maxWidth: 380,
-              zIndex: 1000,
-            }}
-            className="rounded-xl border border-border bg-surface p-3 shadow-card-lg"
-          >
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-2">
-                Финансовые операции
-              </span>
-              <span className="text-[13px] font-extrabold tabular-nums text-blue-700">
-                {fmt(total)} ₽
-              </span>
-            </div>
-            {ops.length === 0 ? (
-              <div className="text-[12px] text-muted">Платежей пока нет</div>
-            ) : (
-              <div className="flex max-h-[260px] flex-col gap-1 overflow-y-auto">
-                {ops.map((o, i) => (
-                  <div
-                    key={i}
-                    className="flex items-center justify-between gap-3 text-[12.5px]"
-                  >
-                    <span className="min-w-0 truncate text-ink-2">
-                      {o.label}
-                      {o.period && (
-                        <span className="ml-1 text-[11px] text-muted tabular-nums">
-                          {o.period}
-                        </span>
-                      )}
-                      {o.date && (
-                        <span className="ml-1 text-[11px] text-muted-2 tabular-nums">
-                          · {o.date}
-                        </span>
-                      )}
-                    </span>
-                    <span className="shrink-0 font-semibold tabular-nums text-ink">
-                      {fmt(o.amount)} ₽
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={onDetails}
-              className="mt-2.5 w-full rounded-lg bg-blue-50 px-3 py-1.5 text-[12px] font-semibold text-blue-700 hover:bg-blue-100"
-            >
-              Подробнее — вся история →
-            </button>
-          </div>,
-          document.body,
-        )}
-    </div>
-  );
-}
-
 export function RentalHistoryColumn({
   rentalId,
   onClose,
@@ -3872,13 +3676,4 @@ function DebtRow({
     );
   }
   return <div className="flex items-start justify-between gap-3">{body}</div>;
-}
-
-function pluralRental(n: number): string {
-  const a = Math.abs(n);
-  const n10 = a % 10;
-  const n100 = a % 100;
-  if (n10 === 1 && n100 !== 11) return "аренду";
-  if (n10 >= 2 && n10 <= 4 && (n100 < 10 || n100 >= 20)) return "аренды";
-  return "аренд";
 }
