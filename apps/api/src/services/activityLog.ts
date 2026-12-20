@@ -78,6 +78,8 @@ export type ActivityInput = {
  * Пишет запись в журнал. Silent — не бросает исключения, только логирует.
  * Чтобы не ломать основную операцию если лог упал.
  */
+export const rentalReceipts = new WeakMap<FastifyRequest, string>();
+
 export async function logActivity(
   req: FastifyRequest | null,
   input: ActivityInput,
@@ -109,7 +111,7 @@ export async function logActivity(
       }
     }
 
-    await (tx ?? db).insert(activityLog).values({
+    const insert = (tx ?? db).insert(activityLog).values({
       userId,
       userName,
       userRole,
@@ -119,6 +121,10 @@ export async function logActivity(
       summary: input.summary,
       meta: (metaToStore ?? null) as unknown as object,
     });
+    if (req && userRole === "admin" && input.entity === "rental" && input.entityId) {
+      const [row] = await insert.returning({id:activityLog.id});
+      if (row) rentalReceipts.set(req, [input.entityId,row.id,userId].join(":"));
+    } else await insert;
   } catch (e) {
     if (tx) throw e; // В транзакции запись и операция должны сохраниться вместе.
     req?.log?.warn({ err: e, input }, "activity log write failed");

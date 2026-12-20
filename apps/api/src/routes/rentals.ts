@@ -59,6 +59,7 @@ function pickRateByPeriod(
   if (period === "month") return model.monthRate ?? null;
   return null;
 }
+import { paymentPeriods } from "../services/paymentPeriods.js";
 import { logActivity } from "../services/activityLog.js";
 import type { DiffPayload } from "../services/activityLog.js";
 import { keyRequired, requireDirectorApproval } from "./approvals.js";
@@ -257,11 +258,16 @@ async function summaryForRental(rentalId: number, source: Pick<typeof db, "selec
 /** Сколько после операции её можно отменить без ключа директора (22.10). */
 const UNDO_FREE_MS = 10 * 60 * 1000;
 
+function quickReceipt(req:{body?:unknown;user?:{role?:string}}) {
+  const id = (req.body as {quickActivityId?:unknown}|null)?.quickActivityId;
+  return req.user?.role==="admin" && typeof id==="number" && Number.isSafeInteger(id) && id>0 ? id : null;
+}
+
 function assertRentalRollback(
   req: { user?: { role?: string } },
   reply: { code: (n: number) => { send: (b: unknown) => unknown } },
 ): boolean {
-  if (req.user?.role === "director") return true;
+  if (req.user?.role === "director" || quickReceipt(req)) return true;
   reply.code(403).send({ error: "director_only", message: "Только директор может откатить операцию аренды." });
   return false;
 }
@@ -2253,6 +2259,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       const reversal = await db.transaction(async (tx) => {
         const [locked] = await tx.select().from(rentals).where(eq(rentals.id, id)).for("update");
         if (!locked || locked.status !== "completed") return null;
+        if (fromHistory) await checkReceipt(tx,req,id,{completed:true});
         const [inspection] = await tx.select().from(returnInspections).where(eq(returnInspections.rentalId, id));
         const [fixed] = await tx.select().from(debtEntries).where(and(eq(debtEntries.rentalId, id),
           eq(debtEntries.kind, "manual_charge"), eq(debtEntries.appliedToEndPlanned, true)));
@@ -2308,10 +2315,10 @@ export async function rentalsRoutes(app: FastifyInstance) {
         const returned = refunds.reduce((sum,p)=>sum+p.amount,0);
         await logActivity(req, {
           entity: "rental", entityId: id, action: "revert_completion",
-          summary: (fromHistory ? "Откат из хронологии · " : "") + `Аренда #${id} возвращена из «завершённых» в активные` +
+          summary: (fromHistory ? (quickReceipt(req) ? "Быстрая отмена · " : "Откат из хронологии · ") : "") + `Аренда #${id} возвращена из «завершённых» в активные` +
             (credit ? " · отменено зачисление на депозит "+parkingMoney(credit) : "") +
             (returned ? " · отменена запись о возврате залога "+parkingMoney(returned) : ""),
-          meta: {source:fromHistory ? "history_rollback" : "resume_rental", original, refunds,
+          meta: {source:fromHistory ? (quickReceipt(req) ? "quick_undo" : "history_rollback") : "resume_rental", original, refunds,
             earlyCredit:credit, fixedCharge:fixed ? {id:fixed.id,amount:fixed.amount} : null,
             endActualAt:locked.endActualAt, depositReturned:locked.depositReturned, damageAmount:locked.damageAmount},
           diff: { status:{label:"Статус",from:"completed",to:"active",kind:"text"} },
@@ -2726,6 +2733,24 @@ export async function rentalsRoutes(app: FastifyInstance) {
    * как усиленный not_last-guard: откатывать можно только операцию, которая
    * прямо сейчас является последним эффективным действием.
    */
+  // Уведомление отменяет ровно свою операцию. Откат не открывает доступ к более ранним.
+  async function checkReceipt(tx: RentalTx, req:import("fastify").FastifyRequest, rentalId:number,
+    target:{actionId?:number; completed?:boolean; payment?:typeof payments.$inferSelect}) {
+    const receipt=quickReceipt(req);
+    if (!receipt) return;
+    const [latest]=await tx.select({id:activityLog.id,userId:activityLog.userId,action:activityLog.action,
+      created:activityLog.createdAt,meta:activityLog.meta,
+      fresh:sql<boolean>`${activityLog.createdAt} between clock_timestamp() - interval '10 seconds' and clock_timestamp()`})
+      .from(activityLog).where(and(eq(activityLog.entity,"rental"),eq(activityLog.entityId,rentalId),
+        inArray(activityLog.action,[...ROLLBACK_STATE_ACTIONS]))).orderBy(desc(activityLog.id)).limit(1);
+    const pay=target.payment;
+    const linked=(latest?.meta as {paymentId?:number}|null)?.paymentId;
+    if (!latest || !latest.fresh || latest.id!==receipt || latest.userId!==req.user?.userId ||
+        (target.completed && latest.action!=="completed") || (target.actionId && receipt!==target.actionId) ||
+        (pay && ((pay.receivedByUserId!=null && pay.receivedByUserId!==latest.userId) ||
+          (linked!=null ? linked!==pay.id : Math.abs(latest.created.getTime()-pay.createdAt.getTime())>2000))))
+      paymentConflict("Быстрая отмена доступна 10 секунд только для своей последней операции. Обратитесь к директору.");
+  }
   type RentalTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
   const latestEffectiveStateAction = async (
     rentalId: number, tx: RentalTx,
@@ -2793,7 +2818,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       if (!Number.isFinite(id))
         return reply.code(400).send({ error: "bad id" });
       const parsed = z
-        .object({ paymentId: z.number().int().positive() })
+        .object({ paymentId: z.number().int().positive(), quickActivityId:z.number().int().positive().optional() })
         .strict()
         .safeParse(req.body);
       if (!parsed.success)
@@ -2847,6 +2872,13 @@ export async function rentalsRoutes(app: FastifyInstance) {
 
       type SourcePayment = {id:number;userId:number|null;userName:string|null;createdAt:Date;paidAt:Date|null;method:string;amount:number};
       let original: SourcePayment | undefined;
+      const trace:Record<string,unknown> = {source:quickReceipt(req) ? "quick_undo" : "history_rollback"};
+      const overdueSnapshot = async (tx:RentalTx) => {
+        const [r]=await tx.select().from(rentals).where(eq(rentals.id,id));
+        if(!r) return;
+        const b=overdueBill(r,await tx.select().from(debtEntries).where(eq(debtEntries.rentalId,id)),localDay(new Date()));
+        return {rent:b.daysCharge, fine:b.fine, days:b.days};
+      };
       const undoPayment = async (tx: RentalTx) => {
         // Такой же порядок блокировок, как у постановки и оплаты паркинга.
         await tx.select({ id: rentals.id }).from(rentals).where(eq(rentals.id, id)).for("update");
@@ -2859,6 +2891,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         if (pay.type === "refund" && (pay.note?.startsWith("Коррекция периода") ||
             pay.note === "Возврат за неиспользованные дни аренды" || pay.note === "Залог возвращён клиенту при сдаче"))
           paymentConflict("Выдачу денег нельзя отменить отдельно от расчёта аренды.");
+        await checkReceipt(tx,req,id,{payment:pay});
         if (pay.debtorReceiptId) return {ok:false as const,error:"debtor_receipt" as const};
         const [operator] = pay.receivedByUserId ? await tx.select({name:usersTable.name}).from(usersTable)
           .where(eq(usersTable.id,pay.receivedByUserId)) : [];
@@ -2936,6 +2969,20 @@ export async function rentalsRoutes(app: FastifyInstance) {
         if (eff && !EXPECTED_ACTION_BY_KIND[snap.kind]?.(eff.action))
           return { ok: false as const, error: "not_last" as const };
 
+        if (eff) {
+          const [event]=await tx.select().from(activityLog).where(eq(activityLog.id,eff.id));
+          const [enriched]=await paymentPeriods([event!],tx);
+          const m=enriched?.meta as {backdate?:unknown;paidPeriod?:unknown;paymentId?:number}|null;
+          if (m?.paymentId!=null && m.paymentId!==paymentId) paymentConflict();
+          trace.activityId=eff.id;
+          trace.originalPeriod=m?.paidPeriod;
+          trace.originalBackdate=m?.backdate;
+          if (original && !original.userId && event) {
+            original.userId=event.userId;
+            original.userName=event.userName;
+          }
+          if(m?.backdate) trace.beforeRollback=await overdueSnapshot(tx);
+        }
         const [rentalNow] = await tx
           .select()
           .from(rentals)
@@ -3212,6 +3259,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         await tx.execute(sql`select pg_advisory_xact_lock(721004)`);
         const out = await undoPayment(tx);
         if (!out.ok) return out;
+        if(trace.beforeRollback) trace.afterRollback=await overdueSnapshot(tx);
         const parkingText = "parkingRefund" in out && out.parkingRefund
           ? " · в том числе паркинг " + parkingMoney(out.parkingRefund) : "";
         if (out.kind === "extend") {
@@ -3221,7 +3269,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
             entityId: id,
             action: "payment_rolled_back",
             summary: `Откат продления ${summary}${out.extraDays ? ` (−${out.extraDays} дн)` : ""} — снято ${returned.toLocaleString("ru-RU")} ₽${parkingText}`,
-            meta: { original, paymentId, amount: out.amount, parkingRefund: out.parkingRefund, surplus: out.surplus, kind: "extend", extraDays: out.extraDays },
+            meta: { ...trace, original, paymentId, amount: out.amount, parkingRefund: out.parkingRefund, surplus: out.surplus, kind: "extend", extraDays: out.extraDays },
             diff: {
               endPlannedAt: {
                 label: "Возврат",
@@ -3243,7 +3291,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
             entityId: id,
             action: "payment_rolled_back",
             summary: `Откат создания аренды ${summary} — отправлена в архив, платёж ${out.amount.toLocaleString("ru-RU")} ₽ удалён`,
-            meta: { original, paymentId, amount: out.amount, kind: "created" },
+            meta: { ...trace, original, paymentId, amount: out.amount, kind: "created" },
             diff: {
               status: {
                 label: "Аренда",
@@ -3265,7 +3313,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
             entityId: id,
             action: "payment_rolled_back",
             summary: `Откат ${label} ${summary} — снято ${out.amount.toLocaleString("ru-RU")} ₽${parkingText}`,
-            meta: { original, paymentId, amount: out.amount, parkingRefund: out.parkingRefund, surplus: out.surplus, kind: "payment", payKind: out.payKind },
+            meta: { ...trace, original, paymentId, amount: out.amount, parkingRefund: out.parkingRefund, surplus: out.surplus, kind: "payment", payKind: out.payKind },
             diff:
               out.payKind === "overdue_days"
                 ? {
@@ -3297,7 +3345,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
             entityId: id,
             action: "payment_rolled_back",
             summary: `Откат пополнения залога ${summary} — ${out.amount.toLocaleString("ru-RU")} ₽ возвращено клиенту`,
-            meta: { original, paymentId, amount: out.amount, kind: "security" },
+            meta: { ...trace, original, paymentId, amount: out.amount, kind: "security" },
             diff: {
               deposit: {
                 label: "Залог",
@@ -3313,7 +3361,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
             entityId: id,
             action: "payment_rolled_back",
             summary: `Откат оплаты паркинга ${summary} — снято ${out.amount.toLocaleString("ru-RU")} ₽, долг по паркингу снова открыт`,
-            meta: { original, paymentId, amount: out.amount, parkingRefund: out.parkingRefund, surplus: out.surplus, kind: "parking" },
+            meta: { ...trace, original, paymentId, amount: out.amount, parkingRefund: out.parkingRefund, surplus: out.surplus, kind: "parking" },
             diff: {
               payment: {
                 label: "Снято",
@@ -3336,7 +3384,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
             entityId: id,
             action: "payment_rolled_back",
             summary: `Откат изменения экипировки ${summary} — отменён ${verb} ${out.amount.toLocaleString("ru-RU")} ₽`,
-            meta: { original, paymentId, amount: out.amount, kind: "equipment" },
+            meta: { ...trace, original, paymentId, amount: out.amount, kind: "equipment" },
             diff: {
               items: {
                 label: "Экипировка",
@@ -5643,7 +5691,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       if (!Number.isFinite(id))
         return reply.code(400).send({ error: "bad id" });
       const parsed = z
-        .object({ activityId: z.number().int().positive() })
+        .object({ activityId: z.number().int().positive(), quickActivityId:z.number().int().positive().optional() })
         .strict()
         .safeParse(req.body);
       if (!parsed.success)
@@ -5683,6 +5731,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       const undoAction = async (tx: RentalTx) => {
         // Такой же порядок блокировок, как у постановки и оплаты паркинга.
         await tx.select({ id: rentals.id }).from(rentals).where(eq(rentals.id, id)).for("update");
+        await checkReceipt(tx,req,id,{actionId:activityId});
         const [act] = await tx
           .select()
           .from(activityLog)
@@ -6118,7 +6167,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           entityId: id,
           action: "action_rolled_back",
           summary: logSummary,
-          meta: { original, activityId, amount: out.restoredTotal, kind: KIND_BY_ACTION[out.action] ?? null },
+          meta: { source:quickReceipt(req) ? "quick_undo" : "history_rollback", original, activityId, amount: out.restoredTotal, kind: KIND_BY_ACTION[out.action] ?? null },
           diff: logDiff,
         }, tx);
         return out;
