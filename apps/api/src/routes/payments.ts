@@ -66,6 +66,12 @@ const PatchPaymentBody = z
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
+function requireDamageFunding(method: string) {
+  // У этой ручки нет движения по кошельку. Залог уже хранится в самом акте.
+  if (method === "deposit")
+    paymentConflict("Списать депозит можно в «Должниках». Для зачёта залога укажите сумму в акте.");
+}
+
 function paidDate(value?: string | null) {
   const date = value ? new Date(value) : new Date();
   if (!Number.isFinite(date.getTime()) || localDay(date) > localDay(new Date()))
@@ -184,6 +190,7 @@ export async function paymentsRoutes(app: FastifyInstance) {
         message: "damage payment requires damageReportId",
       });
     }
+    if (d.type === "damage") requireDamageFunding(d.method);
     if (d.type !== "damage" && d.damageReportId != null)
       return reply.code(400).send({error:"validation", message:"Только оплата ущерба может быть привязана к акту."});
     const row = await withCaseLock(async tx => {
@@ -229,6 +236,8 @@ export async function paymentsRoutes(app: FastifyInstance) {
       .from(payments)
       .where(eq(payments.id, id));
     if (!before) return reply.code(404).send({ error:"not found" });
+    if (parsed.data.paid === false && req.user?.role !== "director")
+      return reply.code(403).send({error:"director_only", message:"Только директор может отменить оплату."});
     if (parsed.data.paidAt !== undefined || parsed.data.paid != null)
       patch.paidAt = !(parsed.data.paid ?? before.paid) ? null
         : parsed.data.paidAt ? paidDate(parsed.data.paidAt)
@@ -247,6 +256,8 @@ export async function paymentsRoutes(app: FastifyInstance) {
       before?.paid && parsed.data.amount !== undefined && parsed.data.amount !== before.amount;
     const unpaid = before?.paid && parsed.data.paid === false;
     const methodChanged = parsed.data.method !== undefined && before.method !== parsed.data.method;
+    if (before.type === "damage" && (methodChanged || parsed.data.paid && !before.paid))
+      requireDamageFunding(parsed.data.method ?? before.method);
     const changesMoney = before.paid && (amountChanged || unpaid || dateChanged || methodChanged);
     if ((before.type === "refund" || before.type === "deposit_forfeit") &&
         (changesMoney || (parsed.data.note !== undefined && parsed.data.note !== before.note) ||

@@ -68,3 +68,16 @@ export function overdueBill(r:Rental, entries:Entry[], asOf = localDay(new Date(
   const fine = current+carried;
   return {end,days,daily,perDay,charge,current,carried,history,fine,dayCredit,daysCharge,total:daysCharge+fine};
 }
+
+// Сравниваем остатки на ОДНУ дату ввода. Внесённый штраф не является результатом
+// пересчёта. Залог, паркинг и ручные начисления здесь не входят в просрочку.
+export function backdateAudit(enteredOn:string, paidOn:string, before:ReturnType<typeof overdueBill>,
+  after:ReturnType<typeof overdueBill>, rentPaid:number, finePaid:number) {
+  if (paidOn>=enteredOn) return undefined;
+  const snapshot=(v:ReturnType<typeof overdueBill>)=>({
+    days:v.days, rent:v.daysCharge, fine:v.fine, daily:v.daily, perDay:v.perDay, end:v.end,
+  });
+  const fineChange=before.fine-after.fine-finePaid;
+  return { enteredOn,paidOn,before:snapshot(before),after:snapshot(after),finePaid,rentPaid,
+    recalculatedFine:Math.max(0,fineChange), addedFine:Math.max(0,-fineChange),reconstructed:false };
+}
