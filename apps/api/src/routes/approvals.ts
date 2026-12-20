@@ -307,7 +307,8 @@ export async function requireDirectorApproval(
     { tk: 1, act: action, ...requestPrint(req), brief } as unknown as Parameters<typeof app.jwt.sign>[0],
     { expiresIn: "30m" },
   );
-  reply.code(428).send({
+  // Вызывающий обработчик может завершиться без return reply. Дожидаемся всех асинхронных onSend.
+  await reply.code(428).send({
     error: "director_key_required",
     action,
     message: "Действие требует подтверждения директора.",
@@ -352,7 +353,7 @@ export async function approvalsRoutes(app: FastifyInstance) {
     if (!await requireDirectorApproval(app,req,reply,"sales_profit_reveal",()=>({
       summary:"Открыть скрытые показатели в этой вкладке",
       facts:[{label:"Доступ",value:"Прибыль и закуп в продажах, аналитике и карточках техники"}],
-    }))) return;
+    }))) return reply;
     return {granted:true};
   });
 
