@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
  * запоминается здесь, раздел открывается обычным переходом.
  */
 
-export type DevTab = "now" | "done";
+export type DevTab = "now" | "done" | "bugs";
 export type SettingsTab = "main" | "storage";
 
 const DEV_KEY = "hulk-dev-tab";
@@ -32,7 +32,7 @@ function write(key: string, value: string) {
   window.dispatchEvent(new CustomEvent(EVENT, { detail: { key, value } }));
 }
 
-export const loadDevTab = (): DevTab => (read(DEV_KEY) === "done" ? "done" : "now");
+export const loadDevTab = (): DevTab => { const tab=read(DEV_KEY); return tab==="done" || tab==="bugs" ? tab : "now"; };
 export const saveDevTab = (t: DevTab) => write(DEV_KEY, t);
 export const loadSettingsTab = (): SettingsTab => (read(SETTINGS_KEY) === "storage" ? "storage" : "main");
 export const saveSettingsTab = (t: SettingsTab) => write(SETTINGS_KEY, t);

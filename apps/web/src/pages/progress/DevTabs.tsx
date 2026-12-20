@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Hammer, Sparkles } from "lucide-react";
+import { Bug, Hammer, Sparkles } from "lucide-react";
 import { SectionTabs } from "@/components/SectionTabs";
 import { type DevTab } from "@/app/sectionTabs";
 import { useUnreadChangelog } from "@/pages/whats-new/useUnreadChangelog";
@@ -31,8 +31,9 @@ export function DevTabs({ tab, onTab, touch = false }: { tab: DevTab; onTab: (t:
         window.scrollTo({ top: 0 });
       }}
       tabs={[
-        { id: "now", label: "Текущие работы", icon: Hammer, badge: fresh },
-        { id: "done", label: "Что уже сделано", icon: Sparkles, badge: unreadCount },
+        { id: "now", label: touch?"В работе":"Текущие работы", icon: Hammer, badge: fresh },
+        { id: "done", label: touch?"Готово":"Что уже сделано", icon: Sparkles, badge: unreadCount },
+        { id:"bugs", label:touch?"Баги":"Исправленные баги", icon:Bug },
       ]}
     />
   );
