@@ -83,6 +83,12 @@ export async function paymentsRoutes(app: FastifyInstance) {
           .where(eq(payments.rentalId, rentalId))
           .orderBy(payments.id)
       : await db.select().from(payments).orderBy(payments.id);
+    // Старый сценарий отмечал оплату вторым запросом, сохраняя первоначальный текст.
+    // Оригинал остаётся в БД. Убираем только служебную пометку из подтверждённых продлений.
+    for(const row of rows) {
+      if(row.paid && row.type==="rent" && row.note)
+        row.note=row.note.replace(/^(продление на [0-9]+ дн) \(ожидает оплаты\)/i,"$1");
+    }
     if (req.query.rentalId) return { items:rows };
     // Только самостоятельные дела. У аренды и акта уже есть реальные строки в payments.
     const receiptCases = await db.select({receiptId:debtorPayments.receiptId,debtorId:debtorPayments.debtorId}).from(debtorPayments).where(isNotNull(debtorPayments.receiptId));
