@@ -769,34 +769,20 @@ export async function rentalsRoutes(app: FastifyInstance) {
       });
     }
 
-    // v0.4.36: whitelist переходов статуса. Через generic PATCH /:id
-    // нельзя загнать аренду в произвольный статус — это плодит баги
-    // вроде «police-аренда без police-логики», «completed без архива».
-    // Допустимые переходы:
-    //   active ↔ overdue (sync со scheduler)
-    //   active/overdue → returning → completed/completed_damage
-    //   * → cancelled (отмена с любого живого статуса)
-    //   problem ↔ active (resume-damage / normalize-status)
-    //   police/court → active/overdue/completed (revert/return)
-    //   completed_damage → completed/active (нормализация после
-    //   погашения долга)
-    // Финальные статусы (completed, cancelled) трогать через PATCH
-    // вообще нельзя — это история.
-    if (parsed.data.status && parsed.data.status !== before.status) {
-      const allowed: Partial<Record<string, string[]>> = {
-        active: ["completed"],
-        completed: [],
-      };
-      const ok = allowed[before.status]?.includes(parsed.data.status);
-      if (!ok) {
-        return reply.code(409).send({
-          error: "invalid_status_transition",
-          from: before.status,
-          to: parsed.data.status,
-          message: `Переход ${before.status} → ${parsed.data.status} запрещён через PATCH. Используйте специализированный endpoint.`,
-        });
-      }
-    }
+    // Закрытие и его отмена сверяют фактическую дату, акты и возвраты.
+    // Обычное редактирование не должно обходить этот расчёт.
+    if ((parsed.data.status && parsed.data.status !== before.status) ||
+        (parsed.data.depositReturned !== undefined && parsed.data.depositReturned !== before.depositReturned) ||
+        (parsed.data.endActualAt !== undefined &&
+          (parsed.data.endActualAt ? Date.parse(parsed.data.endActualAt) : null) !== (before.endActualAt?.getTime() ?? null)))
+      return reply.code(409).send({
+        error: "invalid_status_transition",
+        message: "Используйте «Закрыть аренду» или «Отменить завершение», чтобы сверить расчёт и возврат залога.",
+      });
+    // Не перезаписываем статус, если к моменту сохранения аренду уже сдали.
+    delete parsed.data.status;
+    delete parsed.data.depositReturned;
+    delete parsed.data.endActualAt;
 
     // v0.2.97: запрет переназначить аренду на скутер у которого уже есть
     // открытая аренда. Раньше POST /rentals защищался, а PATCH — нет,
@@ -856,8 +842,6 @@ export async function rentalsRoutes(app: FastifyInstance) {
       patch.startAt = new Date(parsed.data.startAt);
     if (parsed.data.endPlannedAt)
       patch.endPlannedAt = new Date(parsed.data.endPlannedAt);
-    if (parsed.data.endActualAt)
-      patch.endActualAt = new Date(parsed.data.endActualAt);
     patch.updatedAt = sql`now()`;
     return db.transaction(async tx => {
     const [locked] = await tx.select().from(rentals).where(eq(rentals.id,id)).for("update");
@@ -884,14 +868,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
     }
     const [row] = await tx.update(rentals).set(patch).where(eq(rentals.id,id)).returning();
     if (!row) paymentConflict();
-    if (parsed.data.status && parsed.data.status !== before.status) {
-      await logActivity(req, {
-        entity: "rental",
-        entityId: id,
-        action: "status_changed",
-        summary: `Аренда ${summary}: «${rentalStatusLabel(before.status)}» → «${rentalStatusLabel(row.status)}»`,
-      },tx);
-    } else {
+    {
       // v0.7.16: собираем структурированный diff изменённых полей, чтобы
       // в ленте показывать «Тариф: 500 → 600 ₽», «Дата возврата: …» и т.п.
       const editDiff: DiffPayload = {};
@@ -2856,6 +2833,9 @@ export async function rentalsRoutes(app: FastifyInstance) {
           .where(eq(payments.id, paymentId)).for("update");
         if (!pay || pay.rentalId !== id)
           return { ok: false as const, error: "payment_not_found" as const };
+        if (pay.type === "refund" && (pay.note?.startsWith("Коррекция периода") ||
+            pay.note === "Возврат за неиспользованные дни аренды" || pay.note === "Залог возвращён клиенту при сдаче"))
+          paymentConflict("Выдачу денег нельзя отменить отдельно от расчёта аренды.");
         if (pay.debtorReceiptId) return {ok:false as const,error:"debtor_receipt" as const};
         if (mskDate(pay.createdAt) !== todayMsk)
           return { ok: false as const, error: "too_late" as const };
