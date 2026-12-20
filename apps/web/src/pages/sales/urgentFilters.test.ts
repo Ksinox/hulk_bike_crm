@@ -1,7 +1,7 @@
 import {it,expect} from "vitest";
 import {filterUrgent} from "./urgentFilters";
 import type {SaleDeal} from "@/lib/api/sales";
-const bike={id:1,modelName:"Jog",vin:"QA-123",createdAt:"2026-12-19T21:05:00Z",soldAt:"2026-12-27T18:00:00Z",urgentCost:35000,
+const bike={urgent:true,id:1,modelName:"Jog",vin:"QA-123",createdAt:"2026-12-19T21:05:00Z",soldAt:"2026-12-27T18:00:00Z",urgentCost:35000,
   investments:[{name:"Ремонт",amount:2200},{name:"Логистика",amount:1200}],price:52000,status:"signed"} as SaleDeal;
 const rule=(from:string,to="")=>({from,to});
 it("дата закупки по Москве независима от даты продажи, условия пересекаются",()=>{
