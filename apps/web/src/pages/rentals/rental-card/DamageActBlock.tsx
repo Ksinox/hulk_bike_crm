@@ -1,3 +1,4 @@
+import { isSecurityCredit } from "@/lib/clientTurnover";
 import { useState } from "react";
 import {
   Check,
@@ -74,8 +75,10 @@ export function DamageActBlock({
   const total = reports.reduce((s, r) => s + r.total, 0);
   const debt = reports.reduce((s, r) => s + r.debt, 0);
   // Состав покрытия ущерба: total = из залога + оплачено деньгами + остаток-долг.
-  const fromDeposit = reports.reduce((s, r) => s + (r.depositCovered ?? 0), 0);
-  const paid = reports.reduce((s, r) => s + (r.paidSum ?? 0), 0);
+  const oldSecurity = reports.reduce((sum, r) =>
+    sum + (r.payments ?? []).reduce((value, p) => value + (p.paid && isSecurityCredit(p) ? p.amount : 0), 0), 0);
+  const fromDeposit = oldSecurity + reports.reduce((s, r) => s + (r.depositCovered ?? 0), 0);
+  const paid = reports.reduce((s, r) => s + (r.paidSum ?? 0), 0) - oldSecurity;
   const pct = (n: number) => (total > 0 ? (n / total) * 100 : 0);
   const depositGap =
     depositOriginal != null && deposit != null

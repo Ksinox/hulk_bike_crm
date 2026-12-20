@@ -17,7 +17,7 @@ export function isCorrection(p: Receipt) {
 // В выручке учитывается удержание, в погашении акта — оплата по акту.
 export function isSecurityCredit(p: Receipt) {
   return p.type === "deposit_forfeit" ||
-    (p.type === "damage" && p.method === "deposit" && p.note?.trim() === "Оплата по акту");
+    (p.type === "damage" && p.method === "deposit" && /^Оплата по акту(?: · частичное погашение долга |$)/.test(p.note?.trim() ?? ""));
 }
 
 export function isCashRefund(p: Receipt) {

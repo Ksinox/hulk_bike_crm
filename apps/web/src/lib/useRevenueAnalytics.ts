@@ -84,10 +84,6 @@ const TYPE_META: Record<RevenueTypeKey, { label: string; color: string }> = {
   debtor: { label: "Долги (Должники)", color: "#14B8A6" },
 };
 
-function ymd(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
 const TARIFF_LABEL: Record<string, string> = {
   day: "Посуточно",
   short: "Посуточно",
@@ -197,17 +193,15 @@ export function useRevenueAnalytics(opts: {
 
     // byDay с заполнением пустых дней (чтобы график был непрерывным).
     const byDay: { date: string; label: string; sum: number }[] = [];
-    const dayCursor = new Date(start.getFullYear(), start.getMonth(), start.getDate());
-    const lastDay = new Date(end.getTime() - 1); // включительно последний день
-    let guard = 0;
-    while (dayCursor.getTime() <= lastDay.getTime() && guard++ < 400) {
-      const key = ymd(dayCursor);
+    const first = Date.parse(moscowDay(start));
+    const last = Date.parse(moscowDay(new Date(endMs - 1)));
+    for (let cursor = first, guard = 0; cursor <= last && guard++ < 400; cursor += 86_400_000) {
+      const key = new Date(cursor).toISOString().slice(0, 10);
       byDay.push({
         date: key,
-        label: `${String(dayCursor.getDate()).padStart(2, "0")}.${String(dayCursor.getMonth() + 1).padStart(2, "0")}`,
+        label: key.slice(8, 10) + "." + key.slice(5, 7),
         sum: byDayMap.get(key) ?? 0,
       });
-      dayCursor.setDate(dayCursor.getDate() + 1);
     }
 
     const byType = [...byTypeMap.entries()]

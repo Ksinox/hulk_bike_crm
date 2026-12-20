@@ -164,13 +164,17 @@ export async function loadStatementBundle(
     const paymentsForReport = paymentsWithUser.filter(
       (p) => p.damageReportId === d.id && p.type === "damage",
     );
+    const securityPaid = paymentsForReport
+      .filter((p) => p.paid && isSecurityCredit(p))
+      .reduce((sum,p) => sum + p.amount, 0);
     const paidSum = paymentsForReport
-      .filter((p) => p.paid)
+      .filter((p) => p.paid && !isSecurityCredit(p))
       .reduce((s, p) => s + p.amount, 0);
-    const debt = Math.max(0, d.total - d.depositCovered - paidSum);
+    const debt = Math.max(0, d.total - d.depositCovered - securityPaid - paidSum);
     const r = rentalRows.find((rr) => rr.id === d.rentalId);
     return {
       ...d,
+      depositCovered: d.depositCovered + securityPaid,
       rentalNo: r ? String(r.id).padStart(4, "0") : "—",
       items,
       paymentsForReport,
