@@ -1843,7 +1843,8 @@ export function ActivityEventRow({
           )}
           {/* v0.7.16: краткое первое последствие (доплата/сумма) и в compact */}
           {view.extras.length > 0 && (
-            <div className="mt-0.5 truncate text-[10.5px] font-semibold leading-tight text-ink-2">
+            <div className={cn("mt-0.5 font-semibold leading-tight text-ink-2",
+              readRecord(item.meta)?.paidPeriod ? "whitespace-normal break-words text-[11px]" : "truncate text-[10.5px]")}>
               {view.extras[0]}
             </div>
           )}
