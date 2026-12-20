@@ -1,3 +1,4 @@
+import {DisclosureSummary} from "@/components/ui/DisclosureSummary";
 import {FinanceHistoryButton} from "./RentalFinanceHistory";
 import { rentalBalance, withOpenFines } from "./rentalBalance";
 import { FineDetail, PendingRentDetail } from "./FineDetail";
@@ -2524,7 +2525,7 @@ export function RentalCard({
               </div>
               {!!debtSummary?.extensionReview?.length && (
                 <details className="rounded-xl border border-border px-3 text-xs text-muted" data-extension-review>
-                  <summary className="cursor-pointer py-3 font-semibold text-ink-2">Сверка старых продлений · вне долга</summary>
+                  <DisclosureSummary className="cursor-pointer py-3 font-semibold text-ink-2">Сверка старых продлений · вне долга</DisclosureSummary>
                   {debtSummary.extensionReview.map(item=>(
                     <div className="flex items-center justify-between gap-2 pb-2" key={item.id}>
                       <span>{new Date(item.createdAt).toLocaleDateString("ru-RU",{timeZone:"Europe/Moscow"})} · №{item.id}</span>

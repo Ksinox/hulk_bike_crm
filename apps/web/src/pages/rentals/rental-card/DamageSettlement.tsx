@@ -1,3 +1,4 @@
+import {DisclosureSummary} from "@/components/ui/DisclosureSummary";
 import { useId, useState } from "react";
 import { BadgeCheck, ChevronDown, Handshake, ShieldCheck } from "lucide-react";
 import { ApiError } from "@/lib/api";
@@ -19,7 +20,7 @@ export function DamageSettlement({ report, multiple, closed }: Props) {
     if (closed || !report.total || report.paidSum + report.depositCovered < report.total) return null;
     return (
       <details className="text-xs text-muted">
-        <summary className="cursor-pointer rounded-xl py-2 font-semibold">Снижение после полной оплаты{multiple ? " · акт №" + report.id : ""}</summary>
+        <DisclosureSummary className="cursor-pointer rounded-xl py-2 font-semibold">Снижение после полной оплаты{multiple ? " · акт №" + report.id : ""}</DisclosureSummary>
         Платёж уже проведён. Для снижения нужна отдельная сверка возврата или зачёта с директором. Прежний платёж не меняется.
       </details>
     );
@@ -32,7 +33,7 @@ export function DamageSettlement({ report, multiple, closed }: Props) {
             <BadgeCheck aria-hidden size={16} />
             <strong>Согласовано{multiple ? " · акт №" + report.id : ""}</strong>
             <span className="ml-auto tabular-nums"><s>{rub(agreement.originalTotal)}</s> → <b>{rub(agreement.amount)}</b></span>
-            <ChevronDown aria-hidden size={14} />
+            <ChevronDown aria-hidden size={14} className="crm-chevron" />
           </summary>
           <div className="mt-1 break-words border-t border-current/10 pt-2">
             <b>Снижение на {rub(agreement.discount)}</b>

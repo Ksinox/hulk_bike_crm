@@ -1,3 +1,4 @@
+import {DisclosureSummary} from "@/components/ui/DisclosureSummary";
 import { rentalTrace, RentalAudit } from "@/components/RentalAudit";
 import {
   ArrowRight,
@@ -438,7 +439,7 @@ export function EventDetails({
         </div>
         {(!text || approval) && item.summary !== title && (
           <details className="jr-raw">
-            <summary>Исходная запись</summary>
+            <DisclosureSummary document>Исходная запись</DisclosureSummary>
             <p>{item.summary}</p>
           </details>
         )}

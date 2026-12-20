@@ -1,3 +1,4 @@
+import {DisclosureSummary} from "@/components/ui/DisclosureSummary";
 import { WalletMethods, useWallet, walletError } from "../rentals/DepositChoice";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, Check, ChevronRight, FileText, Paperclip, Plus, Printer, Search, Trash2, X } from "lucide-react";
@@ -256,7 +257,7 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
               <Copies id={deal.id} busy={busy} setBusy={setBusy} docs={live?.documents??[]}/>
               <div className="ur-owner"><small>Менеджер</small><b>{seller?.name??"Проверьте менеджера"}</b></div>
               {(canCost&&!maskedCost || profitVisible) && <details className="ur-costs">
-                <summary>Расчёт сделки</summary>
+                <DisclosureSummary>Расчёт сделки</DisclosureSummary>
                 <dl>
                   {canCost&&!maskedCost && <><dt>Себестоимость</dt><dd>{money(costPrice)}</dd></>}
                   {profitVisible && <><dt>Прибыль до премии</dt><dd className={profit<0?"ur-loss":"ur-gain"}>{signedMoney(profit)}</dd></>}

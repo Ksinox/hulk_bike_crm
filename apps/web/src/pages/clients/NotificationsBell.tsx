@@ -1,3 +1,4 @@
+import {DisclosureSummary} from "@/components/ui/DisclosureSummary";
 import { useState } from "react";
 import { ArrowRight, Bell } from "lucide-react";
 import { navigate } from "@/app/navigationStore";
@@ -20,7 +21,7 @@ export function NotificationsBell({mobile=false}:{mobile?:boolean}) {
       {!unreadCount && <p>Новых уведомлений пока нет</p>}
       <div className="cr-news">
         {unreadCount > 0 && <details open>
-          <summary>Новых улучшений · {unreadCount}</summary>
+          <DisclosureSummary>Новых улучшений · {unreadCount}</DisclosureSummary>
           {changelog.slice(0,3).map(e=><p key={e.id}>{e.title}</p>)}
         </details>}
         <button type="button" className="cr-secondary" onClick={()=>{close();navigate({route:"whats-new"})}}>Что нового в CRM <ArrowRight size={16}/></button>

@@ -1,3 +1,4 @@
+import {DisclosureSummary} from "@/components/ui/DisclosureSummary";
 import { useEffect, type ComponentProps } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSensitiveRevealed } from "@/lib/sensitive";
@@ -42,7 +43,7 @@ export function SalesVisibilitySettings() {
   const {data,isError,refetch}=useSalesVisibility();
   const change=useChangeSalesVisibility();
   return <details className="rounded-2xl border border-border px-4 text-ink">
-    <summary className="cursor-pointer py-4 text-sm font-bold">Продажи · доступ администратора</summary>
+    <DisclosureSummary className="cursor-pointer py-4 text-sm font-bold">Продажи · доступ администратора</DisclosureSummary>
     <p className="pb-2 text-[13px] text-muted">Включённые показатели видны без ключа всем администраторам в продажах. Закуп срочного выкупа указывает сам менеджер.</p>
     {isError && <button type="button" className="min-h-11 text-blue" onClick={()=>refetch()}>Повторить загрузку</button>}
     {data && <VisibilityRows data={data} pending={change.isPending} update={v=>change.mutate(v)}/>}

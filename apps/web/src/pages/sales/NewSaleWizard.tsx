@@ -1,3 +1,4 @@
+import {DisclosureSummary} from "@/components/ui/DisclosureSummary";
 import { WalletMethods, useWallet, walletError } from "../rentals/DepositChoice";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Bike, Check, ChevronRight, Download, Printer, X } from "lucide-react";
@@ -190,7 +191,7 @@ function Wizard({initial,application,presetScooterId,presetClientId,onClose}:Pro
               </select>
             </label>
             {seller && canReward && !hideReward && base!=null && <p className="rs-note">Премия · {pct}% от {revenue?"выручки":"прибыли"} · {rub(Math.round(base*pct/100))}</p>}
-            <details open={!!initial?.comment}><summary>Комментарий к сделке</summary>
+            <details open={!!initial?.comment}><DisclosureSummary>Комментарий к сделке</DisclosureSummary>
               <textarea aria-label="Комментарий" className="rs-input" rows={2} maxLength={1000} value={comment} onChange={e=>setComment(e.target.value)}/>
             </details>
           </>}

@@ -7,7 +7,7 @@ import {
   AlertTriangle,
   BarChart3,
   Bike,
-  ChevronRight, ArrowRight, Phone, Plus, CalendarClock,
+  ChevronRight, ArrowUpDown, ArrowRight, Phone, Plus, CalendarClock,
   HandCoins,
   Search,
   Star,
@@ -408,7 +408,7 @@ function OverdueList({deals,onOpen}:ListProps){
     <section className={"bx-total bx-late"+(deals.length?" red":"")}><span><span>{deals.length?"Просрочено":"Все платят в срок"}</span>
       <strong>{cash(deals.reduce((s,d)=>s+d.progress.overdueAmount,0))}</strong><small>Договоров с просрочкой · {deals.length}</small></span><CalendarClock size={58} strokeWidth={1.3}/></section>
     {!!deals.length&&<div className="bx-panel">
-      <div className="bx-heading"><h2>Кому позвонить</h2><button onClick={()=>byAmount(!amount)}>{amount?"Сначала крупные":"Сначала давние"} ▾</button></div>
+      <div className="bx-heading"><h2>Кому позвонить</h2><button onClick={()=>byAmount(!amount)}>{amount?"Сначала крупные":"Сначала давние"}<ArrowUpDown size={15} aria-hidden className="ml-1 inline-block"/></button></div>
       {sorted.map(d=><DealRow key={d.id} d={d} task onOpen={onOpen}/>)}
     </div>}
   </>
