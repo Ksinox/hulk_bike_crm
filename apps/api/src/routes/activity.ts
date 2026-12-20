@@ -23,7 +23,9 @@ async function paymentPeriods(rows: LogRow[]) {
     select l.id, (jsonb_agg(jsonb_build_object(
       'endBefore', ((p.rollback_snapshot->>'endPlannedAt')::timestamptz at time zone 'Europe/Moscow')::date,
       'paidOn', (p.paid_at at time zone 'Europe/Moscow')::date,
-      'amount', p.amount, 'days', coalesce(l.meta->'endPlannedShift',l.meta->'extraDays')
+      'amount', p.amount,
+      'finePaid', case when l.action='debt_payment' then (l.meta->>'amount')::numeric-p.amount else 0 end,
+      'days', coalesce(l.meta->'endPlannedShift',l.meta->'extraDays')
     ))->0) as period
     from activity_log l
     join payments p on p.rental_id=l.entity_id and p.paid and p.paid_at is not null and p.type='rent'
@@ -31,10 +33,24 @@ async function paymentPeriods(rows: LogRow[]) {
       and p.rollback_snapshot->>'endPlannedAt' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T'
     where l.id in (${ids}) and (
       (l.action='debt_payment' and p.rollback_snapshot->>'payKind'='overdue_days'
-       and p.amount::text=l.meta->>'amount' and (l.meta->>'endPlannedShift')::int>0
+       and (l.meta->>'endPlannedShift')::int>0
        and exists (select 1 from debt_entries e where e.rental_id=l.entity_id
-        and e.id::text=p.rollback_snapshot->>'debtEntryId' and e.amount=p.amount
-        and e.kind='overdue_days_payment' and coalesce(e.fine_basis->>'dayDelta','0')='0'))
+        and e.id::text=p.rollback_snapshot->>'debtEntryId' and e.amount::text=l.meta->>'amount'
+        and e.kind='overdue_days_payment' and coalesce(e.fine_basis->>'dayDelta','0')='0'
+        and (e.amount=p.amount or (
+          -- Раньше остаток суммы мог пойти на штраф той же операцией.
+          -- Требуем однозначную пару и запись переноса именно за оплаченные дни.
+          e.amount>p.amount and p.rollback_snapshot->>'residualToDeposit'='0'
+          and exists (select 1 from debt_entries c where c.rental_id=p.rental_id
+            and c.id::text=p.rollback_snapshot->>'carryEntryId' and c.kind='overdue_fine_carry'
+            and c.fine_basis->>'days'=l.meta->>'endPlannedShift')
+          and 1=(select count(*) from payments f join debt_entries fe
+            on fe.rental_id=f.rental_id and fe.id::text=f.rollback_snapshot->>'debtEntryId'
+            and fe.kind='overdue_fine_payment' and fe.amount=f.amount
+            where f.rental_id=p.rental_id and f.type='fine' and f.paid and f.paid_at=p.paid_at
+              and f.created_at between l.created_at - interval '2 seconds' and l.created_at
+              and f.method=p.method and f.amount=e.amount-p.amount)
+        ))))
       or (l.action='rental_extended' and p.rollback_snapshot->>'kind'='extend'
        and p.rollback_snapshot->>'endPlannedAt'=l.meta#>>'{diff,endPlannedAt,from}'
        and p.rollback_snapshot->>'extraDays'=l.meta->>'extraDays'
