@@ -1,3 +1,4 @@
+import { settlementRows } from "./settlementRows.js";
 import { isCorrection, isSecurityCredit, isCashRefund, rentalIncomeAmount } from "../services/rentalIncome.js";
 /**
  * Финансовая выписка по клиенту — печатная форма для судебных
@@ -394,6 +395,7 @@ export function renderStatementHtml(b: StatementBundle): string {
                     </tr>`,
                   )
                   .join("")}
+                ${settlementRows(d.settlement)}
                 <tr class="total-row">
                   <td colspan="4" style="text-align:right">Итого по акту:</td>
                   <td class="num">${fmtMoney(d.total)} ₽</td>

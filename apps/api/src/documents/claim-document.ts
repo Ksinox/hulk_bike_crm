@@ -1,3 +1,4 @@
+import { settlementRows } from "./settlementRows.js";
 /**
  * Печатная форма «Досудебная претензия» — для случая когда клиент
  * НЕ согласен с актом о повреждениях. Документ закрепляет:
@@ -268,6 +269,7 @@ function tplClaim(b: ClaimBundle, dueDays = 21): string {
       <th style="width:14%">Сумма</th>
     </tr></thead>
     <tbody>${itemsRows}
+      ${settlementRows(report.settlement)}
       <tr class="total"><td colspan="4" style="text-align:right">ИТОГО:</td><td class="num">${fmtMoney(total)} ₽</td></tr>
     </tbody>
   </table>`;

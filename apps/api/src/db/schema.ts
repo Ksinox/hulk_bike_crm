@@ -1284,6 +1284,23 @@ export const priceItemsRelations = relations(priceItems, ({ one }) => ({
  * Долг по акту = total - depositCovered - sum(payments[type=damage]).
  * Когда долг = 0, аренду можно архивировать.
  * ============================================================ */
+export type DamageSettlement = {
+  originalTotal: number;
+  previousTotal: number;
+  amount: number;
+  discount: number;
+  reason: string;
+  paid: number;
+  depositCovered: number;
+  remaining: number;
+  actorId: number;
+  actorName: string;
+  agreedAt: string;
+  approvedBy: string | null;
+  approverId: number | null;
+  requestId: number | null;
+};
+
 export const damageReports = pgTable(
   "damage_reports",
   {
@@ -1297,6 +1314,7 @@ export const damageReports = pgTable(
     ),
     /** Итоговая сумма по всем позициям с учётом скидок и количества. */
     total: integer("total").notNull().default(0),
+    settlement: jsonb("settlement").$type<DamageSettlement>(),
     /** Сколько зачли из залога клиента. От 0 до min(total, deposit). */
     depositCovered: integer("deposit_covered").notNull().default(0),
     /** Произвольный комментарий к акту (например, обстоятельства). */
@@ -1352,6 +1370,7 @@ export const damageReportRevisions = pgTable(
     total: integer("total").notNull(),
     depositCovered: integer("deposit_covered").notNull(),
     note: text("note"),
+    settlement: jsonb("settlement").$type<DamageSettlement>(),
     /** Снимок позиций на момент ревизии (иммутабельно). */
     itemsJson: jsonb("items_json").notNull(),
     /** Снимок статуса согласия на момент ревизии. */

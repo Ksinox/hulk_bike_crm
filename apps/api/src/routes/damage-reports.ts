@@ -2,6 +2,7 @@ import { localDay } from "../services/overdueBill.js";
 import type {
   FastifyInstance,
   FastifyRequest,
+  FastifyReply,
   FastifyBaseLogger,
 } from "fastify";
 import { eq, asc, and, sum, ne } from "drizzle-orm";
@@ -9,6 +10,7 @@ import { z } from "zod";
 import { db } from "../db/index.js";
 import {
   damageReports,
+  type DamageSettlement,
   damageReportItems,
   damageReportMedia,
   damageReportRevisions,
@@ -22,6 +24,8 @@ import {
 import { makeFileKey, removeObject, putObject } from "../storage/index.js";
 import { syncCases, withCaseLock } from "../services/debtorSync.js";
 import { checkDamageBalance, damagePaid, lockedDamage, recordDamagePayment, remainingSecurity } from "../services/damageBalance.js";
+import { requireDirectorApproval } from "./approvals.js";
+import { settlementBody, validateSettlement } from "../services/damageBalance.js";
 import { paymentConflict } from "../services/rentalDeposit.js";
 import { addDaysYmd, mskTodayYmd } from "../services/debtorFinance.js";
 import { putObjectWithImageVariants } from "../storage/image.js";
@@ -428,11 +432,17 @@ export async function damageReportsRoutes(app: FastifyInstance) {
   });
 
   /** Изменить акт (заголовок и/или позиции). */
-  app.patch<{ Params: { id: string } }>("/:id", async (req, reply) => {
+  type ReportRequest = FastifyRequest<{ Params: { id: string } }>;
+  type Decision = { name: string; directorId?: number; requestId?: number };
+  const money = (amount: number) => amount.toLocaleString("ru-RU") + " ₽";
+  const editReport = async (
+    req: ReportRequest, reply: FastifyReply,
+    agreement?: { proposal: z.infer<typeof settlementBody>; revision: number; decision?: Decision },
+  ) => {
     const id = Number(req.params.id);
     if (!Number.isFinite(id))
       return reply.code(400).send({ error: "bad id" });
-    const parsed = PatchBody.safeParse(req.body);
+    const parsed = PatchBody.safeParse(agreement ? {} : req.body);
     if (!parsed.success)
       return reply
         .code(400)
@@ -443,7 +453,26 @@ export async function damageReportsRoutes(app: FastifyInstance) {
       const covered = parsed.data.depositCovered ?? report.depositCovered;
       if (total !== report.total || covered !== report.depositCovered)
         checkDamageBalance(total, covered, await damagePaid(tx, report));
+      if (total < report.total)
+        paymentConflict("Чтобы снизить сумму, выберите «По договорённости» и укажите причину.");
+      if (report.settlement && (parsed.data.items || covered !== report.depositCovered))
+        paymentConflict("Состав акта и залог уже зафиксированы. Для дальнейшего снижения используйте «По договорённости».");
       const userId = getUserId(req);
+      let settlement: DamageSettlement | undefined;
+      if (agreement) {
+        const { proposal, decision } = agreement;
+        if (agreement.revision !== report.revisionNo || !userId)
+          paymentConflict("Акт изменился. Обновите расчёт и согласуйте сумму заново.");
+        const remaining = validateSettlement(proposal, report, await damagePaid(tx, report));
+        const [actor] = await tx.select({ name: users.name }).from(users).where(eq(users.id, userId));
+        const originalTotal = report.settlement?.originalTotal ?? report.total;
+        settlement = {
+          originalTotal, previousTotal: report.total, amount: proposal.amount, discount: originalTotal - proposal.amount,
+          reason: proposal.reason, agreedAt: new Date().toISOString(), actorId: userId, actorName: actor?.name ?? req.user.login,
+          paid: proposal.expectedPaid, depositCovered: covered, remaining,
+          approvedBy: decision?.name ?? null, approverId: decision?.directorId ?? null, requestId: decision?.requestId ?? null,
+        };
+      }
       // Партия 23.10: срок оплаты — не правка содержания акта (ревизию не
       // создаём), но переносим его в дело «Должников», если то ещё ждёт оплату.
       if (
@@ -517,6 +546,10 @@ export async function damageReportsRoutes(app: FastifyInstance) {
         updatedAt: new Date(),
         updatedByUserId: userId,
       };
+      if (settlement) {
+        next.total = settlement.amount;
+        next.settlement = settlement;
+      }
       if (parsed.data.note !== undefined) next.note = parsed.data.note ?? null;
       const depositDelta = covered - report.depositCovered;
       if (depositDelta !== 0) {
@@ -575,6 +608,7 @@ export async function damageReportsRoutes(app: FastifyInstance) {
           content: {
             revisionNo: 1,
             total: oldTotal,
+            settlement: report.settlement,
             depositCovered: report.depositCovered ?? 0,
             note: report.note,
             clientAgreement: report.clientAgreement,
@@ -594,6 +628,7 @@ export async function damageReportsRoutes(app: FastifyInstance) {
         content: {
           revisionNo: nextRevNo,
           total: newTotal,
+          settlement: settlement ?? report.settlement,
           depositCovered: newCovered,
           note: newNote,
           clientAgreement: newAgreement,
@@ -681,17 +716,48 @@ export async function damageReportsRoutes(app: FastifyInstance) {
       await logActivity(req, {
         entity: "damage_report",
         entityId: id,
-        action: "updated",
-        // «Аренда #NNNN» в начале — контекст «по какой аренде» в ленте.
-        summary: `Аренда #${String(report.rentalId).padStart(4, "0")}: изменён акт #${id} → ревизия ${nextRevNo}${
+        action: settlement ? "damage_settlement" : "updated",
+        summary: settlement
+          ? `Аренда #${String(report.rentalId).padStart(4, "0")} · акт №${id} · по договорённости ${money(oldTotal)} → ${money(newTotal)} · остаток ${money(settlement.remaining)} · ${settlement.reason}` +
+            (settlement.approvedBy ? " · подтверждение: " + settlement.approvedBy : "")
+          : `Аренда #${String(report.rentalId).padStart(4, "0")}: изменён акт #${id} → ревизия ${nextRevNo}${
           wasAgreed ? " (сброшено согласование)" : ""
         }`,
-        meta: { revisionNo: nextRevNo, total: newTotal, posDiff },
+        meta: { rentalId: report.rentalId, revisionNo: nextRevNo, total: newTotal, posDiff,
+          ...(settlement ? { settlement, directorApproved: !!settlement.approvedBy } : {}) },
         diff: Object.keys(diff).length > 0 ? diff : undefined,
       }, tx);
       await syncCases(tx, report.rentalId);
       return await loadReportFull(id, tx);
     });
+  };
+  app.patch<{ Params: { id: string } }>("/:id", async (req, reply) => editReport(req, reply));
+  app.post<{ Params: { id: string } }>("/:id/settlement", async (req, reply) => {
+    if (req.user?.role === "mechanic")
+      return reply.code(403).send({error:"forbidden", message:"Финансовые операции недоступны механику."});
+    const id = Number(req.params.id);
+    const parsed = settlementBody.safeParse(req.body);
+    if (!Number.isSafeInteger(id) || !parsed.success)
+      return reply.code(400).send({error:"validation", message:"Проверьте сумму и причину снижения (от 3 до 500 знаков)."});
+    const report = await loadReportFull(id);
+    if (!report) return reply.code(404).send({error:"not found"});
+    const proposal = parsed.data;
+    const remaining = validateSettlement(proposal, report, report.paidSum);
+    let decision: Decision | undefined;
+    if (!await requireDirectorApproval(app, req, reply, "damage_settlement", () => ({
+      summary: `Снизить ущерб · акт №${id} · аренда №${report.rentalId}`,
+      facts: [
+        {label:"Редакция акта",value:String(report.revisionNo)},
+        {label:"Сумма по акту",value:money(report.total)},
+        {label:"По договорённости",value:money(proposal.amount)},
+        {label:"Снижение",value:money(report.total - proposal.amount)},
+        {label:"Из залога",value:money(report.depositCovered)},
+        {label:"Оплачено",value:money(report.paidSum)},
+        {label:"Остаток по акту",value:money(remaining)},
+        {label:"Причина",value:proposal.reason},
+      ],
+    }), value => { decision = value; })) return;
+    return editReport(req, reply, { proposal, decision, revision: report.revisionNo });
   });
 
   /** Этап 2: история ревизий акта + статус целостности хэш-цепочки. */
@@ -888,8 +954,25 @@ export async function damageReportsRoutes(app: FastifyInstance) {
     const id = Number(req.params.id);
     if (!Number.isFinite(id))
       return reply.code(400).send({ error: "bad id" });
+    if (req.user?.role === "mechanic")
+      return reply.code(403).send({error:"forbidden", message:"Удаление акта недоступно механику."});
+    const before = await loadReportFull(id);
+    if (!before) return reply.code(404).send({error:"not found"});
+    if (before.paidSum) paymentConflict("По акту уже есть платежи — удаление заблокировано.");
+    if (before.settlement) paymentConflict("По акту есть зафиксированная договорённость. Удаление недоступно.");
+    let confirmedBy: string | null = null;
+    if (!await requireDirectorApproval(app, req, reply, "damage_settlement", () => ({
+      summary: `Удалить акт №${id} · аренда №${before.rentalId}`,
+      facts: [
+        {label:"Редакция акта",value:String(before.revisionNo)},
+        {label:"Ущерб",value:money(before.total)},
+        {label:"Вернётся на залог",value:money(before.depositCovered)},
+      ],
+    }), decision => { confirmedBy = decision.name; })) return;
     await withCaseLock(async tx => {
       const {report, rental} = await lockedDamage(tx, id);
+      if (report.revisionNo !== before.revisionNo || report.settlement)
+        paymentConflict("Акт изменился. Обновите данные и подтвердите удаление заново.");
       // Проверим — нет ли РЕАЛЬНЫХ платежей (тогда удалять нельзя без отвязки).
       // deposit_forfeit — внутренняя запись зачёта залога (не живые деньги),
       // её из проверки исключаем и снимаем вместе с актом (ниже).
@@ -948,7 +1031,7 @@ export async function damageReportsRoutes(app: FastifyInstance) {
         entityId: report.rentalId,
         action: "damage_report_deleted",
         summary: `Акт о повреждениях #${id} удалён`,
-        meta: { damageReportId: id, returnedToSecurity: report.depositCovered, total: report.total },
+        meta: { damageReportId: id, confirmedBy, returnedToSecurity: report.depositCovered, total: report.total },
       }, tx);
     });
     return reply.code(204).send();

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { FastifyRequest } from "fastify";
 import { and, eq, ne, sum } from "drizzle-orm";
 import type { db } from "../db/index.js";
@@ -16,6 +17,27 @@ export function checkDamageBalance(total: number, deposit: number, paid: number,
     paymentConflict(`Остаток по акту ${rub(Math.max(0, available))}. Уточните сумму и обновите расчёт.`);
   if (available < 0)
     paymentConflict(`Уже зачтено ${rub(deposit + paid)} с учётом залога. Сумма акта меньше на ${rub(-available)}. Сначала согласуйте возврат или зачёт разницы с директором.`);
+}
+
+export const settlementBody = z.object({
+  amount: z.number().int().nonnegative(),
+  expectedTotal: z.number().int().positive(),
+  expectedPaid: z.number().int().nonnegative(),
+  expectedDeposit: z.number().int().nonnegative(),
+  reason: z.string().trim().min(3).max(500),
+}).strict();
+
+export function validateSettlement(
+  proposal: z.infer<typeof settlementBody>,
+  report: Pick<Report, "total" | "depositCovered">,
+  paid: number,
+) {
+  if (proposal.expectedTotal !== report.total || proposal.expectedDeposit !== report.depositCovered ||
+      proposal.expectedPaid !== paid)
+    paymentConflict("Сумма акта или оплаты изменилась. Обновите расчёт и согласуйте сумму заново.");
+  if (proposal.amount >= report.total) paymentConflict("Укажите сумму меньше текущей стоимости ущерба.");
+  checkDamageBalance(proposal.amount, report.depositCovered, paid);
+  return proposal.amount - report.depositCovered - paid;
 }
 
 export function remainingSecurity(current: number, original: number, delta: number, returned?: boolean | null) {
