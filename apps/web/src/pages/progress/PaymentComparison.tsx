@@ -43,7 +43,7 @@ function entry(amount:number,mode:"paid"|"undo"|"oldUndo"|"recalc",days=3,entere
     id:undo?84:83,userId:undo?2:1,userRole:undo?"director":"admin",userName:undo?"Директор":"Менеджер",
     entity:"rental",entityId:275,createdAt:"2026-12-"+entered+(undo?"T09:52:00":"T09:48:00")+"+03:00",
     action:undo?"payment_rolled_back":"rental_extended",summary:undo?"Платёж отменён":"Аренда продлена",
-    meta:mode==="oldUndo"?{}:mode==="undo"?{amount,paymentId:71,activityId:83,kind:"extend",original:{userName:"Менеджер"}}:
+    meta:mode==="oldUndo"?{}:mode==="undo"?{amount,paymentId:71,activityId:83,kind:"extend",original:{userName:"Менеджер",createdAt:"2026-12-19T09:48:00+03:00"}}:
       mode==="recalc"?{amount,paymentId:71,paidPeriod:{endBefore:"2026-12-15",days},
         backdate:{paidOn:"2026-12-15",enteredOn:"2026-12-"+entered,rentPaid:amount,finePaid:0,
           before:balance(entered-15),after:balance(entered-15-days),recalculatedFine:days*300}}:{amount}
@@ -59,22 +59,25 @@ function JournalExample({item}:{item:ApiActivityItem}){
   </div>
 }
 type Example = {
-  title:string;icon:LucideIcon;context:string;field:string;action?:string;
-  input:{initial:number;max:number;unit?:string}|{choices:string[]};
+  title:string;icon:LucideIcon;context:string;
   source:(n:number)=>ReactNode;
   compare:(n:number)=>[before:ReactNode,after:ReactNode,explanation:string];
-};
+} & (
+  | {input:{fixed:number};field?:never;action?:never}
+  | {input:{initial:number;max:number;unit?:string};field:string;action:string}
+  | {input:{choices:string[]};field:string;action?:never}
+);
 
 // Используем только отображение карточек. Учебные операции не вызывают API.
 const examples:Example[]=[
   {
-    title:"Отмена в журнале",icon:Undo2,context:"Менеджер принял перевод за продление. Директор отменяет операцию.",
-    field:"Принято переводом",input:{initial:1800,max:100000},action:"Откатить",
+    title:"Отмена в журнале",icon:Undo2,context:"Менеджер принял перевод за продление. Директор нажал «Откатить» в журнале.",
+    input:{fixed:1800},
     source:n=>chip(n,"Принято",false),
     compare:n=>[
-      <>{entry(n,"oldUndo")}{line("Платёж","Не указан")}</>,
-      <>{entry(n,"undo")}{line("Платёж №71",n)}</>,
-      "Оборот после отмены — 0 ₽. Теперь у отмены видны сумма и номер исходного платежа. Нажмите на запись, чтобы посмотреть детали.",
+      entry(n,"oldUndo"),
+      entry(n,"undo"),
+      "После отмены в обороте осталось 0 ₽. Нажмите на запись справа, чтобы увидеть, кто принял платёж и кто его отменил.",
     ],
   },
   {
@@ -127,8 +130,8 @@ const examples:Example[]=[
     ],
   },
   {
-    title:"Проверка продления",icon:FileSearch,context:"У старого продления по 600 ₽ в сутки осталась отметка «Ожидает оплаты».",
-    field:"Срок продления",input:{initial:2,max:30,unit:"дн."},action:"Проверить",
+    title:"Проверка продления",icon:FileSearch,context:"У продления на 2 дня по 600 ₽ осталась отметка «Ожидает оплаты».",
+    input:{fixed:2},
     source:n=>chip(n*600,"Продление",false),
     compare:n=>[
       <>{chip(n*600)}{line("Продление",n*600,"red")}</>,
@@ -170,9 +173,9 @@ const examples:Example[]=[
     ],
   },
   {
-    title:"Откат оплаты",icon:Undo2,context:"Последний платёж закрыл дело. Директор отменяет его в карточке аренды.",
-    field:"Сумма к откату",input:{initial:3100,max:10000},action:"Откатить",
-    source:()=>chip(0),
+    title:"Откат оплаты",icon:Undo2,context:"Последний платёж закрыл дело. Директор откатил его в карточке аренды.",
+    input:{fixed:3100},
+    source:n=>chip(n,"Принято",false),
     compare:n=>[
       <>{chip(0,"По делу")}{line("Аренда",n)}<p>Дело закрыто</p></>,
       <>{chip(n,"По делу")}{line("Аренда",n,"red")}<p>Дело открыто</p></>,
@@ -210,9 +213,9 @@ const examples:Example[]=[
     ],
   },
   {
-    title:"Ущерб по договорённости",icon:HandCoins,context:"Директор подтвердил снижение суммы ущерба. Клиент платит всю согласованную сумму.",
-    field:"Новая сумма",input:{initial:2500,max:12499},action:"Принять оплату",
-    source:()=>chip(12500,"По акту"),
+    title:"Ущерб по договорённости",icon:HandCoins,context:"Ущерб оценили в 12 500 ₽. Директор согласовал меньшую сумму, и клиент её внёс.",
+    input:{fixed:2500},
+    source:n=>chip(n,"Принято",false),
     compare:n=>[
       <>{chip(12500-n)}{line("Снижение",0)}{line("Внесено",n)}</>,
       <>{chip(0)}{line("Снижение",12500-n)}{line("Внесено",n,"green")}</>,
@@ -267,7 +270,7 @@ const examples:Example[]=[
 // В ряде примеров меняется запись в истории или право доступа, а не сумма.
 function outcomes(title:string,n:number):[string,string] {
   switch(title){
-    case "Отмена в журнале":return ["Нет ссылки на платёж","Отменён платёж №71 · "+rub(n)];
+    case "Отмена в журнале":return ["Неясно, какой платёж отменили","Видны номер и сумма платежа"];
     case "Период продления":return ["Весь договор с 07.08","Только продление с 16.12"];
     case "Часть суток":return ["Долг не изменился","Долг меньше на "+rub(n)];
     case "Часть паркинга":return ["Оплата отклонена","Зачтено "+rub(n)];
@@ -310,7 +313,7 @@ function ComparisonExample({ example, viewed }: { example: Example;viewed:()=>vo
 
   const hint = useId();
   const invalid = "initial" in input && (!Number(draft) || Number(draft) > input.max);
-  const value=invalid ? input.initial : Number(draft);
+  const value="fixed" in input ? input.fixed : invalid ? input.initial : Number(draft);
   const [before, after, why] = compare(value);
   const [previous,current]=outcomes(example.title,value);
   const unit = "max" in input ? input.unit ?? "₽" : "";
@@ -318,10 +321,10 @@ function ComparisonExample({ example, viewed }: { example: Example;viewed:()=>vo
     <div className="min-w-0 self-center">
       <h4 className="pc-desktop font-display text-xl font-extrabold">{example.title}</h4>
       <div className="pc-context">
-        <div><b>Аренда №0275 · до операции</b><p>{example.context}</p></div>
+        <div><b>Аренда №0275 · {"fixed" in input ? "Ситуация" : "до операции"}</b><p>{example.context}</p></div>
         {invalid?null:example.source(value)}
       </div>
-      {"choices" in input ? (
+      {"fixed" in input ? null : "choices" in input ? (
         <fieldset className="mt-4">
           <legend className="mb-1.5 text-[12px] font-semibold text-muted">{field}</legend>
           <div className="flex items-stretch gap-1 rounded-xl bg-surface-soft p-1">
