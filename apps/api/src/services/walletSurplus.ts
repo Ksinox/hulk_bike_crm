@@ -15,12 +15,12 @@ export async function registerSurplus(tx:Tx, clientId:number, rentalId:number, a
   return {id:Number(lot.id), expiresAt:lot.expires_at};
 }
 
-export async function reverseSwapCredit(tx:Tx,clientId:number,amount:number,lotId:number) {
+export async function reverseSwapCredit(tx:Tx,clientId:number,amount:number,lotId:number,source:"swap"|"surplus"="swap") {
   const [lot] = await tx.execute(sql`
     SELECT s.id FROM clients c JOIN wallet_surplus s ON s.client_id=c.id
-    WHERE c.id=${clientId} AND s.id=${lotId} AND s.source='swap' AND s.remaining=${amount}
+    WHERE c.id=${clientId} AND s.id=${lotId} AND s.source=${source} AND s.remaining=${amount}
       AND s.expires_at>clock_timestamp() FOR UPDATE OF c`);
-  if(!lot) paymentConflict("Излишек от замены уже использован или истёк. Сверьте депозит.");
+  if(!lot) paymentConflict("Излишек уже использован или истёк. Сверьте депозит.");
   await tx.execute(sql`SELECT set_config('crm.wallet_debit',${String(lotId)},true)`);
   await spendBalance(tx,clientId,amount);
   await tx.execute(sql`SELECT set_config('crm.wallet_debit','',true)`);

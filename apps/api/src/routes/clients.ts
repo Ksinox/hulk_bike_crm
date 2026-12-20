@@ -1,4 +1,4 @@
-import { registerSurplus } from "../services/walletSurplus.js";
+import { requireDirectorApproval } from "./approvals.js";
 import { localDay } from "../services/overdueBill.js";
 import { mayManageResidence, residenceInput, saveResidence } from "../services/clientResidence.js";
 import type { FastifyInstance } from "fastify";
@@ -643,7 +643,7 @@ export async function clientsRoutes(app: FastifyInstance) {
     const id = Number(req.params.id);
     if (!Number.isFinite(id)) return reply.code(400).send({ error: "bad id" });
     const Body = z.object({
-      source:z.enum(["prepayment","surplus","period"]).default("prepayment"),
+      source:z.literal("prepayment").default("prepayment"),
       amount: z.number().int().positive(),
       paidAt: z.string().datetime().optional(),
       method: z.enum(["cash","transfer","mixed"]).optional(),
@@ -659,7 +659,7 @@ export async function clientsRoutes(app: FastifyInstance) {
         .send({ error: "validation", issues: parsed.error.issues });
     }
     const {amount, method, split, rentalId, expectedBalance, source} = parsed.data;
-    if(source!=="prepayment" && (!rentalId || method))return reply.code(400).send({error:"invalid_surplus"});
+    if(!method)return reply.code(400).send({error:"payment_method_required",message:"Укажите способ внесения предоплаты."});
     const paidAt = parsed.data.paidAt ? new Date(parsed.data.paidAt) : new Date();
     if (localDay(paidAt) > localDay(new Date()) || (method === "mixed") !== !!split ||
         (split && split.cash + split.transfer !== amount)) return reply.code(400).send({error:"validation"});
@@ -676,11 +676,10 @@ export async function clientsRoutes(app: FastifyInstance) {
         .where(and(eq(clients.id,id), expectedBalance == null ? undefined : eq(clients.depositBalance,expectedBalance)))
         .returning({id:clients.id,balance:clients.depositBalance,name:clients.name});
       if (!row) return reply.code(409).send({error:"balance_changed",message:"Остаток изменился. Обновите карточку."});
-      const lot=source==="prepayment" ? undefined : await registerSurplus(tx,id,rentalId!,amount,source);
       await logActivity(req, {
         entity: "client", entityId:id, action:"deposit_charged",
         summary: `Депозит +${amount} ₽: ${row.name}${parsed.data.comment ? ` (${parsed.data.comment})` : ""}`,
-        meta: {rentalId,amount,method,split,source,lot,paidOn:localDay(paidAt),paidAt:paidAt.toISOString()},
+        meta: {rentalId,amount,method,split,source,paidOn:localDay(paidAt),paidAt:paidAt.toISOString()},
       },tx);
       return row;
     });
@@ -723,12 +722,18 @@ export async function clientsRoutes(app: FastifyInstance) {
     if (payout <= 0) {
       return reply.code(400).send({ error: "no_balance" });
     }
-    const [row] = await db
+    if (!await requireDirectorApproval(app, req, reply, "wallet_payout", () => ({
+      summary: "Выдать с депозита · " + before.name,
+      facts: [{label:"Клиент",value:before.name},{label:"Доступно",value:before.balance+" ₽"},
+        {label:"Выдать",value:payout+" ₽"},{label:"Останется",value:(before.balance-payout)+" ₽"}],
+    }))) return;
+    return db.transaction(async tx => {
+    const [row] = await tx
       .update(clients)
       .set({
         depositBalance: sql`${clients.depositBalance} - ${payout}`,
       })
-      .where(and(eq(clients.id, id), sql`${clients.depositBalance} >= ${payout}`))
+      .where(and(eq(clients.id, id), eq(clients.depositBalance,before.balance), sql`${clients.depositBalance} >= ${payout}`))
       .returning({ id: clients.id, balance: clients.depositBalance, name: clients.name });
     if (!row) return reply.code(409).send({ error: "no_balance", message: "Недостаточно средств на депозите. Обновите карточку." });
     await logActivity(req, {
@@ -736,7 +741,9 @@ export async function clientsRoutes(app: FastifyInstance) {
       entityId: id,
       action: "deposit_paid_out",
       summary: `Депозит выдан клиенту −${payout} ₽: ${before.name}${parsed.data.comment ? ` (${parsed.data.comment})` : ""}`,
-    });
+      meta:{amount:payout,before:before.balance,after:row.balance},
+    },tx);
     return row;
+    });
   });
 }
