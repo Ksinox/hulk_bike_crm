@@ -1,3 +1,4 @@
+import { DepositButton } from "../../clients/DepositBreakdown";
 /**
  * MasterBlock — основной блок левой колонки карточки аренды v0.6.39.
  *
@@ -316,22 +317,10 @@ export function MasterBlock({
             </span>
             <span>{paidThisRental == null ? "за всё время" : "по этой аренде"}</span>
           </span>
-          {/* v0.6.51: депозит — «лишние» деньги клиента. Кликабельная плашка
-              (пунктирная рамка-намёк) → диалог «Выдать депозит клиенту». */}
-          {(client?.depositBalance ?? 0) > 0 && onPayoutDeposit && (
-            <button
-              type="button"
-              onClick={onPayoutDeposit}
-              title="Выдать депозит клиенту"
-              className="inline-flex min-h-11 max-w-full flex-wrap items-center justify-start gap-x-1.5 rounded-xl bg-blue-50 px-2 py-1 text-[12px] text-blue-700 hover:bg-blue-100"
-            >
-              <Wallet size={14} />
-              <span className="whitespace-nowrap font-bold tabular-nums">
-                {fmt(client?.depositBalance ?? 0)} ₽
-              </span>
-              <span>Выдать депозит</span>
-            </button>
-          )}
+          {!!client?.depositBalance&&client.depositBalance>0&&<>
+            <DepositButton id={rental.clientId} balance={client.depositBalance} mode="rental"/>
+            {onPayoutDeposit&&<button type="button" onClick={onPayoutDeposit} className="min-h-11 rounded-xl bg-blue-50 px-3 text-[13px] font-semibold text-blue-700 hover:bg-blue-100">Выдать депозит</button>}
+          </>}
           {/* C2: значок-алёрт о долге (ущерб + сквозной долг) — компактно,
               детали и действия в ховере, без больших баннеров сверху. */}
           {debtBadge}
@@ -399,7 +388,7 @@ export function MasterBlock({
           <Wallet size={11} /> Депозит
         </div>
         <div className="mt-0.5 font-display text-[16px] font-extrabold tabular-nums text-blue-700 leading-tight truncate">
-          {fmt(client?.depositBalance ?? 0)} ₽
+          {client?.depositBalance?<DepositButton id={rental.clientId} balance={client.depositBalance} mode="metric"/>:"0 ₽"}
         </div>
         <div className="mt-0.5 text-[10px] text-muted truncate">свободные средства</div>
       </div>
@@ -552,7 +541,7 @@ export function MasterBlock({
             <Wallet size={11} /> Депозит
           </div>
           <div className="mt-0.5 font-display text-[16px] font-extrabold tabular-nums text-blue-700 leading-tight truncate">
-            {fmt(client?.depositBalance ?? 0)} ₽
+            {client?.depositBalance?<DepositButton id={rental.clientId} balance={client.depositBalance} mode="metric"/>:"0 ₽"}
           </div>
           <div className="mt-0.5 text-[10px] text-muted truncate">свободные средства</div>
         </div>

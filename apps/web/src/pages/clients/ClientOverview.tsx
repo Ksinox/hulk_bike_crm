@@ -1,3 +1,4 @@
+import { DepositButton } from "./DepositBreakdown";
 import { usePatchClient } from "@/lib/api/clients";
 import { ResidenceButton } from "./ClientResidence";
 import { useState, type ReactNode } from "react";
@@ -168,7 +169,7 @@ export function ClientOverview({client,now,active,history,rentals,application,op
             <dt><CalendarDays/>Дней в аренде</dt><dd>{days}</dd><small>За все аренды</small>
           </div>
           <div className={deposit>0?"cp-plus":undefined}>
-            <dt><Wallet/>Депозит</dt><dd>{rub(deposit)}</dd><small>{deposit>0?"На балансе клиента":"Нет остатка"}</small>
+            <dt><Wallet/>Депозит</dt><dd>{deposit>0?<DepositButton key={client.id} id={client.id} balance={deposit} mode="metric"/>:rub(0)}</dd><small>{deposit>0?"На балансе клиента":"Нет остатка"}</small>
           </div>
         </dl>
       {(unreachable||debtor?.problem) && <div className="cp-flags">
