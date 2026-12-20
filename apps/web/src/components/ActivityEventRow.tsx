@@ -296,8 +296,12 @@ export function formatActivitySummary(
     }) : "";
     const ref=typeof m?.paymentId==="number" ? "Платёж №"+m.paymentId : "Исходное действие";
     if (source) view.extras.unshift([ref,source.userName,when].filter(Boolean).join(" · "));
+    if (m?.source==="quick_undo") {
+      view.title="Быстрая отмена · "+view.title;
+      if(typeof m.amount==="number") view.extras.unshift("Сумма операции "+m.amount.toLocaleString("ru-RU")+" ₽");
+    }
     if (item.action==="revert_completion" && m?.source) {
-      view.title=m.source==="history_rollback" ? "Откат завершения аренды" : "Аренда возвращена в активные";
+      view.title=m.source==="quick_undo" ? "Быстрая отмена завершения аренды" : m.source==="history_rollback" ? "Откат завершения аренды" : "Аренда возвращена в активные";
       const returned=Array.isArray(m.refunds) ? m.refunds.reduce<number>((sum,p)=>sum+Number(readRecord(p)?.amount??0),0) : 0;
       if (returned>0) view.extras.push("Отменена запись о возврате залога "+returned.toLocaleString("ru-RU")+" ₽");
       if (typeof m.earlyCredit==="number" && m.earlyCredit>0)
