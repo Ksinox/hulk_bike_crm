@@ -39,6 +39,7 @@ export type DebtEntry = {
 
 export type DebtSummary = {
   pendingRent?: number;
+  pendingSwap?: number;
   fineDetail?: {
     end: string; days: number; daily: number; perDay: number; charge: number;
     dayCredit?: number; current: number; carried: number; fine: number; daysCharge: number; total: number;
@@ -73,7 +74,7 @@ export type DebtSummary = {
   damageBalance: number;
   /** v0.8.0: неоплаченный остаток паркинга. */
   parkingBalance?: number;
-  /** Итого: pendingRent + overdueBalance + manualBalance + damageBalance + parkingBalance. */
+  /** Итого: pendingRent + pendingSwap + overdueBalance + manualBalance + damageBalance + parkingBalance. */
   total: number;
   /** Лента событий долга (последние сверху). */
   events: DebtEntry[];
@@ -172,6 +173,7 @@ export type AggregateDebtItem = {
   damageBalance: number;
   manualBalance: number;
   pendingRent: number;
+  pendingSwap?: number;
   /** v0.8.0: неоплаченный остаток паркинга по аренде. */
   parkingBalance?: number;
   totalDebt: number;

@@ -4,6 +4,7 @@ import { rentalBalance, withOpenFines } from "./rentalBalance";
 
 it("включает продление рядом с просрочкой или паркингом, не дублирует штраф", () => {
   const debt = {manualBalance:0, overdueBalance:1800, pendingRent:1200};
+  expect(rentalBalance({...debt,pendingSwap:450})).toBe(3450);
   expect(rentalBalance(debt)).toBe(3000);
   expect(rentalBalance({...debt, overdueBalance:1245, pendingRent:2500, parkingBalance:1500})).toBe(5245);
   expect(rentalBalance({...debt, overdueBalance:3575, pendingRent:0})).toBe(3575);

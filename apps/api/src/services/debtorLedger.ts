@@ -55,7 +55,7 @@ export async function rentOutstanding(rentalIds: number[], db: Pick<typeof pool,
     .select({ rentalId: payments.rentalId, amount: payments.amount })
     .from(payments)
     .where(
-      and(inArray(payments.rentalId, rentalIds), eq(payments.type, "rent"), eq(payments.paid, false)),
+      and(inArray(payments.rentalId, rentalIds), inArray(payments.type, ["rent", "swap_fee"]), eq(payments.paid, false)),
     );
   const parking = await db
     .select({

@@ -503,9 +503,9 @@ async function applyToRentDebt(
     const unpaid = await tx
       .select()
       .from(payments)
-      .where(and(eq(payments.rentalId, rid), eq(payments.type, "rent"), eq(payments.paid, false)))
+      .where(and(eq(payments.rentalId, rid), inArray(payments.type, ["rent", "swap_fee"]), eq(payments.paid, false)))
       .orderBy(asc(payments.id));
-    let rentTaken = 0;
+    let rentTaken = 0, swapTaken = 0;
     for (const row of unpaid) {
       if (left <= 0) break;
       if (left >= row.amount) {
@@ -514,24 +514,27 @@ async function applyToRentDebt(
           .set({ paid: true, paidAt, debtorReceiptId, method, receivedByUserId: userId, note: row.note ? `${row.note} · ${note}` : note })
           .where(eq(payments.id, row.id));
         left -= row.amount;
-        rentTaken += row.amount;
+        if (row.type === "swap_fee") swapTaken += row.amount;
+        else rentTaken += row.amount;
       } else {
         await tx.update(payments).set({ amount: row.amount - left }).where(eq(payments.id, row.id));
         await tx.insert(payments).values({
           rentalId: rid,
-          type: "rent",
+          type: row.type,
           amount: left,
           method,
           paid: true,
           paidAt, debtorReceiptId,
           scheduledOn: row.scheduledOn,
           receivedByUserId: userId,
-          note: `Часть неоплаченной аренды · ${note}`,
+          note: (row.type === "swap_fee" ? "Часть доплаты за замену" : "Часть аренды") + " · " + note,
         });
-        rentTaken += left;
+        if (row.type === "swap_fee") swapTaken += left;
+        else rentTaken += left;
         left = 0;
       }
     }
+    if (swapTaken > 0) parts.push("замена скутера " + swapTaken.toLocaleString("ru-RU") + " ₽");
     if (rentTaken > 0) parts.push(`аренда ${rentTaken.toLocaleString("ru-RU")} ₽`);
 
     // 3. Паркинг

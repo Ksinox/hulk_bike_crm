@@ -1,3 +1,4 @@
+import { moscowDay } from "@/lib/moscowDay";
 import { SalesInPeriod } from "@/pages/dashboard/SalesInPeriod";
 import { useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
@@ -17,6 +18,7 @@ import { DateRangePicker } from "@/components/ui/date-picker";
 
 type Period = RevenuePeriod;
 
+const moscowHour = new Intl.DateTimeFormat("en-GB",{hour:"2-digit",hourCycle:"h23",timeZone:"Europe/Moscow"});
 const TABS: { id: Period; label: string }[] = [
   { id: "day", label: "День" },
   { id: "week", label: "Неделя" },
@@ -127,7 +129,7 @@ export function RevenueCard({
 
     const byDay = new Map<string, { sum: number; count: number }>();
     for (const p of ownOnly) {
-      const d = (p.paidAt ?? "").slice(0, 10);
+      const d = moscowDay(p.paidAt ?? "");
       if (!d) continue;
       const cur = byDay.get(d) ?? { sum: 0, count: 0 };
       cur.sum += p.amount;
@@ -143,7 +145,7 @@ export function RevenueCard({
       const byHour = new Map<number, { sum: number; count: number }>();
       for (const p of ownOnly) {
         if (!p.paidAt) continue;
-        const h = new Date(p.paidAt).getHours();
+        const h = Number(moscowHour.format(new Date(p.paidAt)));
         const cur = byHour.get(h) ?? { sum: 0, count: 0 };
         cur.sum += p.amount;
         if(first.has(p))cur.count += 1;
@@ -222,7 +224,7 @@ export function RevenueCard({
       if (p.method === "deposit" && p.type !== "deposit_forfeit") continue;
       const t = new Date(p.paidAt).getTime();
       if (t < win.start.getTime() || t >= win.end.getTime()) continue;
-      if (!customRange && selectedDay && p.paidAt.slice(0, 10) !== selectedDay)
+      if (!customRange && selectedDay && moscowDay(p.paidAt) !== selectedDay)
         continue;
       // Электротранспорт инвесторов в нал/безнал не попадает (31.08).
       if (isPartnerPayment(p)) continue;

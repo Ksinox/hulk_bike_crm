@@ -1,3 +1,4 @@
+import { moscowDay } from "@/lib/moscowDay";
 /**
  * v0.4.10 — единая точка правды для выручки.
  *
@@ -135,7 +136,7 @@ export function useBillingPeriodRevenue(
       total += p.amount;
       ownTotal += p.amount;
       if (p.paidAt) {
-        const day = p.paidAt.slice(0, 10);
+        const day = moscowDay(p.paidAt);
         byDayMap.set(day, (byDayMap.get(day) ?? 0) + p.amount);
       }
     }

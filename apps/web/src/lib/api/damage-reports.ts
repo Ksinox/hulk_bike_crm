@@ -126,6 +126,7 @@ export type CreateDamageItem = {
 };
 
 export type CreateDamageReportInput = {
+  depositPaidAt?: string;
   rentalId: number;
   items: CreateDamageItem[];
   depositCovered?: number;

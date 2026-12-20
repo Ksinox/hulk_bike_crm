@@ -1,3 +1,4 @@
+import { localDay } from "../services/overdueBill.js";
 import type {
   FastifyInstance,
   FastifyRequest,
@@ -110,6 +111,7 @@ const ItemInput = z.object({
 });
 
 const CreateBody = z.object({
+  depositPaidAt: z.string().datetime().optional(),
   rentalId: z.number().int().positive(),
   depositCovered: z.number().int().min(0).default(0),
   note: z.string().max(2000).nullable().optional(),
@@ -278,6 +280,9 @@ export async function damageReportsRoutes(app: FastifyInstance) {
       .where(eq(rentals.id, rentalId));
     if (!rental) return reply.code(404).send({ error: "rental not found" });
     // Считаем итог.
+    const depositPaidAt = parsed.data.depositPaidAt ? new Date(parsed.data.depositPaidAt) : null;
+    if (depositPaidAt && (localDay(depositPaidAt) < localDay(rental.startAt) || localDay(depositPaidAt) > localDay(new Date())))
+      return reply.code(400).send({error:"bad_date",message:"Проверьте дату зачёта залога."});
     const total = items.reduce(
       (s, it) => s + it.finalPrice * it.quantity,
       0,
@@ -319,7 +324,7 @@ export async function damageReportsRoutes(app: FastifyInstance) {
       rentalId,
       report!.id,
       cappedDeposit,
-      report!.createdAt ?? new Date(),
+      depositPaidAt ?? report!.createdAt ?? new Date(),
     );
     if (items.length > 0) {
       await db.insert(damageReportItems).values(

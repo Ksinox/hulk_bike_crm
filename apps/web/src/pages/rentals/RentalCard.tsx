@@ -960,7 +960,7 @@ export function RentalCard({
       period: opPeriod(p),
     }));
   // Только текущий договор. Соседние договоры в цепочке нужны для истории.
-  const swapFeePending = chainPayments
+  const swapFeePending = debtSummary?.pendingSwap ?? chainPayments
     .filter(p => p.rentalId === rental.id && !p.paid && p.type === "swap_fee")
     .reduce((sum,p) => sum + p.amount, 0);
   void chainExpected;
@@ -998,7 +998,7 @@ export function RentalCard({
   // v0.8.0: неоплаченный паркинг — часть долга (с подписью «паркинг»).
   const parkingBalance = debtSummary?.parkingBalance ?? 0;
   const unpaidSessions = parkingList.filter(s => s.amount > s.paidAmount);
-  const debtTotal = rentalBalance(debtSummary) + swapFeePending;
+  const debtTotal = rentalBalance(debtSummary) + (debtSummary?.pendingSwap == null ? swapFeePending : 0);
   const historyItems = withOpenFines(activityItems, rental.id, debtSummary?.fineDetail);
   // C4: длинная строка-состав долга (debtParts/debtHint) убрана из KPI —
   // состав теперь только в hover-поповере «Долг». Карточка не растягивается.

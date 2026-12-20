@@ -10,7 +10,7 @@ import { clientDebtParts,remainingCase } from "./clientDebt";
 function rentalDetails(row:AggregateDebtItem,amount:number){
   const fees:[string,number][]=[
     ["Дни",row.overdueDaysBalance],["Штраф",row.overdueFineBalance],
-    ["Паркинг",row.parkingBalance??0],["Прокат",row.pendingRent],["Начисления",row.manualBalance],
+    ["Паркинг",row.parkingBalance??0],["Прокат",row.pendingRent],["Замена",row.pendingSwap??0],["Начисления",row.manualBalance],
   ];
   const due=fees.filter(([,n])=>n>0);
   return due.length>1&&due.reduce((sum,[,n])=>sum+n,0)===amount

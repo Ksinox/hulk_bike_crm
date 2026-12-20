@@ -1354,6 +1354,7 @@ export function PaymentAcceptDialog({
           rentalId: rental.id,
           items: intake.buildDamageSeedItems(),
           depositCovered: depositZachet,
+          depositPaidAt: depositZachet ? paymentTimestamp ?? undefined : undefined,
           note: null,
           sendScooterToRepair: false,
         });
@@ -1679,7 +1680,7 @@ export function PaymentAcceptDialog({
         // rental.status в пропсе ещё «active», поэтому статус для расчёта цели
         // отката передаём явно «completed».
         const doneRef = { id: rental.id, status: "completed" as const };
-        const softLeft = Math.max(debtRemainAfter, underpay);
+        const softLeft = debtRemainAfter + underpay;
         if (earlyCredit > 0) {
           toastRentalDone(doneRef, "Аренда завершена",
             `На депозит зачислено ${fmt(earlyCredit)} ₽.${softLeft ? ` Долг ${fmt(softLeft)} ₽.` : ""}`);
@@ -1911,6 +1912,7 @@ export function PaymentAcceptDialog({
     quote.days > 0 && pendingRent > 0 ? "Сначала сверьте неоплаченные дни аренды" : null;
   const depositIssue = unavailable ? "Дождитесь загрузки расчёта или обновите карточку"
     : invalidParking ? "Проверьте сумму за паркинг"
+    : useSecurity && canUseSecurity && !securityToUse ? "Укажите сумму из залога"
     : wallet.invalid ? "Проверьте сумму с депозита"
     : !depositToUse ? null
     : overpay > 0 ? "Уменьшите сумму оплаты до стоимости аренды"
@@ -1927,10 +1929,13 @@ export function PaymentAcceptDialog({
   const applied = Math.min(paidDebtNow, cashForDebt + securityToUse + (parkingOnly ? 0 : depositToUse));
   const toRent = Math.min(applied, overdueDaysBalance);
   const toFine = Math.min(applied - toRent, overdueFineBalance);
+  const toOther = applied - toRent - toFine;
   const allocation = !completing && (overdueDaysBalance + overdueFineBalance > 0) && (
     <div data-debt-allocation className="space-y-1 text-[13px] tabular-nums text-ink-2">
       {overdueDaysBalance > 0 && <div className="flex justify-between gap-2"><span>В счёт аренды</span><b>{fmt(toRent)} ₽</b></div>}
       {overdueFineBalance > 0 && <div className="flex justify-between gap-2"><span>В счёт штрафа</span><b>{fmt(toFine)} ₽</b></div>}
+      {toOther > 0 && <div className="flex justify-between gap-2"><span>Другие начисления</span><b>{fmt(toOther)} ₽</b></div>}
+      {overdueDaysBalance > toRent && <div className="flex justify-between gap-2 text-orange-ink"><span>Останется за аренду</span><b>{fmt(overdueDaysBalance - toRent)} ₽</b></div>}
       {overdueFineBalance > toFine && <div className="flex justify-between gap-2 text-orange-ink"><span>Останется штрафа</span><b>{fmt(overdueFineBalance - toFine)} ₽</b></div>}
     </div>
   );
@@ -3171,7 +3176,7 @@ export function PaymentAcceptDialog({
                     type="button"
                     role="switch"
                     aria-checked={useSecurity}
-                    onClick={() => { wallet.change(null); setUseSecurity(!useSecurity); }}
+                    onClick={() => { wallet.change(null); setCashTouched(false); setSplitCashStr(""); setUseSecurity(!useSecurity); }}
                     className={cn(
                       "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors",
                       useSecurity ? "bg-amber-500" : "bg-border",
@@ -4933,7 +4938,7 @@ export function PaymentAcceptDialog({
                         role="switch"
                         aria-checked={useSecurity}
                         onClick={() => {
-                          wallet.change(null); setUseSecurity(!useSecurity);
+                          wallet.change(null); setCashTouched(false); setSplitCashStr(""); setUseSecurity(!useSecurity);
                           setCashTouched(false);
                         }}
                         className={cn("relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors", useSecurity ? "bg-amber-500" : "bg-border")}

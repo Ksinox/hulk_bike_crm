@@ -1903,9 +1903,10 @@ export async function rentalsRoutes(app: FastifyInstance) {
         if (sessions.some(p => p.status === "active" || (p.days > 0 && p.endDate > d.dateActual))) return null;
         // Старые клиенты не присылают расчёт. Не создаём невидимое
         // зачисление, если оператор его не видел и не подтвердил.
+        if (d.dateActual < moscowDay(current.startAt) || d.dateActual > moscowDay(new Date())) return null;
+        const returnedAt = d.dateActual === localDay(new Date()) ? new Date() : new Date(d.dateActual+"T12:00:00+03:00");
         const earlyCredit = d.earlyCredit ?? 0;
         if (d.earlyCredit != null || d.parkingPayment) {
-          if (d.dateActual < moscowDay(current.startAt) || d.dateActual > moscowDay(new Date())) return null;
           const rent = await tx.select().from(payments)
             .where(and(eq(payments.rentalId, id), eq(payments.type, "rent"))).for("update");
           const quote = earlyReturnQuote(current, d.dateActual, rent);
@@ -1922,7 +1923,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
               }
               const cash = d.parkingPayment.cash;
               await insertSplitPayment(tx, {
-                rentalId: id, type: "parking", paid: true, paidAt: d.dateActual === localDay(new Date()) ? new Date() : new Date(d.dateActual+"T12:00:00+03:00"),
+                rentalId: id, type: "parking", paid: true, paidAt: returnedAt,
                 receivedByUserId: req.user?.userId ?? null, note: "Оплата паркинга при возврате",
               }, due, cash === due ? "cash" : cash === 0 ? "transfer" : "mixed", cash, {
                 kind: "parking", clientId: current.clientId, depositSpent: 0,
@@ -2116,7 +2117,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
               amount: r.deposit,
               method: "cash",
               paid: true,
-              paidAt: new Date(),
+              paidAt: returnedAt,
               note: "Залог возвращён клиенту при сдаче",
             });
           }
@@ -2173,7 +2174,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         // Судьба залога при сдаче — чтобы по хронологии было видно, вернули
         // клиенту или удержали и сколько (структурно, а не только в summary).
         meta: {
-          earlyCredit: result.earlyCredit,
+          dateActual: d.dateActual, earlyCredit: result.earlyCredit,
           parkingPayment: d.parkingPayment,
           deposit: {
             returned: !!d.depositReturned,
@@ -4506,12 +4507,13 @@ export async function rentalsRoutes(app: FastifyInstance) {
     // Все unpaid rent payments
     const unpaidRent = await db
       .select({
+        type: payments.type,
         rentalId: payments.rentalId,
         amount: payments.amount,
       })
       .from(payments)
       .where(
-        sql`${payments.rentalId} IN (${idsList}) AND ${payments.type} = 'rent' AND ${payments.paid} = false`,
+        sql`${payments.rentalId} IN (${idsList}) AND ${payments.type} IN ('rent','swap_fee') AND ${payments.paid} = false`,
       );
 
     // Паркинг: неоплаченный остаток (amount − paid_amount) → в долг.
@@ -4573,9 +4575,11 @@ export async function rentalsRoutes(app: FastifyInstance) {
       );
 
       // Pending rent (paid=false)
-      const pendingRent = unpaidRent
-        .filter((p) => p.rentalId === r.id)
+      const pending = (type: "rent" | "swap_fee") => unpaidRent
+        .filter((p) => p.rentalId === r.id && p.type === type)
         .reduce((s, p) => s + (p.amount ?? 0), 0);
+      const pendingRent = pending("rent");
+      const pendingSwap = pending("swap_fee");
 
       // Паркинг: неоплаченный остаток.
       const parkingBalance = parkingRows
@@ -4590,7 +4594,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         overdueBalance +
         damageBalance +
         manualBalance +
-        pendingRent +
+        pendingRent + pendingSwap +
         parkingBalance;
 
       return {
@@ -4605,7 +4609,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         overdueBalance,
         damageBalance,
         manualBalance,
-        pendingRent,
+        pendingRent, pendingSwap,
         parkingBalance,
         totalDebt,
       };
@@ -4706,8 +4710,9 @@ export async function rentalsRoutes(app: FastifyInstance) {
     );
 
     const pendingRent = allPayments.reduce((sum,p)=>sum+(!p.paid && p.type==="rent" ? p.amount : 0),0);
+    const pendingSwap = allPayments.reduce((sum,p)=>sum+(!p.paid && p.type==="swap_fee" ? p.amount : 0),0);
     return {
-      pendingRent,
+      pendingRent, pendingSwap,
       overdueDays,
       overdueRate: bill.daily,
       fineDetail: bill,
@@ -4724,7 +4729,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       manualBalance,
       damageBalance,
       parkingBalance,
-      total: pendingRent + overdueBalance + manualBalance + damageBalance + parkingBalance,
+      total: pendingRent + pendingSwap + overdueBalance + manualBalance + damageBalance + parkingBalance,
       events,
       damageReports: damageRows,
       payments: allPayments,
