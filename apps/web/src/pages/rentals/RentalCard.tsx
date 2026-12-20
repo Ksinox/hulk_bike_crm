@@ -1,7 +1,7 @@
 import { rentalBalance, withOpenFines } from "./rentalBalance";
 import { FineDetail, PendingRentDetail } from "./FineDetail";
 import { ResidenceSheet } from "../clients/ClientResidence";
-import { isRentalIncome } from "@/lib/clientTurnover";
+import { isRentalIncome, rentalIncomeAmount } from "@/lib/clientTurnover";
 import { RentalDebtDocuments } from "@/pages/debtors/RentalDebtDocuments";
 import { useMemo, useRef, useState, useEffect } from "react";
 import { createPortal } from "react-dom";
@@ -913,11 +913,12 @@ export function RentalCard({
   //   • method='deposit' — оплата за счёт залога/депозита клиента (уже учли)
   const paidIn = chainPayments
     .filter(isRentalIncome)
-    .reduce((s, p) => s + p.amount, 0);
+    .reduce((s, p) => s + rentalIncomeAmount(p), 0);
   // v0.8.8: список финопераций для ховера «За всё время» (оплаченные,
   // кроме залога/возврата). Сверху — свежие.
   const FIN_TYPE_LABEL: Record<string, string> = {
     rent: "Аренда",
+    refund: "Возврат клиенту",
     fine: "Штраф",
     damage: "Оплата ущерба",
     swap_fee: "Замена скутера",
@@ -953,7 +954,7 @@ export function RentalCard({
     .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""))
     .map((p) => ({
       label: FIN_TYPE_LABEL[p.type] ?? p.type,
-      amount: p.amount,
+      amount: rentalIncomeAmount(p),
       // p.date уже в русском формате «dd.mm.yyyy[ HH:MM]» (isoToRu),
       // new Date() его не парсит → берём «dd.mm» напрямую из строки.
       date: p.date ? p.date.slice(0, 5) : null,
@@ -1561,21 +1562,19 @@ export function RentalCard({
     //   • одно-периодная   → оплачено по аренде vs новая сумма аренды.
     // Если новая сумма меньше оплаченной — образуется излишек: спрашиваем
     // «в депозит» vs «выдать клиенту».
-    const paidBase = isBranchEdit
-      ? next.paidBranchSum ?? 0
-      : rentalPayments
-          .filter((p) => p.type === "rent" && p.paid)
-          .reduce((s, p) => s + p.amount, 0);
-    const newBase = isBranchEdit ? next.branchSum ?? 0 : next.sum;
-    const overpay = paidBase > 0 ? paidBase - newBase : 0;
-
+    if (next.days > prevDays || next.sum > rental.sum) {
+      requestPayment(Math.max(0,next.days-prevDays));
+      toast.success("Увеличение срока", "Проверьте тариф и сумму перед приёмом оплаты.");
+      return;
+    }
+    const paidBase = rental.sum;
+    const newBase = next.sum;
+    const overpay = paidBase - newBase;
     let creditToDeposit = false;
     if (overpay > 0) {
       const choice = await pickAction<"deposit" | "cash">({
         title: "Аренда стала дешевле",
-        message: `Уже оплачено ${fmt(paidBase)} ₽, новая сумма ${
-          isBranchEdit ? "ветки " : ""
-        }${fmt(newBase)} ₽. Излишек ${fmt(overpay)} ₽.`,
+        message: `Уже оплачено ${fmt(paidBase)} ₽, новая сумма ${fmt(newBase)} ₽. Излишек ${fmt(overpay)} ₽.`,
         options: [
           {
             id: "deposit",
@@ -1585,7 +1584,7 @@ export function RentalCard({
           {
             id: "cash",
             label: "Выдать клиенту",
-            hint: "Просто уменьшим сумму аренды (деньги вернёте наличными вручную).",
+            hint: "Верните деньги после подтверждения операции.",
             tone: "danger",
           },
         ],
@@ -1610,16 +1609,10 @@ export function RentalCard({
           tariffPeriod: next.tariffPeriod,
         },
         // Продлённая аренда: бэк синхронит платёж ИМЕННО последней ветки.
-        isBranchEdit ? { rentPaymentId: next.rentPaymentId } : undefined,
+        { rentPaymentId: isBranchEdit ? next.rentPaymentId : undefined,
+          periodRefund: overpay > 0 ? {amount:overpay,destination:creditToDeposit?"deposit":"cash"} : undefined },
       );
-      if (creditToDeposit && overpay > 0) {
-        await api.post(`/api/clients/${rental.clientId}/deposit/charge`, {
-          amount: overpay, source:"period",
-          comment: `Излишек по коррекции периода аренды #${rental.id}`,
-          rentalId: rental.id,
-        });
-        queryClient.invalidateQueries({ queryKey: clientsKeys.all });
-      }
+      if (creditToDeposit) queryClient.invalidateQueries({ queryKey: clientsKeys.all });
       toast.success(
         "Период изменён",
         `было ${prevDays} дн → стало ${next.days} дн${

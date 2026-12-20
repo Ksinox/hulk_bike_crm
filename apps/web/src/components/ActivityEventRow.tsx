@@ -277,8 +277,10 @@ export function formatActivitySummary(
     const extension = typeof m.extensionStart === "string" && typeof m.newEndPlannedAt === "string"
       ? "Продление " + short(m.extensionStart) + " – " + new Date(m.newEndPlannedAt).toLocaleDateString("ru-RU",{timeZone:"Europe/Moscow"})
       : "Продление";
-    const parts = [period ? "" : line("Аренда",m.daysDebt), period ? "" : line("Штраф",m.fine),
-      line("Начисления",m.manual), line("Замена",m.swap), line("По договору",m.rent), line(extension,m.extra)].filter(Boolean);
+    const surplus = readRecord(m.surplus);
+    const parts = [line("Паркинг",readRecord(m.parking)?.amount), period ? "" : line("Аренда",m.daysDebt), period ? "" : line("Штраф",m.fine),
+      line("Начисления",m.manual), line("Замена",m.swap), line("По договору",m.rent), line(extension,m.extra),
+      line(surplus?.destination==="cash" ? "Сдача" : "На депозит",surplus?.amount)].filter(Boolean);
     const funding = [line("С депозита",m.depositSpent),line("Наличными",m.cash),line("Переводом",m.transfer)].filter(Boolean);
     const receipt = period || m.paidOn ? view.extras[0] : "";
     view.extras = [[receipt,...parts].filter(Boolean).join(" · "),funding.join(" · ")].filter(Boolean);
@@ -1092,6 +1094,16 @@ function buildActivitySummary(
       );
     }
     // Судьба залога при сдаче (meta.deposit) — вернули клиенту или удержали.
+    const info = readRecord(item.meta);
+    if (action==="completed" && Array.isArray(info?.damageReports)) {
+      for (const raw of info.damageReports) {
+        const act=readRecord(raw);
+        if (act?.id && Number(act.total)>0) extras.push("По акту №"+act.id+" — "+money(Number(act.total))+
+          (Number(act.depositCovered)>0?", из залога "+money(Number(act.depositCovered)):""));
+      }
+    }
+    if (action==="completed" && Number(info?.earlyCredit)>0) extras.push(
+      (info?.earlyDestination==="cash"?"За остаток срока выдано ":"За остаток срока на депозит ")+money(Number(info?.earlyCredit)));
     const dep = readRecord(readRecord(item.meta)?.deposit);
     if (dep && dep.returned != null) {
       const amt = Number(dep.amount ?? 0);

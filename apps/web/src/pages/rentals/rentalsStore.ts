@@ -79,6 +79,7 @@ export type ReturnInspection = {
   mileageCorrection?: boolean;
   expectedScooterId?: number | null;
   earlyCredit?: number;
+  earlyDestination?: "cash" | "deposit";
   expectedClientId?: number;
   parkingPayment?: { amount: number; cash: number };
 };
@@ -208,16 +209,13 @@ export function patchRental(
   id: number,
   patch: Partial<Rental>,
   opts?: {
-    /**
-     * v0.8.x: «Изменить период» для продлённой аренды синхронизирует rent-
-     * платёж КОНКРЕТНОЙ (последней) ветки, а не первый платёж. Бэк по этому id
-     * подгоняет amount платежа под новую сумму ветки.
-     */
+    periodRefund?: {amount:number;destination:"deposit"|"cash"};
     rentPaymentId?: number;
   },
 ) {
   // Пропускаем большинство полей как есть; даты переводим в ISO
   const body: Record<string, unknown> = {};
+  if (opts?.periodRefund) body.periodRefund=opts.periodRefund;
   if (opts?.rentPaymentId != null) body.rentPaymentId = opts.rentPaymentId;
   if (patch.status !== undefined) body.status = patch.status;
   if (patch.note !== undefined) body.note = patch.note ?? null;
@@ -308,6 +306,7 @@ export async function prepareCompletion(
     mileageAtReturn: inspection.mileage,
     expectedScooterId: inspection.expectedScooterId,
     earlyCredit: inspection.earlyCredit,
+    earlyDestination: inspection.earlyDestination,
     expectedClientId: inspection.expectedClientId,
     parkingPayment: inspection.parkingPayment,
     ...(inspection.mileageCorrection ? { mileageCorrection: true } : {}),
@@ -315,7 +314,7 @@ export async function prepareCompletion(
     ...(inspection.breakdownReason ? { breakdownReason: inspection.breakdownReason } : {}),
     ...(scooterNextStatus ? { scooterNextStatus } : {}),
   };
-  const submit = inspection.parkingPayment?.amount
+  const submit = inspection.parkingPayment?.amount || inspection.earlyDestination === "cash"
     ? await api.prepareCompletion(path, body)
     : () => api.post(path, body);
   return async () => {

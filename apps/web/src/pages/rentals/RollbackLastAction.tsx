@@ -231,6 +231,8 @@ export function computeRollbackTarget(
     const lastPay = [...rows].sort((a, b) => b.id - a.id)[0];
     const payToday = !!lastPay && mskDay(lastPay.createdAt) === today;
     const note = lastPay?.note ?? "";
+    const grouped = !!lastPay && meta.paymentId===lastPay.id && typeof meta.amount==="number";
+    const receiptSum = grouped ? Number(meta.amount) : lastPay?.amount ?? 0;
 
     // Продление — последний платёж с пометкой «продление на N дн».
     if (anchor.action.includes("extend")) {
@@ -242,7 +244,7 @@ export function computeRollbackTarget(
         anchorId: anchor.id,
         paymentId: lastPay.id,
         extraDays: Number(m[1]),
-        amount: lastPay.amount,
+        amount: receiptSum,
       };
     }
 
@@ -285,12 +287,13 @@ export function computeRollbackTarget(
         payKind = "overdue_days";
       else if (/штрафа\s+просрочки/i.test(note)) payKind = "overdue_fine";
       else if (/ручного\s+долга/i.test(note)) payKind = "manual";
+      if (grouped && (meta.payKind==="overdue_days" || meta.payKind==="overdue_fine" || meta.payKind==="manual")) payKind=meta.payKind;
       if (!payKind) return null;
       return {
         kind: "payment",
         anchorId: anchor.id,
         paymentId: lastPay.id,
-        amount: lastPay.amount,
+        amount: receiptSum,
         payKind,
       };
     }
@@ -427,7 +430,7 @@ export function computeRollbackTarget(
         kind: "parking_paid",
         anchorId: anchor.id,
         paymentId: lastPay.id,
-        amount: lastPay.amount,
+        amount: receiptSum,
         underlyingSet,
       };
     }

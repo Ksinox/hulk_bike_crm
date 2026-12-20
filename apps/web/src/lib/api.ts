@@ -103,6 +103,7 @@ export const api = {
     const body = JSON.stringify(value);
     try {
       await request(path + "/approval", { method: "POST", body }, true);
+      return () => request<void>(path, {method:"POST",body});
     } catch (e) {
       if (!(e instanceof ApiError) || e.status !== 428) throw e;
       const data = e.body as { action: string; ticket: string; brief: import("./directorGate").ApprovalBrief };
@@ -111,7 +112,6 @@ export const api = {
       if (!approval) throw e;
       return () => request<void>(path, { method: "POST", body, headers: { "x-director-approval": approval } }, true);
     }
-    throw new Error("Согласование не получено. Обновите карточку.");
   },
   get: <T>(path: string) => request<T>(path),
   post: <T>(path: string, body: unknown) =>
