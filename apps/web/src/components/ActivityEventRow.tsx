@@ -934,13 +934,26 @@ function buildActivitySummary(
   //    самодостаточна — видно ЧТО изменилось и насколько (было→стало). ──
   if (item.entity === "damage_report") {
     const m = readRecord(item.meta);
+    const agreement = readRecord(m?.settlement);
+    if (action === "damage_settlement" && agreement) {
+      return {
+        title: "Ущерб снижен по договорённости · акт №"+item.entityId,
+        change: {from:money(Number(agreement.previousTotal)),to:money(Number(agreement.amount)),tone:"blue"},
+        extras: [
+          "Снижение "+money(Number(agreement.previousTotal)-Number(agreement.amount))+
+          " · к оплате "+money(Number(agreement.remaining)),
+          String(agreement.reason??""),
+          agreement.approvedBy ? "Подтвердил "+String(agreement.approvedBy) : "Без запроса ключа по настройкам директора",
+        ].filter(Boolean),
+      };
+    }
     if (action === "payment") {
       const amount = typeof m?.amount === "number" ? m.amount : null;
       // Способ оплаты допишет formatActivitySummary («Оплата: …») — не дублируем.
       return {
         title: "Оплата ущерба",
         change: null,
-        extras: [],
+        extras: m?.restoredBy ? ["Восстановлено по платежу №"+m.paymentId+" · акт №"+item.entityId] : [],
         headline:
           amount != null
             ? { text: `+${money(amount)}`, tone: "green" }
