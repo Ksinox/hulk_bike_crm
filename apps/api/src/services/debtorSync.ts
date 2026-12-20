@@ -20,9 +20,10 @@
  * Закрытые дела не открываем при очередной сверке. Исключения — отмена
  * погашения долга или изменение суммы оплаченного акта.
  */
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
 import {
+  activityLog,
   damageReports,
   debtors,
   debtorPayments,
@@ -403,12 +404,22 @@ export async function syncCases(
       if (isClosed(exist.stage as Stage)) {
         // Отмена конкретного связанного платежа, а не новый период просрочки.
         // Списанные директором и вручную закрытые дела остаются закрытыми.
-        if (r.status !== "completed" || outstanding <= 0 || !options?.reversedPaymentIds.length)
+        if (r.id !== rentalId || outstanding <= 0 || !options?.reversedPaymentIds.length)
           continue;
         const linked = await db.select({ debtorId: debtorPayments.debtorId }).from(debtorPayments)
           .where(inArray(debtorPayments.sourcePaymentId, options.reversedPaymentIds));
+        // Продление задним числом снимает вычисленную просрочку, но не
+        // создаёт строку погашения в графике. Сверяем ID отменяемой операции
+        // в хронологии с интервалом существования именно этого дела.
+        const [extension] = await db.select({ createdAt: activityLog.createdAt }).from(activityLog)
+          .where(and(eq(activityLog.entity, "rental"), eq(activityLog.entityId, r.id),
+            eq(activityLog.action, "rental_extended"),
+            sql`${activityLog.meta}->>'paymentId' = ${String(options.reversedPaymentIds[0])}`))
+          .orderBy(desc(activityLog.id)).limit(1);
         const affected = cases.find(c => c.stage === "closed_paid" &&
-          c.closedReason === "Долг за аренду погашен" && linked.some(p => p.debtorId === c.id));
+          c.closedReason === "Долг за аренду погашен" &&
+          (linked.some(p => p.debtorId === c.id) || (extension && c.closedAt &&
+            c.createdAt <= extension.createdAt && extension.createdAt <= c.closedAt)));
         if (!affected) continue;
         await db.update(debtors).set({
           stage: "created", clientStatus: "active", closedAt: null, closedReason: null,
@@ -418,7 +429,7 @@ export async function syncCases(
           debtorId: affected.id, fromStage: "closed_paid", toStage: "created",
           reason: `Отменена оплата, остаток за аренду ${outstanding.toLocaleString("ru-RU")} ₽`,
         });
-        toUpdate.push(affected);
+        toUpdate.push({ ...affected, stage: "created", closedAt: null, closedReason: null, clientStatus: "active" });
         result.updated += 1;
         continue;
       }

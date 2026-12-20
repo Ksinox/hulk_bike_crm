@@ -3010,6 +3010,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           // Удаляем платёж продления (его снимок «увёл» аренду вперёд — теперь
           // вернули назад, платёж больше не нужен).
           await tx.delete(payments).where(eq(payments.id, paymentId));
+          await syncCases(tx, id, { reversedPaymentIds: [paymentId, ...paired] });
           return {
             ok: true as const,
             kind: "extend" as const,
