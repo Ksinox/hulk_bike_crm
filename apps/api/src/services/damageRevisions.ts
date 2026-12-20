@@ -69,17 +69,17 @@ export async function writeDamageRevision(input: {
   content: RevisionContent;
   editedByUserId: number | null;
   prevHash: string | null;
-}): Promise<string> {
+}, executor: Pick<typeof db, "select" | "insert"> = db): Promise<string> {
   let editedByUserName: string | null = null;
   if (input.editedByUserId != null) {
-    const [u] = await db
+    const [u] = await executor
       .select({ name: users.name })
       .from(users)
       .where(eq(users.id, input.editedByUserId));
     editedByUserName = u?.name ?? null;
   }
   const contentHash = computeContentHash(input.content, input.prevHash);
-  await db.insert(damageReportRevisions).values({
+  await executor.insert(damageReportRevisions).values({
     reportId: input.reportId,
     revisionNo: input.content.revisionNo,
     total: input.content.total,
