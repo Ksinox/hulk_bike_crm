@@ -14,6 +14,7 @@ import {
 import { cn } from "@/lib/utils";
 import { fileUrl } from "@/lib/files";
 import { MediaLightbox, type LightboxItem } from "@/components/MediaLightbox";
+import { DamageSettlement } from "./DamageSettlement";
 import { DamageRevisionHistory } from "./DamageRevisionHistory";
 import {
   useDamageAgreement,
@@ -212,7 +213,7 @@ export function DamageActBlock({
             </span>
           ) : (
             <span className="flex shrink-0 items-center gap-1 rounded-full bg-green-soft px-2.5 py-1 text-[11px] font-bold text-green-ink">
-              <Check size={12} /> Оплачен
+              <Check size={12} /> {reports.some(r => r.settlement) ? "Урегулировано" : "Оплачен"}
             </span>
           )}
         </div>
@@ -266,6 +267,9 @@ export function DamageActBlock({
         )}
       </div>
 
+      {reports.map(report => <DamageSettlement key={report.id} report={report}
+        multiple={reports.length > 1} closed={!!closedWithoutPay} />)}
+
       {allMedia.length > 0 ? (
         <div>
           <div className="mb-1.5 text-[12px] font-semibold text-muted">
@@ -318,9 +322,9 @@ export function DamageActBlock({
         </div>
       )}
 
-      {latest && (onEditReport || onPrintReport) && (
+      {latest && ((!latest.settlement && onEditReport) || onPrintReport) && (
         <div className="flex gap-2">
-          {onEditReport && (
+          {onEditReport && !latest.settlement && (
             <button
               type="button"
               onClick={() => onEditReport(latest.id)}

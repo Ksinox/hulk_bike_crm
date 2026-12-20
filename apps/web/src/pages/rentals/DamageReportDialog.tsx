@@ -255,8 +255,11 @@ export function DamageReportDialog({
   // === Зачёт из залога ===
   // Залог-предмет: rental.deposit === 0 — деньгами зачитывать нечего, предмет
   // удерживается у нас до полного покрытия долга (информационный режим).
-  const depositIsItem = (rental.deposit ?? 0) <= 0;
-  const depositMax = Math.min(rental.deposit ?? 0, total);
+  // При правке текущий зачёт уже вычтен из остатка залога аренды.
+  const availableSecurity = (rental.deposit ?? 0) + (existing?.depositCovered ?? 0);
+  const depositIsItem = availableSecurity <= 0;
+  const alreadyPaid = existing?.paidSum ?? 0;
+  const depositMax = Math.min(availableSecurity, total);
   const [depositCovered, setDepositCovered, clearDepositDraft] =
     usePersistedState<number>(
       `damage-draft-deposit:rental-${rental.id}`,
@@ -279,7 +282,17 @@ export function DamageReportDialog({
     // Если итог уменьшился ниже текущего зачёта — ужмём.
     setDepositCovered((c) => Math.min(c, depositMax));
   }, [depositMax]);
-  const debt = Math.max(0, total - depositCovered);
+  const debt = Math.max(0, total - depositCovered - alreadyPaid);
+  const changeIssue = existing?.settlement ? "Сумма уже согласована. Дальнейшее снижение доступно в карточке акта."
+    : existing && total < existing.total ? "Для снижения суммы выберите «По договорённости» в карточке акта."
+    : alreadyPaid + depositCovered > total ? "Уже внесено больше. Проверьте сумму и зачёт залога."
+    : null;
+  const paymentInfo = <>
+    {alreadyPaid > 0 && <div className="flex items-center justify-between gap-2 text-[13px]">
+      <span className="text-muted">Уже оплачено</span><span className="tabular-nums">−{fmt(alreadyPaid)} ₽</span>
+    </div>}
+    {changeIssue && <p role="alert" className="rounded-xl bg-amber-50 p-2 text-xs text-amber-900">{changeIssue}</p>}
+  </>;
 
   // Партия 23.10: срок оплаты ущерба (п. 2.3.15 договора) — по умолчанию 7
   // дней. Остаток уходит делом в «Должники»: до этой даты «ждём оплату», в
@@ -535,7 +548,7 @@ export function DamageReportDialog({
   // Минимальная валидация: должна быть выбрана хотя бы одна позиция.
   // Комментарии «где конкретно» опциональны — необязательно их заполнять,
   // чтобы создать акт.
-  const valid = selected.length > 0;
+  const valid = selected.length > 0 && !changeIssue;
 
   const onSubmit = async () => {
     if (!valid) {
@@ -1054,7 +1067,7 @@ export function DamageReportDialog({
                       Зачесть из залога
                     </span>
                     <span className="text-[11px] text-muted-2">
-                      макс {fmt(rental.deposit ?? 0)} ₽
+                      макс {fmt(availableSecurity)} ₽
                     </span>
                   </div>
                   <div className="mt-2 flex items-center gap-2">
@@ -1110,6 +1123,7 @@ export function DamageReportDialog({
                     </span>
                   </div>
                 )}
+                {paymentInfo}
                 <div className="mt-1.5 flex justify-between border-t border-border pt-1.5 text-[14px] font-bold">
                   <span className="text-ink">К доплате (долг)</span>
                   <span
@@ -1588,7 +1602,7 @@ export function DamageReportDialog({
               ) : (
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
                   <span className="text-muted-2">
-                    Зачесть из залога (макс {fmt(rental.deposit ?? 0)} ₽)
+                    Зачесть из залога (макс {fmt(availableSecurity)} ₽)
                   </span>
                   <div className="flex items-center gap-2">
                     <button
@@ -1618,6 +1632,7 @@ export function DamageReportDialog({
                   </div>
                 </div>
               )}
+              {paymentInfo}
               <div className="flex items-center justify-between text-[14px] font-bold">
                 <span className="text-ink">К доплате (долг)</span>
                 <span

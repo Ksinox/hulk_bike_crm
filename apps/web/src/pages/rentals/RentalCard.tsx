@@ -1103,6 +1103,10 @@ export function RentalCard({
     if (id === "set-damage") {
       // Если уже есть акт — открываем последний для редактирования.
       const last = reportLatest;
+      if (last?.settlement) {
+        toast.info("Акт уже согласован", "Состав акта зафиксирован. Сумма и причина доступны в блоке «Акт о повреждениях».");
+        return;
+      }
       if (last) {
         setEditingReportId(last.id);
       } else {
