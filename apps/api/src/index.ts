@@ -1,3 +1,4 @@
+import { rentalReceipts } from "./services/activityLog.js";
 import Fastify from "fastify";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
@@ -129,6 +130,7 @@ async function bootstrap() {
       return cb(new Error(`CORS: origin ${origin} не разрешён`), false);
     },
     credentials: true,
+    exposedHeaders: ["X-Rental-Action"],
   });
 
   // ==== health ====
@@ -183,6 +185,11 @@ async function bootstrap() {
   // Файлы (стрим из MinIO) — тоже защищаем.
   await app.register(async (protectedApp) => {
     protectedApp.addHook("preHandler", requireAuth);
+    protectedApp.addHook("onSend", async (req,reply,payload) => {
+      const receipt = rentalReceipts.get(req);
+      if (receipt && reply.statusCode < 300) reply.header("X-Rental-Action", receipt);
+      return payload;
+    });
     protectedApp.setErrorHandler((err, _req, reply) => {
       const cause = (err as Error).cause as { code?: string; message?: string } | undefined;
       const stock = cause?.code === "HB001" ? cause : (err as { code?: string; message?: string });
