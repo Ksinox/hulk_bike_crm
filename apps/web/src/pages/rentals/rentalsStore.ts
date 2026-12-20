@@ -15,6 +15,7 @@ import { useApiScooters } from "@/lib/api/scooters";
 import { paymentsKeys, useApiPayments } from "@/lib/api/payments";
 import { api } from "@/lib/api";
 import { queryClient } from "@/lib/queryClient";
+import { requireRentalRollback } from "./rentalRollbackAccess";
 import { adaptRental } from "./rentalAdapter";
 
 /* Платёж привязан к конкретной аренде */
@@ -167,6 +168,7 @@ export async function rollbackLastPayment(
   rentalId: number,
   paymentId: number,
 ): Promise<void> {
+  requireRentalRollback();
   await api.post(`/api/rentals/${rentalId}/rollback-payment`, { paymentId });
   invAll();
 }
@@ -179,6 +181,7 @@ export async function rollbackAction(
   rentalId: number,
   activityId: number,
 ): Promise<void> {
+  requireRentalRollback();
   await api.post(`/api/rentals/${rentalId}/rollback-action`, { activityId });
   invAll();
 }
@@ -190,6 +193,7 @@ export async function rollbackAction(
  * удаляются, скутер снова занят.
  */
 export async function rollbackCompletion(rentalId: number): Promise<void> {
+  requireRentalRollback();
   await api.post(`/api/rentals/${rentalId}/revert-completion`, {});
   invAll();
 }

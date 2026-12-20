@@ -23,7 +23,7 @@ function load(): UserRole {
 let current: UserRole = load();
 const listeners = new Set<() => void>();
 
-function subscribe(fn: () => void) {
+export function subscribeRole(fn: () => void) {
   listeners.add(fn);
   return () => {
     listeners.delete(fn);
@@ -49,7 +49,7 @@ export function toggleRole() {
 
 export function useRole(): UserRole {
   return useSyncExternalStore(
-    subscribe,
+    subscribeRole,
     () => current,
     () => current,
   );
