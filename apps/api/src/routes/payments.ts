@@ -233,7 +233,8 @@ export async function paymentsRoutes(app: FastifyInstance) {
     const methodChanged = parsed.data.method !== undefined && before.method !== parsed.data.method;
     const changesMoney = before.paid && (amountChanged || unpaid || dateChanged || methodChanged);
     if ((before.type === "refund" || before.type === "deposit_forfeit") &&
-        (changesMoney || (parsed.data.paid != null && parsed.data.paid !== before.paid) ||
+        (changesMoney || (parsed.data.note !== undefined && parsed.data.note !== before.note) ||
+         (parsed.data.paid != null && parsed.data.paid !== before.paid) ||
          parsed.data.amount !== undefined || parsed.data.paidAt !== undefined || methodChanged))
       paymentConflict("Возврат или удержание нельзя менять отдельно. Сначала отмените исходную операцию.");
     if (changesMoney && (before.method === "deposit" || parsed.data.method === "deposit"))
