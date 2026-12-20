@@ -47,12 +47,6 @@ body:has(.dev-studio :modal) { overflow: hidden; }
 .dev-title { display: flex; align-items: center; gap: 8px; padding: 16px 18px 12px 24px; }
 .dev-title h2 { font: 750 20px/1.26 Manrope, sans-serif; letter-spacing: -.025em; margin-top: 3px; }
 .dev-title button, .dev-detail button { background: var(--soft); }
-.dev-cases {
-  display: flex; padding: 0 24px 12px; gap: 6px; flex: none;
-  overflow-x: auto; scrollbar-width: thin;
-}
-.dev-cases button { flex: none; padding: 0 14px; min-height: 38px; border: 1px solid var(--line); border-radius: 99px; font-size: 13px; font-weight: 600; }
-.dev-cases [aria-pressed=true] { color: var(--paper); background: hsl(var(--ink)); border-color: transparent; }
 .dev-empty { display: grid; place-items: center; color: var(--quiet); padding: 30px; }
 .dev-detail { margin: auto; border-radius: 22px; background: var(--paper); color: inherit; width: min(480px, 92vw); max-height: 85dvh; padding: 16px 22px 24px; }
 .dev-detail::backdrop { background: hsl(var(--ink) / .34); }
@@ -73,7 +67,6 @@ body:has(.dev-studio :modal) { overflow: hidden; }
 }
 .dev-viewer > footer, .dev-viewer > footer button { display: flex; align-items: center; justify-content: space-between; }
 @media (hover: hover) {
-  .dev-browser li button:not([aria-current]):hover, .dev-cases button[aria-pressed=false]:hover { background: var(--soft); }
 }
 /* В планшетной оболочке обе панели навигации находятся под рабочей областью.
    Берём высоту доступной колонки с учётом их реального размера и safe area. */
@@ -82,7 +75,6 @@ body:has(.dev-studio :modal) { overflow: hidden; }
   .mobile-development:has(> .dev-studio),
   .mobile-development > .dev-studio { height: 100%; min-height: 0; padding-bottom: 0; }
   .mobile-development .dev-title { padding-block: 10px; }
-  .mobile-development .dev-cases button { min-height: 44px; }
   .mobile-development .demo-caption { font-size: 15px; min-height: 56px; padding: 8px 0 0; }
   .mobile-development .demo-film { padding-bottom: 8px; }
 }
@@ -94,11 +86,7 @@ body:has(.dev-studio :modal) { overflow: hidden; }
   .dev-browser li button { min-height: 58px; font-size: 15px; }
   .dev-title { padding: 10px; }
   .dev-title h2 { font-size: 17px; }
-  .dev-cases { padding: 0 12px 10px; scrollbar-width: none; }
-  .dev-cases button { min-height: 44px; padding-inline: 10px; }
-  .dev-cases { scroll-padding-inline: 12px; }
   @media (max-width: 520px) {
-    .dev-cases button { flex: 1 1 auto; min-width: min-content; padding: 4px; font-size: 12px; line-height: 1.2; border-radius: 14px; text-wrap: balance; }
   }
   .demo-film { padding: 0 12px 10px; }
   .demo-caption { min-height: 82px; gap: 10px; font-size: 14px; padding-inline: 4px; }
@@ -110,8 +98,25 @@ body:has(.dev-studio :modal) { overflow: hidden; }
   .dev-viewer:modal .dev-title { padding: 4px 10px; }
   .dev-viewer:modal .dev-title h2 { font-size: 15px; }
   .dev-viewer:modal .dev-title div div, .dev-viewer:modal > footer { display: none; }
-  .dev-viewer:modal .dev-cases { padding-bottom: 4px; }
   .dev-viewer:modal .demo-film { display: grid; grid-template-columns: 1fr 245px; grid-template-rows: 1fr; column-gap: 12px; }
   .dev-viewer:modal .demo-caption { padding-top: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .dev-studio * { scroll-behavior: auto; transition: none; } }
+.dev-browser .dev-search {margin-top:7px}
+.dev-cases{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;flex:none;margin-top:8px}
+.dev-cases button{flex:1 1 125px;max-width:320px;min-width:0;min-height:62px;padding:8px 12px;border-radius:16px;display:flex;align-items:center;text-align:left;gap:10px;font-size:15px;font-weight:700;line-height:1.28;color:#1c50cb;background:#ecf3ff}
+.dev-cases svg{flex-shrink:0}
+.dev-cases small{display:block;font-size:13px;font-weight:550;margin-bottom:2px}
+.dev-cases button[aria-pressed=true]{color:white;background:#2358e7}
+.dev-cases button:hover{filter:brightness(.96)}
+.dev-cases button:focus-visible{outline:3px solid #87b2ff;outline-offset:1px}
+@media(max-width:600px){
+.dev-cases button{padding:9px;gap:6px;font-size:14px;min-height:58px}
+.dev-cases{gap:6px}
+.dev-cases button span{overflow-wrap:anywhere}
+}
+@media(max-height:520px) and (orientation:landscape){
+.dev-viewer:modal .demo-film{grid-template-rows:1fr auto}
+.demo-film .demo-window{grid-row:1/3}
+.dev-cases{max-height:34vh;overflow:auto}
+}

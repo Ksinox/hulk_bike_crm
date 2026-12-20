@@ -8,7 +8,12 @@ import { CrmScene } from "./CrmScene";
 
 // Время одного цикла управляет окном, указателем и подписью.
 // При переключении задачи предыдущая сцена вместе с её часами размонтируется.
-export function DemoLoop({ scenario, covered }: { scenario: Scenario; covered: boolean }) {
+export function DemoLoop({ scenario, covered, controls, onViewed }: {
+  scenario: Scenario; covered: boolean;controls?: React.ReactNode;onViewed?:()=>void;
+}) {
+  const viewed=useRef(false);
+  const completed=useRef(onViewed);
+  completed.current=onViewed;
   const { steps } = scenario;
   const hover = useRef<(d: string | null) => void>(() => {});
   const [index, setIndex] = useState(0);
@@ -48,6 +53,10 @@ export function DemoLoop({ scenario, covered }: { scenario: Scenario; covered: b
           active = i;
         }
         render(i, fraction);
+        if (!viewed.current && i===steps.length-1 && fraction>=.5 && loop.playState==="running" && !document.hidden) {
+          viewed.current=true;
+          completed.current?.();
+        }
         const fade = pref.matches ? 1 : Math.min(1, (total - ms) / 300, ms / 230);
         element.style.opacity = String(fade);
       };
@@ -112,6 +121,7 @@ export function DemoLoop({ scenario, covered }: { scenario: Scenario; covered: b
           : <SectionLoader compact label="Загружаем показ"/>}</div>}
       </div>
       <div className="demo-caption" aria-hidden="true"><p key={index}>{caption}</p></div>
+      {controls}
       <ol className="sr-only" aria-label="Как это работает">{steps.map((s, i) => <li key={i}>{s.caption}</li>)}</ol>
     </div>
   );

@@ -1,3 +1,5 @@
+import {ViewedFilter} from "./ViewedFilter";
+import {useProgressSeen,type ViewFilter} from "./useProgressSeen";
 import { useId, useState } from "react";
 import {
   ArrowRight, BadgeCheck, CalendarClock, CalendarDays, ChevronDown, ChevronLeft, ChevronRight,
@@ -248,7 +250,7 @@ function Ledger({ fixed, rows, other }: { fixed?: boolean; rows: Result; other:R
   );
 }
 
-function ComparisonExample({ example }: { example: Example }) {
+function ComparisonExample({ example, viewed }: { example: Example;viewed:()=>void }) {
   const { field, input, compare } = example;
   const [draft, setDraft] = useState("initial" in input ? String(input.initial) : "0");
   const [run, setRun] = useState(0);
@@ -265,7 +267,7 @@ function ComparisonExample({ example }: { example: Example }) {
           <legend className="mb-1.5 text-[12px] font-semibold text-muted">{field}</legend>
           <div className="flex items-stretch gap-1 rounded-xl bg-surface-soft p-1">
             {input.choices.map((choice, idx) => <button key={choice} type="button" aria-pressed={Number(draft) === idx}
-              onClick={() => {setDraft(String(idx));setRun(r=>r+1);}}
+              onClick={() => {setDraft(String(idx));setRun(r=>r+1);viewed();}}
               className={cn("min-h-10 flex-1 rounded-[10px] px-1 text-[13px] font-bold transition-colors",
                 Number(draft) === idx ? "bg-blue-600 text-white" : "text-muted hover:text-ink")}>
               {choice}
@@ -273,7 +275,7 @@ function ComparisonExample({ example }: { example: Example }) {
           </div>
         </fieldset>
       ) : (
-        <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={e=>{ e.preventDefault(); if (!invalid) setRun(r=>r+1); }}>
+        <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={e=>{ e.preventDefault(); if (!invalid){setRun(r=>r+1);viewed()} }}>
           <label className="min-w-0 flex-1">
             <span className="mb-1.5 block text-[12px] font-semibold text-muted">{field}</span>
             <span className={cn("flex h-11 items-center gap-2 rounded-xl border px-3 font-bold focus-within:ring-2 focus-within:ring-blue-500",
@@ -313,8 +315,23 @@ function ComparisonExample({ example }: { example: Example }) {
 
 export function PaymentComparison() {
   const [selected, setSelected] = useState(2);
-  const example = examples[selected];
-  const move = (delta:number) => setSelected(i=>(i+delta+examples.length)%examples.length);
+  const {isFresh,markMany,markSeen}=useProgressSeen();
+  const [filter,setFilter]=useState<ViewFilter>("all");
+  const key=(e:Example)=>"fix:"+e.title;
+  const fresh=examples.filter(e=>isFresh(key(e))).length;
+  const visible=examples.map((e,i)=>({e,i})).filter(({e,i})=>filter==="all"||
+    (filter==="new"?(isFresh(key(e))||i===selected):!isFresh(key(e))));
+  const example=examples[selected];
+  function choose(i:number){setSelected(i);markSeen(key(examples[i]!))}
+  function switchList(f:ViewFilter){
+    setFilter(f);
+    setSelected(examples.findIndex(e=>f==="all"||isFresh(key(e))===(f==="new")));
+  }
+  const move=(delta:number)=>{
+    const at=visible.findIndex(x=>x.i===selected);
+    const next=visible[(at+delta+visible.length)%visible.length];
+    if(next)choose(next.i);
+  };
   return (
     <section className="pc mt-3 rounded-[22px] border border-border bg-surface text-[14px] text-ink shadow-card-sm"
       aria-label="Сравнить расчёты по аренде">
@@ -325,14 +342,19 @@ export function PaymentComparison() {
         </h3>
         <span className="text-[12px] font-semibold text-muted">{examples.length} сценариев · учебный режим</span>
       </header>
+      <div className="px-3 pt-2 sm:px-6 sm:max-w-lg">
+        <ViewedFilter value={filter} change={switchList} fresh={fresh} total={examples.length}
+          all={()=>{markMany(examples.map(e=>({id:key(e)})));setFilter("seen");setSelected(Math.max(selected,0))}}/>
+      </div>
+      {!example?<div className="p-6 text-muted">{filter==="new"?"Все исправления просмотрены":"Вы ещё не смотрели исправления"}</div>:
       <div className="pc-layout">
         <nav className="pc-desktop space-y-0.5 overflow-y-auto overscroll-contain border-r border-border p-3" aria-label="Финансовые ситуации">
-          {examples.map(({title, icon: Icon}, i) => (
+          {visible.map(({e:{title,icon:Icon},i}) => (
             <button type="button" key={title} aria-current={i===selected || undefined}
-              onClick={()=>setSelected(i)} className={cn("flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 py-1.5 text-left text-[13px] font-semibold",
+              onClick={()=>choose(i)} className={cn("flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 py-1.5 text-left text-[13px] font-semibold",
                 selected===i ? "bg-blue-50 text-blue-700" : "text-ink-2 hover:bg-surface-soft")}>
               <Icon size={16} aria-hidden className="shrink-0" />
-              {title}
+              {title}{isFresh("fix:"+title)&&<i aria-label="Новое" className="ml-auto size-2 shrink-0 rounded-full bg-blue-600"/>}
             </button>
           ))}
         </nav>
@@ -340,17 +362,17 @@ export function PaymentComparison() {
           <div className="pc-mobile mb-3 items-center gap-1.5">
             <button type="button" aria-label="Предыдущий пример" onClick={()=>move(-1)}><ChevronLeft size={18}/></button>
             <label className="relative min-w-0 flex-1">
-              <select aria-label="Выберите пример" value={selected} onChange={e=>setSelected(Number(e.target.value))}
+              <select aria-label="Выберите пример" value={selected} onChange={e=>choose(Number(e.target.value))}
                 className="h-11 w-full appearance-none truncate rounded-xl bg-blue-50 pl-2.5 pr-7 text-[13px] font-bold text-blue-700">
-                {examples.map((ex,i)=><option key={ex.title} value={i}>{ex.title}</option>)}
+                {visible.map(({e:ex,i})=><option key={ex.title} value={i}>{ex.title}{isFresh(key(ex))?" · новое":""}</option>)}
               </select>
               <ChevronDown size={16} aria-hidden className="pointer-events-none absolute right-2 top-3.5 text-blue-600"/>
             </label>
             <button type="button" aria-label="Следующий пример" onClick={()=>move(1)}><ChevronRight size={18}/></button>
           </div>
-          <ComparisonExample key={selected} example={example}/>
+          <ComparisonExample key={selected} example={example} viewed={()=>markSeen(key(example))}/>
         </div>
-      </div>
+      </div>}
     </section>
   );
 }

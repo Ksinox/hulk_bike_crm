@@ -1,21 +1,18 @@
-import { currentProgressItems } from "@/data/progress";
+import {currentProgressItems} from "@/data/progress";
+import {queryClient} from "@/lib/queryClient";
+import {authKeys, type AuthUser} from "@/lib/api/auth";
 
-/**
- * Сколько пунктов «Развития» изменилось с последнего просмотра.
- *
- * Отдельная лёгкая функция без React-состояния: сайдбару нужно только
- * число, чтобы зажечь точку у раздела (правка 31.08). Считаем на месте —
- * список пунктов статический, а отметки лежат в localStorage.
- */
-export function countFreshProgress(): number {
-  let seen: Record<string, string> = {};
-  try {
-    const raw = localStorage.getItem("hulk-progress-seen");
-    if (raw) seen = JSON.parse(raw) as Record<string, string>;
-  } catch {
-    seen = {};
-  }
-  return currentProgressItems.filter(
-    (i) => i.updatedAt && (!seen[i.id] || seen[i.id]! < i.updatedAt),
-  ).length;
+export const PROGRESS_SEEN_EVENT="hulk:progress-seen";
+export const progressKey=(user?:number)=>"hulk-progress-viewed-v2:"+user;
+export function readProgress(key:string): Record<string,string>{
+  try{
+    const parsed=JSON.parse(localStorage.getItem(key)??"{}");
+    return parsed && typeof parsed==="object" ? parsed : {};
+  }catch{return {}}
+}
+export function countFreshProgress(){
+  const user=queryClient.getQueryData<AuthUser|null>(authKeys.me);
+  if(!user)return 0;
+  const seen=readProgress(progressKey(user.id));
+  return currentProgressItems.filter(i=>seen[i.id] !== (i.updatedAt??"1")).length;
 }

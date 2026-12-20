@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, ChevronLeft, ChevronRight, CircleHelp, Search, X } from "lucide-react";
+import { Play, RotateCcw, ArrowLeft, ChevronLeft, ChevronRight, CircleHelp, Search, X } from "lucide-react";
 import { currentProgressItems as items, type ProgressItem } from "@/data/progress";
-import { useProgressSeen } from "./useProgressSeen";
+import { ViewedFilter } from "./ViewedFilter";
+import { useProgressSeen, type ViewFilter } from "./useProgressSeen";
 import { demos } from "./demos";
 import { DemoLoop } from "./DemoLoop";
 import "./development.css";
@@ -16,7 +17,9 @@ function match(it: ProgressItem, query: string) {
 }
 
 export function DevelopmentStudio({ period, status }: { period: string; status: (item: ProgressItem) => string }) {
-  const { isFresh, markSeen } = useProgressSeen();
+  const { isFresh, markSeen,markMany } = useProgressSeen();
+  const [filter,setFilter]=useState<ViewFilter>("all");
+  const fresh=items.filter(it=>isFresh(it.id,it.updatedAt)).length;
   const [query, setQuery] = useState("");
   const [compact, setCompact] = useState(() => matchMedia(compactSize).matches);
   const [show, setShow] = useState(!compact);
@@ -28,7 +31,8 @@ export function DevelopmentStudio({ period, status }: { period: string; status: 
   const info = useRef<HTMLDialogElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const search = useRef<HTMLInputElement>(null);
-  const results = items.filter(item => match(item, findText(query)));
+  const results = items.filter(it=>match(it,findText(query))&&(filter==="all"||
+    (filter==="new"?(isFresh(it.id,it.updatedAt)||(show&&current===it.id)):!isFresh(it.id,it.updatedAt))));
   const item = results.find(it => it.id === current) ?? results[0];
   const index = results.findIndex(it => it.id === item?.id);
   const demo = item && demos[item.id];
@@ -51,7 +55,7 @@ export function DevelopmentStudio({ period, status }: { period: string; status: 
   }, [visible, full]);
   useEffect(() => {
     if (!visible || !item) return;
-    markSeen(item.id, item.updatedAt);
+
     const row = list.current?.querySelector<HTMLElement>('[aria-current="true"]');
     if (row && list.current) {
       const area = list.current.getBoundingClientRect();
@@ -59,6 +63,10 @@ export function DevelopmentStudio({ period, status }: { period: string; status: 
       if (bounds.top < area.top || bounds.bottom > area.bottom) list.current.scrollTop += bounds.top - area.top - 12;
     }
   }, [visible, item, markSeen]);
+  const changeFilter=(f:ViewFilter)=>{
+    setFilter(f);setCurrent(undefined);setShow(!compact);
+    if(list.current)list.current.scrollTop=0;
+  };
   const leave = () => {
     if (compact) {
       setShow(false);
@@ -74,7 +82,9 @@ export function DevelopmentStudio({ period, status }: { period: string; status: 
             <h2 className="font-display font-bold text-lg">Задачи</h2>
             <span className="text-sm text-muted tabular-nums">{results.length}{query && " из " + items.length}</span>
           </div>
-          <div className="mt-1 text-[13px] text-muted">{period}</div>
+          <div className="mb-3 mt-1 text-[13px] text-muted">{period}</div>
+          <ViewedFilter value={filter} fresh={fresh} total={items.length} change={changeFilter}
+            all={()=>{markMany(items);changeFilter("seen")}}/>
           <div className="dev-search">
             <Search size={17} aria-hidden/>
             <input ref={search} type="text" inputMode="search" aria-label="Поиск по задачам" placeholder="Название или номер задачи"
@@ -99,9 +109,9 @@ export function DevelopmentStudio({ period, status }: { period: string; status: 
             </li>
           ))}
         </ul>
-        {!item && <p className="px-5 py-3 text-sm text-muted">Задачи не найдены</p>}
+        {!item && <p className="px-5 py-3 text-sm text-muted">{filter==="new"&&!fresh?"Все задачи просмотрены":filter==="seen"&&!query?"Вы ещё не смотрели задачи":"Задачи не найдены"}</p>}
       </section>
-      {!item && !compact && <div className="dev-empty">Измените запрос или очистите поиск</div>}
+      {!item && !compact && <div className="dev-empty">{query?"Попробуйте другой запрос":"Выберите другую вкладку"}</div>}
       {visible && <dialog ref={modal} aria-label="Показ задачи" className="dev-viewer"
         onCancel={e => {
           // React передаёт сюда и Escape из вложенного окна с описанием.
@@ -117,14 +127,15 @@ export function DevelopmentStudio({ period, status }: { period: string; status: 
           </div>
           <button aria-label="Описание задачи" title="Описание задачи" onClick={() => { setDetails(true); info.current?.showModal(); }}><CircleHelp size={20}/></button>
         </header>
-        {demo && demo.variants.length > 1 && <div role="group" aria-label="Сценарии" className="dev-cases">
-          {demo.variants.map((v, i) => <button key={v.label} aria-pressed={i === selected} onClick={e => {
-            e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
-            if (i === selected) restart(n => n + 1);
-            setVariants(prev => ({ ...prev, [item.id]: i }));
-          }}>{v.label}</button>)}
-        </div>}
-        {scenario ? <DemoLoop key={item.id + ":" + selected + ":" + replay} scenario={scenario} covered={details}/> : <div className="dev-empty">{item.note ?? status(item)}</div>}
+        {scenario ? <DemoLoop key={item.id + ":" + selected + ":" + replay} scenario={scenario} covered={details}
+          onViewed={()=>{setCurrent(item.id);markSeen(item.id,item.updatedAt)}}
+          controls={demo && demo.variants.length>1&&<div role="group" aria-label="Сценарии" className="dev-cases">
+            {demo.variants.map((v,i)=><button type="button" key={v.label} aria-pressed={i===selected}
+              onClick={()=>{if(i===selected)restart(n=>n+1);setVariants(prev=>({...prev,[item.id]:i}))}}>
+              {i===selected?<RotateCcw size={19}/>:<Play size={19}/>}
+              <span><small>{i===selected?"Повторить":"Показать"}</small>{v.label}</span>
+            </button>)}
+          </div>}/> : <div className="dev-empty">{item.note ?? status(item)}</div>}
         {compact && <footer>
           <button aria-label="Предыдущая задача" disabled={index <= 0} onClick={() => pick(results[index - 1]!)}><ChevronLeft size={17}/>Назад</button>
           <span>{index + 1} из {results.length}</span>
