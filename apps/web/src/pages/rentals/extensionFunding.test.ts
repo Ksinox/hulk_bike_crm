@@ -16,3 +16,14 @@ it("оставляет старое начисление по договорён
   expect(extensionShortfall(1800,600,700,2500)).toBe(0);
   expect(extensionShortfall(1800,600,700,2499)).toBe(1);
 });
+
+it.each([
+  { period: 3500, charge: 22000, target: "damage" },
+  { period: 2000, charge: 750, target: "overdue_fine" },
+])("сохраняет всю стоимость продления при существующем начислении $target", ({period, charge, target}) => {
+  const prior = [{target, cap: charge}];
+  expect(limitPriorCharges(prior, 0)).toEqual([{target, cap: 0}]);
+  expect(extensionShortfall(period, 0, 0, period)).toBe(0);
+  expect(extensionShortfall(period, 0, charge, period)).toBe(charge);
+  expect(extensionShortfall(period, 0, charge, period + charge)).toBe(0);
+});

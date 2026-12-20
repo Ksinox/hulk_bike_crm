@@ -73,3 +73,20 @@ it("платёж датой 15-го продлевает срок до 18-го �
   expect(overdueBill(extended,[],date(19))).toMatchObject({days:1,fine:300,total:900});
   expect(overdueBill(extended,[],date(20))).toMatchObject({days:2,carried:0,fine:600,total:1800});
 });
+
+it.each([3, 5, 7])("оплата на день позже срока, затем продление на %i дн. с отложенным вводом", days => {
+  const paidOn = 16;
+  const before = overdueBill(rent(15, 600), [], date(paidOn));
+  expect(before).toMatchObject({daysCharge: 600, fine: 300});
+  const after = rent(paidOn + days, 600);
+  const onDate = (recorded: number, asOf: number) => overdueBill(after, [
+    event(1, "carry", before.fine, recorded, {end: before.end, days: 1, perDay: 300}, true),
+    event(2, "payment", before.fine, recorded, {asOf: date(paidOn)}),
+  ], date(asOf));
+  for (let d = 20; d <= 25; d++) {
+    const lateEntry = onDate(20, d);
+    expect(lateEntry).toEqual(onDate(paidOn, d));
+    const unpaid = Math.max(0, d - paidOn - days);
+    expect(lateEntry).toMatchObject({daysCharge: unpaid * 600, current: unpaid * 300, carried: 0});
+  }
+});
