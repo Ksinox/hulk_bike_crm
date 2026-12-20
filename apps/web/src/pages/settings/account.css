@@ -8,7 +8,10 @@
 .account-menu nav button:hover{background:#f5f8fc}
 .account-menu nav button[aria-current]{background:#eaf1ff;color:#2154d5}
 .account-menu nav button[aria-current] svg{color:inherit}
-.account-groups{display:grid;gap:14px;align-items:start}
+.account-page[data-mobile=false]{padding:22px clamp(16px,2vw,32px) 32px}
+.account-switch{clear:both;padding-block:3px}
+.account-switch>div{gap:7px}
+.account-groups{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start}
 .account-switch+.account-switch{border-top:1px solid hsl(var(--border))}
 .account-page :is(button,input,textarea):focus-visible{outline:2px solid #3264ed;outline-offset:1px}
 .account-page [data-surplus-term]{margin:0 0 20px;background:#eef4ff;padding:16px}

@@ -10,6 +10,42 @@ type Rule = { id: string; label: string; group: string; required: boolean };
 const queryKey = ["director-policy"];
 const path = "/api/approvals/policy";
 
+const approvalHelp: Record<string, string> = {
+  rental_change_cash: "Если после оплаты остаётся сдача, сотрудник сможет выдать её клиенту только с вашим подтверждением.",
+  period_refund: "Если срок аренды сократился, вы подтверждаете возврат денег за освободившиеся дни.",
+  equipment_cash: "Если за экипировку нужно вернуть деньги, сотрудник сначала запросит ваше подтверждение.",
+  early_cash: "Если клиент сдаёт скутер раньше срока, вы подтверждаете выдачу денег за оставшиеся дни.",
+  swap_cash: "При замене на более дешёвый скутер сотрудник запросит ваше разрешение вернуть разницу.",
+  wallet_payout: "Вы подтверждаете выдачу денег с баланса клиента. Оплата услуг с баланса настраивается в разделе «Депозиты».",
+  parking_set: "Перед началом паркинга сотруднику понадобится ваше подтверждение.",
+  parking_paid: "Сотрудник запросит подтверждение, чтобы зачислить платёж за паркинг.",
+  parking_edit: "Вы подтверждаете исправление уже записанной оплаты паркинга.",
+  parking_ended: "Если клиент забирает скутер раньше, завершить паркинг до срока можно только с вашего разрешения.",
+  parking_forgiven: "Сотрудник не сможет снять плату за паркинг без вашего подтверждения.",
+  parking_deleted: "Чтобы отменить сам паркинг, сотруднику потребуется ваше разрешение.",
+  parking_rollback: "Для отката операции, затрагивающей паркинг, понадобится ваше подтверждение. Право на откат зависит от роли.",
+  damage_settlement: "Если договорились с клиентом о меньшей сумме ущерба, вы подтверждаете снижение. Для удаления акта тоже нужен ключ.",
+  debt_forgive: "Вы подтверждаете списание долга за дни аренды вместе со штрафом за эти дни.",
+  fine_forgive: "Вы подтверждаете списание штрафа. Долг за дни аренды останется у клиента.",
+  debtor_close: "Если клиент заплатил только часть суммы, закрыть дело можно с вашего разрешения.",
+  debtor_remove: "Перед удалением дела из списка должников сотрудник запросит ваше подтверждение.",
+  sales_profit_reveal: "Чтобы увидеть скрытые показатели продаж, сотрудник запросит ваш ключ. Постоянный доступ задаётся в разделе «Доступ к продажам».",
+  urgent_investment_remove: "Вы подтверждаете уменьшение или удаление уже записанных расходов. Новые расходы можно добавлять без ключа.",
+  finance_edit: "Вы подтверждаете изменения в существующей записи о приходе или расходе.",
+  finance_delete: "Для удаления финансовых записей понадобится ваше разрешение, даже если выбрано несколько операций сразу.",
+  rental_delete: "Перед удалением аренды сотрудник запросит ваше подтверждение.",
+  payment_edit: "Сотрудник запросит ваше разрешение на исправление уже принятого платежа.",
+  rollback_late: "После истечения времени быстрой отмены для отката понадобится ваше подтверждение. Доступ к журналу зависит от роли.",
+  buyout_markups: "Сотрудник сможет изменить наценки на аренду с выкупом только с вашего разрешения.",
+  buyout_settle: "Если клиент выкупает технику на других условиях, вы подтверждаете уменьшение наценки за срок.",
+  buyout_agreed: "Если согласовали с клиентом другую итоговую сумму, вы подтверждаете закрытие выкупа на этих условиях.",
+  buyout_custom: "Чтобы назначить клиенту тариф вручную, сотрудник запросит ваше разрешение.",
+  scooter_status_change: "Перед ручной сменой статуса скутера сотруднику потребуется ваше подтверждение.",
+  scooter_remove: "Вы подтверждаете снятие скутера с учёта. Полное удаление настраивается отдельно.",
+  scooter_purge: "Окончательно удалить скутер можно только с вашим разрешением. Вернуть его кнопкой отмены нельзя.",
+  scooter_identity_change: "Сотрудник запросит подтверждение, чтобы изменить данные, по которым CRM отличает один скутер от другого.",
+};
+
 export function DirectorRules() {
   const [search, setSearch] = useState("");
   const [confirm, setConfirm] = useState<string>();
@@ -24,7 +60,7 @@ export function DirectorRules() {
       setConfirm(undefined);
     },
   });
-  const filtered=data.filter(rule=>(rule.group+" "+rule.label).toLowerCase().includes(search.trim().toLowerCase()));
+  const filtered=data.filter(rule=>(rule.group+" "+rule.label).toLowerCase().replaceAll("ё","е").includes(search.trim().toLowerCase().replaceAll("ё","е")));
   return <div>
     <div className="mb-4 flex flex-wrap items-center gap-3">
       <input type="search" aria-label="Найти операцию" placeholder="Например, паркинг или ущерб" className="min-h-11 w-full min-w-0 rounded-xl bg-surface-soft px-4 text-[15px] sm:max-w-sm" value={search} onChange={e=>{setSearch(e.target.value);setConfirm(undefined)}}/>
@@ -37,7 +73,7 @@ export function DirectorRules() {
       <legend className="float-left mb-1 w-full pt-1 text-[15px] font-bold text-blue-700">{group}</legend>
       {filtered.filter(r => r.group === group).map(rule => <div key={rule.id} className="border-b border-border last:border-0">
         <SettingToggle label={rule.label} checked={rule.required} pending={change.isPending}
-          help={"Если включить, сотруднику с доступом понадобится подтверждение директора для операции «"+rule.label+"»"+(rule.id==="urgent_investment_remove"?". Добавлять расходы по-прежнему можно без ключа.":". Отключение не даёт сотруднику дополнительных прав.")}
+          help={approvalHelp[rule.id] ?? "Для этой операции сотруднику потребуется подтверждение директора."}
           change={() => { change.reset(); if (rule.required) setConfirm(confirm === rule.id ? undefined : rule.id); else change.mutate(rule); }}/>
         {confirm === rule.id && <div className="pb-2 text-[13px]">
           <p>Разрешить это действие без ключа всем сотрудникам с доступом?</p>
