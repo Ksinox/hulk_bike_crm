@@ -54,6 +54,39 @@ function hasDownPayment(): SQL {
   ))`;
 }
 
+// Продление и его оплата могут быть одним событием. Отбираем исходную
+// строку один раз, даже если у квитанции несколько способов оплаты.
+// Для прежней формы без paymentId требуем единственного кандидата по
+// сумме и сроку. Раздельное подтверждение платежа остаётся своим событием.
+function paidExtension(): SQL {
+  const m=log.meta;
+  return sql`(${log.entity}='rental' and ${log.action}='rental_extended' and 1=(
+    select count(*) from payments p
+    where p.rental_id=${log.entityId} and p.type='rent' and p.paid and p.paid_at is not null and p.amount>0
+      and (
+        (p.id::text=${m}->>'paymentId' and p.rollback_snapshot->>'kind'='extend'
+          and p.rollback_snapshot->>'extraDays'=${m}->>'extraDays'
+          and p.rollback_snapshot->>'receiptAmount'=${m}->>'amount')
+        or (${m}->>'paymentId' is null
+          and p.created_at between ${log.createdAt}-interval '2 seconds' and ${log.createdAt}
+          and p.amount=case when ${m}#>>'{diff,sum,to}' ~ '^[0-9]+$' and ${m}#>>'{diff,sum,from}' ~ '^[0-9]+$'
+            then (${m}#>>'{diff,sum,to}')::numeric-(${m}#>>'{diff,sum,from}')::numeric end
+          and (p.rollback_snapshot is null or (
+            p.rollback_snapshot->>'kind'='extend'
+            and p.rollback_snapshot->>'endPlannedAt'=${m}#>>'{diff,endPlannedAt,from}'
+            and p.rollback_snapshot->>'extraDays'=${m}->>'extraDays')))
+      )
+      and not exists (select 1 from activity_log a where a.entity='payment'
+        and a.entity_id=p.id and a.action in ('created','paid','payment'))
+      and not exists (
+        select 1 from activity_log a where a.entity='rental' and a.entity_id=p.rental_id
+        and a.id<>${log.id} and (
+          (a.action in ('payment','debt_payment','rental_extended') and a.meta->>'paymentId'=p.id::text)
+          or (a.action='rental_extended' and a.created_at between p.created_at and p.created_at+interval '2 seconds'
+            and a.meta#>>'{diff,endPlannedAt,from}'=${m}#>>'{diff,endPlannedAt,from}')))
+  ))`;
+}
+
 export function categoryCondition(key: NonNullable<z.infer<typeof journalQuery>["category"]>): SQL {
   const a=log.action, e=log.entity, m=log.meta;
   switch (key) {
@@ -65,6 +98,7 @@ export function categoryCondition(key: NonNullable<z.infer<typeof journalQuery>[
       or (${e}='buyout' and ${a}='closed' and (${m}->>'amount') ~ '^[1-9][0-9]*$')
       or (${e}='sale_deal' and ${a}='signed')
       or ${hasDownPayment()}
+      or ${paidExtension()}
       or (${e}='service_order' and ${a}='service_order_paid')
       or (${e}='rental' and ${a} in ('payment','debt_payment','damage_payment','parking_paid','security_topped_up')
           and ${m}->>'debtorId' is null and coalesce(${m}->>'parkingTitle','') <> 'Оплата паркинга в «Должниках»')

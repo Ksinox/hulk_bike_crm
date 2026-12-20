@@ -283,7 +283,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
   // Деньги клиента, доплата и изменение договора фиксируются одной транзакцией.
   // В отличие от залога, депозит уже учтён при поступлении денег в кассу.
   app.post<{ Params: { id: string } }>("/:id/pay-from-deposit", async (req, reply) => {
-    if (!assertFinancialRole(req, reply)) return;
+    if (!assertFinancialRole(req, reply)) return reply;
     const id = Number(req.params.id);
     const rub = z.number().int().min(0).max(1_000_000_000);
     const body = z.object({
@@ -304,7 +304,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
     if (!(d.deposit + d.cash + d.transfer)) return reply.code(400).send({error:"empty_payment"});
     const label = await summaryForRental(id);
     const ext = d.extension;
-    if (ext && !await requireResidence(reply, {clientId:d.clientId})) return;
+    if (ext && !await requireResidence(reply, {clientId:d.clientId})) return reply;
     const paidAt = d.paidAt ? new Date(d.paidAt) : new Date();
     if (localDay(paidAt)>localDay(new Date())) return reply.code(400).send({error:"future_date"});
     const parking = d.parking;
@@ -334,7 +334,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
             parkingMoney(extensionCost(ext.rate, ext.unit === "week", ext.days, equipDailyFromJson(ext.equipment)))}] : []),
         ],
       };
-    }, decision => { approvedBy = decision.name; })) return;
+    }, decision => { approvedBy = decision.name; })) return reply;
     const userId = req.user?.userId ?? null;
     const result = await withCaseLock(async tx => {
       const [old] = await tx.select().from(rentals).where(eq(rentals.id, id)).for("update");
@@ -610,10 +610,10 @@ export async function rentalsRoutes(app: FastifyInstance) {
     const initialStatus = d.status ?? "active";
     const split = d.paymentSplit ?? null;
     const issued = initialStatus === "active";
-    if (issued && !await requireResidence(reply, {clientId:d.clientId})) return;
+    if (issued && !await requireResidence(reply, {clientId:d.clientId})) return reply;
     const fromBalance = d.clientDeposit ?? 0;
     const due = d.sum - fromBalance;
-    if (fromBalance > 0 && !assertFinancialRole(req, reply)) return;
+    if (fromBalance > 0 && !assertFinancialRole(req, reply)) return reply;
     if (due < 0 || (fromBalance > 0 && (initialStatus !== "active" || !d.scooterId || d.expectedBalance == null))
         || (d.paymentMethod === "deposit") !== (fromBalance > 0 && due === 0)) {
       return reply.code(400).send({ error: "deposit_mismatch", message: "Проверьте сумму с депозита и остаток к оплате." });
@@ -771,7 +771,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
     if (before.status === "active" && parsed.data.status !== "completed" &&
         ((parsed.data.days ?? before.days) > before.days ||
           (parsed.data.endPlannedAt && new Date(parsed.data.endPlannedAt) > before.endPlannedAt)) &&
-        !await requireResidence(reply, {clientId:before.clientId})) return;
+        !await requireResidence(reply, {clientId:before.clientId})) return reply;
 
     // 22.10 (обходы ключа): PATCH менял скутер аренды напрямую — мимо замены
     // (без записи замены, без пробега и без ключа на категорию снятого).
@@ -837,7 +837,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
 
     const { periodRefund: refund, rentPaymentId, ...fields } = parsed.data;
     const periodEdit = fields.sum !== undefined || fields.days !== undefined || !!fields.endPlannedAt;
-    if (periodEdit && !assertFinancialRole(req, reply)) return;
+    if (periodEdit && !assertFinancialRole(req, reply)) return reply;
     const delta = before.sum - (fields.sum ?? before.sum);
     if (periodEdit && (before.status !== "active" || before.archivedAt ||
         (fields.days ?? before.days) > before.days || delta < 0 ||
@@ -852,7 +852,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       summary:"Коррекция периода · " + summary,
       facts:[{label:"Новый срок",value:fields.days + " дн."},
         {label:refund.destination==="cash"?"Выдать клиенту":"Вернуть на депозит",value:parkingMoney(delta)}],
-    }))) return;
+    }))) return reply;
     const patch: Record<string, unknown> = { ...fields };
     if (parsed.data.equipmentJson) patch.equipment = parsed.data.equipmentJson.map((item) => item.name);
     if (parsed.data.startAt)
@@ -999,7 +999,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         return briefRentalDelete(id, typeof b.reason === "string" ? b.reason.trim() : null);
       }))
     )
-      return;
+      return reply;
 
     // v0.6.51: опциональная причина удаления в архив (напр. «Создано
     // случайно»). Передаётся из карточки аренды; сохраняется в archivedReason
@@ -1310,7 +1310,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
   app.delete<{ Params: { swapId: string } }>(
     "/scooter-swaps/:swapId",
     async (req, reply) => {
-      if (!assertRentalRollback(req, reply)) return;
+      if (!assertRentalRollback(req, reply)) return reply;
       const sid = Number(req.params.swapId);
       if (!Number.isFinite(sid))
         return reply.code(400).send({ error: "bad id" });
@@ -1514,7 +1514,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       if (parked && !await requireDirectorApproval(app, req, reply, "parking_rollback", () => ({
         summary: "Сбросить цепочку аренды с паркингом",
         facts: [{ label: "Аренды", value: allIds.map(i => "#" + i).join(", ") }],
-      }))) return;
+      }))) return reply;
       const descendantIds = allIds.filter((x) => x !== rootId);
 
       // Чистим всё что висит на потомках (и на корне — activity_log).
@@ -1679,7 +1679,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       if (parked && !await requireDirectorApproval(app, req, reply, "parking_rollback", () => ({
         summary: "Удалить аренду вместе с историей паркинга",
         facts: [{ label: "Аренды", value: allIds.map(i => "#" + i).join(", ") }],
-      }))) return;
+      }))) return reply;
 
 
       // 23.10: открытые дела «Должников» по этой аренде закрываем с пометкой —
@@ -1766,7 +1766,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       const parsed = CompleteBody.safeParse(req.body);
       if (!parsed.success) return reply.code(400).send({ error: "validation", issues: parsed.error.issues });
       const d = parsed.data;
-      if ((d.earlyCredit || d.parkingPayment?.amount) && !assertFinancialRole(req, reply)) return;
+      if ((d.earlyCredit || d.parkingPayment?.amount) && !assertFinancialRole(req, reply)) return reply;
       const withDamage = (d.damageAmount ?? 0) > 0 || !d.conditionOk;
       const [cur] = await db.select({ scooterId: rentals.scooterId }).from(rentals).where(eq(rentals.id, id));
       const [sc] = cur?.scooterId ? await db.select({ baseStatus: scooters.baseStatus })
@@ -1782,7 +1782,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
             {label:"Выдать наличными за остаток срока",value:parkingMoney(d.earlyCredit!)},
             ...(d.parkingPayment?.amount ? [{label:"Принять за паркинг",value:parkingMoney(d.parkingPayment.amount)}] : []),
             ...(move ? (await briefRentalScooterStatus(id,move,next,"Закрытие аренды")).facts : [])],
-        }), decision => { parkingApprover = decision.name; })) return;
+        }), decision => { parkingApprover = decision.name; })) return reply;
       } else if (d.parkingPayment?.amount && await keyRequired("parking_paid")) {
         const { amount, cash } = d.parkingPayment;
         if (!await requireDirectorApproval(app, req, reply, "parking_paid", async () => ({
@@ -1794,9 +1794,9 @@ export async function rentalsRoutes(app: FastifyInstance) {
             { label: d.earlyDestination==="cash" ? "Выдать клиенту" : "За неиспользованные дни на депозит", value: parkingMoney(d.earlyCredit ?? 0) },
             ...(move ? (await briefRentalScooterStatus(id, move, next, "Закрытие аренды")).facts : []),
           ],
-        }), decision => { parkingApprover = decision.name; })) return;
+        }), decision => { parkingApprover = decision.name; })) return reply;
       } else if (move && !await requireDirectorApproval(app, req, reply, "scooter_status_change", () =>
-        briefRentalScooterStatus(id, move, next, "Закрытие аренды"))) return;
+        briefRentalScooterStatus(id, move, next, "Закрытие аренды"))) return reply;
       if (req.routeOptions.url?.endsWith("/approval")) return reply.code(204).send();
 
       // v0.4.36: блокируем complete если по аренде висят неоплаченные
@@ -2232,7 +2232,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>(
     "/:id/revert-completion",
     async (req, reply) => {
-      if (!assertRentalRollback(req, reply)) return;
+      if (!assertRentalRollback(req, reply)) return reply;
       const id = Number(req.params.id);
       if (!Number.isFinite(id))
         return reply.code(400).send({ error: "bad id" });
@@ -2341,11 +2341,11 @@ export async function rentalsRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>(
     "/:id/extend",
     async (req, reply) => {
-      if (!assertFinancialRole(req, reply)) return;
+      if (!assertFinancialRole(req, reply)) return reply;
       const id = Number(req.params.id);
       if (!Number.isFinite(id))
         return reply.code(400).send({ error: "bad id" });
-      if (!await requireResidence(reply, {rentalId:id})) return;
+      if (!await requireResidence(reply, {rentalId:id})) return reply;
       const schema = z
         .object({
           extraDays: z.number().int().positive(),
@@ -2469,11 +2469,11 @@ export async function rentalsRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>(
     "/:id/extend-inplace",
     async (req, reply) => {
-      if (!assertFinancialRole(req, reply)) return;
+      if (!assertFinancialRole(req, reply)) return reply;
       const id = Number(req.params.id);
       if (!Number.isFinite(id))
         return reply.code(400).send({ error: "bad id" });
-      if (!await requireResidence(reply, {rentalId:id})) return;
+      if (!await requireResidence(reply, {rentalId:id})) return reply;
       const schema = z
         .object({
           extraDays: z.number().int().positive(),
@@ -2782,7 +2782,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>(
     "/:id/rollback-payment",
     async (req, reply) => {
-      if (!assertRentalRollback(req, reply)) return;
+      if (!assertRentalRollback(req, reply)) return reply;
       const id = Number(req.params.id);
       if (!Number.isFinite(id))
         return reply.code(400).send({ error: "bad id" });
@@ -2827,7 +2827,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
                   ...(parkAmount ? [{label: "В том числе паркинг", value: parkingMoney(parkAmount)}] : []),
                 ],
               };
-            })) return;
+            })) return reply;
       }
 
       // Календарная дата по Москве (как и весь долговой расчёт в этом файле).
@@ -3367,7 +3367,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>(
     "/:id/security-topup",
     async (req, reply) => {
-      if (!assertFinancialRole(req, reply)) return;
+      if (!assertFinancialRole(req, reply)) return reply;
       const id = Number(req.params.id);
       if (!Number.isFinite(id))
         return reply.code(400).send({ error: "bad id" });
@@ -3484,7 +3484,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>(
     "/:id/equipment-change",
     async (req, reply) => {
-      if (!assertFinancialRole(req, reply)) return;
+      if (!assertFinancialRole(req, reply)) return reply;
       const id = Number(req.params.id);
       if (!Number.isFinite(id))
         return reply.code(400).send({ error: "bad id" });
@@ -3575,7 +3575,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           !await requireDirectorApproval(app,req,reply,"equipment_cash",async()=>({
             summary:"Возврат за экипировку · "+await summaryForRental(id),
             facts:[{label:"К возврату",value:parkingMoney(-totalDelta)},{label:"Дней осталось",value:String(remainingDays)}],
-          }))) return;
+          }))) return reply;
       if (expectedDelta != null && expectedDelta !== totalDelta) paymentConflict("Стоимость выдачи изменилась. Проверьте расчёт.");
       if (dailyDelta > 0 && endDateOnly < todayDate) paymentConflict("Сначала продлите аренду, чтобы не начислять стоимость за прошлые дни.");
       if (clientDeposit && (!addOnly || !parsed.data.payNow || clientDeposit > totalDelta || expectedBalance == null)) paymentConflict();
@@ -3867,7 +3867,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         summary:"Замена скутера · " + await summaryForRental(id),
         facts:[{label:"Новый скутер",value:"#"+d.newScooterId},{label:"Выдать наличными",value:parkingMoney(d.refund!.amount)},
           {label:"Статус прежнего скутера",value:d.oldScooterStatus ?? "без изменений"}],
-      }))) return;
+      }))) return reply;
       const catLabel = d.reasonCategory
         ? (REASON_CAT_LABEL[d.reasonCategory] ?? null)
         : null;
@@ -3902,7 +3902,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
               return b;
             }))
           )
-            return;
+            return reply;
         }
       }
       const comment = d.reason?.trim() ? d.reason.trim() : null;
@@ -4762,7 +4762,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       paidAt?: string;
     };
   }>("/:id/debt/payment", async (req, reply) => {
-    if (!assertFinancialRole(req, reply)) return;
+    if (!assertFinancialRole(req, reply)) return reply;
     const id = Number(req.params.id);
     if (!Number.isFinite(id)) return reply.code(400).send({ error: "bad id" });
     const Body = z.object({
@@ -5027,7 +5027,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
     Params: { id: string };
     Body: { amount: number; comment: string };
   }>("/:id/debt/manual", async (req, reply) => {
-    if (!assertFinancialRole(req, reply)) return;
+    if (!assertFinancialRole(req, reply)) return reply;
     const id = Number(req.params.id);
     if (!Number.isFinite(id)) return reply.code(400).send({ error: "bad id" });
     const Body = z.object({
@@ -5117,7 +5117,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
     Params: { id: string };
     Body: { amount: number; comment: string };
   }>("/:id/deposit/withhold", async (req, reply) => {
-    if (!assertFinancialRole(req, reply)) return;
+    if (!assertFinancialRole(req, reply)) return reply;
     const id = Number(req.params.id);
     if (!Number.isFinite(id)) return reply.code(400).send({ error: "bad id" });
     const Body = z.object({
@@ -5219,7 +5219,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       daysCount?: number;
     };
   }>("/:id/debt/forgive-overdue", async (req, reply) => {
-    if (!assertFinancialRole(req, reply)) return;
+    if (!assertFinancialRole(req, reply)) return reply;
     const id = Number(req.params.id);
     if (!Number.isFinite(id)) return reply.code(400).send({ error: "bad id" });
     const Body = z.object({
@@ -5318,7 +5318,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
               parsed.data.daysCount * Math.max(1, fineDailyRateLocal),
             )
           : fineRemaining;
-      if (!await approve(0, fineAmount)) return;
+      if (!await approve(0, fineAmount)) return reply;
       const [row] = await tx
         .insert(debtEntries)
         .values({
@@ -5396,7 +5396,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         bill.current,
         daysToShift * fineDailyRate,
       );
-      if (!await approve(requestedAmount, fineToForgive)) return;
+      if (!await approve(requestedAmount, fineToForgive)) return reply;
       const [row] = await tx
         .insert(debtEntries)
         .values({
@@ -5489,7 +5489,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         .code(400)
         .send({ error: "already_zero", message: "Долг по просрочке уже 0." });
     }
-    if (!await approve(daysRemaining, fineRemaining)) return;
+    if (!await approve(daysRemaining, fineRemaining)) return reply;
     const inserted: typeof events = [];
     if (daysRemaining > 0) {
       const [row] = await tx
@@ -5580,7 +5580,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
     const entryId = Number(req.params.entryId);
     if (!Number.isFinite(id) || !Number.isFinite(entryId))
       return reply.code(400).send({ error: "bad id" });
-    if (!assertRentalRollback(req, reply)) return;
+    if (!assertRentalRollback(req, reply)) return reply;
     const deleted = await db.transaction(async tx => {
       await tx.select({id: rentals.id}).from(rentals).where(eq(rentals.id, id)).for("update");
       const [row] = await tx.select().from(debtEntries)
@@ -5624,7 +5624,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>(
     "/:id/rollback-action",
     async (req, reply) => {
-      if (!assertRentalRollback(req, reply)) return;
+      if (!assertRentalRollback(req, reply)) return reply;
       const id = Number(req.params.id);
       if (!Number.isFinite(id))
         return reply.code(400).send({ error: "bad id" });
@@ -5653,7 +5653,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
             briefRollbackAction(activityId),
           ))
         )
-          return;
+          return reply;
       }
 
       const SUPPORTED = new Set([
