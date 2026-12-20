@@ -1,3 +1,5 @@
+import { UrgentColumns } from "./UrgentColumns";
+import { addedOn, filterUrgent, type Rules } from "./urgentFilters";
 import { SectionLoader } from "@/components/SectionLoader";
 import { useState } from "react";
 import { ArrowRight, ChevronRight, CircleCheck, FileCheck2, Plus, Search, X } from "lucide-react";
@@ -72,8 +74,9 @@ export function UrgentSales({deals,start,onReset,onView}:Props) {
   const profit = useUrgentProfit();
   const selected = deals.find(d=>d.urgent && d.id===start) ?? edit;
   const close = () => {setEdit(undefined);onReset()};
-  const visible = g[filter].filter(d => matchesDeal(d,query));
+  const [rules,setRules] = useState<Rules>({});
   const sold = filter === "sold";
+  const visible=filterUrgent(g[filter].filter(d=>matchesDeal(d,query)),rules,sold,profit);
   const reset = () => {setQuery(""); setSearch(false)};
   if (isPending) return <SectionLoader label="Загружаем выкупы…"/>;
   if (isError) return <div className="ur ur-overview" role="alert">Не удалось загрузить сделки
@@ -88,20 +91,19 @@ export function UrgentSales({deals,start,onReset,onView}:Props) {
       <section className="ur-list">
         <div className="ur-filters">
           {(Object.keys(filters) as Filter[]).map(k=><button key={k} aria-pressed={filter===k}
-            onClick={()=>setFilter(k)}>{filters[k]} <span>{g[k].length}</span></button>)}
+            onClick={()=>{if(k!==filter){setFilter(k);setRules({})}}}>{filters[k]} <span>{g[k].length}</span></button>)}
           <button className="ur-icon" aria-label="Поиск по сделкам" aria-expanded={search}
             onClick={()=>search?reset():setSearch(true)}>{search?<X size={19}/>:<Search size={19}/>}</button>
         </div>
         {search && <input className="ur-find" aria-label="Поиск по сделкам" type="search" autoFocus
           placeholder="Модель, VIN, номер или имя" value={query} onKeyDown={e=>{if(e.key==="Escape")reset()}}
           onChange={e=>setQuery(e.target.value)}/>}
+        <UrgentColumns key={filter+profit} rules={rules} change={setRules} sold={sold} profit={profit} stock={filter==="stock"} count={visible.length}/>
         {!visible.length ? <div className="ur-empty">
-          {query ? <>Ничего не найдено <button className="ur-link" onClick={reset}>Сбросить поиск</button></>
+          {query || Object.keys(rules).length ? <>Ничего не найдено <button className="ur-link" onClick={()=>{reset();setRules({})}}>Сбросить всё</button></>
             : sold ? "Здесь появятся оплаченные сделки." : filter==="cancelled" ? "Отменённых сделок нет."
             : "Чтобы принять скутер, укажите модель и стоимость закупки."}
         </div> : <>
-          <div className="ur-columns" aria-hidden="true"><span>Техника</span><span>Закуп</span><span>Вложения</span>
-            <span>{sold?"Продажа":"Себестоимость"}</span><span>{sold && profit?"Прибыль":"Статус"}</span></div>
           {visible.map(d=>{
             const result = d.price - costOf(d);
             const contract = d.status==="contract";
@@ -109,8 +111,9 @@ export function UrgentSales({deals,start,onReset,onView}:Props) {
               onClick={()=>filter==="stock"?setEdit(d):onView(d.id)}>
               <span className="ur-model"><b>{d.modelName}</b>
                 {d.vin && <small className="ur-vin">{d.vin}</small>}
-                <small>{numberOf(d.id)} · {ruDateShort(d.soldAt ?? d.createdAt)}{d.managerName?" · "+d.managerName:""}</small>
+                <small>{numberOf(d.id)}{sold&&d.soldAt?" · Продано "+ruDateShort(d.soldAt):""}{d.managerName?" · "+d.managerName:""}</small>
               </span>
+              <span className="ur-added"><small>Добавлено</small>{addedOn(d).split("-").reverse().join(".")}</span>
               <span><small>Закуп</small>{money(d.urgentCost??0)}</span>
               <span><small>Вложения</small>{investment(d) ? money(investment(d)) : "—"}</span>
               <span className="ur-value"><small>{sold?"Продажа":"Всего"}</small>{money(sold?d.price:costOf(d))}</span>
@@ -123,6 +126,6 @@ export function UrgentSales({deals,start,onReset,onView}:Props) {
       </section>
     </div>
     {selected!==undefined && <UrgentCard initial={selected} close={close} view={onView} profitVisible={profit}
-      onSaved={(done,id)=>{reset();setFilter(done?"sold":"stock");close();if(done)onView(id)}}/>}
+      onSaved={(done,id)=>{reset();setRules({});setFilter(done?"sold":"stock");close();if(done)onView(id)}}/>}
   </div>;
 }

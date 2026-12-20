@@ -129,6 +129,7 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
   const maskedCommission = useSaleMasked("showCommission");
   const rate = seller && data && profitVisible && allowCommission && !maskedCommission
     ? nextCommissionPct(seller,data.items) : null;
+  const bonus=rate===null?null:Math.round(Math.max(0,profit)*rate/100);
   const purchase = step==="purchase";
   const sale = step==="sale";
   const paying = step==="payment";
@@ -280,7 +281,7 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
                 </label>
                 <Rubles name={"sum-"+i} label="Сумма" value={v.amount} limit={10_000_000}
                   onChange={amount=>setParts(parts.map((p,j)=>j===i?{...p,amount}:p))}/>
-                <button type="button" className="ur-icon" aria-label={"Убрать вложение "+(i+1)}
+                <button type="button" className="ur-icon" title={deal?"Для удаления сохранённого вложения нужен ключ директора":"Убрать вложение"} aria-label={"Убрать вложение "+(i+1)}
                   onClick={()=>setParts(parts.filter((_,j)=>i!==j))}><Trash2 size={17}/></button>
               </div>)}
               {deal && parts.length < (deal.investments?.length ?? 0) && <small role="status">Изменения вступят в силу при сохранении.</small>}
@@ -310,7 +311,8 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
                 <dl>
                   {canCost&&!maskedCost && <><dt>Себестоимость</dt><dd>{money(costPrice)}</dd></>}
                   {profitVisible && <><dt>Прибыль до премии</dt><dd className={profit<0?"ur-loss":"ur-gain"}>{signedMoney(profit)}</dd></>}
-                  {rate!=null && <><dt>Премия · {rate}% от прибыли</dt><dd>{money(Math.round(Math.max(0,profit)*rate/100))}</dd></>}
+                  {bonus!==null && <><dt>Премия · {rate}% от прибыли</dt><dd>{money(bonus)}</dd>
+                    <dt>После премии</dt><dd>{money(profit-bonus)}</dd></>}
                 </dl>
               </details>}
             </section>
@@ -336,7 +338,8 @@ export function UrgentCard({initial,close,view,onSaved,profitVisible}:Props) {
             {purchase?<><dt>Закуп</dt><dd>{money(Number(cost))}</dd><dt>Вложения</dt><dd>{money(total)}</dd></>:<>
               <dt>Себестоимость</dt><dd>{money(costPrice)}</dd>
               {profitVisible && !!Number(price) && <><dt>Прибыль до премии</dt><dd className={profit<0?"ur-loss":"ur-gain"}>{signedMoney(profit)}</dd></>}
-              {rate!=null && !!Number(price) && <><dt>Премия · {rate}% от прибыли</dt><dd>{money(Math.round(Math.max(0,profit)*rate/100))}</dd></>}
+              {bonus!==null && !!Number(price) && <><dt>Премия · {rate}% от прибыли</dt><dd>{money(bonus)}</dd>
+                <dt>После премии</dt><dd>{money(profit-bonus)}</dd></>}
             </>}
           </dl>
           {purchase && <small>Закупку и вложения вносите в расходы вручную в разделе «Финансы».</small>}
