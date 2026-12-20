@@ -41,7 +41,7 @@ export function DepositBreakdown({clientId,compact=false}:{clientId:number;compa
       <span className="flex items-center gap-2 text-[14px] font-semibold"><Wallet size={19} className="shrink-0"/>Доступно</span>
       <strong className={compact?"text-[19px]":"text-2xl"}>{money(available)}</strong>
     </div>
-    {lots.length>0&&<p className="mt-3 px-1 text-[13px] leading-relaxed text-muted">Сначала спишется сумма, которая сгорит раньше. Время московское.</p>}
+    {lots.length>0&&<p className="mt-3 px-1 text-[13px] leading-relaxed text-muted">Сначала спишется сумма, которая сгорит раньше.</p>}
     <ul className="divide-y divide-border">
       {lots.map((lot,i)=><li className="py-3" key={lot.id}>
         <div className="flex items-baseline justify-between gap-2 text-[14px]">
