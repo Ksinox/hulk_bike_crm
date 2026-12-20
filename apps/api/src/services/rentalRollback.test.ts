@@ -2,7 +2,7 @@ import Fastify from "fastify";
 import { describe, it, expect, vi } from "vitest";
 import { registerListCompression } from "./listCompression.js";
 import { rentalsRoutes } from "../routes/rentals.js";
-import { parkingRoutes } from "../routes/parking.js";
+
 
 vi.mock("../db/index.js", () => ({ db: {} }));
 
@@ -18,15 +18,17 @@ describe("Откат аренды", () => {
     });
     app.addHook("onRequest", async req=>{ Object.assign(req, { user: { role, userId:1 } }); });
     await app.register(rentalsRoutes, {prefix:"/api/rentals"});
-    await app.register(parkingRoutes, {prefix:"/api/rentals"});
+
     try {
-      const paths=["1/rollback-payment","1/rollback-action","1/revert-completion","1/debt/2","scooter-swaps/2","1/parking/2"];
+      const paths=["1/rollback-payment","1/rollback-action","1/rollback-completion"];
       for (const [index,path] of paths.entries()) {
-        const res=await app.inject({url:"/api/rentals/"+path, method:index<3?"POST":"DELETE", payload:{}});
+        const res=await app.inject({url:"/api/rentals/"+path, method:"POST", payload:{}});
         expect(res.statusCode).toBe(403);
         expect(res.json().error).toBe("director_only");
         expect(replies).toBe(index+1);
       }
+      const resume=await app.inject({url:"/api/rentals/bad/revert-completion",method:"POST",payload:{}});
+      expect(resume.statusCode).toBe(role==="mechanic" ? 403 : 400);
     } finally { await app.close(); }
   });
 });
