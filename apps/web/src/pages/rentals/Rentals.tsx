@@ -1,3 +1,4 @@
+import { ReturnStats } from "@/pages/rentals/ReturnStats";
 import { DashboardDrawerStack, DRAWER_MIN_W, useDashboardDrawer } from "@/pages/dashboard/DashboardDrawer";
 import { useEffect, useMemo, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
@@ -841,6 +842,7 @@ export function Rentals({ railRef, railWidth }: {
               {/* Правка 31.08: заявки на аренду живут здесь, а не отдельным
                   пунктом меню — работают с ними именно отсюда. */}
               <ApplicationsButton purpose="rent" />
+              <ReturnStats rows={[...activeRentals,...archivedList]} partner={fleetTab==="partner"} names={partnerScooterNames} today={today} error={live.isError||archive.isError} pending={live.isPending||archive.isPending}/>
               {/* Правка 27.08: табы техники — бензиновые (наши) и
                   партнёрская. Второй таб виден, только если партнёрская
                   техника вообще есть. */}

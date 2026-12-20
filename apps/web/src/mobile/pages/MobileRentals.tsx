@@ -1,3 +1,4 @@
+import { ReturnStats } from "@/pages/rentals/ReturnStats";
 import { useEffect, useMemo, useState } from "react";
 import { useReloadRestoredState } from "@/lib/usePersistedState";
 import { useScooterNaming } from "@/lib/scooterNaming";
@@ -283,10 +284,7 @@ export function MobileRentals() {
 
       {/* Правка 31.08: заявки на аренду живут внутри раздела — на телефоне
           кнопка открывает список сразу (наведения на тач-экране нет). */}
-      <ApplicationsButton
-        purpose="rent"
-        className="w-full justify-center py-2.5 tab:w-[260px] tab:self-start"
-      />
+      <div className="flex flex-wrap items-center gap-2"><ApplicationsButton purpose="rent" /><ReturnStats rows={[...active,...archived]} partner={fleetTab==="partner"} names={partnerNames} today={today} error={live.isError||archive.isError} pending={live.isPending||archive.isPending}/></div>
       </div>
 
       {/* Планшет: поиск и переключатель техники — в одной строке. */}
