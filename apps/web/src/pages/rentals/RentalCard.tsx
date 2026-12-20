@@ -1751,6 +1751,44 @@ export function RentalCard({
   const crossDebtTotal = crossDebtSources.reduce((s, x) => s + x.amount, 0);
   // 23.10: «Долг» аренды — без ущерба прошлых аренд (это дела «Должников»).
   const combinedDebt = debtTotal;
+  const renderDebt = (layout: "hint" | "finance") => debtSummary && (
+    <div className="space-y-2.5 text-[13px] text-ink-2">
+      {debtSummary?.fineDetail
+        ? <FineDetail bill={debtSummary.fineDetail} equipment={equipDailyForOverdue} layout={layout} />
+        : overdueBalance > 0 && <DebtRow label="Просрочка" value={overdueBalance} />}
+      {equipmentManualBalance > 0 && (
+        <DebtRow
+          label="За экипировку"
+          value={equipmentManualBalance}
+        />
+      )}
+      {otherManualBalance > 0 && (
+        <DebtRow
+          label="Ручное начисление"
+          formula={layout === "finance" ? (
+            otherManualComment || "начислено оператором вручную"
+          ) : undefined}
+          value={otherManualBalance}
+        />
+      )}
+      {swapFeePending > 0 && (
+        <DebtRow
+          label="Пересчёт по замене модели"
+          value={swapFeePending}
+        />
+      )}
+      <PendingRentDetail data={debtSummary}/>
+      {parkingBalance > 0 && (unpaidSessions.reduce((total,s) => total + s.amount - s.paidAmount,0) === parkingBalance
+        ? unpaidSessions.map(s => <DebtRow key={"park"+s.id}
+            label={"Паркинг · " + s.startDate.slice(5).split("-").reverse().join(".") + " – " + s.endDate.slice(5).split("-").reverse().join(".")}
+            value={s.amount-s.paidAmount} />)
+        : <DebtRow label="Паркинг" value={parkingBalance} />)}
+      <div className="mt-1.5 flex items-center justify-between border-t border-border pt-2 text-[15px] font-extrabold text-red-ink">
+        <span>Итого долг</span>
+        <span className="tabular-nums">{fmt(debtTotal)} ₽</span>
+      </div>
+    </div>
+  );
   // Значок-алёрт ⚠ убран как дубль: сквозной долг теперь виден в KPI «Долг»
   // (со звёздочкой + раскрытие) и строкой в «Финансовой информации» (с
   // переходом в аренду-источник). crossDebtSources используются там.
@@ -1892,29 +1930,7 @@ export function RentalCard({
         popover={
           combinedDebt > 0 || damageLeft > 0 ? (
             <div className="space-y-1">
-              <div className="font-bold text-ink">
-                {combinedDebt > 0
-                  ? `Состав долга — ${fmt(combinedDebt)} ₽`
-                  : "Долга по аренде нет"}
-              </div>
-              {swapFeePending > 0 && (
-                <div>
-                  пересчёт по замене модели: <b>{fmt(swapFeePending)} ₽</b>
-                </div>
-              )}
-              {debtSummary && <PendingRentDetail data={debtSummary}/> }
-              {debtSummary?.fineDetail
-                ? <FineDetail bill={debtSummary.fineDetail} equipment={equipDailyForOverdue} layout="hint" />
-                : overdueBalance > 0 && <div>Просрочка <b>{fmt(overdueBalance)} ₽</b></div>}
-              {equipmentManualBalance > 0 && (
-                <div>за экипировку: <b>{fmt(equipmentManualBalance)} ₽</b></div>
-              )}
-              {otherManualBalance > 0 && (
-                <div>ручное начисление: <b>{fmt(otherManualBalance)} ₽</b></div>
-              )}
-              {parkingBalance > 0 && (
-                <div>паркинг: <b>{fmt(parkingBalance)} ₽</b></div>
-              )}
+              {combinedDebt > 0 ? renderDebt("hint") : <div>Долга по аренде нет</div>}
               {damageLeft > 0 && (
                 <button
                   type="button"
@@ -1958,7 +1974,7 @@ export function RentalCard({
                     </div>
                   ))}
                   <div className="mt-0.5 text-[10px] text-muted-2">
-                    переезжает за клиентом · принять в «Принять платёж»
+                    Учитывается отдельно в «Должниках»
                   </div>
                 </div>
               )}
@@ -2557,42 +2573,7 @@ export function RentalCard({
                   Состав долга
                 </div>
                 {!debtSummary ? <div role="status">{debtQ.isError ? "Не удалось получить долг" : "Проверяем долг…"}</div> : debtTotal > 0 ? (
-                  <div className="mt-3 space-y-2.5 text-[13px] text-ink-2">
-                    {debtSummary?.fineDetail
-                      ? <FineDetail bill={debtSummary.fineDetail} equipment={equipDailyForOverdue} layout="finance" />
-                      : overdueBalance > 0 && <DebtRow label="Просрочка" value={overdueBalance} />}
-                    {equipmentManualBalance > 0 && (
-                      <DebtRow
-                        label="За экипировку"
-                        value={equipmentManualBalance}
-                      />
-                    )}
-                    {otherManualBalance > 0 && (
-                      <DebtRow
-                        label="Ручное начисление"
-                        formula={
-                          otherManualComment || "начислено оператором вручную"
-                        }
-                        value={otherManualBalance}
-                      />
-                    )}
-                    {swapFeePending > 0 && (
-                      <DebtRow
-                        label="Пересчёт по замене модели"
-                        value={swapFeePending}
-                      />
-                    )}
-                    <PendingRentDetail data={debtSummary}/>
-                    {parkingBalance > 0 && (unpaidSessions.reduce((total,s) => total + s.amount - s.paidAmount,0) === parkingBalance
-                      ? unpaidSessions.map(s => <DebtRow key={"park"+s.id}
-                          label={"Паркинг · " + s.startDate.slice(5).split("-").reverse().join(".") + " – " + s.endDate.slice(5).split("-").reverse().join(".")}
-                          value={s.amount-s.paidAmount} />)
-                      : <DebtRow label="Паркинг" value={parkingBalance} />)}
-                    <div className="mt-1.5 flex items-center justify-between border-t border-border pt-2 text-[15px] font-extrabold text-red-ink">
-                      <span>Итого долг</span>
-                      <span className="tabular-nums">{fmt(debtTotal)} ₽</span>
-                    </div>
-                  </div>
+                  <div className="mt-3">{renderDebt("finance")}</div>
                 ) : (
                   <div className="mt-1 text-[13px] text-muted">Долгов нет</div>
                 )}
@@ -3483,7 +3464,7 @@ function KpiCard({
   // скроллящийся контейнер карточки (раньше absolute-блок клипался справа).
   const cardRef = useRef<HTMLDivElement>(null);
   const [popOpen, setPopOpen] = useState(false);
-  const [popPos, setPopPos] = useState<{ top: number; left: number } | null>(
+  const [popPos, setPopPos] = useState<{ top?: number; bottom?: number; left: number; maxHeight: number } | null>(
     null,
   );
   // Hover-intent: чтобы можно было увести курсор С плашки НА поповер (между
@@ -3506,8 +3487,13 @@ function KpiCard({
     const r = cardRef.current?.getBoundingClientRect();
     if (r) {
       const vw = window.innerWidth;
-      const left = Math.max(8, Math.min(r.left, vw - 320));
-      setPopPos({ top: r.bottom + 6, left });
+      const left = Math.max(8, Math.min(r.left, vw - 344));
+      const below = window.innerHeight - r.bottom;
+      const above = below < 340 && r.top > below;
+      setPopPos({
+        left, maxHeight: Math.max(100, (above ? r.top : below) - 16),
+        ...(above ? {bottom: window.innerHeight - r.top + 6} : {top: r.bottom + 6}),
+      });
     }
     setPopOpen(true);
   };
@@ -3636,6 +3622,15 @@ function KpiCard({
     <div
       ref={cardRef}
       className={baseCls}
+      tabIndex={popover && !isMobile ? 0 : undefined}
+      onFocus={popover && !isMobile ? showPop : undefined}
+      onBlur={popover && !isMobile ? scheduleClose : undefined}
+      onKeyDown={popover && !isMobile ? (event) => {
+        if (event.key === "Escape" && popOpen) {
+          event.stopPropagation();
+          setPopOpen(false);
+        } else if (event.key === "Enter" && event.target === event.currentTarget) showPop();
+      } : undefined}
       onMouseEnter={popover && !isMobile ? showPop : undefined}
       onMouseLeave={popover && !isMobile ? scheduleClose : undefined}
     >
@@ -3648,10 +3643,10 @@ function KpiCard({
           <div
             style={{
               position: "fixed",
-              top: popPos.top,
-              left: popPos.left,
-              minWidth: 280,
-              maxWidth: 360,
+              ...popPos,
+              width: "min(336px, calc(100vw - 16px))",
+              overflowY: "auto",
+              overscrollBehavior: "contain",
               zIndex: 1000,
             }}
             onMouseEnter={cancelClose}

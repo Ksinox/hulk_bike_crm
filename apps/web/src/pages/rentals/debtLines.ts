@@ -9,24 +9,38 @@ function period(from: string, to: string, separator = " – ") {
   return from === to ? short(to) : short(from, withYear) + separator + short(to, withYear);
 }
 
-type Item = { key: string; label: string; amount: number };
+export type DebtLine = {
+  key: string;
+  label: string;
+  amount: number;
+  basis?: { days: number; rate: number; deduction: number };
+};
+
+// Берём остаток из расчёта сервера. Вычет включает и оплату, и прощение.
+// Для старого штрафа нужна ставка того периода, а не текущий тариф.
+function basis(amount: number, days?: number, rate?: number, charge?: number) {
+  if (!days || !rate || days <= 0 || rate <= 0) return;
+  const gross = days * rate;
+  if (gross < amount || (charge != null && gross !== charge)) return;
+  return { days, rate, deduction: gross - amount };
+}
 type Bill = NonNullable<DebtSummary["fineDetail"]>;
 
 // В составе долга выводим только открытые суммы. Дата в форме оплаты
 // может отличаться от сегодняшней, поэтому для неё сохраняем отдельный расчёт.
-export function overdueLines(bill: Bill, days = bill.days): Item[] {
-  const rows: Item[] = [];
+export function overdueLines(bill: Bill, days = bill.days): DebtLine[] {
+  const rows: DebtLine[] = [];
   if (days > 0) {
     const dates = period(plus(bill.end,1), plus(bill.end,days));
     const rent = days === bill.days ? bill.daysCharge : days * bill.daily - (bill.dayCredit ?? 0);
     const fine = days === bill.days ? bill.current : days * bill.perDay - (bill.charge - bill.current);
-    if (rent > 0) rows.push({key:"rent", label:"Аренда · " + dates, amount:rent});
-    if (fine > 0) rows.push({key:"fine", label:"Штраф · " + dates, amount:fine});
+    if (rent > 0) rows.push({key:"rent", label:"Аренда · " + dates, amount:rent, basis:basis(rent, days, bill.daily)});
+    if (fine > 0) rows.push({key:"fine", label:"Штраф · " + dates, amount:fine, basis:basis(fine, days, bill.perDay)});
   }
   const history = bill.history.filter(p => p.balance > 0);
   if (history.reduce((s,p) => s + p.balance,0) === bill.carried) {
     for (const p of history) {
-      rows.push({key:"carry-" + p.id, amount:p.balance, label:p.from && p.to
+      rows.push({key:"carry-" + p.id, amount:p.balance, basis:basis(p.balance, p.days, p.perDay, p.charge), label:p.from && p.to
         ? "Штраф · " + period(p.from,p.to) : "Штраф от " + short(p.recorded,true)});
     }
   } else if (bill.carried > 0) {
@@ -37,7 +51,7 @@ export function overdueLines(bill: Bill, days = bill.days): Item[] {
 
 // Берём срок из исходного продления. Дата создания платежа не определяет
 // период аренды, в том числе при оплате задним числом.
-export function pendingRentLines(data: Pick<DebtSummary,"pendingRent" | "payments">): Item[] {
+export function pendingRentLines(data: Pick<DebtSummary,"pendingRent" | "payments">): DebtLine[] {
   const total = data.pendingRent ?? 0;
   if (!total) return [];
   const open = (data.payments ?? []).filter(p => !p.paid && p.type === "rent" && p.amount > 0);

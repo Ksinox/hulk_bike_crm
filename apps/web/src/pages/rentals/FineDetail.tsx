@@ -1,22 +1,29 @@
 import type { DebtSummary } from "@/lib/api/debt";
-import { overdueLines, pendingRentLines } from "./debtLines";
+import { overdueLines, pendingRentLines, type DebtLine } from "./debtLines";
 
 const rub = (n: number) => n.toLocaleString("ru-RU") + " ₽";
 
-function Lines({rows}: {rows: ReturnType<typeof overdueLines>}) {
-  return <div className="space-y-2.5 text-[13px] leading-snug tabular-nums text-ink">
-    {rows.map(row => (
-      <div key={row.key} className="flex items-baseline justify-between gap-2" data-debt-line>
-        <span className="min-w-0 text-ink-2">{row.label}</span>
-        <span className="shrink-0 whitespace-nowrap font-semibold">{rub(row.amount)}</span>
+function Line({row, equipment = 0}: {row: DebtLine; equipment?: number}) {
+  const basis = row.basis;
+  const gear = row.key === "rent" && basis && equipment > 0 && basis.rate > equipment;
+  return (
+    <div className="flex items-baseline justify-between gap-2 text-[13px] leading-snug tabular-nums" data-debt-line>
+      <div className="min-w-0">
+        <div className="font-medium text-ink-2">{row.label}</div>
+        {basis && <div className="mt-0.5 text-xs leading-4 text-muted" data-debt-formula>
+          {basis.days} дн. × {rub(basis.rate)}
+          {basis.deduction > 0 && <span className="whitespace-nowrap"> − {rub(basis.deduction)}</span>}
+          {row.key !== "rent" && <span className="whitespace-nowrap"> · 50 %</span>}
+          {gear && <div>{rub(basis.rate - equipment)} + {rub(equipment)} за экипировку в сутки</div>}
+        </div>}
       </div>
-    ))}
-  </div>;
+      <span className="shrink-0 whitespace-nowrap font-bold text-ink">{rub(row.amount)}</span>
+    </div>
+  );
 }
 
 export function PendingRentDetail({data}: {data: DebtSummary}) {
-  const rows = pendingRentLines(data);
-  return rows.length ? <Lines rows={rows}/> : null;
+  return pendingRentLines(data).map(row => <Line key={row.key} row={row}/>);
 }
 
 export function FineDetail({ bill, days = bill?.days ?? 0, equipment = 0, layout = "panel" }: {
@@ -28,23 +35,28 @@ export function FineDetail({ bill, days = bill?.days ?? 0, equipment = 0, layout
   if (!bill) return null;
   const rows = overdueLines(bill, days);
   if (!rows.length) return null;
-  const sum = rows.reduce((s, row) => s + row.amount, 0);
-  if (layout === "hint") {
-    const rent = rows.find(row=>row.key === "rent")?.amount ?? 0;
-    return <div data-debt-hint className="space-y-1 tabular-nums">
-      {rent > 0 && <div>Аренда{equipment > 0 ? " с экипировкой" : ""} <b>{rub(rent)}</b></div>}
-      {sum > rent && <div>Штрафы <b>{rub(sum-rent)}</b></div>}
-    </div>;
-  }
+  const rent = rows.find(row => row.key === "rent");
+  const fines = rows.filter(row => row.key !== "rent");
+  const fineTotal = fines.reduce((sum, row) => sum + row.amount, 0);
   return (
-    <section data-fine-detail={layout} className={layout === "panel"
-      ? "my-2 rounded-2xl border border-border bg-surface px-3 py-2 text-[13px] leading-snug tabular-nums text-ink"
-      : undefined}>
-      {layout === "panel" && <div className="flex items-center justify-between gap-2 pb-2 font-bold">
-        <span>Долг по просрочке</span>
-        <span className="whitespace-nowrap text-[16px] text-red-ink">{rub(sum)}</span>
+    <section data-fine-detail={layout} data-debt-hint={layout === "hint" || undefined}
+      className={"space-y-2.5 text-[13px] leading-snug tabular-nums text-ink" +
+        (layout === "panel" ? " my-2 rounded-2xl border border-border bg-surface px-3 py-2" : "")}>
+      {rent && <Line row={rent} equipment={equipment}/>}
+      {fines.length > 0 && <div className={rent ? "border-t border-border pt-2" : undefined}>
+        {fines.length === 1 ? <Line row={fines[0]!}/> : <>
+          <div className="space-y-2 border-l-2 border-border pl-2.5">
+            {fines.map(row => <Line key={row.key} row={row}/>)}
+          </div>
+          <div className="mt-2 flex items-baseline justify-between gap-2 font-bold" data-fine-subtotal>
+            <span>Всего штрафов</span><span className="whitespace-nowrap">{rub(fineTotal)}</span>
+          </div>
+        </>}
       </div>}
-      <Lines rows={rows}/>
+      {layout === "panel" && <div className="flex items-center justify-between gap-2 border-t border-border pt-2 font-bold">
+        <span>Долг по просрочке</span>
+        <span className="whitespace-nowrap text-[16px] text-red-ink">{rub(fineTotal + (rent?.amount ?? 0))}</span>
+      </div>}
     </section>
   );
 }

@@ -36,3 +36,23 @@ it("не придумывает даты и не выводит частичну
   expect(pendingRentLines({payments:[p],pendingRent:750})).toEqual([{key:"pending",label:"Аренда",amount:750}]);
   expect(pendingRentLines({payments:[p],pendingRent:0})).toEqual([]);
 });
+
+it("использует отдельно ставки текущего периода и переноса, не прибавляет подытог", () => {
+  const b = {...bill, dayCredit:200, daysCharge:900, current:450, carried:1245,
+    history:[{...bill.history[0]!, from:"2026-12-14", days:5, perDay:250, charge:1250, balance:1245}]};
+  const rows = overdueLines(b);
+  expect(rows.map(r => r.basis)).toEqual([
+    {days:2,rate:550,deduction:200}, {days:2,rate:275,deduction:100}, {days:5,rate:250,deduction:5},
+  ]);
+  expect(rows.reduce((sum,r) => sum + r.amount, 0)).toBe(2595);
+});
+it("не подставляет текущую ставку вместо неизвестной исторической", () => {
+  expect(overdueLines(bill).at(-1)?.basis).toBeUndefined();
+  const old = {...bill.history[0]!, days:7, perDay:300};
+  expect(overdueLines({...bill,history:[old]}).at(-1)?.basis).toBeUndefined();
+});
+it("расшифровывает один день и переход через новый год", () => {
+  const rows = overdueLines({...bill,end:"2026-12-30"});
+  expect(rows[0]?.label).toBe("Аренда · 31.12.2026 – 01.01.2027");
+  expect(overdueLines(bill,1)[1]).toMatchObject({label:"Штраф · 19.12",basis:{days:1,rate:275,deduction:0}});
+});
