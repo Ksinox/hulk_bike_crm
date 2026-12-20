@@ -186,14 +186,15 @@ export async function rollbackAction(
   invAll();
 }
 
-/**
- * Откат завершения аренды (кнопка на строке «Завершена аренда» в хронологии,
- * условия «сегодня + последнее действие» проверяет вызывающий). Использует
- * существующий /revert-completion: статус→active, инспекция и refund-платёж
- * удаляются, скутер снова занят.
- */
+/** Только «Откатить» в хронологии и быстрая отмена из уведомления. */
 export async function rollbackCompletion(rentalId: number): Promise<void> {
   requireRentalRollback();
+  await api.post(`/api/rentals/${rentalId}/rollback-completion`, {});
+  invAll();
+}
+
+/** Обычное действие «Перевести в активную» из меню карточки. */
+export async function reopenCompletedRental(rentalId: number): Promise<void> {
   await api.post(`/api/rentals/${rentalId}/revert-completion`, {});
   invAll();
 }

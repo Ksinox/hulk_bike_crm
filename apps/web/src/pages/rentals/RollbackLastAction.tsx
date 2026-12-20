@@ -310,7 +310,7 @@ export function computeRollbackTarget(
       };
     }
 
-    // Завершение аренды — откат через revert-completion (платёж не нужен).
+    // Завершение аренды — откат через rollback-completion (платёж не нужен).
     if (anchor.action === "completed") {
       if (String(rental.status) !== "completed") return null;
       return { kind: "completed", anchorId: anchor.id };

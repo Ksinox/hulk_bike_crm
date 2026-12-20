@@ -1,15 +1,10 @@
-import { authKeys, useMe, type AuthRole, type AuthUser } from "@/lib/api/auth";
+import { authKeys, type AuthRole, type AuthUser } from "@/lib/api/auth";
 import { queryClient } from "@/lib/queryClient";
-import { getRole, useRole, type UserRole } from "@/lib/role";
+import { getRole, type UserRole } from "@/lib/role";
 
 /** Право задаёт учётная запись. Режим просмотра может его только сузить. */
 export function canRollbackRental(role: AuthRole | undefined, view: UserRole) {
   return view === "director" && role === "director";
-}
-
-export function useCanRollbackRental() {
-  const { data: user } = useMe();
-  return canRollbackRental(user?.role, useRole());
 }
 
 export function rentalRollbackActor() {

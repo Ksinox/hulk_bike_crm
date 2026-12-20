@@ -1,5 +1,4 @@
 import { isCorrection, isSecurityCredit, rentalIncomeAmount } from "@/lib/clientTurnover";
-import { useCanRollbackRental } from "./rentalRollbackAccess";
 import { withOpenFines } from "./rentalBalance";
 import { FineDetail, PendingRentDetail } from "./FineDetail";
 import { SectionLoader } from "@/components/SectionLoader";
@@ -2508,7 +2507,6 @@ export function ActivityTimelineSection({
 export function DebtHistoryTab({ rental }: { rental: Rental }) {
   const debtQ = useRentalDebt(rental.id);
   const deleteEntry = useDeleteDebtEntry();
-  const canRollback = useCanRollbackRental();
   const data = debtQ.data;
 
   if (debtQ.isLoading) {
@@ -2689,11 +2687,11 @@ export function DebtHistoryTab({ rental }: { rental: Rental }) {
                     <DebtEntryRow
                       key={`e-${m.entry.id}`}
                       entry={m.entry}
-                      onDelete={canRollback && m.entry.kind === "manual_charge" ? () =>
+                      onDelete={() =>
                         deleteEntry.mutate({
                           rentalId: rental.id,
                           entryId: m.entry.id,
-                        }) : undefined
+                        })
                       }
                     />
                   ) : (
@@ -2920,7 +2918,7 @@ function DebtEntryRow({
   onDelete,
 }: {
   entry: DebtEntry;
-  onDelete?: () => void;
+  onDelete: () => void;
 }) {
   const meta = DEBT_KIND_META[entry.kind] ?? {
     label: entry.kind,
@@ -2962,14 +2960,14 @@ function DebtEntryRow({
       >
         {meta.sign} {fmt(entry.amount)} ₽
       </span>
-      {onDelete && <button
+      <button
         type="button"
         onClick={onDelete}
         title="Удалить запись (только для директора)"
         className="rounded-[8px] p-1 text-muted-2 hover:bg-red-soft hover:text-red-600"
       >
         <X size={12} />
-      </button>}
+      </button>
     </div>
   );
 }

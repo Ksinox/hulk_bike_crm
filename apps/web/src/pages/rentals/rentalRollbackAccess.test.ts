@@ -6,6 +6,7 @@ import { toast } from "@/lib/toast";
 import { api } from "@/lib/api";
 import { canRollbackRental, requireRentalRollback } from "./rentalRollbackAccess";
 import { toastRentalDone, undoLastRentalAction } from "./rentalUndo";
+import { reopenCompletedRental, rollbackCompletion, rollbackAction, rollbackLastPayment } from "./rentalsStore";
 
 const rental = { id: 17, status: "active" } as const;
 
@@ -34,6 +35,20 @@ describe("Откат операций аренды", () => {
     await undoLastRentalAction(rental);
     expect(get).not.toHaveBeenCalled();
     expect(requireRentalRollback).toThrow("директору");
+  });
+
+  it("отделяет возврат в активные через меню от отмены из хронологии", async () => {
+    const post = vi.spyOn(api, "post").mockResolvedValue({});
+    queryClient.setQueryData(authKeys.me, { id: 3, role: "admin" });
+    await expect(rollbackLastPayment(17, 1)).rejects.toThrow("директору");
+    await expect(rollbackAction(17, 2)).rejects.toThrow("директору");
+    await expect(rollbackCompletion(17)).rejects.toThrow("директору");
+    expect(post).not.toHaveBeenCalled();
+    await reopenCompletedRental(17);
+    expect(post).toHaveBeenLastCalledWith("/api/rentals/17/revert-completion", {});
+    queryClient.setQueryData(authKeys.me, { id: 4, role: "director" });
+    await rollbackCompletion(17);
+    expect(post).toHaveBeenLastCalledWith("/api/rentals/17/rollback-completion", {});
   });
 
   it.each(["режима просмотра", "учётной записи"])("убирает кнопку сразу после смены %s", async change => {
