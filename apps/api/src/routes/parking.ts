@@ -42,7 +42,7 @@ const forgive = z.object({
   expectedPaid: z.number().int().nonnegative(),
   expectedAmount: z.number().int().nonnegative(),
 }).strict();
-const pay = payment.extend({ expectedDue: z.number().int().positive().optional(), sessionId: z.number().int().positive().optional() });
+const pay = payment.extend({ paidAt: z.string().datetime().optional(), expectedDue: z.number().int().positive().optional(), sessionId: z.number().int().positive().optional() });
 
 class ParkingError extends Error {
   constructor(public code: string, message: string, public status = 409) { super(message); }
@@ -145,7 +145,7 @@ async function advance(rentalId: number, sid: number, today: string) {
   });
 }
 
-async function collect(tx: Tx, req: FastifyRequest, r: Rental, sessions: Session[], p: Payment, createdWithSessionId?: number) {
+async function collect(tx: Tx, req: FastifyRequest, r: Rental, sessions: Session[], p: Payment, createdWithSessionId?: number, paidAt = new Date()) {
   let left = p.amount;
   const allocations: { sessionId: number; amount: number }[] = [];
   const parts: Fact[] = [];
@@ -166,7 +166,7 @@ async function collect(tx: Tx, req: FastifyRequest, r: Rental, sessions: Session
       .where(and(eq(clients.id, r.clientId), sql`${clients.depositBalance} >= ${depositSpent}`)).returning({ id: clients.id });
     if (!c) throw new ParkingError("insufficient_deposit", "Недостаточно средств на депозите клиента.", 400);
   }
-  const base = { rentalId: r.id, type: "parking" as const, paid: true, paidAt: new Date(),
+  const base = { rentalId: r.id, type: "parking" as const, paid: true, paidAt,
     receivedByUserId: req.user.userId, note: "Оплата паркинга" };
   const snapshot = { kind: "parking", allocations, depositSpent, clientId: r.clientId };
   if (p.wallet) {
@@ -187,7 +187,7 @@ async function collect(tx: Tx, req: FastifyRequest, r: Rental, sessions: Session
   const title = `Оплата паркинга · ${rub(p.amount)} ${paymentText(p)}`;
   await logActivity(req, { entity: "rental", entityId: r.id, action: "parking_paid",
     summary: `${title} · аренда #${r.id} · ${parts.map(f => f.label + " " + f.value).join(" · ")} · подтверждено директором`,
-    meta: { directorApproved: true, parking: { amount: p.amount }, parkingTitle: title, parkingFacts: parts,
+    meta: { directorApproved: true, paidOn: day(paidAt), paidAt: paidAt.toISOString(), parking: { amount: p.amount }, parkingTitle: title, parkingFacts: parts,
       method: depositSpent===p.amount?"deposit":p.method, depositSpent,allocations, createdWithSessionId, confirmed: "Подтверждено директором" },
   }, tx);
 }
@@ -361,16 +361,19 @@ export async function parkingRoutes(app: FastifyInstance) {
   app.post<{ Params: Params }>("/:id/parking/pay", async (req, reply) =>
     change(req, reply, async (tx, r, sessions) => {
       const d = requireInput(pay, req.body);
+      const paidAt = d.paidAt ? new Date(d.paidAt) : new Date();
+      if (day(paidAt) < day(r.startAt) || day(paidAt) > day(new Date()))
+        throw new ParkingError("bad_date", "Проверьте дату оплаты паркинга.", 400);
       const list = sessions.filter(s => due(s) && (!d.sessionId || s.id === d.sessionId));
       const balance = list.reduce((sum, s) => sum + due(s), 0);
       // Сверяем под блокировкой, чтобы повторное подтверждение части долга не дало второй платёж.
       if (d.amount > balance || (d.expectedDue !== undefined && d.expectedDue !== balance)) throw changed();
       if (!await requireDirectorApproval(app, req, reply, "parking_paid", () => ({
         summary: `Аренда #${r.id} · принять за паркинг ${rub(d.amount)}`,
-        facts: [{ label: "Оплата", value: paymentText(d) }, { label: "Останется за паркинг", value: rub(balance - d.amount) },
+        facts: [{ label: "Поступление", value: ru(day(paidAt)) }, { label: "Оплата", value: paymentText(d) }, { label: "Останется за паркинг", value: rub(balance - d.amount) },
           ...list.map(s => ({ label: range(s), value: "долг " + rub(due(s)) }))],
       }))) return;
-      await collect(tx, req, r, list, d);
+      await collect(tx, req, r, list, d, undefined, paidAt);
       return { applied: d.amount };
     }));
 }

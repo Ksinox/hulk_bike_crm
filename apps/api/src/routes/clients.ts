@@ -1,3 +1,4 @@
+import { localDay } from "../services/overdueBill.js";
 import { mayManageResidence, residenceInput, saveResidence } from "../services/clientResidence.js";
 import type { FastifyInstance } from "fastify";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -412,6 +413,8 @@ export async function clientsRoutes(app: FastifyInstance) {
   // активным делом должника). Рубль-в-рубль: долг акта = total − depositCovered
   // − Σ(damage-платежи), формулы не меняем — просто гасим существующий долг.
   const PayDamageDebtBody = z.object({
+    paidAt: z.string().datetime().optional(),
+    rentalIds: z.array(z.number().int().positive()).nonempty().optional(),
     amount: z.number().int().positive(),
     method: z.enum(["cash", "card", "transfer"]).optional(),
   });
@@ -427,71 +430,77 @@ export async function clientsRoutes(app: FastifyInstance) {
           .code(400)
           .send({ error: "validation", issues: parsed.error.issues });
       const method = parsed.data.method ?? "cash";
-      let remaining = parsed.data.amount;
-      const raw = await db.execute(sql`
-        SELECT dr.id AS "drId", dr.rental_id::int AS "rentalId",
-               dr.total::int AS "total",
-               dr.deposit_covered::int AS "depositCovered",
-               COALESCE((
-                 SELECT SUM(p.amount) FROM payments p
-                  WHERE p.damage_report_id = dr.id
-                    AND p.type = 'damage' AND p.paid = true
-               ), 0)::int AS "paidDamage"
-        FROM damage_reports dr
-        JOIN rentals r ON r.id = dr.rental_id
-        WHERE r.client_id = ${id}
-          AND NOT EXISTS (
-            SELECT 1 FROM debtors db WHERE db.related_rental_id = r.id
-              AND db.stage::text NOT LIKE 'closed_%'
-          )
-        AND NOT EXISTS (SELECT 1 FROM debtors dc WHERE dc.damage_report_id = dr.id)
-        ORDER BY dr.created_at ASC, dr.id ASC
-      `);
-      type Row = {
-        drId: number;
-        rentalId: number;
-        total: number;
-        depositCovered: number;
-        paidDamage: number;
-      };
-      const rows = ((raw as unknown as { rows?: Row[] }).rows ??
-        (raw as unknown as Row[])) as Row[];
-      const userId =
-        (req as unknown as { user?: { userId?: number } }).user?.userId ?? null;
-      const applied: { drId: number; rentalId: number; amount: number }[] = [];
-      for (const row of Array.isArray(rows) ? rows : []) {
-        if (remaining <= 0) break;
-        const debt = Math.max(
-          0,
-          row.total - row.depositCovered - row.paidDamage,
-        );
-        if (debt <= 0) continue;
-        const pay = Math.min(debt, remaining);
-        await db.insert(payments).values({
-          rentalId: row.rentalId,
-          type: "damage",
-          amount: pay,
-          method,
-          paid: true,
-          paidAt: new Date(),
-          note: "Погашение долга по ущербу (с прошлых аренд)",
-          receivedByUserId: userId,
-          damageReportId: row.drId,
-        });
-        applied.push({ drId: row.drId, rentalId: row.rentalId, amount: pay });
-        remaining -= pay;
-      }
-      const paidTotal = parsed.data.amount - remaining;
-      if (paidTotal > 0) {
-        await logActivity(req, {
-          entity: "client",
-          entityId: id,
-          action: "payment",
-          summary: `Погашение сквозного долга по ущербу ${paidTotal} ₽`,
-          meta: { applied, method },
-        });
-      }
-      return { paid: paidTotal, applied };
+      const paidAt = parsed.data.paidAt ? new Date(parsed.data.paidAt) : new Date();
+      if (localDay(paidAt) > localDay(new Date())) return reply.code(400).send({error:"future_date"});
+      return db.transaction(async tx => {
+        await tx.select({id: clients.id}).from(clients).where(eq(clients.id,id)).for("update");
+        let remaining = parsed.data.amount;
+        const raw = await tx.execute(sql`
+          SELECT dr.id AS "drId", dr.rental_id::int AS "rentalId",
+                 dr.total::int AS "total",
+                 dr.deposit_covered::int AS "depositCovered",
+                 COALESCE((
+                   SELECT SUM(p.amount) FROM payments p
+                    WHERE p.damage_report_id = dr.id
+                      AND p.type = 'damage' AND p.paid = true
+                 ), 0)::int AS "paidDamage"
+          FROM damage_reports dr
+          JOIN rentals r ON r.id = dr.rental_id
+          WHERE r.client_id = ${id}
+            AND NOT EXISTS (
+              SELECT 1 FROM debtors db WHERE db.related_rental_id = r.id
+                AND db.stage::text NOT LIKE 'closed_%'
+            )
+          AND NOT EXISTS (SELECT 1 FROM debtors dc WHERE dc.damage_report_id = dr.id)
+          ORDER BY dr.created_at ASC, dr.id ASC
+        `);
+        type Row = {
+          drId: number;
+          rentalId: number;
+          total: number;
+          depositCovered: number;
+          paidDamage: number;
+        };
+        const rows = ((raw as unknown as { rows?: Row[] }).rows ??
+          (raw as unknown as Row[])) as Row[];
+        const userId =
+          (req as unknown as { user?: { userId?: number } }).user?.userId ?? null;
+        const applied: { drId: number; rentalId: number; amount: number }[] = [];
+        for (const row of Array.isArray(rows) ? rows : []) {
+          if (remaining <= 0) break;
+          if (parsed.data.rentalIds && !parsed.data.rentalIds.includes(row.rentalId)) continue;
+          const debt = Math.max(
+            0,
+            row.total - row.depositCovered - row.paidDamage,
+          );
+          if (debt <= 0) continue;
+          const pay = Math.min(debt, remaining);
+          await tx.insert(payments).values({
+            rentalId: row.rentalId,
+            type: "damage",
+            amount: pay,
+            method,
+            paid: true,
+            paidAt,
+            note: "Погашение долга по ущербу (с прошлых аренд)",
+            receivedByUserId: userId,
+            damageReportId: row.drId,
+          });
+          applied.push({ drId: row.drId, rentalId: row.rentalId, amount: pay });
+          remaining -= pay;
+        }
+        const paidTotal = parsed.data.amount - remaining;
+        if (paidTotal > 0) {
+          await logActivity(req, {
+            entity: "client",
+            entityId: id,
+            action: "payment",
+            summary: `Погашение сквозного долга по ущербу ${paidTotal} ₽`,
+            meta: { amount: paidTotal, applied, method, paidOn: localDay(paidAt) },
+          }, tx);
+        }
+        return { paid: paidTotal, applied };
+      });
     },
   );
 
