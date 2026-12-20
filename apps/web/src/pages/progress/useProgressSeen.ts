@@ -1,84 +1,36 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { currentProgressItems } from "@/data/progress";
-import { markChangelogSeen } from "@/pages/whats-new/useUnreadChangelog";
+import {useCallback,useSyncExternalStore} from "react";
+import {useMe} from "@/lib/api/auth";
+import {progressKey,PROGRESS_SEEN_EVENT,readProgress} from "./useFreshProgress";
+export {PROGRESS_SEEN_EVENT} from "./useFreshProgress";
 
-/**
- * Отметки «здесь есть свежие изменения» на странице «Развитие» (31.08).
- *
- * Механика простая и честная:
- *   • у пункта есть `updatedAt` — дата, когда его последний раз меняли;
- *   • браузер помнит, с какой датой пункт уже открывали (localStorage);
- *   • точка горит, пока `updatedAt` новее запомненной даты.
- *
- * Поэтому: посмотрел пункт — точка гаснет; доработали пункт и подняли
- * `updatedAt` — точка загорается снова, даже если раньше его читали.
- * Отметки живут в браузере заказчика: у каждого свой «прочитано».
- *
- * 22.10 (заказчик): «в реальной работе никто не будет просматривать каждый
- * пункт — зашёл в раздел один раз, и всё прочитано». Поэтому при входе на
- * страницу все пункты сразу отмечаются прочитанными — значок в меню гаснет.
- * В этот заход новые пункты по-прежнему подсвечены (снимок на момент входа),
- * чтобы было видно, что поменялось.
- */
-
-/** Событие для меню: отметки изменились — пересчитать значок. */
-export const PROGRESS_SEEN_EVENT = "hulk:progress-seen";
-
-const KEY = "hulk-progress-seen";
-
-type SeenMap = Record<string, string>;
-
-function load(): SeenMap {
-  try {
-    const raw = localStorage.getItem(KEY);
-    return raw ? (JSON.parse(raw) as SeenMap) : {};
-  } catch {
-    return {};
-  }
+export type ViewFilter="all"|"new"|"seen";
+type RecordVersion={id:string;updatedAt?:string};
+const cache=new Map<string,Record<string,string>>();
+function subscribe(change:()=>void){
+  const sync=(e:StorageEvent)=>{if(e.key)cache.delete(e.key);else cache.clear();change()};
+  window.addEventListener(PROGRESS_SEEN_EVENT,change);
+  window.addEventListener("storage",sync);
+  return ()=>{window.removeEventListener(PROGRESS_SEEN_EVENT,change);window.removeEventListener("storage",sync)};
 }
-
-function save(map: SeenMap) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(map));
-  } catch {
-    /* приватный режим — переживём без запоминания */
-  }
+function snapshot(key:string){
+  if(!cache.has(key))cache.set(key,readProgress(key));
+  return cache.get(key)!;
 }
-
-export function useProgressSeen() {
-  // Снимок «что было прочитано» на момент входа — по нему подсветка.
-  const [seen, setSeen] = useState<SeenMap>(load);
-
-  // Зашли в раздел — всё прочитано (в хранилище), значок в меню гаснет.
-  useEffect(() => {
-    const all: SeenMap = { ...load() };
-    for (const i of currentProgressItems) if (i.updatedAt) all[i.id] = i.updatedAt;
-    save(all);
-    // и вкладка «Что уже сделано» — значок раздела складывается из обеих
-    markChangelogSeen();
+export function useProgressSeen(){
+  const user=useMe().data?.id;
+  const key=progressKey(user);
+  const seen=useSyncExternalStore(subscribe,()=>snapshot(key));
+  const isFresh=useCallback((id:string,version="1")=>seen[id]!==version,[seen]);
+  const markMany=useCallback((records:RecordVersion[])=>{
+    if(!user)return;
+    const updated={...snapshot(key)};
+    let changed=false;
+    for(const {id,updatedAt="1"} of records)if(updated[id]!==updatedAt){updated[id]=updatedAt;changed=true}
+    if(!changed)return;
+    cache.set(key,updated);
+    try{localStorage.setItem(key,JSON.stringify(updated))}catch{/* В приватном режиме сохраняем на время сеанса. */}
     window.dispatchEvent(new Event(PROGRESS_SEEN_EVENT));
-  }, []);
-
-  const isFresh = useCallback(
-    (id: string, updatedAt?: string) => {
-      if (!updatedAt) return false;
-      const s = seen[id];
-      return !s || s < updatedAt;
-    },
-    [seen],
-  );
-
-  /** Пункт открыли — считаем прочитанным на его текущую дату. */
-  const markSeen = useCallback((id: string, updatedAt?: string) => {
-    if (!updatedAt) return;
-    // хранилище уже отмечено при входе — гасим только подсветку пункта
-    setSeen((prev) => (prev[id] === updatedAt ? prev : { ...prev, [id]: updatedAt }));
-  }, []);
-
-  const freshCount = useMemo(
-    () => currentProgressItems.filter((i) => isFresh(i.id, i.updatedAt)).length,
-    [isFresh],
-  );
-
-  return { isFresh, markSeen, freshCount };
+  },[user,key]);
+  const markSeen=useCallback((id:string,updatedAt?:string)=>markMany([{id,updatedAt}]),[markMany]);
+  return {isFresh,markSeen,markMany};
 }

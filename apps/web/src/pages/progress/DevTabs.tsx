@@ -17,7 +17,6 @@ export function DevTabs({ tab, onTab, touch = false }: { tab: DevTab; onTab: (t:
   useEffect(() => {
     const recount = () => setFresh(countFreshProgress());
     recount();
-    // зашли в раздел — всё прочитано (22.10), счётчик на вкладке гаснет
     window.addEventListener(PROGRESS_SEEN_EVENT, recount);
     return () => window.removeEventListener(PROGRESS_SEEN_EVENT, recount);
   }, [tab]);
