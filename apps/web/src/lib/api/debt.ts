@@ -39,6 +39,7 @@ export type DebtEntry = {
 
 export type DebtSummary = {
   pendingRent?: number;
+  extensionReview?: {id:number;amount:number;createdAt:string}[];
   pendingSwap?: number;
   fineDetail?: {
     end: string; days: number; daily: number; perDay: number; charge: number;

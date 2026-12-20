@@ -1,3 +1,4 @@
+import { collectiblePayment } from "./extensionReview.js";
 /**
  * Партия 23.10 (заказчик: «клиент отдал долг через карточку аренды, а в
  * должниках всё ещё висел»). Деньги дела — из ПЕРВОИСТОЧНИКА:
@@ -55,7 +56,7 @@ export async function rentOutstanding(rentalIds: number[], db: Pick<typeof pool,
     .select({ rentalId: payments.rentalId, amount: payments.amount })
     .from(payments)
     .where(
-      and(inArray(payments.rentalId, rentalIds), inArray(payments.type, ["rent", "swap_fee"]), eq(payments.paid, false)),
+      and(inArray(payments.rentalId, rentalIds), inArray(payments.type, ["rent", "swap_fee"]), eq(payments.paid, false), collectiblePayment),
     );
   const parking = await db
     .select({

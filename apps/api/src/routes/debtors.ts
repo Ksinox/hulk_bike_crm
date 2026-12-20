@@ -1,3 +1,4 @@
+import { collectiblePayment } from "../services/extensionReview.js";
 import { debit, walletSchema, assertAllowed } from "../services/clientWallet.js";
 import { rentalDebtDocument } from "../documents/rental-debt.js";
 /**
@@ -503,7 +504,7 @@ async function applyToRentDebt(
     const unpaid = await tx
       .select()
       .from(payments)
-      .where(and(eq(payments.rentalId, rid), inArray(payments.type, ["rent", "swap_fee"]), eq(payments.paid, false)))
+      .where(and(eq(payments.rentalId, rid), inArray(payments.type, ["rent", "swap_fee"]), eq(payments.paid, false), collectiblePayment))
       .orderBy(asc(payments.id));
     let rentTaken = 0, swapTaken = 0;
     for (const row of unpaid) {

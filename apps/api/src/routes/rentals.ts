@@ -1,3 +1,4 @@
+import { collectiblePayment, needsExtensionReview } from "../services/extensionReview.js";
 import { registerSurplus, reverseSwapCredit } from "../services/walletSurplus.js";
 import { overdueBill, localDay } from "../services/overdueBill.js";
 import { assertAllowed } from "../services/clientWallet.js";
@@ -329,7 +330,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         if (!due && !d.expected) continue;
         let left: number = due;
         const rows = await tx.select().from(payments).where(and(eq(payments.rentalId, id),
-          eq(payments.paid, false), eq(payments.type, type))).orderBy(payments.id).for("update");
+          eq(payments.paid, false), eq(payments.type, type), collectiblePayment)).orderBy(payments.id).for("update");
         if (d.expected && d.expected[type === "rent" ? "rent" : "swap"] !== rows.reduce((sum, p) => sum + p.amount, 0)) paymentConflict();
         for (const row of rows) {
           if (!left) break;
@@ -4512,7 +4513,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       })
       .from(payments)
       .where(
-        sql`${payments.rentalId} IN (${idsList}) AND ${payments.type} IN ('rent','swap_fee') AND ${payments.paid} = false`,
+        sql`${payments.rentalId} IN (${idsList}) AND ${payments.type} IN ('rent','swap_fee') AND ${payments.paid} = false AND ${collectiblePayment}`,
       );
 
     // Паркинг: неоплаченный остаток (amount − paid_amount) → в долг.
@@ -4708,7 +4709,10 @@ export async function rentalsRoutes(app: FastifyInstance) {
       0,
     );
 
-    const pendingRent = allPayments.reduce((sum,p)=>sum+(!p.paid && p.type==="rent" ? p.amount : 0),0);
+    const extensionReview = allPayments.filter(needsExtensionReview)
+      .map(({id,amount,createdAt})=>({id,amount,createdAt}));
+    const postedOrCollectible = allPayments.filter(p=>!needsExtensionReview(p));
+    const pendingRent = postedOrCollectible.reduce((sum,p)=>sum+(!p.paid && p.type==="rent" ? p.amount : 0),0);
     const pendingSwap = allPayments.reduce((sum,p)=>sum+(!p.paid && p.type==="swap_fee" ? p.amount : 0),0);
     return {
       pendingRent, pendingSwap,
@@ -4731,7 +4735,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       total: pendingRent + pendingSwap + overdueBalance + manualBalance + damageBalance + parkingBalance,
       events,
       damageReports: damageRows,
-      payments: allPayments,
+      payments: postedOrCollectible, extensionReview,
     };
   });
 

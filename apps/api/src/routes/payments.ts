@@ -1,3 +1,4 @@
+import { needsExtensionReview } from "../services/extensionReview.js";
 import type { FastifyInstance } from "fastify";
 import { eq, and, isNull, isNotNull } from "drizzle-orm";
 import { z } from "zod";
@@ -76,13 +77,14 @@ export async function paymentsRoutes(app: FastifyInstance) {
   // GET /api/payments?rentalId=123
   app.get<{ Querystring: { rentalId?: string } }>("/", async (req) => {
     const rentalId = req.query.rentalId ? Number(req.query.rentalId) : null;
-    const rows = rentalId
+    const records = rentalId
       ? await db
           .select()
           .from(payments)
           .where(eq(payments.rentalId, rentalId))
           .orderBy(payments.id)
       : await db.select().from(payments).orderBy(payments.id);
+    const rows = records.filter(p=>!needsExtensionReview(p));
     // Старый сценарий отмечал оплату вторым запросом, сохраняя первоначальный текст.
     // Оригинал остаётся в БД. Убираем только служебную пометку из подтверждённых продлений.
     for(const row of rows) {
@@ -194,6 +196,12 @@ export async function paymentsRoutes(app: FastifyInstance) {
       .where(eq(payments.id, id));
     // 22.10 (обходы ключа): у УЖЕ принятого платежа можно было тихо поменять
     // сумму или снять «оплачен» — выручка менялась без ключа и без журнала.
+    if (before && needsExtensionReview(before)) return reply.code(409).send({
+      error:"extension_review", message:"Это старое продление. Сверьте его с кассой, повторная оплата не требуется.",
+    });
+    if (before?.type==="rent" && before.paid && parsed.data.paid===false &&
+        (before.rollbackSnapshot as {kind?:string}|null)?.kind==="extend")
+      return reply.code(409).send({error:"extension_use_rollback",message:"Отмените продление вместе с платежом."});
     if (before?.debtorReceiptId) return reply.code(409).send({error:"debtor_receipt",message:"Это часть общего платежа в «Должниках». Менять её отдельно нельзя."});
     const amountChanged =
       before?.paid && parsed.data.amount !== undefined && parsed.data.amount !== before.amount;
