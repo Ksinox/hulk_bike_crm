@@ -75,6 +75,8 @@ type CaseRow = {
   damageReportId: number | null;
   buyoutDealId?: number | null;
   createdAt?: Date;
+  closedAt?: Date | null;
+  stage?: string;
   type?: string;
   relatedRentalId?: number | null;
   penaltyEnabled: boolean;
@@ -191,19 +193,23 @@ export async function loadCaseFinance(
       id: r.id,
       relatedRentalId: r.relatedRentalId!,
       createdAt: r.createdAt ?? new Date(0),
+      closedAt: r.closedAt,
     })),
     db,
   );
 
   for (const r of rows) {
     if (rentCases.includes(r)) {
-      const remaining = rentOut.get(r.relatedRentalId!) ?? 0;
+      // После закрытия дела новая просрочка аренды не меняет его историю.
+      const closed = r.stage?.startsWith("closed_");
+      const remaining = closed ? 0 : rentOut.get(r.relatedRentalId!) ?? 0;
       const paid = rentPaid.get(r.id) ?? 0;
+      const total = closed ? r.totalAmount : paid + remaining;
       out.set(r.id, {
-        base: paid + remaining,
+        base: total,
         penalty: 0,
         penaltyDays: 0,
-        total: paid + remaining,
+        total,
         paid,
         remaining,
         reportBalance: null,

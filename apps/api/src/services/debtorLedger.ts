@@ -26,7 +26,8 @@ import {
   users,
 } from "../db/schema.js";
 import { allocateReceipt, paymentBalances } from "./debtorAllocations.js";
-import { overdueBill } from "./overdueBill.js";
+import { isRentDebtPayment } from "./debtorOverdueReceipt.js";
+import { localDay, overdueBill } from "./overdueBill.js";
 
 const pool=db;
 
@@ -85,7 +86,7 @@ export async function rentOutstanding(rentalIds: number[], db: Pick<typeof pool,
 
 /** Оплачено по аренде с момента заведения дела (любым путём). */
 export async function rentPaidSince(
-  cases: { id: number; relatedRentalId: number; createdAt: Date }[],
+  cases: { id: number; relatedRentalId: number; createdAt: Date; closedAt?: Date | null }[],
   db: Pick<typeof pool, "select"> = pool,
 ): Promise<Map<number, number>> {
   const out = new Map<number, number>();
@@ -96,6 +97,10 @@ export async function rentPaidSince(
       amount: payments.amount,
       paidAt: payments.paidAt,
       createdAt: payments.createdAt,
+      type: payments.type,
+      note: payments.note,
+      debtorReceiptId: payments.debtorReceiptId,
+      rollbackSnapshot: payments.rollbackSnapshot,
     })
     .from(payments)
     .where(
@@ -106,20 +111,53 @@ export async function rentPaidSince(
         eq(payments.paid, true),
       ),
     );
+  // При смешанной оплате одна квитанция может породить несколько
+  // проводок, в том числе по разным договорам одного клиента.
+  const receipts = await db.select({
+    debtorId: debtorPayments.debtorId,
+    amount: debtorPayments.paidAmount,
+  }).from(debtorPayments).where(and(
+    inArray(debtorPayments.debtorId, cases.map(c => c.id)),
+    sql`${debtorPayments.receiptId} IS NOT NULL AND ${debtorPayments.paidAt} IS NOT NULL`,
+  ));
   for (const c of cases) {
+    const received = receipts.filter(row => row.debtorId === c.id).reduce((sum,row) => sum + (row.amount ?? 0), 0);
     const sum = pays
-      .filter(
-        (p) =>
-          p.rentalId === c.relatedRentalId &&
-          (p.paidAt ?? p.createdAt).getTime() >= c.createdAt.getTime(),
-      )
-      .reduce((s, p) => s + p.amount, 0);
+      .filter(p => p.rentalId === c.relatedRentalId && isRentDebtPayment(p, c.createdAt, c.closedAt))
+      .reduce((s, p) => s + p.amount, received);
     out.set(c.id, sum);
   }
   return out;
 }
 
-const ymd = (d: Date) => d.toISOString().slice(0, 10);
+// Ранние версии привязывали к делу даже продления после закрытия.
+// Сохраняем исходные ссылки для аудита, но они не являются погашениями.
+// Используем один критерий для итогов, истории и распределения по графику.
+type PlanRow = typeof debtorPayments.$inferSelect;
+export async function casePaymentHistory(rows: PlanRow[], db: Pick<typeof pool, "select"> = pool) {
+  const ids = rows.flatMap(r => r.sourcePaymentId == null ? [] : [r.sourcePaymentId]);
+  if (!ids.length) return rows;
+  const origins = await db.select({
+    id: payments.id, paid: payments.paid, paidAt: payments.paidAt, createdAt: payments.createdAt,
+    type: payments.type, note: payments.note, debtorReceiptId: payments.debtorReceiptId,
+    rollbackSnapshot: payments.rollbackSnapshot,
+  }).from(payments).where(inArray(payments.id, ids));
+  const sources = new Map(origins.map(p => [p.id, p]));
+  const cases = await db.select({
+    id: debtors.id, createdAt: debtors.createdAt, closedAt: debtors.closedAt,
+    type: debtors.type, damageReportId: debtors.damageReportId, buyoutDealId: debtors.buyoutDealId,
+  }).from(debtors).where(inArray(debtors.id, [...new Set(rows.map(r => r.debtorId))]));
+  const rentalCases = new Map(cases.filter(c => c.type === "rental_overdue" && !c.damageReportId && !c.buyoutDealId)
+    .map(c => [c.id, c]));
+  return rows.filter(r => {
+    const c = rentalCases.get(r.debtorId);
+    if (!c || !r.sourcePaymentId) return true;
+    const source = sources.get(r.sourcePaymentId);
+    return source?.paid && isRentDebtPayment(source, c.createdAt, c.closedAt);
+  });
+}
+
+const ymd = localDay;
 
 /**
  * Сверка истории дела с реальными платежами. Идемпотентно.
@@ -128,8 +166,17 @@ const ymd = (d: Date) => d.toISOString().slice(0, 10);
  *    убираем строку (отменили — значит, денег нет).
  * Старые строки без ссылки (до 23.10) пробуем сопоставить по сумме и дню.
  */
-export async function reconcileCaseHistory(caseIds?: number[]): Promise<number> {
-  const all = await db.select().from(debtors);
+export async function reconcileCaseHistory(
+  caseIds?: number[],
+  db: Pick<typeof pool, "select" | "insert" | "delete" | "update"> = pool,
+): Promise<number> {
+  if (caseIds && !caseIds.length) return 0;
+  if (db === pool) return pool.transaction(tx => reconcileCaseHistory(caseIds, tx));
+  // Чтение карточки и фоновая сверка не должны одновременно вставлять
+  // вторую строку по одному и тому же платежу или расходовать один взнос.
+  const all = await db.select().from(debtors)
+    .where(caseIds ? inArray(debtors.id, caseIds) : undefined)
+    .orderBy(debtors.id).for("update");
   const cases = all.filter(
     (c) =>
       (!caseIds || caseIds.includes(c.id)) &&
@@ -173,9 +220,9 @@ export async function reconcileCaseHistory(caseIds?: number[]): Promise<number> 
     : [];
 
   for (const c of cases) {
-    const mine = rows.filter((r) => r.debtorId === c.id);
+    let mine = rows.filter((r) => r.debtorId === c.id);
     let maxN = mine.reduce((m, r) => Math.max(m, r.n), 0);
-    type Src = { id: number; amount: number; at: Date; method: string; userId: number | null; what: string; note: string | null };
+    type Src = { id: number; amount: number; at: Date; recordedAt?: Date; method: string; userId: number | null; what: string; note: string | null };
     let src: Src[] = [];
     let kind: "rent" | "buyout" = "rent";
     if (c.buyoutDealId != null) {
@@ -198,17 +245,13 @@ export async function reconcileCaseHistory(caseIds?: number[]): Promise<number> 
           ? allDamage.filter((p) => p.damageReportId === c.damageReportId)
           : allRent.filter((p) => p.rentalId === c.relatedRentalId && !p.note?.startsWith('Пеня по п. 5.7'));
       src = ps
-        .filter((p) => p.paid)
-        .filter(
-          (p) =>
-            // ущерб — все оплаты по акту; аренда — после заведения дела
-            c.damageReportId != null ||
-            (p.paidAt ?? p.createdAt).getTime() >= c.createdAt.getTime(),
-        )
+        .filter(p => p.paid && !p.debtorReceiptId &&
+          (c.damageReportId != null || isRentDebtPayment(p, c.createdAt, c.closedAt)))
         .map((p) => ({
           id: p.id,
           amount: p.amount,
           at: p.paidAt ?? p.createdAt,
+          recordedAt: p.createdAt,
           method: p.method,
           userId: p.receivedByUserId,
           what:
@@ -223,6 +266,12 @@ export async function reconcileCaseHistory(caseIds?: number[]): Promise<number> 
     const linkKey = kind === "buyout" ? "sourceBuyoutPaymentId" : "sourcePaymentId";
     const liveIds = new Set(src.map((s) => s.id));
 
+    // Старые ошибочные связи с реальными продлениями сохраняем для аудита.
+    // При расчёте графика они не расходуют ни одного взноса.
+    if (kind === "rent" && c.damageReportId == null) {
+      const paid = new Set(allRent.filter(p => p.rentalId === c.relatedRentalId && p.paid).map(p=>p.id));
+      mine = mine.filter(r => !r.sourcePaymentId || liveIds.has(r.sourcePaymentId) || !paid.has(r.sourcePaymentId));
+    }
     // Отменённые платежи — строки убираем.
     for (const r of mine) {
       const ref = r[linkKey as "sourcePaymentId"];
@@ -257,16 +306,18 @@ export async function reconcileCaseHistory(caseIds?: number[]): Promise<number> 
       maxN += 1;
       const who = s.userId != null ? userNames.get(s.userId) : null;
       // Платёж до согласования графика уже учтён в его начальном остатке.
-      const eligible = paymentBalances(mine).filter(p => !p.paidAt && p.createdAt <= s.at);
+      const effectiveAt = s.recordedAt && s.recordedAt > s.at ? s.recordedAt : s.at;
+      const eligible = paymentBalances(mine).filter(p => !p.paidAt && p.createdAt <= effectiveAt);
       const [added] = await db.insert(debtorPayments).values({
-        scheduleAllocations: allocateReceipt(eligible, s.amount, s.at >= c.createdAt ? c.paymentDueDate : null),
+        scheduleAllocations: allocateReceipt(eligible, s.amount, effectiveAt >= c.createdAt ? c.paymentDueDate : null),
         debtorId: c.id,
         n: maxN,
         scheduledDate: ymd(s.at),
         scheduledAmount: s.amount,
         paidAt: s.at,
         paidAmount: s.amount,
-        paidMethod: s.method === "cash" ? "cash" : "transfer",
+        paidMethod: s.method === "deposit" ? "mixed" : s.method === "cash" ? "cash" : "transfer",
+        ...(s.method === "deposit" ? { depositSpent:s.amount, cashAmount:0, transferAmount:0 } : {}),
         paidByUserId: s.userId,
         [linkKey]: s.id,
         note: `Принято ${s.what}${who ? ` · ${who}` : ""}`,
