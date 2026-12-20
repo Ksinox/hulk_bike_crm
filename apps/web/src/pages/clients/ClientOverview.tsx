@@ -171,8 +171,8 @@ export function ClientOverview({client,now,active,history,rentals,application,op
             <dt><Wallet/>Депозит</dt><dd>{rub(deposit)}</dd><small>{deposit>0?"На балансе клиента":"Нет остатка"}</small>
           </div>
         </dl>
-      {(client.blacklisted||unreachable||debtor?.problem) && <div className="cp-flags">
-        {client.blacklisted&&<span><Ban size={14}/>Чёрный список</span>}
+      {(unreachable||debtor?.problem) && <div className="cp-flags">
+
         {unreachable&&<span><PhoneOff size={14}/>Не выходит на связь</span>}
         {debtor?.problem&&<button type="button" onClick={()=>navigate({route:"debtors",debtorId:debtor.id})}>Проблемный должник<ChevronRight size={14}/></button>}
       </div>}

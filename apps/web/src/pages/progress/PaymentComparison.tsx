@@ -394,10 +394,10 @@ export function PaymentComparison() {
     if(next)choose(next.i);
   };
   return (
-    <section className="pc mt-3 rounded-[22px] border border-border bg-surface text-[14px] text-ink shadow-card-sm"
+    <section className="pc rounded-[22px] border border-border bg-surface text-[14px] text-ink shadow-card-sm"
       aria-label="Сравнить расчёты по аренде">
       <style>{styles}</style>
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-4 sm:px-6">
+      <header className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3 sm:px-6">
         <h3 className="flex items-center gap-2 font-display text-lg font-extrabold">
           <ReceiptText aria-hidden className="text-blue-600" size={21} /> Исправленные баги
         </h3>
@@ -407,7 +407,7 @@ export function PaymentComparison() {
           {filter==="all"?"Все "+examples.length:filter==="new"?"Новые "+fresh:"Просмотренные"} <ChevronDown size={16}/>
         </button>
       </header>
-      <div className={cn("px-3 pt-2 sm:px-6 sm:max-w-lg",!showFilter&&"pc-desktop")}>
+      <div className={cn("px-3 py-2 sm:px-6",!showFilter&&"pc-desktop")}>
         <ViewedFilter value={filter} change={switchList} fresh={fresh} total={examples.length}
           all={()=>{markMany(examples.map(e=>({id:key(e)})));setFilter("seen");setSelected(Math.max(selected,0))}}/>
       </div>
@@ -446,7 +446,7 @@ const styles = `
 .pc { container: payments / inline-size; }
 .pc-layout { display: grid; grid-template-columns: 262px minmax(0, 1fr); }
 .pc-layout nav { scrollbar-width:thin; }
-.pc-main { padding: clamp(18px, 3cqw, 38px); width:100%; max-width: 1040px; margin:auto; }
+.pc-main { padding: clamp(16px, 2cqw, 24px); width:100%; max-width: 1040px; margin:auto; }
 .pc-mobile { display: none; }
 .pc-mobile button { display:grid; place-items:center; width:42px; height:44px; border-radius:12px; background:hsl(var(--surface-soft)); }
 .pc :is(button,summary,input,select):focus { outline:none; }
@@ -464,8 +464,16 @@ const styles = `
 .pc-side[data-fixed] h5{color:#067352}
 .pc-side{display:flex;flex-direction:column;overflow:hidden}
 .pc-stage{position:relative;isolation:isolate;padding:10px clamp(8px,3cqw,38px);overflow:clip;border-radius:12px}
-.pc-surround{position:absolute;inset:5px -25%;display:flex;align-items:flex-start;justify-content:space-between;filter:blur(3px);opacity:.55;pointer-events:none;z-index:-1}
-.pc-surround>div{width:37%;background:white}
+.pc-surround{position:absolute;inset:12px -18%;display:flex;align-items:flex-start;justify-content:space-between;filter:blur(2.5px);opacity:.72;pointer-events:none;z-index:-1}
+.pc-surround>div{min-width:132px;width:37%;background:white}
+.pc-surround>div:first-child{text-align:right}
+.pc-surround>div:last-child{text-align:left}
+.pc-surround>div:first-child>*{justify-content:flex-end}
+@container payments (min-width:880px){
+ .pc>div.pc-desktop>div{display:flex;gap:14px;align-items:center}
+ .pc>div.pc-desktop [role=group]{width:390px}
+ .pc>div.pc-desktop button{margin:0}
+}
 .pc-total{display:grid;gap:9px;overflow-wrap:anywhere;box-shadow:0 6px 20px #16356114;background:white;border-radius:14px;padding:10px;position:relative}
 .pc-caption{margin-top:auto;padding-top:12px;color:#8f4129;font-weight:700;text-align:center;line-height:1.35}
 .pc-side[data-fixed] .pc-caption{color:#006d50}
@@ -474,10 +482,10 @@ const styles = `
 .pc-side .pc-total>.pc-chip:only-child{margin:-6px}
 .pc-side .pc-chip>div{box-shadow:none;padding:6px}
 @container payments (max-width:620px){
-  .pc-stage{padding:6px}
+  .pc-stage{padding:4px}
   .pc-total{padding:6px}
   .pc-caption{padding-top:8px;font-size:13px}
-  .pc-surround{inset:5px -38%}
+  .pc-surround{inset:6px -56%}
 }
 .pc-total>div.flex{gap:4px;flex-wrap:wrap}
 .pc-total>div.flex>span:last-child{white-space:nowrap;margin-left:auto}
@@ -514,9 +522,9 @@ const styles = `
   .pc-context b{font-size:12px}
   .pc-context .pc-chip{min-width:88px}
   .pc-chip>div{padding:9px}
-  .pc-side{padding:9px;font-size:13px}
+  .pc-side{padding:7px;font-size:13px}
   .pc-side h5{font-size:14px;margin-bottom:7px}
-  .pc [data-debt-line]{display:grid;gap:4px}
+  .pc [data-debt-line]{display:grid;gap:2px}
   .pc [data-debt-line]>span{font-size:16px}
   .pc [data-debt-line]>div>div:first-child{font-size:13px}
   .pc [data-debt-formula]{font-size:12px}

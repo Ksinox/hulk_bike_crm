@@ -36,11 +36,11 @@ export function DevTabs({ tab, onTab, touch = false }: { tab: DevTab; onTab: (t:
 
       ]}
     />
-    {tab!=="done"&&<nav aria-label="Текущие работы" className="mt-2 flex w-full max-w-[500px] gap-1 rounded-2xl bg-surface p-1 shadow-card-sm">
+    {tab!=="done"&&<nav aria-label="Текущие работы" className="mx-auto flex w-full max-w-[440px] gap-1 rounded-2xl bg-surface p-1 shadow-card-sm">
       {(["now","bugs"] as const).map(t=>{
         const Icon=t==="bugs"?Bug:Hammer;
         return <button key={t} type="button" data-dev-subtab={t} aria-pressed={tab===t} onClick={()=>onTab(t)}
-          className={"inline-flex min-h-11 flex-auto items-center justify-center gap-1.5 rounded-xl px-2 text-[13px] font-semibold focus-visible:ring-2 sm:text-sm "+(tab===t?"bg-blue-50 text-blue-700":"text-muted hover:bg-surface-soft")}>
+          className={"inline-flex min-h-11 flex-auto items-center justify-center gap-1.5 rounded-xl px-2 text-[13px] font-semibold focus-visible:ring-2 sm:text-sm focus-visible:outline-blue-400 "+(tab===t?"bg-blue-50 text-blue-700":"text-muted hover:bg-surface-soft")}>
           <Icon size={16}/>{t==="bugs"?"Исправленные баги":"Задачи"}
         </button>
       })}
