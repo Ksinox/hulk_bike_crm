@@ -21,3 +21,13 @@ it("раскладывает платёж на продление, дни, шт�
     paidPeriod:{endBefore:"2026-12-18",days:2,paidOn:"2026-12-20",amount:1100,finePaid:400}});
   expect(view.extras.join(" ").replace(/\s/g,"")).toMatch(/1100.*19.12.2026.*20.12.2026.*400.*1500.*1000.*2000/);
 });
+
+it("показывает снижение ущерба отдельно от поступления денег", () => {
+  const view=formatActivitySummary({entity:"damage_report",entityId:25,action:"damage_settlement",meta:{
+    settlement:{previousTotal:12500,amount:2500,remaining:1500,reason:"Согласован ремонт",approvedBy:"Директор"}
+  },summary:""} as unknown as ApiActivityItem);
+  expect(view.title).toContain("№25");
+  expect(view.headline).toBeUndefined();
+  expect(view.extras.join(" ").replace(/\s/g,"")).toContain("10000₽·коплате1500₽");
+  expect(view.extras.join(" ")).toContain("Директор");
+});
