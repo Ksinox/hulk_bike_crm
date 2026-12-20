@@ -55,10 +55,19 @@
 .ur-filters button[aria-pressed=true]:after {content:"";position:absolute;inset:auto 0 0;border-radius:5px 5px 0 0;height:3px;background:currentColor}
 .ur-filters span {font-weight:550;font-size:13px}
 .ur-filters .ur-icon {margin-left:auto;margin-right:-10px}
-.ur-columns,.ur-row {display:grid;align-items:center;grid-template-columns:minmax(0,2fr) 1fr 1fr 1.15fr 1.32fr 18px;gap:12px;text-align:right}
-.ur-columns {color:var(--u-muted);font-size:13px;margin:19px 0 3px}
-.ur-columns span:first-child,.ur-model {text-align:left}
-.ur-row {width:100%;padding:20px 0;font-weight:600;overflow-wrap:anywhere}
+.ur-columns,.ur-row {display:grid;align-items:center;grid-template-columns:minmax(0,1.55fr) 1.04fr .9fr 1fr 1fr 1.16fr 18px;gap:8px;text-align:right}
+.ur-columns {color:var(--u-muted);font-size:13px;margin:8px 0 0}
+.ur-columns button,.ur-criteria button {display:flex;align-items:center;justify-content:flex-end;gap:3px;min-height:38px;border-radius:10px;font-weight:600}
+.ur-columns button:first-child {justify-content:start}
+.ur-columns button:hover,.ur-columns button:is([aria-expanded=true],[data-active=true]),.ur-criteria button[aria-pressed=true] {color:var(--u-blue);background:#edf3ff}
+.ur-added {color:var(--u-muted);font-size:13px}
+.ur-criteria,.ur-range {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ur-criteria {padding:8px 10px;background:var(--u-soft);border-radius:14px;color:var(--u-muted);font-size:13px}
+.ur-criteria button {padding:0 10px;background:white;color:var(--u-blue)}
+.ur-range {width:100%;flex-wrap:nowrap}
+.ur-range input {flex:1;min-width:0;width:0;border-radius:10px;background:white;padding:8px;font-size:14px;min-height:40px}
+.ur-model {text-align:left}
+.ur-row {width:100%;padding:14px 0;font-weight:600;overflow-wrap:anywhere}
 .ur-row+.ur-row {border-top:1px solid var(--u-line)}
 .ur-row:hover .ur-model b,.ur-row:hover .ur-arrow {color:var(--u-blue)}
 .ur-row small {margin-top:5px}
@@ -79,7 +88,11 @@
 }
 @container(max-width:730px){
   .ur-stats {display:block}
-  .ur-report,.ur-columns {display:none}
+  .ur-report {display:none}
+  .ur-columns {display:flex;overflow:auto;gap:4px;padding-bottom:4px}
+  .ur-columns button {padding:0 9px;background:var(--u-soft);flex:none;min-height:40px}
+  .ur-row span.ur-added {grid-area:3/2/4/-1;justify-self:end;display:flex;align-items:center;gap:4px;font-size:12px}
+  .ur-row span.ur-added small {margin:0}
   .ur-heading {margin:0 0 12px}
   .ur-heading h2 {font-size:19px}
   .ur-heading .ur-action {font-size:14px;padding:0 13px}
@@ -93,13 +106,13 @@
   .ur-filters span {font-size:12px}
   .ur-row {position:relative;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px 5px;padding:16px 0;font-size:14px}
   .ur-model {grid-area:1/1/2/-1;padding-right:24px}
-  .ur-row span:nth-child(2) {text-align:left}
-  .ur-row span:nth-child(3) {text-align:center}
+  .ur-row span:nth-child(3) {text-align:left}
+  .ur-row span:nth-child(4) {text-align:center}
   .ur-row span:not(.ur-model) small {display:block;margin:0 0 2px;font-size:12px}
-  .ur-row .ur-state,.ur-row .ur-gain,.ur-row .ur-loss {grid-area:3/1/4/-1;justify-self:start}
+  .ur-row .ur-state,.ur-row .ur-gain,.ur-row .ur-loss {grid-area:3/1/4/2;justify-self:start}
   .ur-arrow {position:absolute;right:0;top:21px}
   .ur-value {font-size:14px}
-  .ur-row .ur-gain:before,.ur-row .ur-loss:before {content:"Прибыль до премии ";font-size:13px;color:var(--u-muted);font-weight:500}
+  .ur-row .ur-gain:before,.ur-row .ur-loss:before {content:"Прибыль ";font-size:13px;color:var(--u-muted);font-weight:500}
 }
 @container(max-width:352px){
   .ur-filters {gap:10px}
@@ -191,10 +204,10 @@
   .ur-steps span {width:22px;height:22px;font-size:12px}
   .ur-body {flex:1;display:flex;flex-direction:column;align-items:stretch;padding:16px;gap:18px}
   .ur-body fieldset {flex:none;gap:16px}
-  .ur-check {position:static;order:-1;flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:8px;padding:15px}
+  .ur-check {position:static;flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:8px;padding:15px}
   .ur-check strong {font-size:21px;margin:0}
-  .ur-check h3 {font-size:15px}
-  .ur-check small {margin-top:0;font-size:12px}
+  .ur-check h3 {font-size:15px;overflow-wrap:anywhere}
+  .ur-check small {grid-column:span 2;margin-top:0;font-size:12px}
   .ur-check dl {grid-column:span 2;font-size:13px;padding:10px 0 0;margin-top:2px;gap:5px}
   .ur-line {gap:6px;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr) 44px}
   .ur-line .ur-field input {padding-left:8px}
@@ -241,6 +254,21 @@
 .ur input:focus::placeholder {color:transparent}
 @media(max-width:360px) {
   .ur-dialog .ur-cta .ur-pay {font-size:14px}
+}
+
+.ur-reopen {border-top:1px solid var(--u-line);padding-top:8px}
+.ur-return {display:flex;align-items:center;justify-content:space-between;gap:14px}
+.ur-return .ur-cta {flex-shrink:0}
+.ur-dialog footer .ur-return small {text-align:left;margin:4px 0 0}
+.ur-vin {overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.ur-parts>.ur-field {margin:8px 0}
+.ur-parts small[role=status] {margin-top:8px}
+.ur-dialog [data-director-layer] {padding:0;max-width:none;max-height:none;inset:0;width:100%;height:100%;background:transparent}
+.ur-dialog [data-director-layer]::backdrop {background:transparent}
+@media (max-width:760px) {
+  .ur-return {display:block}
+  .ur-return .ur-cta {display:flex;justify-content:space-between;margin-top:12px}
+  .ur-return .ur-action {min-width:0;padding:0 12px}
 }
 
 /* Подтверждение оплаты. На узком экране сначала расчёт, затем документы. */

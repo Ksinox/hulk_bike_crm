@@ -9,7 +9,7 @@ import {
   type BackTarget,
 } from "@/app/navigationStore";
 import {
-  ClientsFilters,
+  ClientsFilters, ClientSearch,
   type FiltersState,
 } from "./ClientsFilters";
 import { ClientsList } from "./ClientsList";
@@ -249,17 +249,15 @@ export function Clients() {
         <ApplicationsBlock />
       </div>
 
-      <div className={cn(narrowCardOpen && "hidden lg:block")}>
-        <ClientsFilters value={filters} onChange={setFilters} />
-      </div>
-
       {filters.status === "applications" ? (
-        <ApplicationsTab />
+        <><ClientsFilters value={filters} onChange={setFilters} /><ApplicationsTab /></>
       ) : !request.data ? (
         <ListWait request={request} label="Загружаем клиентов"/>
       ) : (
-      <div className="grid flex-1 gap-4 lg:grid-cols-[360px_1fr]">
-        <div className={cn("min-w-0 lg:sticky lg:top-3 lg:self-start", narrowCardOpen && "hidden lg:block")}>
+      <div className="grid flex-1 gap-4 lg:grid-cols-[clamp(360px,31%,456px)_minmax(0,1fr)]">
+        <div className={cn("min-w-0 rounded-2xl bg-surface shadow-card-sm overflow-hidden lg:sticky lg:top-3 lg:self-start", narrowCardOpen && "hidden lg:block")}>
+          <div className="lg:hidden"><ClientsFilters value={filters} onChange={setFilters} /></div>
+          <ClientSearch value={filters} onChange={setFilters} />
           <ClientsList
             items={filtered}
             selectedId={selectedId}
@@ -274,6 +272,8 @@ export function Clients() {
           />
         </div>
 
+        <div className="min-w-0">
+        <div className="mb-3 hidden lg:block"><ClientsFilters value={filters} onChange={setFilters} /></div>
         {(() => {
           const selected = clients.find((c) => c.id === selectedId);
           if (!selected) {
@@ -306,6 +306,7 @@ export function Clients() {
             </div>
           );
         })()}
+        </div>
       </div>
       )}
 

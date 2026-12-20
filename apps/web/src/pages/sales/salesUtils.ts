@@ -586,6 +586,12 @@ export function initials(name: string): string {
   return parts.map((p) => p[0]?.toUpperCase() ?? "").join("");
 }
 
+export function saleStatusLabel(deal: Pick<SaleDeal, "urgent" | "status">) {
+  if (deal.urgent && deal.status === "draft") return "В продаже";
+  if (deal.urgent && deal.status === "contract") return "К оплате";
+  return STATUS_LABEL[deal.status];
+}
+
 export const STATUS_LABEL: Record<string, string> = {
   draft: "Черновик",
   contract: "Договор сформирован",

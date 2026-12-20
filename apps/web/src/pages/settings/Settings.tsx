@@ -1,19 +1,16 @@
-/**
- * v0.4.1 — страница «Настройки» (только для director / creator).
- *
- * Сейчас одна секция — «Финансы → День начала расчётного периода».
- * По умолчанию 15-е число. При изменении все KPI/отчёты, использующие
- * lib/billingPeriod, автоматически пересчитываются (через setter).
- *
- * UI намеренно минимальный — пока тут одна настройка. Позже сюда
- * приедут другие глобальные параметры (тарифы, штрафы, etc).
- */
+import { ArrowLeft,ChevronRight,UserRound,ShieldCheck,Wallet,CalendarDays,Contact,HardDrive,LogOut,ChartNoAxesCombined,KeyRound,type LucideIcon } from "lucide-react";
+import {useMe,useLogout} from "@/lib/api/auth";
+import {useSettingsTab,type SettingsTab} from "@/app/sectionTabs";
+import {Topbar} from "../dashboard/Topbar";
+import {ProfileForm} from "../dashboard/ProfileModal";
+import {DirectorRules,WalletSettings} from "../dashboard/DirectorRules";
+import {SalesVisibilitySettings} from "../sales/SalesAccess";
+import {RentalContactSettings} from "../dashboard/RentalContactSettings";
+import {DirectorKeySection} from "./DirectorKeySection";
+import {StoragePage} from "../storage/StoragePage";
+import "./account.css";
 import { useMemo, useState } from "react";
-import { Save, Settings as SettingsIcon, Lock, AlertTriangle, CalendarClock, HardDrive, SlidersHorizontal } from "lucide-react";
-import { SectionTabs } from "@/components/SectionTabs";
-import { useSettingsTab, type SettingsTab } from "@/app/sectionTabs";
-import { StoragePage } from "@/pages/storage/StoragePage";
-import { Topbar } from "@/pages/dashboard/Topbar";
+import { Save, AlertTriangle, CalendarClock } from "lucide-react";
 import { useAppSettings, useSetAppSetting } from "@/lib/api/app-settings";
 import {
   useBillingPeriodAnchors,
@@ -21,26 +18,9 @@ import {
   useSwitchBillingPeriod,
 } from "@/lib/api/billing-period";
 import { planTransition, formatBillingDate } from "@/lib/billingPeriod";
-import { DirectorKeySection } from "./DirectorKeySection";
 import { toast } from "@/lib/toast";
-import { useMe } from "@/lib/api/auth";
 
-export function Settings() {
-  const me = useMe();
-  // v0.4.22: разрешаем менять настройки также роли 'admin' — заказчик
-  // часто работает под админкой и хочет настраивать расчётный период
-  // и часы работы без переключения на директорский профиль.
-  // Бэкенд PUT /api/app-settings/:key всё ещё проверяет
-  // director/creator (см. routes/app-settings.ts). Ослаблю и его.
-  const isAdmin =
-    me.data?.role === "director" ||
-    me.data?.role === "creator" ||
-    me.data?.role === "admin";
-  // 18.09: «Хранилище» — вкладка настроек (раньше — раздел в меню), как и
-  // раньше, только директору и создателю.
-  const canStorage = me.data?.role === "director" || me.data?.role === "creator";
-  const [tabPicked, setTab] = useSettingsTab();
-  const tab: SettingsTab = canStorage ? tabPicked : "main";
+export function FinanceSettings() {
   const settingsQ = useAppSettings();
   const setMut = useSetAppSetting();
   const items = settingsQ.data ?? [];
@@ -152,48 +132,7 @@ export function Settings() {
     }
   };
 
-  return (
-    <main className="flex min-w-0 flex-1 flex-col gap-4">
-      <Topbar />
-
-      <header className="flex flex-wrap items-center gap-4">
-        <h1 className="font-display text-[34px] font-extrabold leading-none text-ink">
-          Настройки
-        </h1>
-        {canStorage && (
-          <SectionTabs<SettingsTab>
-            attr="settings-tab"
-            align="start"
-            value={tab}
-            onChange={setTab}
-            tabs={[
-              { id: "main", label: "Основные", icon: SlidersHorizontal },
-              { id: "storage", label: "Хранилище", icon: HardDrive },
-            ]}
-          />
-        )}
-      </header>
-
-      {tab === "storage" ? (
-        <StoragePage embedded />
-      ) : !isAdmin ? (
-        <div className="rounded-2xl bg-surface p-8 text-center shadow-card-sm">
-          <Lock size={32} className="mx-auto mb-2 text-muted-2" />
-          <div className="text-[14px] font-semibold text-ink">
-            Только директор и создатель системы могут менять настройки.
-          </div>
-          <div className="mt-1 text-[12px] text-muted">
-            Зайдите под нужной ролью.
-          </div>
-        </div>
-      ) : (
-        <>
-        <section className="rounded-2xl bg-surface p-5 shadow-card-sm">
-          <div className="mb-3 flex items-center gap-2">
-            <SettingsIcon size={16} className="text-blue-600" />
-            <div className="text-[14px] font-semibold text-ink">Финансы</div>
-          </div>
-
+  return <section className="account-finance">
           <div className="rounded-[14px] border border-border p-4">
             <div className="flex items-baseline justify-between gap-2">
               <div className="text-[13px] font-semibold text-ink">
@@ -371,11 +310,75 @@ export function Settings() {
             </div>
           </div>
         </section>
+}
 
-        {/* Пункт 1: ключ директора — защита действий. */}
-        <DirectorKeySection />
-        </>
-      )}
-    </main>
-  );
+type Category={id:SettingsTab;label:string;icon:LucideIcon;hint:string;group:string};
+const sections:Category[]=[
+  {id:"profile",label:"Личные данные",icon:UserRound,hint:"Имя в CRM и пароль для входа",group:"Мой профиль"},
+  {id:"protection",label:"Защита аккаунта",icon:KeyRound,hint:"Ключ директора и резервные коды доступа",group:"Мой профиль"},
+  {id:"approvals",label:"Согласования",icon:ShieldCheck,hint:"Включите ключ, чтобы сотрудники запрашивали ваше подтверждение перед операцией.",group:"Полномочия"},
+  {id:"sales",label:"Доступ к продажам",icon:ChartNoAxesCombined,hint:"Какие суммы видят администраторы без ключа директора",group:"Полномочия"},
+  {id:"wallet",label:"Депозиты",icon:Wallet,hint:"Срок хранения переплат и оплата с баланса клиента",group:"Настройки CRM"},
+  {id:"finance",label:"Период и часы работы",icon:CalendarDays,hint:"Расчётный период и график выручки",group:"Настройки CRM"},
+  {id:"contacts",label:"Анкета аренды",icon:Contact,hint:"Телефон администратора, общий чат и подсказка для клиентов",group:"Настройки CRM"},
+  {id:"storage",label:"Хранилище",icon:HardDrive,hint:"Файлы CRM и занятое место",group:"Настройки CRM"}
+];
+const roleNames={director:"Директор",creator:"Создатель",admin:"Администратор",mechanic:"Механик",accountant:"Бухгалтер"};
+
+export function Settings({mobile=false}:{mobile?:boolean}){
+  const {data:me}=useMe();
+  const logout=useLogout();
+  const [picked,select]=useSettingsTab();
+  if(!me)return null;
+  const director=me.role==="director"||me.role==="creator";
+  const allowed=sections.filter(s=>director||s.id==="profile"||(me.role==="admin"&&s.id==="finance"));
+  const current=allowed.find(s=>s.id===picked)??(!mobile?(allowed.find(s=>s.id==="approvals")||allowed.find(s=>s.id==="finance")||allowed[0]):undefined);
+  const title=current?.label;
+  const go=(id:SettingsTab)=>{
+    select(id);
+    requestAnimationFrame(()=>document.querySelector<HTMLElement>(".account-page")?.scrollIntoView({block:"start"}));
+  };
+  const page=<div className="account-page" data-mobile={mobile} data-section={current?.id||"main"}>
+    {!mobile&&<h1 className="mb-5 font-display text-[30px] font-extrabold">Профиль и настройки</h1>}
+    <div className="account-layout">
+      {(!mobile||!current)&&<aside className="account-menu">
+        <button type="button" className="flex w-full items-center gap-3 rounded-xl bg-blue-50 p-3 text-left" onClick={()=>go("profile")}>
+          <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-blue-600 text-lg font-bold text-white">{me.name.slice(0,1).toUpperCase()}</span>
+          <span className="min-w-0 break-words"><b className="block text-base">{me.name}</b><span className="text-[13px] text-muted">{roleNames[me.role]}</span></span>
+        </button>
+        <nav aria-label="Категории настроек">
+          {[...new Set(allowed.map(s=>s.group))].map(group=><div key={group}>
+            <h3 className="mb-1 mt-4 px-3 text-[12px] font-bold text-muted">{group}</h3>
+            {allowed.filter(s=>s.group===group).map(({id,label,icon:Icon})=><button type="button" key={id}
+              data-settings-tab={id} onClick={()=>go(id)} aria-current={current?.id===id?"page":undefined}>
+              <Icon size={18}/>{label}<ChevronRight size={15} className="ml-auto"/>
+            </button>)}
+          </div>)}
+        </nav>
+        <button type="button" className="mt-3 flex min-h-11 w-full items-center gap-3 border-t border-border px-3 pt-2 font-semibold text-red-ink"
+          disabled={logout.isPending} onClick={async()=>{try{await logout.mutateAsync()}finally{window.location.reload()}}}><LogOut size={17}/>Выйти из аккаунта</button>
+      </aside>}
+      {current&&<div className="min-w-0">
+        {mobile&&<button type="button" className="mb-2 inline-flex min-h-11 items-center gap-2 rounded-xl bg-surface px-3 text-sm font-bold text-blue-700" onClick={()=>go("main")}><ArrowLeft size={17}/>Все настройки</button>}
+        <section className="account-content" aria-label={title}>
+          <header className="mb-5 flex items-start gap-3 border-b border-border pb-4">
+            <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-600"><current.icon size={22}/></span>
+            <div className="min-w-0">
+              <h2 className="font-display text-xl font-extrabold">{title}</h2>
+              <p className="mt-1 text-[14px] leading-relaxed text-muted">{current.hint}</p>
+            </div>
+          </header>
+          {current.id==="profile"&&<ProfileForm/>}
+          {current.id==="protection"&&<DirectorKeySection/>}
+          {current.id==="sales"&&<SalesVisibilitySettings/>}
+          {current.id==="approvals"&&<DirectorRules/>}
+          {current.id==="wallet"&&<WalletSettings/>}
+          {current.id==="finance"&&<FinanceSettings/>}
+          {current.id==="contacts"&&<RentalContactSettings/>}
+          {current.id==="storage"&&<StoragePage embedded/>}
+        </section>
+      </div>}
+    </div>
+  </div>;
+  return mobile?page:<main className="flex min-w-0 flex-1 flex-col gap-5"><Topbar/>{page}</main>;
 }

@@ -1,3 +1,4 @@
+import { ReturnStats } from "@/pages/rentals/ReturnStats";
 import { useEffect, useMemo, useState } from "react";
 import { useReloadRestoredState } from "@/lib/usePersistedState";
 import { useScooterNaming } from "@/lib/scooterNaming";
@@ -283,10 +284,7 @@ export function MobileRentals() {
 
       {/* Правка 31.08: заявки на аренду живут внутри раздела — на телефоне
           кнопка открывает список сразу (наведения на тач-экране нет). */}
-      <ApplicationsButton
-        purpose="rent"
-        className="w-full justify-center py-2.5 tab:w-[260px] tab:self-start"
-      />
+      <div className="flex flex-wrap items-center gap-2"><ApplicationsButton purpose="rent" /><ReturnStats rows={[...active,...archived]} partner={fleetTab==="partner"} names={partnerNames} today={today} error={live.isError||archive.isError} pending={live.isPending||archive.isPending}/></div>
       </div>
 
       {/* Планшет: поиск и переключатель техники — в одной строке. */}
@@ -475,7 +473,7 @@ function RentalRow({
             </span>
           </div>
           <div className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-[12px] text-muted">
-            {naming.render(rental.scooter, { size: "sm" })} · до {rental.endPlanned}
+            {naming.render(rental.scooter, { size: "sm" })} · {rental.status==="completed"||rental.status==="completed_damage" ? rental.endActual?"сдан "+rental.endActual:"завершена" : "до "+rental.endPlanned}
           </div>
           {balance > 0 && (
             <div className="mt-1 text-[13px] font-bold tabular-nums text-red-ink">

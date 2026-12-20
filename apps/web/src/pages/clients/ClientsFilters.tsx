@@ -44,22 +44,8 @@ export function ClientsFilters({
   onChange: (next: FiltersState) => void;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-surface p-3 shadow-card-sm">
-      <div className="relative min-w-[220px] flex-1">
-        <Search
-          size={16}
-          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-2"
-        />
-        <input
-          type="text"
-          value={value.search}
-          onChange={(e) => onChange({ ...value, search: e.target.value })}
-          placeholder="Имя или телефон…"
-          className="h-9 w-full rounded-full bg-surface-soft pl-9 pr-3 text-[13px] text-ink outline-none placeholder:text-muted-2 focus:ring-2 focus:ring-blue-100"
-        />
-      </div>
-
-      <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center justify-end gap-2 rounded-2xl bg-surface p-3 shadow-card-sm">
+      <div className="flex min-w-0 items-center gap-2 overflow-auto whitespace-nowrap py-1">
         <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-2">
           Статус
         </span>
@@ -71,7 +57,7 @@ export function ClientsFilters({
               onClick={() => onChange({ ...value, status: t.id })}
               title={t.hint}
               className={cn(
-                "rounded-full px-3 py-1 text-[12px] font-semibold transition-colors",
+                "rounded-full px-2.5 py-1.5 text-[12px] font-semibold transition-colors",
                 value.status === t.id
                   ? "bg-white text-ink shadow-card-sm"
                   : "text-muted hover:text-ink",
@@ -109,4 +95,23 @@ export function ClientsFilters({
       />
     </div>
   );
+}
+
+export function ClientSearch({value,onChange}:{value:FiltersState;onChange:(next:FiltersState)=>void}) {
+  return <div className="bg-surface p-3 pb-2">
+      <div className="relative min-w-[220px] flex-1">
+        <Search
+          size={16}
+          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-2"
+        />
+        <input
+          type="search" aria-label="Поиск клиента"
+          value={value.search}
+          onChange={(e) => onChange({ ...value, search: e.target.value })}
+          placeholder="Имя или телефон…"
+          className="h-9 w-full rounded-full bg-surface-soft pl-9 pr-3 text-[13px] text-ink outline-none placeholder:text-muted-2 focus:ring-2 focus:ring-blue-100"
+        />
+      </div>
+
+  </div>;
 }

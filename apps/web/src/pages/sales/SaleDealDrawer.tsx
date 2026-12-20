@@ -20,7 +20,7 @@ import {
   type SaleDeal,
 } from "@/lib/api/sales";
 import { ManagerAvatar } from "./SalesUI";
-import { fmt, ruDate, STATUS_CLASS, STATUS_LABEL } from "./salesUtils";
+import { fmt, ruDate, STATUS_CLASS, saleStatusLabel } from "./salesUtils";
 import { Sensitive, useSaleAccess, useSaleMasked } from "./SalesAccess";
 
 import { Copies } from "./UrgentCard";
@@ -74,7 +74,7 @@ export function SaleDealDrawer({
                 STATUS_CLASS[deal.status],
               )}
             >
-              {STATUS_LABEL[deal.status]}
+              {saleStatusLabel(deal)}
             </span>
           </div>
           <div className="mt-0.5 text-[12px] text-muted">

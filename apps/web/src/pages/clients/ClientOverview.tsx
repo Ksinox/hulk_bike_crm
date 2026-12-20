@@ -1,3 +1,4 @@
+import { usePatchClient } from "@/lib/api/clients";
 import { ResidenceButton } from "./ClientResidence";
 import { useState, type ReactNode } from "react";
 import { Ban, CalendarDays, ChartNoAxesColumn, CircleDollarSign, Clock3, Wallet, ChevronRight, Copy, FileText, Pencil, Phone, PhoneOff } from "lucide-react";
@@ -128,6 +129,7 @@ export function ClientOverview({client,now,active,history,rentals,application,op
           <span>{num(client.id)}</span><span>с {client.added}</span><span className="cp-source">{SOURCE_LABEL[client.source]}</span>
           <span className="cp-total-days"><CalendarDays size={13}/>{days} дн. в аренде</span>
           <ResidenceButton id={client.id}/>
+          <ClientBlacklist key={client.id} client={client}/>
           {application && <button type="button" onClick={openApplication} title="Открыть исходную заявку клиента">Заявка №{application.id}</button>}
         </div>
       </div>
@@ -169,8 +171,8 @@ export function ClientOverview({client,now,active,history,rentals,application,op
             <dt><Wallet/>Депозит</dt><dd>{rub(deposit)}</dd><small>{deposit>0?"На балансе клиента":"Нет остатка"}</small>
           </div>
         </dl>
-      {(client.blacklisted||unreachable||debtor?.problem) && <div className="cp-flags">
-        {client.blacklisted&&<span><Ban size={14}/>Чёрный список</span>}
+      {(unreachable||debtor?.problem) && <div className="cp-flags">
+
         {unreachable&&<span><PhoneOff size={14}/>Не выходит на связь</span>}
         {debtor?.problem&&<button type="button" onClick={()=>navigate({route:"debtors",debtorId:debtor.id})}>Проблемный должник<ChevronRight size={14}/></button>}
       </div>}
@@ -182,4 +184,34 @@ export function ClientOverview({client,now,active,history,rentals,application,op
     {board.shelf}
     {children}
   </div></section>;
+}
+
+function ClientBlacklist({client}:{client:Client}){
+  const [open,setOpen]=useState(false);
+  const [reason,setReason]=useState("");
+  const patch=usePatchClient();
+  const blocked=!!client.blacklisted;
+  const title=blocked?"Убрать из чёрного списка":"Добавить в чёрный список";
+  return <>
+    <button type="button" className="inline-flex items-center gap-1 rounded-lg px-1 hover:bg-red-soft" aria-label={title} title={title}
+      onClick={()=>{patch.reset();setReason("");setOpen(true)}}><Ban size={13}/>{blocked?"Убрать из ЧС":"Добавить в ЧС"}</button>
+    {open&&<ClientSheet title={title} close={()=>{if(!patch.isPending)setOpen(false)}}>
+      <form className="mt-3 space-y-4 text-sm" onSubmit={e=>{
+        e.preventDefault();
+        if(patch.isPending||!blocked&&!reason.trim())return;
+        patch.mutate({id:client.id,patch:{blacklisted:!blocked,blacklistReason:blocked?null:reason.trim()}},{
+          onSuccess:()=>{setOpen(false);toast.success(blocked?"Клиент удалён из чёрного списка":"Клиент добавлен в чёрный список")}
+        });
+      }}>
+        <strong className="block break-words">{client.name}</strong>
+        <p className="text-muted">{blocked?"Клиент снова появится в списке для выдачи техники.":"Клиента нельзя будет выбрать для новой аренды. Текущие договоры сохранятся."}</p>
+        {!blocked&&<label className="block font-semibold">Причина
+          <textarea required maxLength={500} rows={3} value={reason} onChange={e=>setReason(e.target.value)}
+            className="mt-2 block w-full resize-none rounded-xl bg-surface-soft p-3 text-base font-normal" placeholder="Укажите причину ограничения"/>
+        </label>}
+        {patch.isError&&<p role="alert" className="text-red-ink">Не удалось сохранить. Проверьте права и повторите.</p>}
+        <button type="submit" disabled={patch.isPending||!blocked&&!reason.trim()} className={"min-h-11 w-full rounded-xl font-semibold text-white disabled:opacity-50 "+(blocked?"bg-blue-600":"bg-red-600")}>{patch.isPending?"Сохраняем…":title}</button>
+      </form>
+    </ClientSheet>}
+  </>;
 }

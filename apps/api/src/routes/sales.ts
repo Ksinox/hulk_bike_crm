@@ -1,4 +1,5 @@
 import { debit, walletSchema, restore, depositNote, type Wallet } from "../services/clientWallet.js";
+import { removedInvestments } from "../services/urgentInvestment.js";
 import { contractChanged, salePaymentError } from "../services/retailSale.js";
 import { program, rewards, saleMonth } from "../services/saleMotivation.js";
 import { hidden, salesAccess, visibilityKey, visibility } from "../services/salesVisibility.js";
@@ -62,6 +63,7 @@ const ManagerBody = z
 
 const DealBody = z
   .object({
+    vin: z.string().trim().min(1).max(80).optional(),
     urgent: z.boolean().optional(),
     urgentCost: z.number().int().min(0).max(100_000_000).optional(),
     investments: z.array(z.object({
@@ -180,6 +182,11 @@ async function changeDeal(before: Deal, patch: Partial<Deal>, wallet?:Wallet) {
       await debit(tx,before.urgent?"urgent":"sale",changed.clientId,changed.price,wallet);
     }
     if(before.status==="signed" && changed.status==="cancelled")await restore(tx,before.clientId,before.depositSpent);
+    if (before.urgent && before.status === "contract" && changed.status === "draft") {
+      const [copy] = await tx.select({id:saleDealDocuments.id}).from(saleDealDocuments)
+        .where(eq(saleDealDocuments.dealId,before.id)).limit(1);
+      if (copy) throw Object.assign(new Error("Сначала проверьте и уберите копию договора."),{statusCode:409});
+    }
     if (before.status === "signed" && (changed.status !== "signed" || changed.managerId !== before.managerId))
       await recalc(tx,before.managerId,before.soldAt);
     if (changed.status === "signed") await recalc(tx,changed.managerId,changed.soldAt);
@@ -405,6 +412,8 @@ export async function salesRoutes(app: FastifyInstance) {
       const busy = await activeRentalIds(parsed.data.scooterId);
       if (busy.length) return reply.code(409).send(activeRentalConflict(busy));
     }
+    if (parsed.data.urgent && !parsed.data.vin)
+      return reply.code(400).send({error:"vin_required", message:"Укажите идентификатор техники."});
     const values = await buildDealValues(parsed.data, null);
     if (!values) return reply.code(400).send({error:"invalid_vehicle",message:"Проверьте модель, закуп и менеджера."});
     const [row] = await db
@@ -448,8 +457,26 @@ export async function salesRoutes(app: FastifyInstance) {
     if (before.status === "cancelled") return reply.code(409).send({error:"cancelled"});
     const values = await buildDealValues(parsed.data, before);
     if (!values) return reply.code(400).send({error:"invalid_vehicle",message:"Проверьте модель, закуп и менеджера."});
+    const removed = before.urgent && parsed.data.investments
+      ? removedInvestments(before.investments, parsed.data.investments) : [];
+    let approval: { requestId?: number; directorId?: number; name: string } | undefined;
+    if (removed.length) {
+      if (!parsed.data.expectedUpdatedAt) return reply.code(409).send({error:"stale_deal"});
+      const describe = (items: Deal["investments"]) =>
+        items.map(v => v.name + " " + fmtMoney(v.amount) + " ₽").join(", ") || "Нет вложений";
+      if (!await requireDirectorApproval(app, req, reply, "urgent_investment_remove", () => ({
+        summary: "Изменить вложения · срочный выкуп №" + id,
+        facts: [
+          { label: "Техника", value: [before.modelName, before.vin].filter(Boolean).join(" · ") },
+          { label: "Убрано или уменьшено", value: describe(removed) },
+          { label: "Останется", value: describe(parsed.data.investments!) },
+        ],
+      }), decision => { approval = decision; })) return reply;
+    }
     const row = await changeDeal(before, { ...values, updatedAt: new Date() });
     const changes: string[] = [];
+    if (before.urgent && before.vin !== row.vin) changes.push("идентификатор " + (before.vin || "—") + " → " + row.vin);
+    if (removed.length) changes.push("убрано или уменьшено: " + removed.map(v => v.name + " " + fmtMoney(v.amount) + " ₽").join(", "));
     if (before.urgent && JSON.stringify(before.investments)!==JSON.stringify(row!.investments))
       changes.push("вложения " + fmtMoney(before.purchasePrice! - before.urgentCost!) + " ₽ → " + fmtMoney(row!.purchasePrice! - row!.urgentCost!) + " ₽" +
         (row!.investments.length ? " (" + row!.investments.map(v=>v.name+" "+fmtMoney(v.amount)+" ₽").join(", ") + ")" : ""));
@@ -476,7 +503,7 @@ export async function salesRoutes(app: FastifyInstance) {
       entityId: id,
       action: "updated",
       summary: `${dealLabel(row!)}${changes.length ? `: ${changes.join(" · ")}` : " — изменена"}`,
-      meta: { changes, clientId:row!.clientId },
+      meta: { changes, approval, clientId:row!.clientId },
     });
     return row;
   });
@@ -634,6 +661,26 @@ export async function salesRoutes(app: FastifyInstance) {
       return row;
     },
   );
+
+  app.post<{ Params: { id: string } }>("/deals/:id/reopen", async (req, reply) => {
+    const id = Number(req.params.id);
+    const parsed = z.object({ expectedUpdatedAt: z.string().datetime() }).strict().safeParse(req.body);
+    if (!Number.isSafeInteger(id) || !parsed.success) return reply.code(400).send({error:"bad request"});
+    const [deal] = await db.select().from(saleDeals).where(eq(saleDeals.id,id));
+    if (!deal) return reply.code(404).send({error:"not found"});
+    if (!deal.urgent || deal.status !== "contract" || deal.soldAt || parsed.data.expectedUpdatedAt !== deal.updatedAt.toISOString())
+      return reply.code(409).send({error:"stale_deal"});
+    const row = await changeDeal(deal, {
+      status:"draft", contractAt:null, price:0, managerId:null, managerCommission:null,
+      managerCommissionPct:null, clientId:null, manualBuyer:false, updatedAt:new Date(),
+    });
+    await logActivity(req, {
+      entity:"sale_deal", entityId:id, action:"sale_rolled_back",
+      summary: "Срочный выкуп №" + id + " · " + deal.modelName + " снова в продаже. Договор отменён до оплаты",
+      meta:{clientId:deal.clientId, managerId:deal.managerId, contractAt:deal.contractAt, previousPrice:deal.price},
+    });
+    return row;
+  });
 
   /**
    * Договор подписан — продажа состоялась. Техника переводится в «Продан»,
@@ -837,17 +884,29 @@ export async function salesRoutes(app: FastifyInstance) {
 
       const key = makeFileKey(`sales/${id}/contract`, fileName);
       await putObjectWithImageVariants(key, fileBuf, mimeType);
-      const [row] = await db
-        .insert(saleDealDocuments)
+      const size = fileBuf.length;
+      const row = await db.transaction(async tx => {
+        if (deal.urgent) {
+          const [current] = await tx.select().from(saleDeals).where(eq(saleDeals.id,id)).for("update");
+          if (!current || current.updatedAt.getTime() !== deal.updatedAt.getTime() ||
+              (current.status !== "contract" && current.status !== "signed")) return null;
+        }
+        const [copy] = await tx.insert(saleDealDocuments)
         .values({
           dealId: id,
           fileKey: key,
           fileName,
           mimeType,
-          size: fileBuf.length,
+          size,
           title: title ?? "Подписанный договор",
         })
         .returning();
+        return copy;
+      });
+      if (!row) {
+        await removeObject(key);
+        return reply.code(409).send({error:"stale_deal"});
+      }
       await logActivity(req, {
         entity: "sale_deal",
         entityId: id,
@@ -1049,6 +1108,7 @@ async function buildDealValues(
   }
   if (before && input.urgent !== undefined && before.urgent !== input.urgent) return null;
   if (before?.urgent || input.urgent) {
+    const vin = input.vin ?? before?.vin ?? null;
     const modelName=input.modelName ?? before?.modelName;
     const urgentCost=input.urgentCost ?? before?.urgentCost;
     const investments=input.investments ?? before?.investments ?? [];
@@ -1059,13 +1119,13 @@ async function buildDealValues(
       if (!m?.active || m.archivedAt) return null;
     }
     const clientId=input.clientId===undefined ? before?.clientId : input.clientId;
-    Object.assign(values,{urgent:true,modelName,scooterName:modelName,urgentCost,investments,
+    Object.assign(values,{urgent:true,vin,modelName,scooterName:modelName,urgentCost,investments,
       manualBuyer:!clientId || !!input.manualBuyer, purchasePrice:urgentCost+investments.reduce((s,v)=>s+v.amount,0),
       // Изменение затрат на восстановление не меняет договор с покупателем.
-      ...(before?.status === "contract" && before.modelName === modelName &&
+      ...(before?.status === "contract" && before.modelName === modelName && before.vin === vin &&
           before.price === (input.price ?? before.price) && before.clientId === (values.clientId === undefined ? before.clientId : values.clientId) &&
           before.managerId === managerId ? {} : {status:"draft",contractAt:null})});
-  } else if (input.urgentCost != null || input.investments || input.modelName) return null;
+  } else if (input.urgentCost != null || input.investments || input.modelName || input.vin) return null;
   if (before && !before.urgent && before.status === "contract" && contractChanged(before, values)) {
     Object.assign(values,{status:"draft",contractAt:null});
   }

@@ -18,7 +18,7 @@ import { DirectorCodeButton } from "@/components/DirectorCode";
 import { setRole, useRole, type UserRole } from "@/lib/role";
 import { useLogout, useMe } from "@/lib/api/auth";
 import { GlobalSearch } from "./GlobalSearch";
-import { ProfileModal } from "./ProfileModal";
+import { saveSettingsTab } from "@/app/sectionTabs";
 import { AddClientModal } from "@/pages/clients/AddClientModal";
 import { DayReportDialog } from "@/components/DayReport";
 import { NewDealButton } from "@/pages/clients/CreateDealMenu";
@@ -32,7 +32,11 @@ export function Topbar() {
   const role = useRole();
   const drawer = useDashboardDrawer();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
+  function showProfile(){
+    setMenuOpen(false);
+    saveSettingsTab("profile");
+    navigate({route:"settings"});
+  }
   const [newClientOpen, setNewClientOpen] = useState(false);
   const [newRentalOpen, setNewRentalOpen] = useState(false);
   // Пункт 7: сводка дня (Z-отчёт)
@@ -121,10 +125,10 @@ export function Topbar() {
 
       <NotificationsBell />
 
-      <div className="relative" ref={menuRef}>
+      <div className="relative flex items-center" ref={menuRef}>
         <button
           type="button"
-          onClick={() => setMenuOpen((v) => !v)}
+          aria-label="Открыть профиль" onClick={showProfile}
           title={me ? `${me.name} · ${roleLabel(me.role)}` : ""}
           className="flex h-10 items-center gap-2 rounded-[14px] pl-1.5 pr-2 text-sm font-bold transition-colors hover:bg-surface-soft"
         >
@@ -134,7 +138,9 @@ export function Topbar() {
           >
             {avatarInitials || "?"}
           </div>
-          <ChevronDown size={14} className="text-muted-2" />
+        </button>
+        <button type="button" aria-label="Меню профиля" aria-expanded={menuOpen} onClick={()=>setMenuOpen(v=>!v)} className="inline-flex min-h-10 w-7 items-center justify-center rounded-xl text-muted hover:bg-surface-soft">
+          <ChevronDown size={15}/>
         </button>
 
         {menuOpen && me && (
@@ -150,7 +156,7 @@ export function Topbar() {
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
-                  setProfileOpen(true);
+                  showProfile();
                 }}
                 className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-ink-2 transition-colors hover:bg-surface-soft hover:text-ink"
               >
@@ -169,7 +175,7 @@ export function Topbar() {
           </div>
         )}
       </div>
-      {profileOpen && <ProfileModal onClose={() => setProfileOpen(false)} />}
+
       {dayReportOpen && (
         <DayReportDialog onClose={() => setDayReportOpen(false)} />
       )}

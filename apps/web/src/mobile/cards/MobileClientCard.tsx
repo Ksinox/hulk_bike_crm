@@ -156,7 +156,7 @@ export function MobileClientCard({
         )}
         {client.blacklisted && (
           <Banner tone="red" icon={<Ban size={16} />}>
-            <b>Клиент в чёрном списке.</b> Причина: {d.blReason || "—"}
+            <b>Клиент в чёрном списке.</b> Причина: {client.blacklistReason || "—"}
             <span className="ml-1 text-[11px] opacity-70">
               {d.blDate} · {d.blBy}
             </span>

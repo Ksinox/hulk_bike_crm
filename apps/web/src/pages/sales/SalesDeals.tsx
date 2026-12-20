@@ -13,7 +13,7 @@ import {
   presetRange,
   ruDateShort,
   STATUS_CLASS,
-  STATUS_LABEL,
+  saleStatusLabel,
   type PeriodPreset,
   type Range,
 } from "./salesUtils";
@@ -290,7 +290,7 @@ function DealCard({ deal, onOpen }: { deal: SaleDeal; onOpen: () => void }) {
             STATUS_CLASS[deal.status],
           )}
         >
-          {STATUS_LABEL[deal.status]}
+          {saleStatusLabel(deal)}
         </span>
         <span className="text-[11px] text-muted-2">
           {ruDateShort(deal.soldAt ?? deal.createdAt)}
@@ -390,7 +390,7 @@ function DealRow({ deal, onOpen }: { deal: SaleDeal; onOpen: () => void }) {
               STATUS_CLASS[deal.status],
             )}
           >
-            {STATUS_LABEL[deal.status]}
+            {saleStatusLabel(deal)}
           </span>
         </span>
       </td>

@@ -132,6 +132,7 @@ export function useSalePlans() {
 }
 
 export type SaleDealInput = {
+  vin?: string;
   modelName?:string;
   urgent?:boolean;
   urgentCost?:number;
@@ -162,6 +163,15 @@ export function usePatchSaleDeal() {
   return useMutation({
     mutationFn: ({ id, ...input }: SaleDealInput & { id: number; expectedUpdatedAt?: string }) =>
       api.patch<SaleDeal>(`/api/sales/deals/${id}`, input),
+    onSuccess: () => invalidateDraft(qc),
+  });
+}
+
+export function useReopenUrgentSale() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({id,expectedUpdatedAt}: {id:number;expectedUpdatedAt:string}) =>
+      api.post<SaleDeal>(`/api/sales/deals/${id}/reopen`, {expectedUpdatedAt}),
     onSuccess: () => invalidateDraft(qc),
   });
 }

@@ -68,6 +68,7 @@ const rules = [
   ["Долги и штрафы", "debtor_remove", "Удалить дело должника"],
   ["Продажи", "sales_profit_reveal", "Открыть скрытые показатели во вкладке"],
   ["Финансы", "finance_edit", "Изменить приход или расход"],
+  ["Продажи", "urgent_investment_remove", "Удалить или уменьшить вложение в срочный выкуп"],
   ["Финансы", "finance_delete", "Удалить одну или несколько операций"],
   ["Аренда", "rental_delete", "Удалить аренду"],
   ["Аренда", "payment_edit", "Изменить платёж за аренду"],
@@ -82,7 +83,7 @@ const rules = [
   ["Скутеры", "scooter_identity_change", "Изменить идентификационные данные"],
 ] as const;
 const boundAction = (action: string) => action.startsWith("parking_") ||
-  ["damage_settlement","equipment_cash","period_refund","rental_change_cash","early_cash","swap_cash","wallet_payout","fine_forgive", "debt_forgive", "finance_edit", "finance_delete", "buyout_custom", "buyout_settle", "buyout_agreed"].includes(action);
+  ["damage_settlement","equipment_cash","period_refund","rental_change_cash","early_cash","swap_cash","wallet_payout","fine_forgive", "debt_forgive", "finance_edit", "finance_delete", "urgent_investment_remove", "buyout_custom", "buyout_settle", "buyout_agreed"].includes(action);
 export const keyRequired = async (action: string) =>
   !rules.some(([, id]) => id === action) || await getSetting("approval:" + action) !== "off";
 
@@ -306,7 +307,8 @@ export async function requireDirectorApproval(
     { tk: 1, act: action, ...requestPrint(req), brief } as unknown as Parameters<typeof app.jwt.sign>[0],
     { expiresIn: "30m" },
   );
-  reply.code(428).send({
+  // Вызывающий обработчик может завершиться без return reply. Дожидаемся всех асинхронных onSend.
+  await reply.code(428).send({
     error: "director_key_required",
     action,
     message: "Действие требует подтверждения директора.",
@@ -351,7 +353,7 @@ export async function approvalsRoutes(app: FastifyInstance) {
     if (!await requireDirectorApproval(app,req,reply,"sales_profit_reveal",()=>({
       summary:"Открыть скрытые показатели в этой вкладке",
       facts:[{label:"Доступ",value:"Прибыль и закуп в продажах, аналитике и карточках техники"}],
-    }))) return;
+    }))) return reply;
     return {granted:true};
   });
 

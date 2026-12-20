@@ -10,7 +10,8 @@ import { useEffect, useState } from "react";
  */
 
 export type DevTab = "now" | "done" | "bugs";
-export type SettingsTab = "main" | "storage";
+const settingsTabs = ["profile","main","finance","approvals","sales","wallet","contacts","protection","storage"] as const;
+export type SettingsTab = typeof settingsTabs[number];
 
 const DEV_KEY = "hulk-dev-tab";
 const SETTINGS_KEY = "hulk-settings-tab";
@@ -34,7 +35,7 @@ function write(key: string, value: string) {
 
 export const loadDevTab = (): DevTab => { const tab=read(DEV_KEY); return tab==="done" || tab==="bugs" ? tab : "now"; };
 export const saveDevTab = (t: DevTab) => write(DEV_KEY, t);
-export const loadSettingsTab = (): SettingsTab => (read(SETTINGS_KEY) === "storage" ? "storage" : "main");
+export const loadSettingsTab = (): SettingsTab => {const value=read(SETTINGS_KEY) as SettingsTab;return settingsTabs.includes(value)?value:"main"};
 export const saveSettingsTab = (t: SettingsTab) => write(SETTINGS_KEY, t);
 
 /** Вкладка, которая переключается и изнутри раздела, и снаружи (колокольчик). */

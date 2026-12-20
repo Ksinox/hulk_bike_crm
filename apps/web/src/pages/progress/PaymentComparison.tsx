@@ -72,8 +72,8 @@ const examples:Example[]=[
     field:"Принято переводом",input:{initial:1800,max:100000},action:"Откатить",
     source:n=>chip(n,"Принято",false),
     compare:n=>[
-      <>{entry(n,"paid")}{entry(n,"oldUndo")}</>,
-      <>{entry(n,"paid")}{entry(n,"undo")}</>,
+      <>{entry(n,"oldUndo")}{line("Платёж","Не указан")}</>,
+      <>{entry(n,"undo")}{line("Платёж №71",n)}</>,
       "Оборот после отмены — 0 ₽. Теперь у отмены видны сумма и номер исходного платежа. Нажмите на запись, чтобы посмотреть детали.",
     ],
   },
@@ -89,22 +89,21 @@ const examples:Example[]=[
   },
   {
     title:"Часть суток",icon:Clock3,context:"За 19 декабря — 600 ₽ аренды и 300 ₽ штрафа.",
-    field:"Клиент вносит",input:{initial:200,max:600},action:"Принять оплату",
+    field:"Клиент вносит",input:{initial:200,max:599},action:"Принять оплату",
     source:()=>chip(900),
     compare:n=>[
-      debt(n===600?0:600,300),debt(600-n,300),
-      n===600?"В обеих версиях оплачены полные сутки. Остался только штраф.":
+      debt(600,300),debt(600-n,300),
       "Раньше долг не менялся. Теперь "+rub(n)+" идут в счёт аренды. Штраф остаётся прежним.",
     ],
   },
   {
     title:"Часть паркинга",icon:CircleParking,context:"За паркинг начислено 1 000 ₽. Клиент хочет внести часть сейчас.",
-    field:"За паркинг",input:{initial:300,max:1000},action:"Принять оплату",
+    field:"За паркинг",input:{initial:300,max:999},action:"Принять оплату",
     source:()=>chip(1000),
     compare:n=>[
-      <>{chip(n===1000?0:1000)}{line("Паркинг",1000)}{line("Принято",n===1000?n:0)}</>,
+      <>{chip(1000)}{line("Паркинг",1000)}{line("Принято",0)}</>,
       <>{chip(1000-n)}{line("Паркинг",1000)}{line("Принято",n,"green")}</>,
-      n===1000?"Паркинг полностью оплачен.":"Раньше форма требовала всю сумму. Следующий платёж начнётся с остатка "+rub(1000-n)+".",
+      "Раньше форма требовала всю сумму. Следующий платёж начнётся с остатка "+rub(1000-n)+".",
     ],
   },
   {
@@ -175,8 +174,8 @@ const examples:Example[]=[
     field:"Сумма к откату",input:{initial:3100,max:10000},action:"Откатить",
     source:()=>chip(0),
     compare:n=>[
-      <>{chip(n)}{line("По делу",0)}<p>Дело закрыто</p></>,
-      <>{chip(n)}{line("По делу",n,"red")}<p>Дело открыто</p></>,
+      <>{chip(0,"По делу")}{line("Аренда",n)}<p>Дело закрыто</p></>,
+      <>{chip(n,"По делу")}{line("Аренда",n,"red")}<p>Дело открыто</p></>,
       "После отмены долг снова виден в «Должниках». В карточке аренды и в деле показаны одни и те же "+rub(n)+".",
     ],
   },
@@ -195,8 +194,8 @@ const examples:Example[]=[
     field:"Внесено по акту",input:{initial:4000,max:12500},action:"Принять оплату",
     source:()=>chip(12500),
     compare:n=>[
-      <>{chip(12500-n)}<p>В истории нет платежа</p></>,
-      <>{chip(12500-n)}{receipt(n,"Ущерб","Акт №25","Оплата по акту · перевод")}</>,
+      <>{line("Платежи","Нет")}{chip(12500-n)}</>,
+      <>{receipt(n,"Ущерб","Акт №25","Оплата по акту · перевод")}{chip(12500-n)}</>,
       "Долг уменьшался правильно. Теперь в истории виден и сам платёж. Повторного прихода в кассу нет.",
     ],
   },
@@ -265,11 +264,42 @@ const examples:Example[]=[
   },
 ];
 
-function Version({fixed,children}:{fixed?:boolean;children:ReactNode}){
+// В ряде примеров меняется запись в истории или право доступа, а не сумма.
+function outcomes(title:string,n:number):[string,string] {
+  switch(title){
+    case "Отмена в журнале":return ["Нет ссылки на платёж","Отменён платёж №71 · "+rub(n)];
+    case "Период продления":return ["Весь договор с 07.08","Только продление с 16.12"];
+    case "Часть суток":return ["Долг не изменился","Долг меньше на "+rub(n)];
+    case "Часть паркинга":return ["Оплата отклонена","Зачтено "+rub(n)];
+    case "Паркинг и продление":return n?["Две отдельные операции","Один общий платёж"]:["Паркинг уже списан","Обе части остановлены"];
+    case "Оплата задним числом":return ["В журнале лишь "+(20-n)+".12","Оплачено 15.12 · до 18.12"];
+    case "Проверка продления":return ["Включено в долг","Отправлено на сверку"];
+    case "Остаток при замене":return ["Автоматически на депозит",n?"Менеджер выбрал депозит":"Выдача ждёт одобрения"];
+    case "Прощение долга":return ["Как будто уже списали","Предварительный расчёт"];
+    case "Платёж в должниках":return ["Взнос не принят","Зачтено в обоих разделах"];
+    case "Откат оплаты":return ["В деле нет долга","Дело снова открыто"];
+    case "Закрытое дело":return ["Лишнее погашение","Продление учтено отдельно"];
+    case "Ущерб в хронологии":return ["В истории пропуск","Платёж виден в истории"];
+    case "Правка акта ущерба":return ["Разница не учтена","Правка заблокирована"];
+    case "Ущерб по договорённости":return ["Остаток попал в долг","Снижение учтено"];
+    case "Похожее продление":return ["Без проверки",n?"Второй перевод подтверждён":"Дубль остановлен"];
+    case "Пересчёт штрафа":return ["Причина не видна","Пересчёт за оплаченные дни"];
+    case "Кто может откатить":return ["Откат без проверки роли",n?"Директор · запись №71":"Администратор · отказ"];
+    case "Сокращение срока":return ["Изменён сам платёж","Разница на депозите"];
+    default:throw new Error(title);
+  }
+}
+function Version({fixed,children,caption}:{fixed?:boolean;children:ReactNode;caption:string}){
   const Icon=fixed?BadgeCheck:History;
   return <section className="pc-side" data-fixed={fixed}>
     <h5><Icon size={17}/>{fixed?"Исправлено":"Было"}</h5>
-    <div className="pc-total">{children}</div>
+    <div className="pc-stage">
+      <div className="pc-surround" aria-hidden="true">
+        <KpiCard label="Аренда" value="№0275"/><KpiCard label="За сутки" value="600 ₽"/>
+      </div>
+      <div className="pc-total">{children}</div>
+    </div>
+    <div className="pc-caption">{caption}</div>
   </section>
 }
 
@@ -277,11 +307,12 @@ function ComparisonExample({ example, viewed }: { example: Example;viewed:()=>vo
   const { field, input, compare } = example;
   const [draft, setDraft] = useState("initial" in input ? String(input.initial) : "0");
   const [run, setRun] = useState(0);
-  const [editing,setEditing]=useState(false);
+
   const hint = useId();
   const invalid = "initial" in input && (!Number(draft) || Number(draft) > input.max);
   const value=invalid ? input.initial : Number(draft);
   const [before, after, why] = compare(value);
+  const [previous,current]=outcomes(example.title,value);
   const unit = "max" in input ? input.unit ?? "₽" : "";
   return (
     <div className="min-w-0 self-center">
@@ -303,14 +334,14 @@ function ComparisonExample({ example, viewed }: { example: Example;viewed:()=>vo
           </div>
         </fieldset>
       ) : (
-        <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={e=>{ e.preventDefault(); if (!invalid){setEditing(false);setRun(r=>r+1);viewed()} }}>
+        <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={e=>{ e.preventDefault(); if (!invalid){setRun(r=>r+1);viewed()} }}>
           <label className="min-w-0 flex-1">
             <span className="mb-1.5 block text-[12px] font-semibold text-muted">{field}</span>
             <span className={cn("flex h-11 items-center gap-2 rounded-xl border px-3 font-bold focus-within:ring-2 focus-within:ring-blue-500",
               invalid ? "border-red-500" : "border-border-strong")}>
               <input inputMode="numeric" autoComplete="off" maxLength={6} value={draft} aria-invalid={invalid}
                 aria-describedby={invalid ? hint : undefined} onFocus={e => e.currentTarget.select()}
-                onChange={e => {setEditing(true);setDraft(e.target.value.replace(/\D/g,""))}}
+                onChange={e => {setDraft(e.target.value.replace(/\D/g,""))}}
                 className="h-full min-w-0 flex-1 bg-transparent text-right text-[17px] tabular-nums outline-none" />
               <span className="text-muted">{unit}</span>
             </span>
@@ -325,14 +356,14 @@ function ComparisonExample({ example, viewed }: { example: Example;viewed:()=>vo
         {invalid ? <p id={hint} className="mt-4 min-h-48 text-red-ink">
           Введите целое число от 1 до {input.max.toLocaleString("ru-RU")} {unit}
         </p> : (
-          <div key={run+"-"+(editing?"draft":"result")} className="pc-comparison mt-4" data-editing={editing}>
+          <div key={run} className="pc-comparison mt-4">
             <div className="grid grid-cols-2 gap-2 sm:gap-3">
-              <Version>{editing?example.source(value):before}</Version>
-              <Version fixed>{editing?example.source(value):after}</Version>
+              <Version caption={previous}>{before}</Version>
+              <Version fixed caption={current}>{after}</Version>
             </div>
             <p className="pc-why mt-4 flex items-start gap-2 text-[13px] leading-relaxed text-ink-2">
               <BadgeCheck aria-hidden className="mt-0.5 shrink-0 text-green-ink" size={18} />
-              {editing?"Сейчас показано состояние до операции. Нажмите «"+example.action+"», чтобы увидеть результат в обеих версиях.":why}
+              {why}
             </p>
           </div>
         )}
@@ -363,10 +394,10 @@ export function PaymentComparison() {
     if(next)choose(next.i);
   };
   return (
-    <section className="pc mt-3 rounded-[22px] border border-border bg-surface text-[14px] text-ink shadow-card-sm"
+    <section className="pc rounded-[22px] border border-border bg-surface text-[14px] text-ink shadow-card-sm"
       aria-label="Сравнить расчёты по аренде">
       <style>{styles}</style>
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-4 sm:px-6">
+      <header className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3 sm:px-6">
         <h3 className="flex items-center gap-2 font-display text-lg font-extrabold">
           <ReceiptText aria-hidden className="text-blue-600" size={21} /> Исправленные баги
         </h3>
@@ -376,7 +407,7 @@ export function PaymentComparison() {
           {filter==="all"?"Все "+examples.length:filter==="new"?"Новые "+fresh:"Просмотренные"} <ChevronDown size={16}/>
         </button>
       </header>
-      <div className={cn("px-3 pt-2 sm:px-6 sm:max-w-lg",!showFilter&&"pc-desktop")}>
+      <div className={cn("px-3 py-2 sm:px-6",!showFilter&&"pc-desktop")}>
         <ViewedFilter value={filter} change={switchList} fresh={fresh} total={examples.length}
           all={()=>{markMany(examples.map(e=>({id:key(e)})));setFilter("seen");setSelected(Math.max(selected,0))}}/>
       </div>
@@ -415,7 +446,7 @@ const styles = `
 .pc { container: payments / inline-size; }
 .pc-layout { display: grid; grid-template-columns: 262px minmax(0, 1fr); }
 .pc-layout nav { scrollbar-width:thin; }
-.pc-main { padding: clamp(18px, 3cqw, 38px); width:100%; max-width: 1040px; margin:auto; }
+.pc-main { padding: clamp(16px, 2cqw, 24px); width:100%; max-width: 1040px; margin:auto; }
 .pc-mobile { display: none; }
 .pc-mobile button { display:grid; place-items:center; width:42px; height:44px; border-radius:12px; background:hsl(var(--surface-soft)); }
 .pc :is(button,summary,input,select):focus { outline:none; }
@@ -431,7 +462,31 @@ const styles = `
 .pc-side[data-fixed]{border-color:#bce9d9;background:#f0fbf7}
 .pc-side h5{display:flex;align-items:center;gap:6px;color:#576889;font-size:15px;font-weight:700;margin-bottom:10px}
 .pc-side[data-fixed] h5{color:#067352}
-.pc-total{display:grid;gap:9px;overflow-wrap:anywhere}
+.pc-side{display:flex;flex-direction:column;overflow:hidden}
+.pc-stage{position:relative;isolation:isolate;padding:10px clamp(8px,3cqw,38px);overflow:clip;border-radius:12px}
+.pc-surround{position:absolute;inset:12px -18%;display:flex;align-items:flex-start;justify-content:space-between;filter:blur(2.5px);opacity:.72;pointer-events:none;z-index:-1}
+.pc-surround>div{min-width:132px;width:37%;background:white}
+.pc-surround>div:first-child{text-align:right}
+.pc-surround>div:last-child{text-align:left}
+.pc-surround>div:first-child>*{justify-content:flex-end}
+@container payments (min-width:880px){
+ .pc>div.pc-desktop>div{display:flex;gap:14px;align-items:center}
+ .pc>div.pc-desktop [role=group]{width:390px}
+ .pc>div.pc-desktop button{margin:0}
+}
+.pc-total{display:grid;gap:9px;overflow-wrap:anywhere;box-shadow:0 6px 20px #16356114;background:white;border-radius:14px;padding:10px;position:relative}
+.pc-caption{margin-top:auto;padding-top:12px;color:#8f4129;font-weight:700;text-align:center;line-height:1.35}
+.pc-side[data-fixed] .pc-caption{color:#006d50}
+.pc-side h5{color:#914931}
+.pc-side:not([data-fixed]){background:#fbf5f1;border-color:#f0dfd6}
+.pc-side .pc-total>.pc-chip:only-child{margin:-6px}
+.pc-side .pc-chip>div{box-shadow:none;padding:6px}
+@container payments (max-width:620px){
+  .pc-stage{padding:4px}
+  .pc-total{padding:6px}
+  .pc-caption{padding-top:8px;font-size:13px}
+  .pc-surround{inset:6px -56%}
+}
 .pc-total>div.flex{gap:4px;flex-wrap:wrap}
 .pc-total>div.flex>span:last-child{white-space:nowrap;margin-left:auto}
 .pc-chip>div{box-shadow:0 2px 6px #1a325008;background:white}
@@ -467,9 +522,9 @@ const styles = `
   .pc-context b{font-size:12px}
   .pc-context .pc-chip{min-width:88px}
   .pc-chip>div{padding:9px}
-  .pc-side{padding:9px;font-size:13px}
+  .pc-side{padding:7px;font-size:13px}
   .pc-side h5{font-size:14px;margin-bottom:7px}
-  .pc [data-debt-line]{display:grid;gap:4px}
+  .pc [data-debt-line]{display:grid;gap:2px}
   .pc [data-debt-line]>span{font-size:16px}
   .pc [data-debt-line]>div>div:first-child{font-size:13px}
   .pc [data-debt-formula]{font-size:12px}

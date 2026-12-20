@@ -45,6 +45,7 @@ export function normalizeRoute(r: RouteId): RouteId {
 }
 
 const READY: RouteId[] = [
+  "settings",
   "dashboard",
   "clients",
   "rentals",

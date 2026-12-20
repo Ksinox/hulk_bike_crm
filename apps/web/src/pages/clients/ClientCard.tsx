@@ -149,10 +149,7 @@ export function ClientCard({ client, panelActions }: { client: Client; panelActi
             <Ban size={16} className="mt-0.5 shrink-0" />
             <div className="min-w-0 flex-1">
               <b>Клиент в чёрном списке.</b>{" "}
-              <span>Причина: {d.blReason || "—"}</span>
-              <span className="ml-2 text-[11px] text-red-ink/70">
-                {d.blDate} · {d.blBy}
-              </span>
+              <span className="break-words">{client.blacklistReason || "Причина не указана"}</span>
             </div>
           </div>
         )}
