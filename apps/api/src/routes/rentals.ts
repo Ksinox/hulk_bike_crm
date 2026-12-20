@@ -1851,6 +1851,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         // Решение о возврате нельзя принимать за менеджера.
         if (d.dateActual < moscowDay(current.startAt) || d.dateActual > moscowDay(new Date())) return null;
         const returnedAt = d.dateActual === localDay(new Date()) ? new Date() : new Date(d.dateActual+"T12:00:00+03:00");
+        let earlyLotId: number | null = null;
         const earlyCredit = d.earlyCredit ?? 0;
         {
           const rent = await tx.select().from(payments)
@@ -1901,6 +1902,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
             await tx.update(clients)
               .set({ depositBalance: sql`${clients.depositBalance} + ${earlyCredit}` })
               .where(eq(clients.id, current.clientId));
+            earlyLotId=(await registerSurplus(tx,current.clientId,id,earlyCredit,"early")).id;
           }
         }
         // После возврата уже нет динамической просрочки. Остаток становится
@@ -1986,7 +1988,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           .values({
             rentalId: id,
             inspectedOn: d.dateActual,
-            earlyCredit,
+            earlyCredit, earlyLotId,
             conditionOk: d.conditionOk,
             equipmentOk: d.equipmentOk,
             depositReturned: d.depositReturned,
@@ -1997,7 +1999,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
             target: returnInspections.rentalId,
             set: {
               inspectedOn: d.dateActual,
-              earlyCredit,
+              earlyCredit, earlyLotId,
               conditionOk: d.conditionOk,
               equipmentOk: d.equipmentOk,
               depositReturned: d.depositReturned,
@@ -2129,7 +2131,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
           // Судьба залога при сдаче — чтобы по хронологии было видно, вернули
           // клиенту или удержали и сколько (структурно, а не только в summary).
           meta: {
-            dateActual: d.dateActual, earlyCredit: earlyCredit, earlyDestination:d.earlyDestination,
+            dateActual: d.dateActual, earlyCredit: earlyCredit, earlyLotId, earlyDestination:d.earlyDestination,
             parkingPayment: d.parkingPayment,
             damageReports: reports,
             deposit: {
@@ -2275,7 +2277,9 @@ export async function rentalsRoutes(app: FastifyInstance) {
           eq(payments.type,"refund"),eq(payments.note,"Возврат за неиспользованные дни аренды")));
         if (cashReturn) paymentConflict("По аренде выданы деньги. Сначала сверьте возврат с директором.");
         const credit = inspection?.earlyCredit ?? 0;
-        if (credit > 0) {
+        if (credit > 0 && inspection?.earlyLotId) {
+          await reverseSwapCredit(tx,locked.clientId,credit,inspection.earlyLotId,"early");
+        } else if (credit > 0) {
           const [debited] = await tx.update(clients)
             .set({ depositBalance: sql`${clients.depositBalance} - ${credit}` })
             .where(and(eq(clients.id, locked.clientId), sql`${clients.depositBalance} >= ${credit}`))
@@ -5978,11 +5982,14 @@ export async function rentalsRoutes(app: FastifyInstance) {
           if (refundBack > 0) {
             if (!meta.clientId || meta.clientId !== rentalNow.clientId)
               return { ok: false as const, error: "state_changed" as const };
+            if(meta.surplusId) await reverseSwapCredit(tx,meta.clientId,refundBack,meta.surplusId,"parking");
+            else {
             const [ok] = await tx.update(clients)
               .set({ depositBalance: sql`${clients.depositBalance} - ${refundBack}` })
               .where(and(eq(clients.id, meta.clientId), sql`${clients.depositBalance} >= ${refundBack}`))
               .returning({ id: clients.id });
             if (!ok) return { ok: false as const, error: "deposit_spent" as const };
+            }
           }
           await tx
             .update(parkingSessions)
