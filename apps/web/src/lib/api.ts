@@ -1,3 +1,4 @@
+import { rememberReceipt } from "./rentalReceipt";
 /**
  * Базовый API-клиент. Один адрес сервера — VITE_API_URL из .env.
  *
@@ -92,6 +93,7 @@ async function request<T>(
     }
     throw new ApiError(res.status, body);
   }
+  rememberReceipt(res.headers.get("X-Rental-Action"));
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }

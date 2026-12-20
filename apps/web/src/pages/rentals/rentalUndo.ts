@@ -1,13 +1,3 @@
-/**
- * Централизованная «Отмена» из тоста — единый механизм отката последнего
- * действия аренды для кнопки «Отменить» в тостах.
- *
- * ПРАВИЛО ДЛЯ ВСЕЙ CRM: любое ОТКАТЫВАЕМОЕ действие по аренде показываем через
- * `toastRentalDone(rental, ...)` вместо `toast.success(...)`. Тост сразу
- * у директора получает кнопку «Отменить» на 10 секунд, завязанную на откат —
- * тот же движок, что и кнопка «Откатить» в хронологии. Новые откатываемые
- * операции добавляются сюда же — ничего больше прописывать не нужно.
- */
 import { api, ApiError } from "@/lib/api";
 import type { ListResponse } from "@/lib/api/types";
 import type { ApiPayment } from "@/lib/api/payments";
@@ -15,25 +5,20 @@ import type { ApiActivityItem } from "@/lib/api/activity";
 import { toast } from "@/lib/toast";
 import { queryClient } from "@/lib/queryClient";
 import { subscribeRole } from "@/lib/role";
-import { rentalRollbackActor } from "./rentalRollbackAccess";
+import { takeReceipt } from "@/lib/rentalReceipt";
+import { invAll as invalidateOperations } from "./rentalsStore";
+import { quickUndoActor, rentalRollbackActor } from "./rentalRollbackAccess";
 import {
   computeRollbackTarget,
   executeRollbackTarget,
   type RollbackRentalRef,
 } from "./RollbackLastAction";
 
-/**
- * Откатить ПОСЛЕДНЕЕ действие аренды (для тостовой «Отмены»). Тянет свежую
- * хронологию + платежи (действие только что совершено → оно и есть последнее
- * эффективное), вычисляет цель отката тем же `computeRollbackTarget`, что и
- * кнопка в таймлайне, и выполняет `executeRollbackTarget`. Если откатывать
- * нечего (истёк день / уже откатили) — мягкая ошибка; откат всё ещё доступен в
- * хронологии события.
- */
 export async function undoLastRentalAction(
-  rental: RollbackRentalRef,
+  rental: RollbackRentalRef, receipt?:ReturnType<typeof takeReceipt>,
 ): Promise<void> {
-  const actor = rentalRollbackActor();
+  const actor = receipt ? quickUndoActor() : rentalRollbackActor();
+  if(receipt && (actor!==receipt.user || receipt.expires<=Date.now())) return;
   if (actor === null) return;
   try {
     const [actRes, paysRes] = await Promise.all([
@@ -42,8 +27,22 @@ export async function undoLastRentalAction(
       ),
       api.get<ListResponse<ApiPayment>>(`/api/payments?rentalId=${rental.id}`),
     ]);
-    if (rentalRollbackActor() !== actor) return;
+    if ((receipt ? quickUndoActor() : rentalRollbackActor()) !== actor) return;
     const target = computeRollbackTarget(rental, actRes.items, paysRes.items);
+    if (receipt) {
+      if (!target || target.anchorId!==receipt.event) {
+        toast.error("Операция изменилась", "Проверьте журнал вместе с директором.");
+        return;
+      }
+      const quickActivityId=receipt.event;
+      const path="/api/rentals/"+rental.id+"/rollback-";
+      if (target.kind==="completed") await api.post(path+"completion",{quickActivityId});
+      else if ("paymentId" in target) await api.post(path+"payment",{quickActivityId,paymentId:target.paymentId});
+      else await api.post(path+"action",{quickActivityId,activityId:target.activityId});
+      invalidateOperations();
+      toast.success("Действие отменено","Обе записи сохранены в журнале");
+      return;
+    }
     if (!target) {
       toast.error("Отменить не вышло", "Откат доступен в хронологии события");
       return;
@@ -69,7 +68,7 @@ export function dismissParkingNotice(rentalId: number) {
 /**
  * ЕДИНАЯ точка для тостов об успешной откатываемой операции по аренде.
  * Вместо `toast.success(title, message)` — `toastRentalDone(rental, title,
- * message)`: менеджер видит только результат, директор может отменить действие.
+ * message)`: быстрая отмена администратора привязана к записи сервера.
  */
 export function toastRentalDone(
   rental: RollbackRentalRef,
@@ -78,15 +77,18 @@ export function toastRentalDone(
   opts?: { kind?: "success" | "info" | "warn" | "error"; parking?: boolean },
 ): void {
   if (opts?.parking) dismissParkingNotice(rental.id);
-  const actor = rentalRollbackActor();
-  if (actor === null) {
+  const actor = quickUndoActor();
+  const receipt = actor!==null && rentalRollbackActor()===null ? takeReceipt(rental.id,actor) : undefined;
+  if (actor === null || (!receipt && rentalRollbackActor()===null)) {
     toast[opts?.kind ?? "success"](title, message);
     return;
   }
 
   // Даже если уведомление удерживают наведением, кнопка не должна остаться
   // при смене учётной записи или режима просмотра.
+  let timer: ReturnType<typeof setTimeout>|undefined;
   const clearNotice = () => {
+    clearTimeout(timer);
     unsubscribeRole();
     unsubscribeAuth();
     if (parkingNotices.get(rental.id) === dismiss) parkingNotices.delete(rental.id);
@@ -96,7 +98,7 @@ export function toastRentalDone(
     toast.dismiss(id);
   };
   const closeIfChanged = () => {
-    if (rentalRollbackActor() !== actor) dismiss();
+    if (quickUndoActor() !== actor) dismiss();
   };
   const id = toast.action({
     kind: opts?.kind,
@@ -104,7 +106,7 @@ export function toastRentalDone(
     message,
     onAction: () => {
       clearNotice();
-      if (rentalRollbackActor() === actor) return undoLastRentalAction(rental);
+      if (quickUndoActor() === actor) return undoLastRentalAction(rental,receipt);
     },
     onExpire: clearNotice,
   });
@@ -112,5 +114,6 @@ export function toastRentalDone(
   const unsubscribeAuth = queryClient.getQueryCache().subscribe(({ query }) => {
     if (query.queryKey[0] === "auth") closeIfChanged();
   });
+  if(receipt) timer=setTimeout(dismiss,Math.max(0,receipt.expires-Date.now()));
   if (opts?.parking) parkingNotices.set(rental.id, dismiss);
 }
