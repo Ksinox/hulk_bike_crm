@@ -1,3 +1,4 @@
+import {FooterRow} from "./PaymentFooterRow";
 import { extensionShortfall, limitPriorCharges } from "./extensionFunding";
 import { ParkingAmount, useParkingAmount } from "./ParkingAmount";
 import { askRefund } from "./RefundChoice";
@@ -5362,34 +5363,7 @@ function MobileToggleCard({
   );
 }
 
-function FooterRow({
-  label,
-  value,
-  tone,
-}: {
-  label: string;
-  value: string;
-  tone?: "red" | "green";
-}) {
-  const labelClass =
-    tone === "red"
-      ? "text-red-ink"
-      : tone === "green"
-        ? "text-green-ink"
-        : "text-muted";
-  const valueClass =
-    tone === "red"
-      ? "text-red-ink"
-      : tone === "green"
-        ? "text-green-ink"
-        : "text-ink-2";
-  return (
-    <div className="flex items-center justify-between">
-      <span className={labelClass}>{label}</span>
-      <span className={cn("tabular-nums font-semibold", valueClass)}>{value}</span>
-    </div>
-  );
-}
+
 
 /**
  * v0.6.11: Step 1 — две карточки «Погасить долг» / «Простить».
