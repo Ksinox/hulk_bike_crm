@@ -341,6 +341,17 @@ export function journalLine(item: ApiActivityItem) {
     line.icon = History;
     line.tone = "ink";
   }
+  if(item.entity==="client" && ["deposit_charged","deposit_spent","deposit_adjusted"].includes(a)){
+    const spend=a==="deposit_spent";
+    line.icon=Wallet;
+    line.title=spend?"Списание с депозита":a==="deposit_charged"?"Пополнение депозита":"Корректировка депозита";
+    const old=/^Депозит\s*[+−-]\s*([\d\s]+)\s*₽/i.exec(item.summary);
+    const amount=meta.amount??(old?Number(old[1]!.replace(/\s/g,"")):undefined);
+    if(amount && a!=="deposit_adjusted"){
+      line.tone=spend?"red":"green";
+      line.amount={text:(spend?"−":"+")+money(Math.abs(amount)),tone:spend?"red":"green"};
+    }
+  }
   const trace=rentalTrace(item);
   if(trace){
     line.title=trace.title;

@@ -1,3 +1,7 @@
+import {createPortal} from "react-dom";
+import {EventDetails} from "../dashboard/JournalDetail";
+import {journalLine} from "../dashboard/journalLine";
+import "../dashboard/journal.css";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { StickyNote, Calculator, Bike, ChevronRight, FileText, History, Search, ShieldAlert, Wallet, Scale, X } from "lucide-react";
 import { useActivityTimeline, type ApiActivityItem } from "@/lib/api/activity";
@@ -95,10 +99,33 @@ export function ClientSections({tab,select,client,rentals,details,now}:{
 const shortDay = new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"short",timeZone:"Europe/Moscow"});
 const clock = new Intl.DateTimeFormat("ru-RU",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Moscow"});
 
+function ClientEventDialog({item,close}:{item:ApiActivityItem;close:()=>void}){
+  const dialog=useRef<HTMLDialogElement>(null);
+  useLayoutEffect(()=>{
+    const d=dialog.current!;
+    const trigger=document.activeElement;
+    d.showModal();
+    return ()=>{d.close();if(trigger instanceof HTMLElement)trigger.focus({preventScroll:true})};
+  },[]);
+  const ref=(item.meta as {rentalId?:number}|null)?.rentalId;
+  const rental=item.links?.rentalId??(item.entity==="rental"?item.entityId:ref);
+  return createPortal(<dialog className="jr jr-client-event" aria-label="Детали события" ref={dialog}
+      onKeyDown={e=>e.stopPropagation()} onCancel={e=>{e.preventDefault();close()}}
+      onClick={e=>{e.stopPropagation();if(e.target===dialog.current)close()}}>
+    <header><span>Детали события</span><button type="button" aria-label="Закрыть детали" onClick={close}><X size={20}/></button></header>
+    <EventDetails embedded item={item} exit={close}
+      parts={rental?{rental:{id:rental,label:"Аренда №"+String(rental).padStart(4,"0")}}:undefined}/>
+  </dialog>,document.body);
+}
+
 function ClientEvent({item}:{item:ApiActivityItem}) {
   const [expanded,setExpanded] = useState(false);
   const {icon:Icon,tone} = eventVisual(item.action,item.entity);
-  const {title,headline,extras} = formatActivitySummary(item);
+  const formatted=formatActivitySummary(item);
+  const line=journalLine(item);
+  const {extras}=formatted;
+  const title=line.title;
+  const headline=line.amount??formatted.headline;
   const date = new Date(item.createdAt);
   const rentalId = item.links?.rentalId ?? (item.entity==="rental"?item.entityId:null);
   const ref = rentalId ? "Аренда №"+String(rentalId).padStart(4,"0") : item.links?.caseNumber;
@@ -116,14 +143,14 @@ function ClientEvent({item}:{item:ApiActivityItem}) {
   const period = item.meta && typeof item.meta === "object" && ("paidPeriod" in item.meta && item.meta.paidPeriod || "backdate" in item.meta || "paidOn" in item.meta || item.action.includes("forgiv")) ? extras[0] : "";
   const detail = note || period || context.join(" · ") || ref || item.userName;
   return <li className="cp-event">
-    <button type="button" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
+    <button type="button" aria-haspopup="dialog" aria-expanded={expanded} onClick={()=>setExpanded(true)}>
       <time dateTime={item.createdAt}>{shortDay.format(date)}<small>{clock.format(date)}</small></time>
       <span className={"cp-symbol "+EVENT_TONE_CLASS[tone]}><Icon size={17}/></span>
       <span className="cp-description"><strong>{heading}</strong><span>{detail}</span></span>
       {headline&&<b data-tone={headline.tone}>{headline.text}</b>}
       <ChevronRight className="cp-more" size={16}/>
     </button>
-    {expanded&&<div className="cp-expanded"><ActivityTimelineSection items={[item]}/></div>}
+    {expanded&&<ClientEventDialog item={item} close={()=>setExpanded(false)}/>}
   </li>;
 }
 

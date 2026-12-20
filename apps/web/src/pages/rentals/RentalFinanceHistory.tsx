@@ -104,7 +104,7 @@ function FinanceHistory({clientId,rentalId,close}:Props&{close:()=>void}){
   function conditions(e:ApiActivityItem){
     const m=data(e),c=m.composition;
     const value=c?.rate??m.newRate,unit=c?.rateUnit??m.newRateUnit;
-    return <>{period(m)&&<span>Период · {period(m)}</span>}
+    return <>
       {value!=null&&unit&&<span>Тариф · {rate(value,unit)}{c?.days||m.extraDays?" · "+(c?.days??m.extraDays)+" дн.":""}</span>}
       {c?.scooterId&&<span>Техника · {vehicle(c.scooterId)}</span>}
       {Array.isArray(c?.equipment)&&<span>Комплект · {gear(c.equipment)}</span>}
@@ -130,7 +130,7 @@ function FinanceHistory({clientId,rentalId,close}:Props&{close:()=>void}){
       <div className="rf-detail">
         <b>{p.id>0?"Платёж №"+p.id:p.buyoutDealId?"Выкуп "+code(p.buyoutDealId):"Платёж по делу"}</b>
         <span>Внесено в CRM · {recorded} в {journalTime(p.createdAt)}{e?" · "+e.userName:""}</span>
-        {p.note&&<span>{p.note}</span>}
+        {p.note&&!e?.action.includes("extended")&&<span>{p.note}</span>}
         {e&&conditions(e)}
         {!net&&<span>В оборот аренды не входит</span>}
         {e&&<RentalAudit item={e}/>}
@@ -159,8 +159,8 @@ function FinanceHistory({clientId,rentalId,close}:Props&{close:()=>void}){
     <div className="rf-body">
       <header><ReceiptText size={21}/><h2>Финансовая история</h2><button type="button" aria-label="Закрыть историю" onClick={close}><X size={20}/></button></header>
       <div className="rf-total"><select aria-label="Выберите аренду" value={scope} onChange={e=>show(Number(e.target.value))}>
-        <option value="0">Все операции клиента</option>
-        {history.rows.map(r=><option key={r.id} value={r.id}>Аренда {code(r.id)} · {day(r.startAt)}</option>)}
+        <option value="0">Все операции</option>
+        {history.rows.map(r=><option key={r.id} value={r.id}>Аренда {code(r.id)}</option>)}
       </select><span><small>{scope?"Оборот аренды":"Оборот по арендам"}</small><strong>{ready?money(income):"…"}</strong></span></div>
       <nav>{["Платежи","Операции","Продления"].map((t,i)=><button type="button" key={t} aria-pressed={tab===i} onClick={()=>{setTab(i);reset()}}>{t}</button>)}</nav>
       <input type="search" value={search} onChange={e=>filter(e.target.value)} aria-label="Поиск по истории" placeholder="Дата, сумма или операция"/>

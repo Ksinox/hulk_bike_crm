@@ -37,8 +37,9 @@ type Props = {
   item: ApiActivityItem;
   parts?: ActivityContextParts;
   scope?: JournalSubject;
-  subject: (s: JournalSubject) => void;
-  actor: (id: number, name: string) => void;
+  embedded?:boolean;
+  subject?: (s: JournalSubject) => void;
+  actor?: (id: number, name: string) => void;
   exit: () => void;
 };
 const stamp = (at: string) =>
@@ -158,7 +159,7 @@ export function EventDetails({
   subject,
   scope,
   actor,
-  exit,
+  exit, embedded,
 }: Props) {
   const line = journalLine(item),
     Icon = line.icon;
@@ -240,6 +241,9 @@ export function EventDetails({
           </div>
         )}
         {trace && <RentalAudit item={item}/>}
+        {embedded && !trace && !view.parkingFacts && view.extras.length>0 && <div className="my-3 grid gap-2 rounded-2xl bg-surface-soft p-3 text-[14px]">
+          {view.extras.map((line,i)=><div key={i}>{line}</div>)}
+        </div>}
         {method &&
           (split ? (
             <div className="jr-split">
@@ -358,7 +362,7 @@ export function EventDetails({
         {section && id && (
           <button type="button" className="jr-deal-link"
             disabled={scope?.kind === "deal" && scope.id === id}
-            onClick={() => subject(dealOption(section,id,deal))}>
+            onClick={() => subject?.(dealOption(section,id,deal))}>
             <History size={19}/>
             <span>
               <b>{dealLabel(section,id)}{vehicle(deal) ? " · " + vehicle(deal) : ""}</b>
@@ -370,8 +374,8 @@ export function EventDetails({
         <div className="jr-rel">
           {!approval && (
             <button
-              disabled={!item.userId}
-              onClick={() => item.userId && actor(item.userId, actorName(item))}
+              disabled={!actor||!item.userId}
+              onClick={() => item.userId && actor?.(item.userId, actorName(item))}
               title="Действия этого сотрудника"
             >
               <UserRound size={18} />
@@ -379,14 +383,14 @@ export function EventDetails({
                 <small>Исполнитель · {roleName(item.userRole)}</small>
                 <b>{actorName(item)}</b>
               </span>
-              {item.userId && <ChevronRight size={17} />}
+              {actor && item.userId && <ChevronRight size={17} />}
             </button>
           )}
-          {client && (
+          {!embedded && client && (
             <button
               disabled={scope?.kind === "client" && scope.id === client.id}
               onClick={() =>
-                subject({
+                subject?.({
                   kind: "client",
                   id: client.id,
                   label: client.name + " · " + num(client.id),
@@ -401,11 +405,11 @@ export function EventDetails({
               <ChevronRight size={17} />
             </button>
           )}
-          {linkedRent && (
+          {!embedded && linkedRent && (
             <button
               disabled={scope?.kind === "rental" && scope.id === linkedRent}
               onClick={() =>
-                subject({
+                subject?.({
                   kind: "rental",
                   id: linkedRent,
                   label:
@@ -439,7 +443,7 @@ export function EventDetails({
           </details>
         )}
       </div>
-      {go && (
+      {go && (!embedded || go[1].route!=="clients") && (
         <footer>
           <button
             className="jr-primary"
