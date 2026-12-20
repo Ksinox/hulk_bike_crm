@@ -18,7 +18,7 @@ export function useWalletRules(){
   const q=useAppSettings();
   const raw=q.data?.find(x=>x.key==="client_wallet")?.value;
   const rules:Partial<Record<WalletOperation,boolean>>=raw?JSON.parse(raw):{};
-  return {rules,ready:q.isSuccess,failed:q.isError};
+  return {rules,ready:q.isSuccess,failed:q.isError,surplusDays:Number(q.data?.find(x=>x.key==="surplus_days")?.value??7)};
 }
 export function useDepositChoice(clientId: number | null, balance: number, total: number, operation:WalletOperation) {
   const {rules,ready}=useWalletRules();

@@ -38,6 +38,13 @@ export const ACTION_META: Record<
   buyout_custom: { title: "Произвольный тариф", generic: "Индивидуальный срок и цена аренды с выкупом." },
   parking_edit: { title: "Изменить платёж за паркинг", generic: "Изменятся данные оплаты паркинга." },
   parking_set: { title: "Поставить на паркинг", generic: "Аренда приостановится на выбранные дни." },
+  rental_change_cash: {title:"Выдать сдачу клиенту", generic:"Проверьте сумму и способ расчёта."},
+  period_refund: {title:"Возврат при изменении периода", generic:"Сумма оплаченной аренды уменьшится."},
+  damage_settlement: {title:"Снижение суммы ущерба", generic:"Согласованная сумма уменьшит долг по акту."},
+  equipment_cash: {title:"Возврат за экипировку", generic:"Клиент получит разницу за оставшиеся дни."},
+  early_cash: {title:"Возврат за оставшиеся дни", generic:"Клиент получит деньги при сдаче."},
+  swap_cash: {title:"Вернуть разницу при замене", generic:"Выдать разницу за новый тариф наличными."},
+  wallet_payout: {title:"Выдать деньги с депозита", generic:"Доступный остаток клиента уменьшится."},
   parking_paid: { title: "Оплатить паркинг", generic: "Изменится сумма долга за паркинг." },
   parking_ended: { title: "Завершить паркинг", generic: "Период и стоимость паркинга будут пересчитаны." },
   parking_forgiven: { title: "Стоимость паркинга", generic: "Изменится плата за паркинг. Срок аренды сохранится." },
@@ -127,4 +134,4 @@ export async function acquireDirectorApproval(
 }
 
 export const detailedApproval = (action: string) => action.startsWith("parking_") ||
-  ["fine_forgive", "debt_forgive", "finance_edit", "finance_delete", "buyout_custom", "buyout_settle", "buyout_agreed"].includes(action);
+  ["damage_settlement","equipment_cash","period_refund","rental_change_cash","early_cash","swap_cash","wallet_payout","fine_forgive", "debt_forgive", "finance_edit", "finance_delete", "buyout_custom", "buyout_settle", "buyout_agreed"].includes(action);

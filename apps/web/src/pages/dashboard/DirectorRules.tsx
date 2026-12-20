@@ -67,9 +67,44 @@ export function RuleSwitch({rule,pending,onClick}:{
   );
 }
 
+function SurplusTerm({current}:{current:number}){
+  const qc=useQueryClient();
+  const presets=[3,7,14,30];
+  const [custom,setCustom]=useState(!presets.includes(current));
+  const [value,setValue]=useState(String(current));
+  const days=Number(value);
+  const valid=Number.isInteger(days)&&days>=1&&days<=3650;
+  const update=useMutation({
+    mutationFn:()=>api.put("/api/app-settings/surplus-days",{days}),
+    onSuccess:()=>qc.invalidateQueries({queryKey:["app-settings"]}),
+  });
+  return <fieldset disabled={update.isPending} className="my-3 rounded-2xl bg-surface-2 p-3" data-surplus-term="">
+    <legend className="sr-only">Срок хранения излишков</legend>
+    <div className="flex items-center justify-between gap-2 text-sm font-bold">
+      Срок хранения излишков <span className="text-blue-700">{current} дн.</span>
+    </div>
+    <div className="my-2 grid grid-cols-5 gap-1">
+      {[...presets,0].map(n=><button type="button" key={n}
+        aria-pressed={n===0?custom:!custom && days===n}
+        className="min-h-11 rounded-xl border border-border bg-white text-xs font-semibold aria-pressed:border-blue-600 aria-pressed:bg-blue-50 aria-pressed:text-blue-700"
+        onClick={()=>{setCustom(!n);if(n)setValue(String(n))}}>{n?n+" дн.":"Свой"}</button>)}
+    </div>
+    {custom&&<label className="flex items-center justify-between gap-2 text-sm">
+      От 1 до 3 650 дней
+      <input type="number" inputMode="numeric" min="1" max="3650" value={value}
+        aria-invalid={!valid} className="min-h-11 w-24 rounded-xl border border-border px-3 text-right"
+        onChange={e=>setValue(e.target.value)}/>
+    </label>}
+    <p className="mt-2 text-xs leading-relaxed text-muted">Для новых переплат и разницы при замене скутера или изменении срока. По истечении срока сгорает только остаток. Предоплата сохраняется.</p>
+    {days!==current&&<button type="button" className="mt-2 min-h-11 w-full rounded-xl bg-blue-600 text-sm font-bold text-white disabled:opacity-50"
+      disabled={!valid} onClick={()=>update.mutate()}>Сохранить срок</button>}
+    {update.isError&&<p role="alert">Срок не сохранён. Повторите попытку.</p>}
+  </fieldset>;
+}
+
 function WalletSettings(){
   const qc=useQueryClient();
-  const {rules,ready,failed}=useWalletRules();
+  const {rules,ready,failed,surplusDays}=useWalletRules();
   const update=useMutation({
     mutationFn:(args:{operation:WalletOperation;enabled:boolean})=>api.put("/api/app-settings/client-wallet",args),
     onSuccess:()=>qc.invalidateQueries({queryKey:["app-settings"]}),
@@ -78,6 +113,7 @@ function WalletSettings(){
     <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-2 text-sm font-bold">
       Оплата с депозита клиента<ChevronDown size={18} className="group-open:rotate-180"/>
     </summary>
+    {ready&&<SurplusTerm key={surplusDays} current={surplusDays}/>}
     <p className="mb-2 text-[13px] text-muted">Где менеджер может списывать деньги с баланса клиента. Залог за скутер хранится отдельно.</p>
     {failed?<p role="alert">Настройки недоступны</p>:!ready?<SectionLoader label="Загружаем настройки" compact/>:
       (Object.keys(walletOperations) as WalletOperation[]).map(operation=>{

@@ -52,6 +52,19 @@ export async function appSettingsRoutes(app: FastifyInstance) {
   });
 
   // Общий PUT допускает администратора. Контакты меняет только директор или создатель.
+  app.put("/surplus-days", {preHandler:requireRole("director")}, async(req,reply)=>{
+    const body=z.object({days:z.number().int().min(1).max(3650)}).strict().safeParse(req.body);
+    if(!body.success)return reply.code(400).send({error:"validation"});
+    const key="surplus_days", value=String(body.data.days);
+    await db.transaction(async tx=>{
+      const set={value,updatedByUserId:req.user.userId,updatedAt:new Date()};
+      await tx.insert(appSettings).values({key,...set}).onConflictDoUpdate({target:appSettings.key,set});
+      await logActivity(req,{entity:"user",action:"settings_changed",
+        summary:"Срок новых излишков на депозите · "+value+" дн.",meta:{key,value}},tx);
+    });
+    return {value};
+  });
+
   app.put("/client-wallet", { preHandler:requireRole("director") }, async(req,reply)=>{
     const body=z.object({operation:z.string(),enabled:z.boolean()}).safeParse(req.body);
     if(!body.success || !Object.hasOwn(operations,body.data.operation)) return reply.code(400).send({error:"validation"});

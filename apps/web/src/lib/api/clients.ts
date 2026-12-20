@@ -62,11 +62,13 @@ export function usePayClientDamageDebt() {
     mutationFn: (args: {
       clientId: number;
       amount: number;
+      paidAt?: string;
+      rentalIds?: number[];
       method?: "cash" | "card" | "transfer";
     }) =>
       api.post<{ paid: number; applied: { drId: number; amount: number }[] }>(
         `/api/clients/${args.clientId}/pay-damage-debt`,
-        { amount: args.amount, method: args.method },
+        { amount: args.amount, method: args.method, paidAt: args.paidAt, rentalIds: args.rentalIds },
       ),
     onSuccess: (_data, vars) => {
       qc.invalidateQueries({ queryKey: clientsKeys.all });

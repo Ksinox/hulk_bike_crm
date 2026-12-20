@@ -1,3 +1,4 @@
+import { isRentalIncome, rentalIncomeAmount } from "@/lib/clientTurnover";
 import { navigate } from "@/app/navigationStore";
 import { useMemo, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
@@ -89,19 +90,9 @@ export function isCashPayment(p: { method: string }): boolean {
   return p.method === "cash";
 }
 
-/** Считать ли платёж выручкой нал/безнал (не залог/возврат, не из депозита). */
+/** Денежный оборот с учётом выданных клиенту возвратов. */
 export function isRevenuePayment(p: ApiPayment): boolean {
-  // Пункт 2: оплаты удалённых аренд исключены из выручки (бэк ставит флаг
-  // при ручном удалении и снимает при восстановлении из архива).
-  if (p.excludedFromRevenue) return false;
-  if (!p.paid || !p.paidAt) return false;
-  if (p.type === "deposit" || p.type === "refund") return false;
-  // method='deposit' — оплата из депозита клиента: не нал и не безнал
-  // (реальные деньги уже были выручкой раньше). В сверку не идёт.
-  // ИСКЛЮЧЕНИЕ: deposit_forfeit — удержанный в счёт ущерба залог = доход,
-  // учитываем в выручке (в нал/безнал-разбивке попадёт в «безнал»).
-  if (p.method === "deposit" && p.type !== "deposit_forfeit") return false;
-  return true;
+  return !!p.paidAt && isRentalIncome(p);
 }
 
 /** Тип-фильтр списка платежей (сверка по видам операций). */
@@ -113,6 +104,7 @@ export type RevenueTypeFilter =
   | "damage"
   | "equipment_fee"
   | "swap_fee"
+  | "refund"
   | "parking"
   | "buyout"
   | "debtor";
@@ -128,19 +120,21 @@ export const REVENUE_TYPE_LABEL: Record<RevenueTypeKey, string> = {
   damage: "Ущерб",
   equipment_fee: "Экипировка",
   swap_fee: "Замена скутера",
+  refund: "Возвраты",
   parking: "Паркинг",
   buyout: "Аренда с выкупом",
   debtor: "Долги (Должники)",
 };
 
 /** Классифицирует платёж по виду; продление = rent с пометкой в note. */
-function paymentTypeKey(p: ApiPayment): Exclude<RevenueTypeFilter, "all"> {
+export function paymentTypeKey(p: ApiPayment): Exclude<RevenueTypeFilter, "all"> {
   if(p.buyoutDealId)return "buyout";
   if(p.debtorReceiptId)return "debtor";
   if (p.type === "rent")
     return p.note && /продлен/i.test(p.note) ? "extend" : "rent";
   if (p.type === "fine") return "fine";
-  if (p.type === "damage") return "damage";
+  if (p.type === "refund") return "refund";
+  if (p.type === "damage" || p.type === "deposit_forfeit") return "damage";
   if (p.type === "equipment_fee") return "equipment_fee";
   if (p.type === "swap_fee") return "swap_fee";
   if (p.type === "parking") return "parking";
@@ -251,16 +245,16 @@ export function RevenueRentalsList({
             : null;
         return {
           paymentId: p.id,
-          receipt:p.buyoutReceiptId??p.debtorReceiptId,cashAmount:isCashPayment(p)?p.amount:0,
+          receipt:p.buyoutReceiptId??p.debtorReceiptId,cashAmount:isCashPayment(p)?rentalIncomeAmount(p):0,
           debtorId:p.debtorId, buyoutDealId:p.buyoutDealId, locked:!!(p.debtorReceiptId||p.buyoutDealId),
           rentalId: p.rentalId,
           paidAt: p.paidAt!,
-          amount: p.amount,
+          amount: rentalIncomeAmount(p),
           cash: isCashPayment(p),
           // Пункт 8: исходный способ — оплаты из залога/депозита формат
           // не меняют (это не деньги клиента).
           method: p.method,
-          typeLabel: REVENUE_TYPE_LABEL[tk],
+          typeLabel: p.type === "deposit_forfeit" ? "Удержание залога" : REVENUE_TYPE_LABEL[tk],
           clientName: client?.name ?? "—",
           scooterName: scooter?.name ?? (p.buyoutDealId ? p.note || "Выкуп" : p.debtorId ? p.note || "Долг" : "—"),
           comp,
@@ -396,7 +390,7 @@ export function RevenueRentalsList({
                     Вынесен из кнопки-строки: кнопка в кнопке невалидна. */}
                 {r.locked&&r.cashAmount>0&&r.cashAmount<r.amount?<span className="text-xs text-muted">Смеш.</span>:<MethodBadge
                   paymentId={r.paymentId}
-                  locked={r.locked}
+                  locked={r.locked || r.amount < 0}
                   method={r.method}
                   cash={r.cash}
                   amount={r.amount}
@@ -538,7 +532,7 @@ function MethodBadge({
         cash ? "bg-green-soft text-green-ink" : "bg-blue-50 text-blue-700",
       )}
     >
-      {cash ? "нал" : "безнал"}
+      {method === "deposit" ? "залог" : cash ? "нал" : "безнал"}
     </span>
   );
   if (locked||method === "deposit") return <span className="shrink-0">{badge}</span>;

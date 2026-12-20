@@ -1,3 +1,5 @@
+import { requireDirectorApproval } from "./approvals.js";
+import { localDay } from "../services/overdueBill.js";
 import { mayManageResidence, residenceInput, saveResidence } from "../services/clientResidence.js";
 import type { FastifyInstance } from "fastify";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -6,6 +8,7 @@ import { db } from "../db/index.js";
 import { loadCaseFinance } from "../services/debtorFinance.js";
 import {
   clients,
+  rentals,
   clientDocuments,
   damageReports,
   debtorPayments,
@@ -412,6 +415,8 @@ export async function clientsRoutes(app: FastifyInstance) {
   // активным делом должника). Рубль-в-рубль: долг акта = total − depositCovered
   // − Σ(damage-платежи), формулы не меняем — просто гасим существующий долг.
   const PayDamageDebtBody = z.object({
+    paidAt: z.string().datetime().optional(),
+    rentalIds: z.array(z.number().int().positive()).nonempty().optional(),
     amount: z.number().int().positive(),
     method: z.enum(["cash", "card", "transfer"]).optional(),
   });
@@ -427,71 +432,77 @@ export async function clientsRoutes(app: FastifyInstance) {
           .code(400)
           .send({ error: "validation", issues: parsed.error.issues });
       const method = parsed.data.method ?? "cash";
-      let remaining = parsed.data.amount;
-      const raw = await db.execute(sql`
-        SELECT dr.id AS "drId", dr.rental_id::int AS "rentalId",
-               dr.total::int AS "total",
-               dr.deposit_covered::int AS "depositCovered",
-               COALESCE((
-                 SELECT SUM(p.amount) FROM payments p
-                  WHERE p.damage_report_id = dr.id
-                    AND p.type = 'damage' AND p.paid = true
-               ), 0)::int AS "paidDamage"
-        FROM damage_reports dr
-        JOIN rentals r ON r.id = dr.rental_id
-        WHERE r.client_id = ${id}
-          AND NOT EXISTS (
-            SELECT 1 FROM debtors db WHERE db.related_rental_id = r.id
-              AND db.stage::text NOT LIKE 'closed_%'
-          )
-        AND NOT EXISTS (SELECT 1 FROM debtors dc WHERE dc.damage_report_id = dr.id)
-        ORDER BY dr.created_at ASC, dr.id ASC
-      `);
-      type Row = {
-        drId: number;
-        rentalId: number;
-        total: number;
-        depositCovered: number;
-        paidDamage: number;
-      };
-      const rows = ((raw as unknown as { rows?: Row[] }).rows ??
-        (raw as unknown as Row[])) as Row[];
-      const userId =
-        (req as unknown as { user?: { userId?: number } }).user?.userId ?? null;
-      const applied: { drId: number; rentalId: number; amount: number }[] = [];
-      for (const row of Array.isArray(rows) ? rows : []) {
-        if (remaining <= 0) break;
-        const debt = Math.max(
-          0,
-          row.total - row.depositCovered - row.paidDamage,
-        );
-        if (debt <= 0) continue;
-        const pay = Math.min(debt, remaining);
-        await db.insert(payments).values({
-          rentalId: row.rentalId,
-          type: "damage",
-          amount: pay,
-          method,
-          paid: true,
-          paidAt: new Date(),
-          note: "Погашение долга по ущербу (с прошлых аренд)",
-          receivedByUserId: userId,
-          damageReportId: row.drId,
-        });
-        applied.push({ drId: row.drId, rentalId: row.rentalId, amount: pay });
-        remaining -= pay;
-      }
-      const paidTotal = parsed.data.amount - remaining;
-      if (paidTotal > 0) {
-        await logActivity(req, {
-          entity: "client",
-          entityId: id,
-          action: "payment",
-          summary: `Погашение сквозного долга по ущербу ${paidTotal} ₽`,
-          meta: { applied, method },
-        });
-      }
-      return { paid: paidTotal, applied };
+      const paidAt = parsed.data.paidAt ? new Date(parsed.data.paidAt) : new Date();
+      if (localDay(paidAt) > localDay(new Date())) return reply.code(400).send({error:"future_date"});
+      return db.transaction(async tx => {
+        await tx.select({id: clients.id}).from(clients).where(eq(clients.id,id)).for("update");
+        let remaining = parsed.data.amount;
+        const raw = await tx.execute(sql`
+          SELECT dr.id AS "drId", dr.rental_id::int AS "rentalId",
+                 dr.total::int AS "total",
+                 dr.deposit_covered::int AS "depositCovered",
+                 COALESCE((
+                   SELECT SUM(p.amount) FROM payments p
+                    WHERE p.damage_report_id = dr.id
+                      AND p.type = 'damage' AND p.paid = true
+                 ), 0)::int AS "paidDamage"
+          FROM damage_reports dr
+          JOIN rentals r ON r.id = dr.rental_id
+          WHERE r.client_id = ${id}
+            AND NOT EXISTS (
+              SELECT 1 FROM debtors db WHERE db.related_rental_id = r.id
+                AND db.stage::text NOT LIKE 'closed_%'
+            )
+          AND NOT EXISTS (SELECT 1 FROM debtors dc WHERE dc.damage_report_id = dr.id)
+          ORDER BY dr.created_at ASC, dr.id ASC
+        `);
+        type Row = {
+          drId: number;
+          rentalId: number;
+          total: number;
+          depositCovered: number;
+          paidDamage: number;
+        };
+        const rows = ((raw as unknown as { rows?: Row[] }).rows ??
+          (raw as unknown as Row[])) as Row[];
+        const userId =
+          (req as unknown as { user?: { userId?: number } }).user?.userId ?? null;
+        const applied: { drId: number; rentalId: number; amount: number }[] = [];
+        for (const row of Array.isArray(rows) ? rows : []) {
+          if (remaining <= 0) break;
+          if (parsed.data.rentalIds && !parsed.data.rentalIds.includes(row.rentalId)) continue;
+          const debt = Math.max(
+            0,
+            row.total - row.depositCovered - row.paidDamage,
+          );
+          if (debt <= 0) continue;
+          const pay = Math.min(debt, remaining);
+          await tx.insert(payments).values({
+            rentalId: row.rentalId,
+            type: "damage",
+            amount: pay,
+            method,
+            paid: true,
+            paidAt,
+            note: "Погашение долга по ущербу (с прошлых аренд)",
+            receivedByUserId: userId,
+            damageReportId: row.drId,
+          });
+          applied.push({ drId: row.drId, rentalId: row.rentalId, amount: pay });
+          remaining -= pay;
+        }
+        const paidTotal = parsed.data.amount - remaining;
+        if (paidTotal > 0) {
+          await logActivity(req, {
+            entity: "client",
+            entityId: id,
+            action: "payment",
+            summary: `Погашение сквозного долга по ущербу ${paidTotal} ₽`,
+            meta: { amount: paidTotal, applied, method, paidOn: localDay(paidAt) },
+          }, tx);
+        }
+        return { paid: paidTotal, applied };
+      });
     },
   );
 
@@ -632,7 +643,12 @@ export async function clientsRoutes(app: FastifyInstance) {
     const id = Number(req.params.id);
     if (!Number.isFinite(id)) return reply.code(400).send({ error: "bad id" });
     const Body = z.object({
+      source:z.literal("prepayment").default("prepayment"),
       amount: z.number().int().positive(),
+      paidAt: z.string().datetime().optional(),
+      method: z.enum(["cash","transfer","mixed"]).optional(),
+      split: z.object({cash:z.number().int().positive(),transfer:z.number().int().positive()}).optional(),
+      expectedBalance: z.number().int().nonnegative().optional(),
       comment: z.string().max(500).optional(),
       rentalId: z.number().int().positive().optional(),
     });
@@ -642,24 +658,31 @@ export async function clientsRoutes(app: FastifyInstance) {
         .code(400)
         .send({ error: "validation", issues: parsed.error.issues });
     }
-    const [row] = await db
-      .update(clients)
-      .set({
-        depositBalance: sql`${clients.depositBalance} + ${parsed.data.amount}`,
-      })
-      .where(eq(clients.id, id))
-      .returning({ id: clients.id, balance: clients.depositBalance, name: clients.name });
-    if (!row) return reply.code(404).send({ error: "not found" });
-    await logActivity(req, {
-      entity: "client",
-      entityId: id,
-      action: "deposit_charged",
-      summary: `Депозит +${parsed.data.amount} ₽: ${row.name}${parsed.data.comment ? ` (${parsed.data.comment})` : ""}`,
-      meta: parsed.data.rentalId
-        ? { rentalId: parsed.data.rentalId }
-        : undefined,
+    const {amount, method, split, rentalId, expectedBalance, source} = parsed.data;
+    if(!method)return reply.code(400).send({error:"payment_method_required",message:"Укажите способ внесения предоплаты."});
+    const paidAt = parsed.data.paidAt ? new Date(parsed.data.paidAt) : new Date();
+    if (localDay(paidAt) > localDay(new Date()) || (method === "mixed") !== !!split ||
+        (split && split.cash + split.transfer !== amount)) return reply.code(400).send({error:"validation"});
+    return db.transaction(async tx => {
+      if (rentalId) {
+        const [r] = await tx.select({clientId:rentals.clientId,startAt:rentals.startAt}).from(rentals)
+          .where(eq(rentals.id,rentalId)).for("update");
+        if (!r || r.clientId !== id || localDay(paidAt) < localDay(r.startAt))
+          return reply.code(409).send({error:"invalid_rental",message:"Проверьте клиента и дату платежа."});
+      }
+      const [row] = await tx
+        .update(clients)
+        .set({depositBalance:sql`${clients.depositBalance} + ${amount}`})
+        .where(and(eq(clients.id,id), expectedBalance == null ? undefined : eq(clients.depositBalance,expectedBalance)))
+        .returning({id:clients.id,balance:clients.depositBalance,name:clients.name});
+      if (!row) return reply.code(409).send({error:"balance_changed",message:"Остаток изменился. Обновите карточку."});
+      await logActivity(req, {
+        entity: "client", entityId:id, action:"deposit_charged",
+        summary: `Депозит +${amount} ₽: ${row.name}${parsed.data.comment ? ` (${parsed.data.comment})` : ""}`,
+        meta: {rentalId,amount,method,split,source,paidOn:localDay(paidAt),paidAt:paidAt.toISOString()},
+      },tx);
+      return row;
     });
-    return row;
   });
 
   // Отдельное списание без платежа обходило правила директора и не позволяло отменить операцию целиком.
@@ -699,12 +722,18 @@ export async function clientsRoutes(app: FastifyInstance) {
     if (payout <= 0) {
       return reply.code(400).send({ error: "no_balance" });
     }
-    const [row] = await db
+    if (!await requireDirectorApproval(app, req, reply, "wallet_payout", () => ({
+      summary: "Выдать с депозита · " + before.name,
+      facts: [{label:"Клиент",value:before.name},{label:"Доступно",value:before.balance+" ₽"},
+        {label:"Выдать",value:payout+" ₽"},{label:"Останется",value:(before.balance-payout)+" ₽"}],
+    }))) return;
+    return db.transaction(async tx => {
+    const [row] = await tx
       .update(clients)
       .set({
         depositBalance: sql`${clients.depositBalance} - ${payout}`,
       })
-      .where(and(eq(clients.id, id), sql`${clients.depositBalance} >= ${payout}`))
+      .where(and(eq(clients.id, id), eq(clients.depositBalance,before.balance), sql`${clients.depositBalance} >= ${payout}`))
       .returning({ id: clients.id, balance: clients.depositBalance, name: clients.name });
     if (!row) return reply.code(409).send({ error: "no_balance", message: "Недостаточно средств на депозите. Обновите карточку." });
     await logActivity(req, {
@@ -712,7 +741,9 @@ export async function clientsRoutes(app: FastifyInstance) {
       entityId: id,
       action: "deposit_paid_out",
       summary: `Депозит выдан клиенту −${payout} ₽: ${before.name}${parsed.data.comment ? ` (${parsed.data.comment})` : ""}`,
-    });
+      meta:{amount:payout,before:before.balance,after:row.balance},
+    },tx);
     return row;
+    });
   });
 }

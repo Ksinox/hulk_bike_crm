@@ -21,3 +21,21 @@ describe("Депозит при оплате аренды", () => {
     expect(extensionCost(500, false, 14, 50)).toBe(7700);
   });
 });
+
+describe("Полная оплата нового срока", () => {
+  it.each([
+    { days: 4, overdue: 0, fine: 750, transfer: 2000 },
+    { days: 5, overdue: 2500, fine: 5, transfer: 2505 },
+  ])("не продлевает на $days дн., если часть денег уже распределена", ({ days, overdue, fine, transfer }) => {
+    const extension = extensionCost(500, false, days, 0);
+    const charges: Charge[] = [
+      { type: "rent", amount: overdue, note: "Дни просрочки" },
+      { type: "fine", amount: fine, note: "Штраф" },
+      { type: "rent", amount: extension, note: "Новый срок" },
+    ];
+    expect(() => allocateFunds({ cash: 0, deposit: 0, transfer }, charges)).toThrow();
+    const cash = overdue + fine + extension - transfer;
+    const paid = allocateFunds({ cash, deposit: 0, transfer }, charges);
+    expect(paid.filter(p => p.note === "Новый срок").reduce((sum, p) => sum + p.amount, 0)).toBe(extension);
+  });
+});

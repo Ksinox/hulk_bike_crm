@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PaymentComparison } from "./PaymentComparison";
 import { DevelopmentStudio } from "./DevelopmentStudio";
 import { Check, ChevronDown, Download, Loader2, Maximize2, X } from "lucide-react";
 import { createPortal } from "react-dom";
@@ -120,6 +121,7 @@ export function CompletedStages() {
   return (
     <section aria-label="Завершённые этапы">
       <h2 className="font-display text-[18px] font-bold text-ink">Завершённые этапы</h2>
+      <PaymentComparison />
       {completedStages.map((st) => {
         const items = stageItems(st);
         const opened = archiveOpen.has(st.key);

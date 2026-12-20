@@ -58,3 +58,35 @@ it("часть суток уменьшает долг и доплата закр
   const fine = event(3,"carry",350,19,{end:date(18),days:1,perDay:350});
   expect(overdueBill(rent(19,700),[first,rest,fine],date(20))).toMatchObject({daysCharge:700,carried:350,total:1400});
 });
+
+it.each([[600,"day",1200,600],[4200,"week",1200,600],[450,"day",900,450]] as const)(
+  "19 и 20 декабря после тарифа %i за %s", (rate,rateUnit,daysCharge,fine)=>{
+    const r={...rent(18,rate),rateUnit};
+    expect(overdueBill(r,[],date(20))).toMatchObject({days:2,daysCharge,fine,total:daysCharge+fine});
+    expect(overdueBill(r,[event(1,"forgive",fine,20)],date(20))).toMatchObject({daysCharge,fine:0});
+  });
+
+it("платёж датой 15-го продлевает срок до 18-го без штрафа за 16–18-е",()=>{
+  expect(overdueBill(rent(15,600),[],date(15)).total).toBe(0);
+  const extended=rent(18,600);
+  for(const d of [16,17,18])expect(overdueBill(extended,[],date(d)).total).toBe(0);
+  expect(overdueBill(extended,[],date(19))).toMatchObject({days:1,fine:300,total:900});
+  expect(overdueBill(extended,[],date(20))).toMatchObject({days:2,carried:0,fine:600,total:1800});
+});
+
+it.each([3, 5, 7])("оплата на день позже срока, затем продление на %i дн. с отложенным вводом", days => {
+  const paidOn = 16;
+  const before = overdueBill(rent(15, 600), [], date(paidOn));
+  expect(before).toMatchObject({daysCharge: 600, fine: 300});
+  const after = rent(paidOn + days, 600);
+  const onDate = (recorded: number, asOf: number) => overdueBill(after, [
+    event(1, "carry", before.fine, recorded, {end: before.end, days: 1, perDay: 300}, true),
+    event(2, "payment", before.fine, recorded, {asOf: date(paidOn)}),
+  ], date(asOf));
+  for (let d = 20; d <= 25; d++) {
+    const lateEntry = onDate(20, d);
+    expect(lateEntry).toEqual(onDate(paidOn, d));
+    const unpaid = Math.max(0, d - paidOn - days);
+    expect(lateEntry).toMatchObject({daysCharge: unpaid * 600, current: unpaid * 300, carried: 0});
+  }
+});

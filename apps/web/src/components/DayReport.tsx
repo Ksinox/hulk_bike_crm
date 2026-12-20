@@ -1,3 +1,4 @@
+import { isRentalIncome, rentalIncomeAmount } from "@/lib/clientTurnover";
 import { useMemo } from "react";
 import {
   Banknote,
@@ -59,17 +60,14 @@ export function useDayReport(): DayReportData {
     let cashless = 0;
     let cashlessCount = 0;
     for (const p of payments ?? []) {
-      if (!p.paid || !p.paidAt) continue;
-      if (p.excludedFromRevenue) continue;
-      if (p.type === "deposit" || p.type === "refund") continue;
-      if (p.method === "deposit" && p.type !== "deposit_forfeit") continue;
+      if (!p.paidAt || !isRentalIncome(p)) continue;
       const t = new Date(p.paidAt).getTime();
       if (t < dayStart.getTime() || t > now.getTime()) continue;
       if (p.method === "cash") {
-        cash += p.amount;
+        cash += rentalIncomeAmount(p);
         cashCount += 1;
       } else {
-        cashless += p.amount;
+        cashless += rentalIncomeAmount(p);
         cashlessCount += 1;
       }
     }

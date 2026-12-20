@@ -1,7 +1,10 @@
 /** Оплаченный остаток считаем с конца срока по фактической цене каждого
  * периода. При продлении могли измениться тариф и состав экипировки.
  * Паркинг сдвигает конец, но сам не добавляет оплаченных дней проката. */
-type RentPayment = { amount: number; paid: boolean; rollbackSnapshot?: unknown };
+type RentPayment = {
+  amount: number; paid: boolean; rollbackSnapshot?: unknown;
+  type?: string; note?: string | null;
+};
 type Period = { days: number; sum: number };
 
 export function moscowDay(date: Date) {
@@ -15,7 +18,13 @@ export function earlyReturnQuote(
 ) {
   const planned = moscowDay(rental.endPlannedAt);
   const days = Math.min(rental.days, Math.max(0, (Date.parse(planned) - Date.parse(actual)) / 86_400_000));
-  const paid = rentPayments.reduce((acc, p) => acc + (p.paid ? p.amount : 0), 0);
+  // При сокращении срока первоначальный чек остаётся целым, разница
+  // возвращается отдельной строкой. Залог и экипировка не меняют оплату аренды.
+  const paid = Math.max(0, rentPayments.reduce((acc, p) => {
+    if (!p.paid) return acc;
+    if (p.type === "refund" && p.note?.startsWith("Коррекция периода")) return acc - p.amount;
+    return !p.type || p.type === "rent" ? acc + p.amount : acc;
+  }, 0));
   let balance = Math.min(paid, rental.sum);
   let left = days;
   let end: Period = rental;
@@ -23,6 +32,7 @@ export function earlyReturnQuote(
   // Снимки продлений содержат накопленные дни и сумму ДО изменения.
   const boundaries: Period[] = [];
   for (const p of rentPayments) {
+    if (!p.paid || (p.type && p.type !== "rent")) continue;
     const prev = p.rollbackSnapshot as (Period & { kind: string }) | null;
     if (prev?.kind === "extend" && Number.isInteger(prev.days) && Number.isInteger(prev.sum))
       boundaries.push(prev);

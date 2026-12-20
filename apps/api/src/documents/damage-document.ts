@@ -1,3 +1,4 @@
+import { settlementRows } from "./settlementRows.js";
 /**
  * Печатная форма «Акт о повреждениях» — A4, ч/б, простой типографский
  * стиль (Times New Roman). Подходит для распечатки на ч/б принтере и
@@ -238,6 +239,7 @@ function buildDamageContext(b: DamageBundle): Record<string, string> {
     </thead>
     <tbody>
       ${rows}
+      ${settlementRows(report.settlement)}
       <tr class="total-row">
         <td colspan="4" style="text-align:right">ИТОГО:</td>
         <td class="num">${fmtMoney(total)} ₽</td>
@@ -433,6 +435,7 @@ function renderDamageHtmlSystem(b: DamageBundle): string {
     </thead>
     <tbody>
       ${rows}
+      ${settlementRows(report.settlement)}
       <tr class="total-row">
         <td colspan="4" style="text-align:right">ИТОГО:</td>
         <td class="num">${fmtMoney(total)} ₽</td>

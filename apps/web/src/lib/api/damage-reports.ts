@@ -64,6 +64,15 @@ export type ApiDamagePayment = {
 export type DamageClientAgreement = "pending" | "agreed" | "disputed";
 
 export type ApiDamageReport = {
+  settlement?: {
+    originalTotal: number;
+    amount: number;
+    discount: number;
+    reason: string;
+    approvedBy: string | null;
+    agreedAt: string;
+    actorName: string;
+  } | null;
   id: number;
   rentalId: number;
   createdByUserId: number | null;
@@ -126,6 +135,7 @@ export type CreateDamageItem = {
 };
 
 export type CreateDamageReportInput = {
+  depositPaidAt?: string;
   rentalId: number;
   items: CreateDamageItem[];
   depositCovered?: number;
@@ -266,6 +276,29 @@ export function usePatchDamageReport() {
       qc.invalidateQueries({ queryKey: damageReportsKeys.all });
       // Партия 23.10: ущерб живёт делом в «Должниках».
       qc.invalidateQueries({ queryKey: ["debtors"] });
+    },
+  });
+}
+
+export function useSettleDamage() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({reportId, ...body}: {
+      reportId: number;
+      amount: number;
+      reason: string;
+      expectedTotal: number;
+      expectedPaid: number;
+      expectedDeposit: number;
+    }) => api.post<ApiDamageReport>(`/api/damage-reports/${reportId}/settlement`, body),
+    onSuccess: report => {
+      qc.setQueryData(damageReportsKeys.byId(report.id), report);
+      qc.setQueryData<ApiDamageReport[]>(damageReportsKeys.byRental(report.rentalId),
+        previous => previous?.map(r => r.id === report.id ? report : r));
+    },
+    onSettled: async () => {
+      await Promise.all(["damage-reports", "debtors", "rental-debt", "debt-aggregate", "rentals",
+        "clients", "activity"].map(key => qc.invalidateQueries({queryKey: [key]})));
     },
   });
 }

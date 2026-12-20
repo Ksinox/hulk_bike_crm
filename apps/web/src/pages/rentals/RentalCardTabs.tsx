@@ -1,5 +1,6 @@
+import { isCorrection, isSecurityCredit, rentalIncomeAmount } from "@/lib/clientTurnover";
 import { withOpenFines } from "./rentalBalance";
-import { FineDetail } from "./FineDetail";
+import { FineDetail, PendingRentDetail } from "./FineDetail";
 import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useState } from "react";
 import {
@@ -820,7 +821,8 @@ const PAYMENT_TYPE_LABEL: Record<string, string> = {
   deposit: "Залог",
   fine: "Штраф",
   damage: "Ущерб",
-  refund: "Возврат залога",
+  refund: "Возврат",
+  deposit_forfeit: "Удержание залога",
   swap_fee: "Замена скутера",
   equipment_fee: "Экипировка",
   parking: "Паркинг",
@@ -846,8 +848,8 @@ export function PaymentsTab({
   rental: Rental;
   onAddPayment?: () => void;
 }) {
-  const payments = useRentalPayments(rental.id);
-  const paid = payments.filter((p) => p.paid).reduce((s, p) => s + (p.type === "refund" ? -p.amount : p.amount), 0);
+  const payments = useRentalPayments(rental.id).filter(p => !isCorrection(p));
+  const paid = payments.reduce((s, p) => s + rentalIncomeAmount(p), 0);
   const unpaid = payments.filter((p) => !p.paid).reduce((s, p) => s + p.amount, 0);
   // свежие сверху — сортируем по id убывания (id у нас растёт со временем)
   const sortedPayments = useMemo(
@@ -859,7 +861,7 @@ export function PaymentsTab({
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
         <div className="grid flex-1 grid-cols-2 gap-2 sm:grid-cols-3">
-          <MiniStat label="Получено" value={`${fmt(paid)} ₽`} tone="green" />
+          <MiniStat label="Оборот" value={`${fmt(paid)} ₽`} tone="green" />
           <MiniStat
             label="Ожидается"
             value={`${fmt(unpaid)} ₽`}
@@ -984,7 +986,10 @@ function PaymentMethodCell({ payment }: { payment: Payment }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   // Оплаты из залога/депозита — не деньги клиента, формат не меняется.
-  const editable = payment.paid && payment.method !== "deposit";
+  if (isSecurityCredit(payment)) return <>Из залога</>;
+  if (payment.type === "refund" && (payment.method === "deposit" || payment.note?.endsWith("→ депозит клиента")))
+    return <>На депозит</>;
+  const editable = payment.paid && payment.method !== "deposit" && payment.type !== "refund";
   if (!editable) return <>{PAYMENT_LABEL[payment.method]}</>;
 
   const pick = async (m: "cash" | "transfer") => {
@@ -2249,7 +2254,7 @@ export function HistoryTab({
                       : p.method === "card"
                         ? "картой"
                         : p.method === "deposit"
-                          ? "из залога/депозита"
+                          ? isSecurityCredit(p) ? "из залога" : "с депозита"
                           : "переводом"}
                     {p.receivedByName && (
                       <>
@@ -2548,7 +2553,7 @@ export function DebtHistoryTab({ rental }: { rental: Rental }) {
       </div>
 
       {/* === Компактная раскладка просрочки (v0.4.5) === */}
-      {(data.pendingRent ?? 0) > 0 && <div>Неоплаченная аренда · {fmt(data.pendingRent!)} ₽</div>}
+      <PendingRentDetail data={data}/>
       {(data.parkingBalance ?? 0) > 0 && <div>Паркинг · {fmt(data.parkingBalance!)} ₽</div>}
       {data.fineDetail ? <FineDetail bill={data.fineDetail}/> : (data.overdueCharge > 0 || data.overdueForgiven > 0) && (() => {
         // Ищем последние списания / оплаты по компонентам — чтобы вывести
@@ -2657,7 +2662,7 @@ export function DebtHistoryTab({ rental }: { rental: Rental }) {
         for (const p of data.payments ?? []) {
           // refund — это ВЫВОД денег клиенту (а не приход). Залог в ленту
           // долгов не пишем, депозит — это про залог под скутер.
-          if (!p.paid || p.type === "refund" || p.type === "deposit") continue;
+          if (!p.paid || p.type === "refund" || p.type === "deposit" || p.type === "deposit_forfeit" || isCorrection(p)) continue;
           merged.push({
             kind: "payment",
             sortKey: p.paidAt ?? p.createdAt,
@@ -2729,7 +2734,7 @@ function PaymentEventRow({
     cash: "наличные",
     card: "карта",
     transfer: "перевод",
-    deposit: "из залога/депозита",
+    deposit: isSecurityCredit(payment) ? "из залога" : "с депозита",
   };
   const label = typeLabel[payment.type] ?? `Платёж (${payment.type})`;
   const at = payment.paidAt ?? payment.createdAt;

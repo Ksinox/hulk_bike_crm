@@ -266,6 +266,28 @@ export function formatActivitySummary(
       `Возврат: ${refundTo === "cash" ? "налом клиенту" : "в депозит клиента"}`,
     ];
   }
+  if (typeof m?.paidOn === "string" && !period) {
+    view.extras.unshift("Оплата " + m.paidOn.split("-").reverse().join("."));
+  }
+  if (item.entity === "rental" && typeof m?.daysDebt === "number" && typeof m.amount === "number" &&
+      (item.action === "debt_payment" || item.action === "rental_extended")) {
+    const line = (name:string, v:unknown) => typeof v === "number" && v > 0
+      ? name + " " + v.toLocaleString("ru-RU") + " ₽" : "";
+    const short = (day:string) => day.slice(0,10).split("-").reverse().join(".");
+    const extension = typeof m.extensionStart === "string" && typeof m.newEndPlannedAt === "string"
+      ? "Продление " + short(m.extensionStart) + " – " + new Date(m.newEndPlannedAt).toLocaleDateString("ru-RU",{timeZone:"Europe/Moscow"})
+      : "Продление";
+    const surplus = readRecord(m.surplus);
+    const parts = [line("Паркинг",readRecord(m.parking)?.amount), period ? "" : line("Аренда",m.daysDebt), period ? "" : line("Штраф",m.fine),
+      line("Начисления",m.manual), line("Замена",m.swap), line("По договору",m.rent), line(extension,m.extra),
+      line(surplus?.destination==="cash" ? "Сдача" : "На депозит",surplus?.amount)].filter(Boolean);
+    const funding = [line("С депозита",m.depositSpent),line("Наличными",m.cash),line("Переводом",m.transfer)].filter(Boolean);
+    const receipt = period || m.paidOn ? view.extras[0] : "";
+    view.extras = [[receipt,...parts].filter(Boolean).join(" · "),funding.join(" · ")].filter(Boolean);
+    view.title = m.extraDays ? "Продление аренды на " + m.extraDays + " дн." : m.daysDebt ? "Принят платёж за аренду" : "Погашение долга";
+    view.headline = {text:m.amount.toLocaleString("ru-RU")+" ₽",tone:"green"};
+    view.change = null;
+  }
   return view;
 }
 
@@ -829,6 +851,34 @@ function buildActivitySummary(
   }
 
   // ── Прощение долга ──
+  if (item.entity === "rental" && ["debt_overdue_days_forgiven","debt_overdue_fine_forgiven","debt_overdue_forgiven"].includes(action)) {
+    const m = readRecord(item.meta);
+    const debt = readRecord(diff?.debt);
+    const fine = readRecord(diff?.fine);
+    const change = (r: typeof debt) => r && typeof r.from === "number" && typeof r.to === "number"
+      ? Math.max(0, r.from - r.to) : null;
+    const full = action === "debt_overdue_forgiven";
+    const fineOnly = action === "debt_overdue_fine_forgiven";
+    const rentAmount = full ? Number(m?.amountDays ?? 0) : fineOnly ? 0 : change(debt) ?? Number(m?.amount ?? 0);
+    const fineAmount = full ? Number(m?.amountFine ?? 0) : change(fine) ?? Number(fineOnly ? m?.amount ?? 0 : m?.fineAmount ?? 0);
+    const total = full ? change(debt) ?? rentAmount + fineAmount : rentAmount + fineAmount;
+    const days = Number(m?.daysToShift ?? m?.daysShift ?? 0);
+    const through = typeof m?.asOf === "string" ? m.asOf.split("-").reverse().join(".") : "";
+    const details = [
+      rentAmount > 0 && "Аренда " + money(rentAmount),
+      fineAmount > 0 && "Штраф " + money(fineAmount),
+      through && "Расчёт на " + through,
+    ].filter(Boolean).join(" · ");
+    const before = Number(debt?.from ?? 0) + Number(fine?.from ?? 0);
+    const after = Number(debt?.to ?? 0) + Number(fine?.to ?? 0);
+    return {
+      title: fineOnly ? "Прощён штраф" : full ? "Прощена просрочка" : "Прощены дни аренды" + (days ? " · " + days + " дн." : ""),
+      extras: details ? [details] : [],
+      change: before > 0 && before - after === total ? { from: money(before), to: money(after), tone:"green" } : null,
+      headline: total > 0 ? {text:"−" + money(total), tone:"red"} : undefined,
+    };
+  }
+
   if (action.includes("forgiv")) {
     // diff может содержать: debt/fine (money) + overdueDays (number, дни).
     const m = readRecord(item.meta);
@@ -1044,6 +1094,16 @@ function buildActivitySummary(
       );
     }
     // Судьба залога при сдаче (meta.deposit) — вернули клиенту или удержали.
+    const info = readRecord(item.meta);
+    if (action==="completed" && Array.isArray(info?.damageReports)) {
+      for (const raw of info.damageReports) {
+        const act=readRecord(raw);
+        if (act?.id && Number(act.total)>0) extras.push("По акту №"+act.id+" — "+money(Number(act.total))+
+          (Number(act.depositCovered)>0?", из залога "+money(Number(act.depositCovered)):""));
+      }
+    }
+    if (action==="completed" && Number(info?.earlyCredit)>0) extras.push(
+      (info?.earlyDestination==="cash"?"За остаток срока выдано ":"За остаток срока на депозит ")+money(Number(info?.earlyCredit)));
     const dep = readRecord(readRecord(item.meta)?.deposit);
     if (dep && dep.returned != null) {
       const amt = Number(dep.amount ?? 0);
@@ -1848,7 +1908,7 @@ export function ActivityEventRow({
           {/* v0.7.16: краткое первое последствие (доплата/сумма) и в compact */}
           {view.extras.length > 0 && (
             <div className={cn("mt-0.5 font-semibold leading-tight text-ink-2",
-              readRecord(item.meta)?.paidPeriod ? "whitespace-normal break-words text-[11px]" : "truncate text-[10.5px]")}>
+              (readRecord(item.meta)?.paidPeriod || readRecord(item.meta)?.paidOn || item.action.includes("forgiv")) ? "whitespace-normal break-words text-[11px]" : "truncate text-[10.5px]")}>
               {view.extras[0]}
             </div>
           )}

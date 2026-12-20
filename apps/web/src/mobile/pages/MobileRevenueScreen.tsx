@@ -22,6 +22,7 @@ const TYPE_CHIPS: RevenueTypeKey[] = [
   "equipment_fee",
   "swap_fee",
   "parking",
+  "refund",
 ];
 import { RevenueDashboard } from "@/pages/dashboard/RevenueDashboard";
 import { InlineRangeCalendar } from "@/components/ui/date-picker";

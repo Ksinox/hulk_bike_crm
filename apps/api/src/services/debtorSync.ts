@@ -17,11 +17,13 @@
  *     карточке. Ущерб сюда не входит.
  *
  * Идемпотентно: вызывается на каждом GET раздела «Должники» и после акта.
- * Закрытые дела (оператором/авто) не трогаем и заново не открываем.
+ * Закрытые дела не открываем при очередной сверке. Исключения — отмена
+ * погашения долга или изменение суммы оплаченного акта.
  */
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
 import {
+  activityLog,
   damageReports,
   debtors,
   debtorPayments,
@@ -46,7 +48,18 @@ export type DebtorSyncResult = {
 
 const pad4 = (n: number) => String(n).padStart(4, "0");
 
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+// Тот же порядок блокировок, что при ручном создании дела: нумерация → аренда → акт.
+export function withCaseLock<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
+  return db.transaction(async tx => {
+    await tx.execute(sql`select pg_advisory_xact_lock(721004)`);
+    return work(tx);
+  });
+}
+
 async function closeCase(
+  db: Tx,
   c: { id: number; stage: string },
   reason: string,
   eventReason: string,
@@ -70,13 +83,21 @@ async function closeCase(
   });
 }
 
-export async function syncRentalDebtorCases(): Promise<DebtorSyncResult> {
+export function syncRentalDebtorCases(): Promise<DebtorSyncResult> {
+  return withCaseLock(tx => syncCases(tx));
+}
+
+// При оплате сверяем только конкретную аренду в транзакции самой оплаты.
+export async function syncCases(
+  db: Tx, rentalId?: number, options?: { reversedPaymentIds: number[] },
+): Promise<DebtorSyncResult> {
   const result: DebtorSyncResult = { created: 0, updated: 0, closed: 0 };
 
-  const allCases = await db.select().from(debtors);
+  const allCases = await db.select().from(debtors)
+    .where(rentalId != null ? eq(debtors.relatedRentalId, rentalId) : undefined);
   const [maxRow] = await db
     .select({
-      maxNum: sql<number>`COALESCE(MAX(CAST(SUBSTRING(case_number FROM 3) AS INTEGER)), 0)`,
+      maxNum: sql<number>`COALESCE(MAX(CAST(SUBSTRING(case_number FROM '^D-([0-9]+)$') AS INTEGER)), 0)`,
     })
     .from(debtors);
   let seq = Number(maxRow?.maxNum ?? 0);
@@ -96,7 +117,8 @@ export async function syncRentalDebtorCases(): Promise<DebtorSyncResult> {
       clientId: rentals.clientId,
     })
     .from(damageReports)
-    .innerJoin(rentals, eq(rentals.id, damageReports.rentalId));
+    .innerJoin(rentals, eq(rentals.id, damageReports.rentalId))
+    .where(rentalId != null ? eq(rentals.id, rentalId) : undefined);
   const reportIds = reports.map((r) => r.id);
   const reportPays =
     reportIds.length > 0
@@ -268,7 +290,7 @@ export async function syncRentalDebtorCases(): Promise<DebtorSyncResult> {
       .select()
       .from(debtors)
       .where(inArray(debtors.id, damageCaseIds));
-    const fin = await loadCaseFinance(open);
+    const fin = await loadCaseFinance(open, db);
     for (const c of open) {
       const f = fin.get(c.id);
       if (!f || f.reportBalance == null) continue;
@@ -285,7 +307,7 @@ export async function syncRentalDebtorCases(): Promise<DebtorSyncResult> {
         result.updated += 1;
       }
       if (f.remaining <= 0) {
-        await closeCase(c, DAMAGE_PAID_REASON, "авто: акт оплачен");
+        await closeCase(db, c, DAMAGE_PAID_REASON, "авто: акт оплачен");
         result.closed += 1;
       }
     }
@@ -296,12 +318,12 @@ export async function syncRentalDebtorCases(): Promise<DebtorSyncResult> {
     (c) => c.buyoutDealId != null && !isClosed(c.stage as Stage),
   );
   if (buyoutOpen.length > 0) {
-    const fin = await loadCaseFinance(buyoutOpen);
+    const fin = await loadCaseFinance(buyoutOpen, db);
     for (const c of buyoutOpen) {
       const f = fin.get(c.id);
       if (!f) continue;
       if (f.remaining <= 0) {
-        await closeCase(c, "Просрочка по выкупу погашена", "авто: по графику выкупа долга нет");
+        await closeCase(db, c, "Просрочка по выкупу погашена", "авто: по графику выкупа долга нет");
         result.closed += 1;
       } else if (c.totalAmount !== f.total) {
         await db
@@ -342,7 +364,7 @@ export async function syncRentalDebtorCases(): Promise<DebtorSyncResult> {
     })
     .from(rentals)
     .where(
-      openRentCaseRentalIds.length > 0
+      rentalId != null ? eq(rentals.id, rentalId) : openRentCaseRentalIds.length > 0
         ? or(
             eq(rentals.status, "completed"),
             inArray(rentals.id, openRentCaseRentalIds),
@@ -351,7 +373,7 @@ export async function syncRentalDebtorCases(): Promise<DebtorSyncResult> {
     );
   if (rentalRows.length > 0) {
     const ids = rentalRows.map((r) => r.id);
-    const outstandingBy = await rentOutstanding(ids);
+    const outstandingBy = await rentOutstanding(ids, db);
     const toUpdate: (typeof allCases)[number][] = [];
 
     for (const r of rentalRows) {
@@ -379,12 +401,43 @@ export async function syncRentalDebtorCases(): Promise<DebtorSyncResult> {
         }
         continue;
       }
-      if (isClosed(exist.stage as Stage)) continue;
+      if (isClosed(exist.stage as Stage)) {
+        // Отмена конкретного связанного платежа, а не новый период просрочки.
+        // Списанные директором и вручную закрытые дела остаются закрытыми.
+        if (r.id !== rentalId || outstanding <= 0 || !options?.reversedPaymentIds.length)
+          continue;
+        const linked = await db.select({ debtorId: debtorPayments.debtorId }).from(debtorPayments)
+          .where(inArray(debtorPayments.sourcePaymentId, options.reversedPaymentIds));
+        // Продление задним числом снимает вычисленную просрочку, но не
+        // создаёт строку погашения в графике. Сверяем ID отменяемой операции
+        // в хронологии с интервалом существования именно этого дела.
+        const [extension] = await db.select({ createdAt: activityLog.createdAt }).from(activityLog)
+          .where(and(eq(activityLog.entity, "rental"), eq(activityLog.entityId, r.id),
+            eq(activityLog.action, "rental_extended"),
+            sql`${activityLog.meta}->>'paymentId' = ${String(options.reversedPaymentIds[0])}`))
+          .orderBy(desc(activityLog.id)).limit(1);
+        const affected = cases.find(c => c.stage === "closed_paid" &&
+          c.closedReason === "Долг за аренду погашен" &&
+          (linked.some(p => p.debtorId === c.id) || (extension && c.closedAt &&
+            c.createdAt <= extension.createdAt && extension.createdAt <= c.closedAt)));
+        if (!affected) continue;
+        await db.update(debtors).set({
+          stage: "created", clientStatus: "active", closedAt: null, closedReason: null,
+          stageEnteredAt: sql`now()`, updatedAt: sql`now()`,
+        }).where(eq(debtors.id, affected.id));
+        await db.insert(debtorStageEvents).values({
+          debtorId: affected.id, fromStage: "closed_paid", toStage: "created",
+          reason: `Отменена оплата, остаток за аренду ${outstanding.toLocaleString("ru-RU")} ₽`,
+        });
+        toUpdate.push({ ...affected, stage: "created", closedAt: null, closedReason: null, clientStatus: "active" });
+        result.updated += 1;
+        continue;
+      }
       // Дело ведётся по самой аренде: долга по аренде нет (погасили в
       // карточке аренды, «Принять платёж», паркинг…) — дело закрыто.
       if (outstanding <= 0) {
         await closeCase(
-          exist,
+          db, exist,
           "Долг за аренду погашен",
           "авто: по аренде долга нет (оплачено в карточке аренды)",
         );
@@ -395,7 +448,7 @@ export async function syncRentalDebtorCases(): Promise<DebtorSyncResult> {
     }
     // Сумма дела = оплачено с момента дела + текущий долг аренды.
     if (toUpdate.length > 0) {
-      const fin = await loadCaseFinance(toUpdate);
+      const fin = await loadCaseFinance(toUpdate, db);
       for (const c of toUpdate) {
         const f = fin.get(c.id);
         if (f && c.totalAmount !== f.total) {
@@ -410,7 +463,10 @@ export async function syncRentalDebtorCases(): Promise<DebtorSyncResult> {
   }
 
   // История платежей дел — по реальным платежам (где бы их ни приняли).
-  await reconcileCaseHistory();
+  const targets = rentalId != null
+    ? await db.select({ id: debtors.id }).from(debtors).where(eq(debtors.relatedRentalId, rentalId))
+    : undefined;
+  await reconcileCaseHistory(targets?.map(c => c.id), db);
 
   return result;
 }

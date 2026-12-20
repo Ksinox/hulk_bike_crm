@@ -1,6 +1,8 @@
+import { localDay } from "../services/overdueBill.js";
 import type {
   FastifyInstance,
   FastifyRequest,
+  FastifyReply,
   FastifyBaseLogger,
 } from "fastify";
 import { eq, asc, and, sum, ne } from "drizzle-orm";
@@ -8,6 +10,7 @@ import { z } from "zod";
 import { db } from "../db/index.js";
 import {
   damageReports,
+  type DamageSettlement,
   damageReportItems,
   damageReportMedia,
   damageReportRevisions,
@@ -19,8 +22,11 @@ import {
   users,
 } from "../db/schema.js";
 import { makeFileKey, removeObject, putObject } from "../storage/index.js";
-import { syncRentalDebtorCases } from "../services/debtorSync.js";
-import { mirrorRentalPaymentToDebtor } from "../services/debtorMirror.js";
+import { syncCases, withCaseLock } from "../services/debtorSync.js";
+import { checkDamageBalance, damagePaid, lockedDamage, recordDamagePayment, remainingSecurity } from "../services/damageBalance.js";
+import { requireDirectorApproval } from "./approvals.js";
+import { settlementBody, validateSettlement } from "../services/damageBalance.js";
+import { paymentConflict } from "../services/rentalDeposit.js";
 import { addDaysYmd, mskTodayYmd } from "../services/debtorFinance.js";
 import { putObjectWithImageVariants } from "../storage/image.js";
 import { processDamageVideo } from "../services/damageVideoProcessor.js";
@@ -50,12 +56,13 @@ import { ensureRepairJobForScooter } from "./repair-jobs.js";
  * платёж на акт, amount = depositCovered; depositCovered=0 → удаляем.
  */
 async function syncDepositForfeit(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
   rentalId: number,
   damageReportId: number,
   depositCovered: number,
   paidAt: Date,
 ): Promise<void> {
-  const [existing] = await db
+  const [existing] = await tx
     .select()
     .from(payments)
     .where(
@@ -67,13 +74,13 @@ async function syncDepositForfeit(
   if (depositCovered > 0) {
     if (existing) {
       if (existing.amount !== depositCovered) {
-        await db
+        await tx
           .update(payments)
           .set({ amount: depositCovered })
           .where(eq(payments.id, existing.id));
       }
     } else {
-      await db.insert(payments).values({
+      await tx.insert(payments).values({
         rentalId,
         type: "deposit_forfeit",
         amount: depositCovered,
@@ -85,7 +92,7 @@ async function syncDepositForfeit(
       });
     }
   } else if (existing) {
-    await db.delete(payments).where(eq(payments.id, existing.id));
+    await tx.delete(payments).where(eq(payments.id, existing.id));
   }
 }
 
@@ -110,6 +117,7 @@ const ItemInput = z.object({
 });
 
 const CreateBody = z.object({
+  depositPaidAt: z.string().datetime().optional(),
   rentalId: z.number().int().positive(),
   depositCovered: z.number().int().min(0).default(0),
   note: z.string().max(2000).nullable().optional(),
@@ -136,6 +144,7 @@ const PatchBody = z.object({
 });
 
 const PaymentBody = z.object({
+  paidAt: z.string().datetime().optional(),
   amount: z.number().int().positive(),
   note: z.string().max(500).nullable().optional(),
   /** Метод оплаты: cash / card / transfer */
@@ -153,12 +162,14 @@ const AGREEMENT_LABEL: Record<string, string> = {
   disputed: "спор",
 };
 
+const pool = db;
+
 function getUserId(req: FastifyRequest): number | null {
   const u = (req as unknown as { user?: { userId?: number } }).user;
   return u?.userId ?? null;
 }
 
-async function loadReportFull(reportId: number) {
+async function loadReportFull(reportId: number, db: Pick<typeof pool, "select"> = pool) {
   const [report] = await db
     .select()
     .from(damageReports)
@@ -271,296 +282,62 @@ export async function damageReportsRoutes(app: FastifyInstance) {
       draftToken,
       payDays,
     } = parsed.data;
-    // Грузим аренду — нужен скутер и залог.
-    const [rental] = await db
-      .select()
-      .from(rentals)
-      .where(eq(rentals.id, rentalId));
-    if (!rental) return reply.code(404).send({ error: "rental not found" });
-    // Считаем итог.
-    const total = items.reduce(
-      (s, it) => s + it.finalPrice * it.quantity,
-      0,
-    );
-    const cappedDeposit = Math.min(
-      depositCovered ?? 0,
-      total,
-      rental.deposit ?? 0,
-    );
     const userId = getUserId(req);
-    const [report] = await db
-      .insert(damageReports)
-      .values({
-        rentalId,
-        createdByUserId: userId,
-        total,
-        depositCovered: cappedDeposit,
-        note: note ?? null,
-        payDueDate: addDaysYmd(mskTodayYmd(), payDays),
-      })
-      .returning();
-    // v0.4.97: единый счёт залога. Если при создании акта часть ущерба
-    // покрыта из залога (cappedDeposit > 0) — реально списываем эту
-    // сумму с rental.deposit. До этой версии rental.deposit оставался
-    // нетронутым, и UI расходился: плашка считала «списано» из
-    // depositOriginal − deposit, а KPI-хинт смотрел в payments.method='deposit'.
-    // Теперь любая операция, которая уменьшает залог, обязана уменьшить
-    // именно rental.deposit — это единственная «правда» по текущему остатку.
-    if (cappedDeposit > 0) {
-      await db
-        .update(rentals)
-        .set({
-          deposit: Math.max(0, (rental.deposit ?? 0) - cappedDeposit),
-        })
-        .where(eq(rentals.id, rentalId));
-    }
-    // Удержанный залог → платёж deposit_forfeit (учёт выручки, не долг).
-    await syncDepositForfeit(
-      rentalId,
-      report!.id,
-      cappedDeposit,
-      report!.createdAt ?? new Date(),
-    );
-    if (items.length > 0) {
-      await db.insert(damageReportItems).values(
-        items.map((it, i) => ({
-          reportId: report!.id,
-          priceItemId: it.priceItemId ?? null,
-          name: it.name,
-          originalPrice: it.originalPrice,
-          finalPrice: it.finalPrice,
-          quantity: it.quantity,
-          comment: it.comment ?? null,
-          sortOrder: i,
-        })),
-      );
-    }
-    // Part B: привязать медиа, загруженное по draft-токену ДО создания акта.
-    if (draftToken) {
-      await db
-        .update(damageReportMedia)
-        .set({ reportId: report!.id, draftToken: null })
-        .where(eq(damageReportMedia.draftToken, draftToken));
-    }
-    // v0.2.75: статус аренды НЕ меняем при создании акта.
-    // Реакция клиента (agreed/disputed) проставляется отдельным endpoint
-    // /:id/agreement, и только при 'disputed' аренда уходит в 'problem'.
-    // Скутер — в ремонт (если флаг и есть скутер). Дополнительно
-    // открываем (или находим существующий) repair_job и наполняем его
-    // чек-листом из позиций акта — оператор увидит их в разделе «Ремонты».
-    if (sendScooterToRepair && rental.scooterId) {
-      await db
-        .update(scooters)
-        .set({ baseStatus: "repair" })
-        .where(eq(scooters.id, rental.scooterId));
-      try {
-        await ensureRepairJobForScooter({
-          scooterId: rental.scooterId,
-          rentalId: rental.id,
-          damageReportId: report!.id,
-          createdByUserId: userId,
-        });
-      } catch (e) {
-        // Не валим создание акта если что-то с ремонтом не так — это
-        // вспомогательная запись, можно создать вручную через API.
-        req.log?.warn?.({ err: e }, "ensureRepairJobForScooter failed");
-      }
-    }
-    // Если залог зачли — фиксируем это «возвратом залога» (отрицательным
-    // движением) — пока просто помечаем deposit_returned=false и пишем в note.
-    // (Полноценный учёт возврата залога — отдельный поток.)
-    await logActivity(req, {
-      entity: "damage_report",
-      entityId: report!.id,
-      action: "created",
-      summary: `Аренда #${String(rentalId).padStart(4, "0")}: акт о повреждениях на ${total} ₽ (${items.length} поз.)`,
-      meta: { total, depositCovered: cappedDeposit, items: items.length },
-      diff: {
-        damage: {
-          label: "Ущерб",
-          from: 0,
-          to: total,
-          kind: "money",
-        },
-        items: {
-          label: "Позиции",
-          from: [],
-          to: items.map((i) => i.name),
-          kind: "list",
-        },
-      },
-    });
-    // Этап 2: ревизия 1 (создание) + head-хэш в акт (старт хэш-цепочки).
-    const headHash = await writeDamageRevision({
-      reportId: report!.id,
-      content: {
-        revisionNo: 1,
-        total,
-        depositCovered: cappedDeposit,
-        note: note ?? null,
-        clientAgreement: "pending",
-        items: items.map((it) => ({
-          name: it.name,
-          originalPrice: it.originalPrice,
-          finalPrice: it.finalPrice,
-          quantity: it.quantity,
-          comment: it.comment ?? null,
-          priceItemId: it.priceItemId ?? null,
-        })),
-      },
-      editedByUserId: userId,
-      prevHash: null,
-    });
-    await db
-      .update(damageReports)
-      .set({ contentHash: headHash })
-      .where(eq(damageReports.id, report!.id));
-    // Партия 23.10: ущерб сразу заводится делом в «Должниках» (этап «ждём
-    // оплату до …»), чтобы был один источник правды и его можно было закрыть.
-    await syncRentalDebtorCases().catch((e) =>
-      req.log?.warn?.({ err: e }, "debtor sync after damage report failed"),
-    );
-    return await loadReportFull(report!.id);
-  });
-
-  /** Изменить акт (заголовок и/или позиции). */
-  app.patch<{ Params: { id: string } }>("/:id", async (req, reply) => {
-    const id = Number(req.params.id);
-    if (!Number.isFinite(id))
-      return reply.code(400).send({ error: "bad id" });
-    const parsed = PatchBody.safeParse(req.body);
-    if (!parsed.success)
-      return reply
-        .code(400)
-        .send({ error: "validation", issues: parsed.error.issues });
-    const [report] = await db
-      .select()
-      .from(damageReports)
-      .where(eq(damageReports.id, id));
-    if (!report) return reply.code(404).send({ error: "not found" });
-    const userId = getUserId(req);
-    // Партия 23.10: срок оплаты — не правка содержания акта (ревизию не
-    // создаём), но переносим его в дело «Должников», если то ещё ждёт оплату.
-    if (
-      parsed.data.payDueDate !== undefined &&
-      parsed.data.payDueDate !== report.payDueDate
-    ) {
-      const ru = (v: string | null) =>
-        v ? v.split("-").reverse().join(".") : "—";
-      await db
-        .update(damageReports)
-        .set({ payDueDate: parsed.data.payDueDate, updatedAt: new Date() })
-        .where(eq(damageReports.id, id));
-      const cases = await db
-        .select()
-        .from(debtors)
-        .where(eq(debtors.damageReportId, id));
-      for (const c of cases) {
-        if (String(c.stage).startsWith("closed_")) continue;
-        await db
-          .update(debtors)
-          .set({
-            paymentDueDate: parsed.data.payDueDate,
-            ...(c.penaltyEnabled ? {} : { penaltyFrom: parsed.data.payDueDate }),
-            updatedAt: new Date(),
-          })
-          .where(eq(debtors.id, c.id));
-      }
-      await logActivity(req, {
-        entity: "damage_report",
-        entityId: id,
-        action: "pay_due_changed",
-        summary: `Аренда #${String(report.rentalId).padStart(4, "0")}: срок оплаты ущерба по акту #${id} — ${ru(report.payDueDate)} → ${ru(parsed.data.payDueDate)}`,
-        diff: {
-          due: {
-            label: "Срок оплаты",
-            from: ru(report.payDueDate),
-            to: ru(parsed.data.payDueDate),
-            kind: "text",
-          },
-        },
-      });
-      const onlyDue =
-        parsed.data.items === undefined &&
-        parsed.data.depositCovered === undefined &&
-        parsed.data.note === undefined;
-      if (onlyDue) return await loadReportFull(id);
-    }
-    // Старое состояние — для diff и (если акт легаси без ревизий) снимка rev 1.
-    const oldItems = await db
-      .select()
-      .from(damageReportItems)
-      .where(eq(damageReportItems.reportId, id))
-      .orderBy(asc(damageReportItems.sortOrder));
-    const oldTotal = report.total;
-    const toRevItem = (it: {
-      name: string;
-      originalPrice: number;
-      finalPrice: number;
-      quantity: number;
-      comment?: string | null;
-      priceItemId?: number | null;
-    }) => ({
-      name: it.name,
-      originalPrice: it.originalPrice,
-      finalPrice: it.finalPrice,
-      quantity: it.quantity,
-      comment: it.comment ?? null,
-      priceItemId: it.priceItemId ?? null,
-    });
-    const next: Partial<typeof damageReports.$inferInsert> = {
-      updatedAt: new Date(),
-      updatedByUserId: userId,
-    };
-    if (parsed.data.note !== undefined) next.note = parsed.data.note ?? null;
-    // v0.4.97: при изменении depositCovered — переносим delta на rental.deposit.
-    // delta = (new - old). Если положительная — со счёта залога снимаем
-    // дополнительно. Если отрицательная — возвращаем на залог.
-    // Кэппим: нельзя уйти в минус по rental.deposit; нельзя поднять
-    // deposit выше depositOriginal (если хочется больше — это пополнение
-    // через /security-topup).
-    let depositDelta = 0;
-    if (parsed.data.depositCovered !== undefined) {
-      const newCovered = parsed.data.depositCovered;
-      const oldCovered = report.depositCovered ?? 0;
-      depositDelta = newCovered - oldCovered;
-      next.depositCovered = newCovered;
-    }
-    if (depositDelta !== 0) {
-      const [r] = await db
+    const result = await withCaseLock(async tx => {
+      // Грузим аренду — нужен скутер и залог.
+      const [rental] = await tx
         .select()
         .from(rentals)
-        .where(eq(rentals.id, report.rentalId));
-      if (r) {
-        const cur = r.deposit ?? 0;
-        const original = r.depositOriginal ?? cur;
-        // delta > 0: снимаем больше с залога. clamp до cur (не уйдём в минус)
-        // delta < 0: возвращаем на залог. clamp до original (не превысим максимум)
-        const targetDeposit =
-          depositDelta > 0
-            ? Math.max(0, cur - depositDelta)
-            : Math.min(original, cur + -depositDelta);
-        await db
-          .update(rentals)
-          .set({ deposit: targetDeposit })
-          .where(eq(rentals.id, report.rentalId));
-      }
-    }
-    // Если items переданы — заменяем целиком и пересчитываем total.
-    if (parsed.data.items) {
-      const items = parsed.data.items;
+        .where(eq(rentals.id, rentalId)).for("update");
+      if (!rental) throw Object.assign(new Error("Аренда не найдена"), {statusCode: 404});
+      // Считаем итог.
+      const depositPaidAt = parsed.data.depositPaidAt ? new Date(parsed.data.depositPaidAt) : null;
+      if (depositPaidAt && (localDay(depositPaidAt) < localDay(rental.startAt) || localDay(depositPaidAt) > localDay(new Date())))
+        paymentConflict("Проверьте дату зачёта залога.");
       const total = items.reduce(
         (s, it) => s + it.finalPrice * it.quantity,
         0,
       );
-      next.total = total;
-      await db
-        .delete(damageReportItems)
-        .where(eq(damageReportItems.reportId, id));
+      checkDamageBalance(total, depositCovered, 0);
+      const security = remainingSecurity(rental.deposit, rental.depositOriginal, depositCovered, rental.depositReturned);
+      const [report] = await tx
+        .insert(damageReports)
+        .values({
+          rentalId,
+          createdByUserId: userId,
+          total,
+          depositCovered,
+          note: note ?? null,
+          payDueDate: addDaysYmd(mskTodayYmd(), payDays),
+        })
+        .returning();
+      // v0.4.97: единый счёт залога. Если при создании акта часть ущерба
+      // покрыта из залога (depositCovered > 0) — реально списываем эту
+      // сумму с rental.deposit. До этой версии rental.deposit оставался
+      // нетронутым, и UI расходился: плашка считала «списано» из
+      // depositOriginal − deposit, а KPI-хинт смотрел в payments.method='deposit'.
+      // Теперь любая операция, которая уменьшает залог, обязана уменьшить
+      // именно rental.deposit — это единственная «правда» по текущему остатку.
+      if (depositCovered > 0) {
+        await tx
+          .update(rentals)
+          .set({
+            deposit: security,
+          })
+          .where(eq(rentals.id, rentalId));
+      }
+      // Удержанный залог → платёж deposit_forfeit (учёт выручки, не долг).
+      await syncDepositForfeit(
+        tx,
+        rentalId,
+        report!.id,
+        depositCovered,
+        depositPaidAt ?? report!.createdAt ?? new Date(),
+      );
       if (items.length > 0) {
-        await db.insert(damageReportItems).values(
+        await tx.insert(damageReportItems).values(
           items.map((it, i) => ({
-            reportId: id,
+            reportId: report!.id,
             priceItemId: it.priceItemId ?? null,
             name: it.name,
             originalPrice: it.originalPrice,
@@ -571,164 +348,416 @@ export async function damageReportsRoutes(app: FastifyInstance) {
           })),
         );
       }
-    }
-    // Этап 2 — замок согласия: правка СОГЛАСОВАННОГО акта сбрасывает согласие
-    // обратно в «на согласовании» (клиент подтверждает новую сумму заново).
-    const wasAgreed = report.clientAgreement === "agreed";
-    if (wasAgreed) next.clientAgreement = "pending";
-    await db.update(damageReports).set(next).where(eq(damageReports.id, id));
-    // Синхронизируем deposit_forfeit с актуальным depositCovered.
-    {
-      const effCovered =
-        parsed.data.depositCovered !== undefined
-          ? parsed.data.depositCovered
-          : report.depositCovered ?? 0;
-      await syncDepositForfeit(
-        report.rentalId,
-        id,
-        effCovered,
-        report.createdAt ?? new Date(),
-      );
-    }
-    // Этап 2: новая ревизия (НОВОЕ состояние) + хэш-цепочка. Если акт легаси
-    // (ревизий ещё нет) — сперва снимок СТАРОГО состояния как rev 1.
-    const newItems = parsed.data.items
-      ? parsed.data.items.map(toRevItem)
-      : oldItems.map(toRevItem);
-    const newTotal = next.total ?? oldTotal;
-    const newCovered = next.depositCovered ?? report.depositCovered ?? 0;
-    const newNote = next.note !== undefined ? next.note ?? null : report.note;
-    const newAgreement = next.clientAgreement ?? report.clientAgreement;
-    const revs = await db
-      .select()
-      .from(damageReportRevisions)
-      .where(eq(damageReportRevisions.reportId, id))
-      .orderBy(asc(damageReportRevisions.revisionNo));
-    let prevHash: string | null = null;
-    let nextRevNo = 1;
-    if (revs.length === 0) {
-      prevHash = await writeDamageRevision({
-        reportId: id,
+      // Part B: привязать медиа, загруженное по draft-токену ДО создания акта.
+      if (draftToken) {
+        await tx
+          .update(damageReportMedia)
+          .set({ reportId: report!.id, draftToken: null })
+          .where(eq(damageReportMedia.draftToken, draftToken));
+      }
+      // v0.2.75: статус аренды НЕ меняем при создании акта.
+      // Реакция клиента (agreed/disputed) проставляется отдельным endpoint
+      // /:id/agreement, и только при 'disputed' аренда уходит в 'problem'.
+      if (sendScooterToRepair && rental.scooterId) {
+        await tx
+          .update(scooters)
+          .set({ baseStatus: "repair" })
+          .where(eq(scooters.id, rental.scooterId));
+      }
+      await logActivity(req, {
+        entity: "damage_report",
+        entityId: report!.id,
+        action: "created",
+        summary: `Аренда #${String(rentalId).padStart(4, "0")}: акт о повреждениях на ${total} ₽ (${items.length} поз.)`,
+        meta: { total, depositCovered, items: items.length },
+        diff: {
+          damage: {
+            label: "Ущерб",
+            from: 0,
+            to: total,
+            kind: "money",
+          },
+          items: {
+            label: "Позиции",
+            from: [],
+            to: items.map((i) => i.name),
+            kind: "list",
+          },
+        },
+      }, tx);
+      // Этап 2: ревизия 1 (создание) + head-хэш в акт (старт хэш-цепочки).
+      const headHash = await writeDamageRevision({
+        reportId: report!.id,
         content: {
           revisionNo: 1,
-          total: oldTotal,
-          depositCovered: report.depositCovered ?? 0,
-          note: report.note,
-          clientAgreement: report.clientAgreement,
-          items: oldItems.map(toRevItem),
+          total,
+          depositCovered,
+          note: note ?? null,
+          clientAgreement: "pending",
+          items: items.map((it) => ({
+            name: it.name,
+            originalPrice: it.originalPrice,
+            finalPrice: it.finalPrice,
+            quantity: it.quantity,
+            comment: it.comment ?? null,
+            priceItemId: it.priceItemId ?? null,
+          })),
         },
-        editedByUserId: report.createdByUserId ?? null,
+        editedByUserId: userId,
         prevHash: null,
-      });
-      nextRevNo = 2;
-    } else {
-      const last = revs[revs.length - 1]!;
-      prevHash = last.contentHash;
-      nextRevNo = last.revisionNo + 1;
-    }
-    const headHash = await writeDamageRevision({
-      reportId: id,
-      content: {
-        revisionNo: nextRevNo,
-        total: newTotal,
-        depositCovered: newCovered,
-        note: newNote,
-        clientAgreement: newAgreement,
-        items: newItems,
-      },
-      editedByUserId: userId,
-      prevHash,
+      }, tx);
+      await tx
+        .update(damageReports)
+        .set({ contentHash: headHash })
+        .where(eq(damageReports.id, report!.id));
+      await syncCases(tx, rentalId);
+      return { report: await loadReportFull(report!.id, tx), scooterId: rental.scooterId };
     });
-    await db
-      .update(damageReports)
-      .set({ contentHash: headHash, revisionNo: nextRevNo })
-      .where(eq(damageReports.id, id));
-    // Аудит-diff (было→стало) в ленту событий.
-    const diff: DiffPayload = {};
-    if (newTotal !== oldTotal)
-      diff.damage = {
-        label: "Ущерб",
-        from: oldTotal,
-        to: newTotal,
-        kind: "money",
-      };
-    if (parsed.data.items)
-      diff.items = {
-        label: "Позиции",
-        from: oldItems.map((i) => i.name),
-        to: newItems.map((i) => i.name),
-        kind: "list",
-      };
-    if (wasAgreed)
-      diff.agreement = {
-        label: "Согласование",
-        from: "согласовано",
-        to: "сброшено — на согласовании",
-        kind: "text",
-      };
-    // Позиционный diff С СУММАМИ — чтобы запись в ленте читалась как история
-    // ревизий («Добавлена «X» +N ₽», итог было→стало). Сопоставление: каталог
-    // по priceItemId, своя позиция — по названию (с резолвом «Прочее
-    // повреждение» → комментарий, как в печати/ревизиях).
-    const posTitle = (it: { name: string; comment?: string | null }) => {
-      const nm = (it.name ?? "").trim();
-      const cm = (it.comment ?? "").trim();
-      return (nm === "" || nm === "Прочее повреждение") && cm ? cm : nm || "Позиция";
-    };
-    const posKey = (it: {
-      priceItemId?: number | null;
-      name: string;
-      comment?: string | null;
-    }) =>
-      it.priceItemId != null
-        ? `cat:${it.priceItemId}`
-        : `custom:${posTitle(it).toLowerCase()}`;
-    const posSum = (it: { finalPrice: number; quantity: number }) =>
-      it.finalPrice * it.quantity;
-    let posDiff:
-      | {
-          added: { name: string; sum: number }[];
-          removed: { name: string; sum: number }[];
-          changed: { name: string; from: number; to: number }[];
+    // Ремонт создаётся по сохранённому акту, финансовый блок уже зафиксирован.
+    if (sendScooterToRepair && result.scooterId && result.report) {
+      try {
+        await ensureRepairJobForScooter({
+          scooterId: result.scooterId,
+          rentalId: rentalId,
+          damageReportId: result.report.id,
+          createdByUserId: userId,
+        });
+      } catch (e) {
+        // Не валим создание акта если что-то с ремонтом не так — это
+        // вспомогательная запись, можно создать вручную через API.
+        req.log?.warn?.({ err: e }, "ensureRepairJobForScooter failed");
+      }
+    }
+    return result.report;
+  });
+
+  /** Изменить акт (заголовок и/или позиции). */
+  type ReportRequest = FastifyRequest<{ Params: { id: string } }>;
+  type Decision = { name: string; directorId?: number; requestId?: number };
+  const money = (amount: number) => amount.toLocaleString("ru-RU") + " ₽";
+  const editReport = async (
+    req: ReportRequest, reply: FastifyReply,
+    agreement?: { proposal: z.infer<typeof settlementBody>; revision: number; decision?: Decision },
+  ) => {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id))
+      return reply.code(400).send({ error: "bad id" });
+    const parsed = PatchBody.safeParse(agreement ? {} : req.body);
+    if (!parsed.success)
+      return reply
+        .code(400)
+        .send({ error: "validation", issues: parsed.error.issues });
+    return withCaseLock(async tx => {
+      const {report, rental} = await lockedDamage(tx, id);
+      const total = parsed.data.items?.reduce((s, it) => s + it.finalPrice * it.quantity, 0) ?? report.total;
+      const covered = parsed.data.depositCovered ?? report.depositCovered;
+      if (total !== report.total || covered !== report.depositCovered)
+        checkDamageBalance(total, covered, await damagePaid(tx, report));
+      if (total < report.total)
+        paymentConflict("Чтобы снизить сумму, выберите «По договорённости» и укажите причину.");
+      if (report.settlement && (parsed.data.items || covered !== report.depositCovered))
+        paymentConflict("Состав акта и залог уже зафиксированы. Для дальнейшего снижения используйте «По договорённости».");
+      const userId = getUserId(req);
+      let settlement: DamageSettlement | undefined;
+      if (agreement) {
+        const { proposal, decision } = agreement;
+        if (agreement.revision !== report.revisionNo || !userId)
+          paymentConflict("Акт изменился. Обновите расчёт и согласуйте сумму заново.");
+        const remaining = validateSettlement(proposal, report, await damagePaid(tx, report));
+        const [actor] = await tx.select({ name: users.name }).from(users).where(eq(users.id, userId));
+        const originalTotal = report.settlement?.originalTotal ?? report.total;
+        settlement = {
+          originalTotal, previousTotal: report.total, amount: proposal.amount, discount: originalTotal - proposal.amount,
+          reason: proposal.reason, agreedAt: new Date().toISOString(), actorId: userId, actorName: actor?.name ?? req.user.login,
+          paid: proposal.expectedPaid, depositCovered: covered, remaining,
+          approvedBy: decision?.name ?? null, approverId: decision?.directorId ?? null, requestId: decision?.requestId ?? null,
+        };
+      }
+      // Партия 23.10: срок оплаты — не правка содержания акта (ревизию не
+      // создаём), но переносим его в дело «Должников», если то ещё ждёт оплату.
+      if (
+        parsed.data.payDueDate !== undefined &&
+        parsed.data.payDueDate !== report.payDueDate
+      ) {
+        const ru = (v: string | null) =>
+          v ? v.split("-").reverse().join(".") : "—";
+        await tx
+          .update(damageReports)
+          .set({ payDueDate: parsed.data.payDueDate, updatedAt: new Date() })
+          .where(eq(damageReports.id, id));
+        const cases = await tx
+          .select()
+          .from(debtors)
+          .where(eq(debtors.damageReportId, id));
+        for (const c of cases) {
+          if (String(c.stage).startsWith("closed_")) continue;
+          await tx
+            .update(debtors)
+            .set({
+              paymentDueDate: parsed.data.payDueDate,
+              ...(c.penaltyEnabled ? {} : { penaltyFrom: parsed.data.payDueDate }),
+              updatedAt: new Date(),
+            })
+            .where(eq(debtors.id, c.id));
         }
-      | undefined;
-    if (parsed.data.items) {
-      const oldMap = new Map(oldItems.map((it) => [posKey(it), it] as const));
-      const newMap = new Map(newItems.map((it) => [posKey(it), it] as const));
-      posDiff = {
-        added: newItems
-          .filter((it) => !oldMap.has(posKey(it)))
-          .map((it) => ({ name: posTitle(it), sum: posSum(it) })),
-        removed: oldItems
-          .filter((it) => !newMap.has(posKey(it)))
-          .map((it) => ({ name: posTitle(it), sum: posSum(it) })),
-        changed: newItems
-          .filter((it) => {
-            const o = oldMap.get(posKey(it));
-            return !!o && posSum(o) !== posSum(it);
-          })
-          .map((it) => {
-            const o = oldMap.get(posKey(it))!;
-            return { name: posTitle(it), from: posSum(o), to: posSum(it) };
-          }),
+        await logActivity(req, {
+          entity: "damage_report",
+          entityId: id,
+          action: "pay_due_changed",
+          summary: `Аренда #${String(report.rentalId).padStart(4, "0")}: срок оплаты ущерба по акту #${id} — ${ru(report.payDueDate)} → ${ru(parsed.data.payDueDate)}`,
+          diff: {
+            due: {
+              label: "Срок оплаты",
+              from: ru(report.payDueDate),
+              to: ru(parsed.data.payDueDate),
+              kind: "text",
+            },
+          },
+        }, tx);
+        const onlyDue =
+          parsed.data.items === undefined &&
+          parsed.data.depositCovered === undefined &&
+          parsed.data.note === undefined;
+        if (onlyDue) return await loadReportFull(id, tx);
+      }
+      // Старое состояние — для diff и (если акт легаси без ревизий) снимка rev 1.
+      const oldItems = await tx
+        .select()
+        .from(damageReportItems)
+        .where(eq(damageReportItems.reportId, id))
+        .orderBy(asc(damageReportItems.sortOrder));
+      const oldTotal = report.total;
+      const toRevItem = (it: {
+        name: string;
+        originalPrice: number;
+        finalPrice: number;
+        quantity: number;
+        comment?: string | null;
+        priceItemId?: number | null;
+      }) => ({
+        name: it.name,
+        originalPrice: it.originalPrice,
+        finalPrice: it.finalPrice,
+        quantity: it.quantity,
+        comment: it.comment ?? null,
+        priceItemId: it.priceItemId ?? null,
+      });
+      const next: Partial<typeof damageReports.$inferInsert> = {
+        updatedAt: new Date(),
+        updatedByUserId: userId,
       };
-    }
-    await logActivity(req, {
-      entity: "damage_report",
-      entityId: id,
-      action: "updated",
-      // «Аренда #NNNN» в начале — контекст «по какой аренде» в ленте.
-      summary: `Аренда #${String(report.rentalId).padStart(4, "0")}: изменён акт #${id} → ревизия ${nextRevNo}${
-        wasAgreed ? " (сброшено согласование)" : ""
-      }`,
-      meta: { revisionNo: nextRevNo, total: newTotal, posDiff },
-      diff: Object.keys(diff).length > 0 ? diff : undefined,
+      if (settlement) {
+        next.total = settlement.amount;
+        next.settlement = settlement;
+      }
+      if (parsed.data.note !== undefined) next.note = parsed.data.note ?? null;
+      const depositDelta = covered - report.depositCovered;
+      if (depositDelta !== 0) {
+        const deposit = remainingSecurity(rental.deposit, rental.depositOriginal, depositDelta, rental.depositReturned);
+        await tx.update(rentals).set({deposit}).where(eq(rentals.id, rental.id));
+        next.depositCovered = covered;
+      }
+      // Если items переданы — заменяем целиком и пересчитываем total.
+      if (parsed.data.items) {
+        const items = parsed.data.items;
+        next.total = total;
+        await tx
+          .delete(damageReportItems)
+          .where(eq(damageReportItems.reportId, id));
+        if (items.length > 0) {
+          await tx.insert(damageReportItems).values(
+            items.map((it, i) => ({
+              reportId: id,
+              priceItemId: it.priceItemId ?? null,
+              name: it.name,
+              originalPrice: it.originalPrice,
+              finalPrice: it.finalPrice,
+              quantity: it.quantity,
+              comment: it.comment ?? null,
+              sortOrder: i,
+            })),
+          );
+        }
+      }
+      // Этап 2 — замок согласия: правка СОГЛАСОВАННОГО акта сбрасывает согласие
+      // обратно в «на согласовании» (клиент подтверждает новую сумму заново).
+      const wasAgreed = report.clientAgreement === "agreed";
+      if (wasAgreed) next.clientAgreement = "pending";
+      await tx.update(damageReports).set(next).where(eq(damageReports.id, id));
+      // Синхронизируем deposit_forfeit с актуальным depositCovered.
+      await syncDepositForfeit(tx, report.rentalId, id, covered, report.createdAt);
+      // Этап 2: новая ревизия (НОВОЕ состояние) + хэш-цепочка. Если акт легаси
+      // (ревизий ещё нет) — сперва снимок СТАРОГО состояния как rev 1.
+      const newItems = parsed.data.items
+        ? parsed.data.items.map(toRevItem)
+        : oldItems.map(toRevItem);
+      const newTotal = next.total ?? oldTotal;
+      const newCovered = next.depositCovered ?? report.depositCovered ?? 0;
+      const newNote = next.note !== undefined ? next.note ?? null : report.note;
+      const newAgreement = next.clientAgreement ?? report.clientAgreement;
+      const revs = await tx
+        .select()
+        .from(damageReportRevisions)
+        .where(eq(damageReportRevisions.reportId, id))
+        .orderBy(asc(damageReportRevisions.revisionNo));
+      let prevHash: string | null = null;
+      let nextRevNo = 1;
+      if (revs.length === 0) {
+        prevHash = await writeDamageRevision({
+          reportId: id,
+          content: {
+            revisionNo: 1,
+            total: oldTotal,
+            settlement: report.settlement,
+            depositCovered: report.depositCovered ?? 0,
+            note: report.note,
+            clientAgreement: report.clientAgreement,
+            items: oldItems.map(toRevItem),
+          },
+          editedByUserId: report.createdByUserId ?? null,
+          prevHash: null,
+        }, tx);
+        nextRevNo = 2;
+      } else {
+        const last = revs[revs.length - 1]!;
+        prevHash = last.contentHash;
+        nextRevNo = last.revisionNo + 1;
+      }
+      const headHash = await writeDamageRevision({
+        reportId: id,
+        content: {
+          revisionNo: nextRevNo,
+          total: newTotal,
+          settlement: settlement ?? report.settlement,
+          depositCovered: newCovered,
+          note: newNote,
+          clientAgreement: newAgreement,
+          items: newItems,
+        },
+        editedByUserId: userId,
+        prevHash,
+      }, tx);
+      await tx
+        .update(damageReports)
+        .set({ contentHash: headHash, revisionNo: nextRevNo })
+        .where(eq(damageReports.id, id));
+      // Аудит-diff (было→стало) в ленту событий.
+      const diff: DiffPayload = {};
+      if (newTotal !== oldTotal)
+        diff.damage = {
+          label: "Ущерб",
+          from: oldTotal,
+          to: newTotal,
+          kind: "money",
+        };
+      if (parsed.data.items)
+        diff.items = {
+          label: "Позиции",
+          from: oldItems.map((i) => i.name),
+          to: newItems.map((i) => i.name),
+          kind: "list",
+        };
+      if (wasAgreed)
+        diff.agreement = {
+          label: "Согласование",
+          from: "согласовано",
+          to: "сброшено — на согласовании",
+          kind: "text",
+        };
+      if (depositDelta !== 0)
+        diff.depositCovered = {label: "За счёт залога", from: report.depositCovered, to: covered, kind: "money"};
+      // Позиционный diff С СУММАМИ — чтобы запись в ленте читалась как история
+      // ревизий («Добавлена «X» +N ₽», итог было→стало). Сопоставление: каталог
+      // по priceItemId, своя позиция — по названию (с резолвом «Прочее
+      // повреждение» → комментарий, как в печати/ревизиях).
+      const posTitle = (it: { name: string; comment?: string | null }) => {
+        const nm = (it.name ?? "").trim();
+        const cm = (it.comment ?? "").trim();
+        return (nm === "" || nm === "Прочее повреждение") && cm ? cm : nm || "Позиция";
+      };
+      const posKey = (it: {
+        priceItemId?: number | null;
+        name: string;
+        comment?: string | null;
+      }) =>
+        it.priceItemId != null
+          ? `cat:${it.priceItemId}`
+          : `custom:${posTitle(it).toLowerCase()}`;
+      const posSum = (it: { finalPrice: number; quantity: number }) =>
+        it.finalPrice * it.quantity;
+      let posDiff:
+        | {
+            added: { name: string; sum: number }[];
+            removed: { name: string; sum: number }[];
+            changed: { name: string; from: number; to: number }[];
+          }
+        | undefined;
+      if (parsed.data.items) {
+        const oldMap = new Map(oldItems.map((it) => [posKey(it), it] as const));
+        const newMap = new Map(newItems.map((it) => [posKey(it), it] as const));
+        posDiff = {
+          added: newItems
+            .filter((it) => !oldMap.has(posKey(it)))
+            .map((it) => ({ name: posTitle(it), sum: posSum(it) })),
+          removed: oldItems
+            .filter((it) => !newMap.has(posKey(it)))
+            .map((it) => ({ name: posTitle(it), sum: posSum(it) })),
+          changed: newItems
+            .filter((it) => {
+              const o = oldMap.get(posKey(it));
+              return !!o && posSum(o) !== posSum(it);
+            })
+            .map((it) => {
+              const o = oldMap.get(posKey(it))!;
+              return { name: posTitle(it), from: posSum(o), to: posSum(it) };
+            }),
+        };
+      }
+      await logActivity(req, {
+        entity: "damage_report",
+        entityId: id,
+        action: settlement ? "damage_settlement" : "updated",
+        summary: settlement
+          ? `Аренда #${String(report.rentalId).padStart(4, "0")} · акт №${id} · по договорённости ${money(oldTotal)} → ${money(newTotal)} · остаток ${money(settlement.remaining)} · ${settlement.reason}` +
+            (settlement.approvedBy ? " · подтверждение: " + settlement.approvedBy : "")
+          : `Аренда #${String(report.rentalId).padStart(4, "0")}: изменён акт #${id} → ревизия ${nextRevNo}${
+          wasAgreed ? " (сброшено согласование)" : ""
+        }`,
+        meta: { rentalId: report.rentalId, revisionNo: nextRevNo, total: newTotal, posDiff,
+          ...(settlement ? { settlement, directorApproved: !!settlement.approvedBy } : {}) },
+        diff: Object.keys(diff).length > 0 ? diff : undefined,
+      }, tx);
+      await syncCases(tx, report.rentalId);
+      return await loadReportFull(id, tx);
     });
-    // Сумма акта могла поменяться — дело в «Должниках» пересчитается.
-    await syncRentalDebtorCases().catch((e) =>
-      req.log?.warn?.({ err: e }, "debtor sync after damage edit failed"),
-    );
-    return await loadReportFull(id);
+  };
+  app.patch<{ Params: { id: string } }>("/:id", async (req, reply) => editReport(req, reply));
+  app.post<{ Params: { id: string } }>("/:id/settlement", async (req, reply) => {
+    if (req.user?.role === "mechanic")
+      return reply.code(403).send({error:"forbidden", message:"Финансовые операции недоступны механику."});
+    const id = Number(req.params.id);
+    const parsed = settlementBody.safeParse(req.body);
+    if (!Number.isSafeInteger(id) || !parsed.success)
+      return reply.code(400).send({error:"validation", message:"Проверьте сумму и причину снижения (от 3 до 500 знаков)."});
+    const report = await loadReportFull(id);
+    if (!report) return reply.code(404).send({error:"not found"});
+    const proposal = parsed.data;
+    const remaining = validateSettlement(proposal, report, report.paidSum);
+    let decision: Decision | undefined;
+    if (!await requireDirectorApproval(app, req, reply, "damage_settlement", () => ({
+      summary: `Снизить ущерб · акт №${id} · аренда №${report.rentalId}`,
+      facts: [
+        {label:"Редакция акта",value:String(report.revisionNo)},
+        {label:"Сумма по акту",value:money(report.total)},
+        {label:"По договорённости",value:money(proposal.amount)},
+        {label:"Снижение",value:money(report.total - proposal.amount)},
+        {label:"Из залога",value:money(report.depositCovered)},
+        {label:"Оплачено",value:money(report.paidSum)},
+        {label:"Остаток по акту",value:money(remaining)},
+        {label:"Причина",value:proposal.reason},
+      ],
+    }), value => { decision = value; })) return;
+    return editReport(req, reply, { proposal, decision, revision: report.revisionNo });
   });
 
   /** Этап 2: история ревизий акта + статус целостности хэш-цепочки. */
@@ -764,52 +793,38 @@ export async function damageReportsRoutes(app: FastifyInstance) {
       const id = Number(req.params.id);
       if (!Number.isFinite(id))
         return reply.code(400).send({ error: "bad id" });
+      if (req.user?.role === "mechanic")
+        return reply.code(403).send({error:"forbidden", message:"Создание платежей недоступно механику."});
       const parsed = PaymentBody.safeParse(req.body);
       if (!parsed.success)
         return reply
           .code(400)
           .send({ error: "validation", issues: parsed.error.issues });
-      const [report] = await db
-        .select()
-        .from(damageReports)
-        .where(eq(damageReports.id, id));
-      if (!report) return reply.code(404).send({ error: "not found" });
-      const userId = getUserId(req);
-      const [pay] = await db
-        .insert(payments)
-        .values({
-          rentalId: report.rentalId,
-          type: "damage",
-          amount: parsed.data.amount,
-          method: parsed.data.method,
-          paid: true,
-          paidAt: new Date(),
-          note: parsed.data.note ?? null,
-          receivedByUserId: userId,
-          damageReportId: id,
-        })
-        .returning();
-      await logActivity(req, {
-        entity: "damage_report",
-        entityId: id,
-        action: "payment",
-        // «Аренда #NNNN» в начале — для контекста «по какой аренде» в ленте.
-        summary: `Аренда #${String(report.rentalId).padStart(4, "0")}: оплата ущерба ${parsed.data.amount} ₽ (акт #${id})`,
-        meta: {
-          paymentId: pay!.id,
-          amount: parsed.data.amount,
-          method: parsed.data.method,
-        },
+      return withCaseLock(async tx => {
+        const {report, rental} = await lockedDamage(tx, id);
+        const paidAt = parsed.data.paidAt ? new Date(parsed.data.paidAt) : new Date();
+        if (!Number.isFinite(paidAt.getTime()) || localDay(paidAt) < localDay(rental.startAt) || localDay(paidAt) > localDay(new Date()))
+          paymentConflict("Проверьте дату поступления оплаты по акту.");
+        checkDamageBalance(report.total, report.depositCovered, await damagePaid(tx, report), parsed.data.amount);
+        const userId = getUserId(req);
+        const [pay] = await tx
+          .insert(payments)
+          .values({
+            rentalId: report.rentalId,
+            type: "damage",
+            amount: parsed.data.amount,
+            method: parsed.data.method,
+            paid: true,
+            paidAt,
+            note: parsed.data.note ?? null,
+            receivedByUserId: userId,
+            damageReportId: id,
+          })
+          .returning();
+        await recordDamagePayment(tx, req, pay!);
+        await syncCases(tx, report.rentalId);
+        return loadReportFull(id, tx);
       });
-      // Партия 23.10: оплата по акту — строкой в деле «Должников».
-      await mirrorRentalPaymentToDebtor(req, {
-        rentalId: report.rentalId,
-        type: "damage",
-        amount: parsed.data.amount,
-        method: parsed.data.method,
-        damageReportId: id,
-      }).catch((e) => req.log?.warn?.({ err: e }, "debtor mirror failed"));
-      return await loadReportFull(id);
     },
   );
 
@@ -939,89 +954,85 @@ export async function damageReportsRoutes(app: FastifyInstance) {
     const id = Number(req.params.id);
     if (!Number.isFinite(id))
       return reply.code(400).send({ error: "bad id" });
-    const [report] = await db
-      .select()
-      .from(damageReports)
-      .where(eq(damageReports.id, id));
-    if (!report) return reply.code(404).send({ error: "not found" });
-    // Проверим — нет ли РЕАЛЬНЫХ платежей (тогда удалять нельзя без отвязки).
-    // deposit_forfeit — внутренняя запись зачёта залога (не живые деньги),
-    // её из проверки исключаем и снимаем вместе с актом (ниже).
-    const sumRows = await db
-      .select({
-        paidSum: sum(payments.amount),
-      })
-      .from(payments)
-      .where(
-        and(
-          eq(payments.damageReportId, id),
-          ne(payments.type, "deposit_forfeit"),
-        ),
-      );
-    const paidSum = sumRows[0]?.paidSum;
-    if (paidSum && Number(paidSum) > 0) {
-      return reply.code(409).send({
-        error: "has_payments",
-        message: "По акту уже есть платежи — удаление заблокировано.",
-      });
-    }
-    // Снимаем зачёт залога: удаляем deposit_forfeit (иначе остался бы
-    // «осиротевший» платёж, продолжающий капать в выручку) и возвращаем
-    // удержанную сумму обратно на залог аренды.
-    if ((report.depositCovered ?? 0) > 0) {
-      await syncDepositForfeit(
-        report.rentalId,
-        id,
-        0,
-        report.createdAt ?? new Date(),
-      );
-      const [r] = await db
-        .select()
-        .from(rentals)
-        .where(eq(rentals.id, report.rentalId));
-      if (r) {
-        const cur = r.deposit ?? 0;
-        const original = r.depositOriginal ?? cur;
-        await db
-          .update(rentals)
-          .set({
-            deposit: Math.min(original, cur + (report.depositCovered ?? 0)),
-          })
-          .where(eq(rentals.id, report.rentalId));
+    if (req.user?.role === "mechanic")
+      return reply.code(403).send({error:"forbidden", message:"Удаление акта недоступно механику."});
+    const before = await loadReportFull(id);
+    if (!before) return reply.code(404).send({error:"not found"});
+    if (before.paidSum) paymentConflict("По акту уже есть платежи — удаление заблокировано.");
+    if (before.settlement) paymentConflict("По акту есть зафиксированная договорённость. Удаление недоступно.");
+    let confirmedBy: string | null = null;
+    if (!await requireDirectorApproval(app, req, reply, "damage_settlement", () => ({
+      summary: `Удалить акт №${id} · аренда №${before.rentalId}`,
+      facts: [
+        {label:"Редакция акта",value:String(before.revisionNo)},
+        {label:"Ущерб",value:money(before.total)},
+        {label:"Вернётся на залог",value:money(before.depositCovered)},
+      ],
+    }), decision => { confirmedBy = decision.name; })) return;
+    await withCaseLock(async tx => {
+      const {report, rental} = await lockedDamage(tx, id);
+      if (report.revisionNo !== before.revisionNo || report.settlement)
+        paymentConflict("Акт изменился. Обновите данные и подтвердите удаление заново.");
+      // Проверим — нет ли РЕАЛЬНЫХ платежей (тогда удалять нельзя без отвязки).
+      // deposit_forfeit — внутренняя запись зачёта залога (не живые деньги),
+      // её из проверки исключаем и снимаем вместе с актом (ниже).
+      const sumRows = await tx
+        .select({
+          paidSum: sum(payments.amount),
+        })
+        .from(payments)
+        .where(
+          and(
+            eq(payments.damageReportId, id),
+            ne(payments.type, "deposit_forfeit"),
+          ),
+        );
+      const paidSum = sumRows[0]?.paidSum;
+      if (paidSum && Number(paidSum) > 0) {
+        paymentConflict("По акту уже есть платежи — удаление заблокировано.");
       }
-    }
-    // Партия 23.10: акт удалён (проверки пройдены) — его дело в «Должниках» закрываем с пометкой,
-    // иначе оно осталось бы сиротой с суммой без акта.
-    {
-      const cs = await db.select().from(debtors).where(eq(debtors.damageReportId, id));
-      for (const c of cs) {
-        if (String(c.stage).startsWith("closed_")) continue;
-        await db
-          .update(debtors)
-          .set({
-            stage: "closed_written_off",
-            clientStatus: "closed",
-            stageEnteredAt: new Date(),
-            closedAt: new Date(),
-            closedReason: `Акт о повреждениях #${id} удалён`,
-            updatedAt: new Date(),
-          })
-          .where(eq(debtors.id, c.id));
-        await db.insert(debtorStageEvents).values({
-          debtorId: c.id,
-          fromStage: c.stage,
-          toStage: "closed_written_off",
-          reason: `акт о повреждениях #${id} удалён`,
-          userId: getUserId(req),
-        });
+      // Снимаем зачёт залога: удаляем deposit_forfeit (иначе остался бы
+      // «осиротевший» платёж, продолжающий капать в выручку) и возвращаем
+      // удержанную сумму обратно на залог аренды.
+      if ((report.depositCovered ?? 0) > 0) {
+        await syncDepositForfeit(tx, report.rentalId, id, 0, report.createdAt);
+        const deposit = remainingSecurity(rental.deposit, rental.depositOriginal, -report.depositCovered, rental.depositReturned);
+        await tx.update(rentals).set({deposit}).where(eq(rentals.id, rental.id));
       }
-    }
-    await db.delete(damageReports).where(eq(damageReports.id, id));
-    await logActivity(req, {
-      entity: "damage_report",
-      entityId: id,
-      action: "deleted",
-      summary: `Акт о повреждениях #${id} удалён`,
+      // Партия 23.10: акт удалён (проверки пройдены) — его дело в «Должниках» закрываем с пометкой,
+      // иначе оно осталось бы сиротой с суммой без акта.
+      {
+        const cs = await tx.select().from(debtors).where(eq(debtors.damageReportId, id));
+        for (const c of cs) {
+          if (String(c.stage).startsWith("closed_")) continue;
+          await tx
+            .update(debtors)
+            .set({
+              stage: "closed_written_off",
+              clientStatus: "closed",
+              stageEnteredAt: new Date(),
+              closedAt: new Date(),
+              closedReason: `Акт о повреждениях #${id} удалён`,
+              updatedAt: new Date(),
+            })
+            .where(eq(debtors.id, c.id));
+          await tx.insert(debtorStageEvents).values({
+            debtorId: c.id,
+            fromStage: c.stage,
+            toStage: "closed_written_off",
+            reason: `акт о повреждениях #${id} удалён`,
+            userId: getUserId(req),
+          });
+        }
+      }
+      await tx.delete(damageReports).where(eq(damageReports.id, id));
+      await logActivity(req, {
+        entity: "rental",
+        entityId: report.rentalId,
+        action: "damage_report_deleted",
+        summary: `Акт о повреждениях #${id} удалён`,
+        meta: { damageReportId: id, confirmedBy, returnedToSecurity: report.depositCovered, total: report.total },
+      }, tx);
     });
     return reply.code(204).send();
   });

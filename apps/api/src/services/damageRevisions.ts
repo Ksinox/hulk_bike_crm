@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db } from "../db/index.js";
-import { damageReportRevisions, users } from "../db/schema.js";
+import { damageReportRevisions, users, type DamageSettlement } from "../db/schema.js";
 
 /**
  * Этап 2 — версионность + защита от подделки акта о повреждениях.
@@ -28,6 +28,7 @@ export type RevisionContent = {
   note: string | null;
   clientAgreement: string;
   items: RevisionItem[];
+  settlement?: DamageSettlement | null;
 };
 
 /** Каноническая (стабильная по порядку ключей) сериализация для хэша. */
@@ -38,6 +39,8 @@ function canonical(c: RevisionContent): string {
     depositCovered: c.depositCovered,
     note: c.note ?? "",
     clientAgreement: c.clientAgreement,
+    // Старые ревизии не имели такого ключа. Для них сериализация прежняя.
+    ...(c.settlement ? { settlement: Object.entries(c.settlement).sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0) } : {}),
     items: c.items.map((i) => ({
       name: i.name,
       originalPrice: i.originalPrice,
@@ -69,23 +72,24 @@ export async function writeDamageRevision(input: {
   content: RevisionContent;
   editedByUserId: number | null;
   prevHash: string | null;
-}): Promise<string> {
+}, executor: Pick<typeof db, "select" | "insert"> = db): Promise<string> {
   let editedByUserName: string | null = null;
   if (input.editedByUserId != null) {
-    const [u] = await db
+    const [u] = await executor
       .select({ name: users.name })
       .from(users)
       .where(eq(users.id, input.editedByUserId));
     editedByUserName = u?.name ?? null;
   }
   const contentHash = computeContentHash(input.content, input.prevHash);
-  await db.insert(damageReportRevisions).values({
+  await executor.insert(damageReportRevisions).values({
     reportId: input.reportId,
     revisionNo: input.content.revisionNo,
     total: input.content.total,
     depositCovered: input.content.depositCovered,
     note: input.content.note,
     itemsJson: input.content.items,
+    settlement: input.content.settlement ?? null,
     clientAgreement: input.content.clientAgreement,
     editedByUserId: input.editedByUserId,
     editedByUserName,
@@ -107,6 +111,7 @@ export function verifyRevisionChain(
     note: string | null;
     clientAgreement: string;
     itemsJson: unknown;
+    settlement?: DamageSettlement | null;
     prevHash: string | null;
     contentHash: string;
   }>,
@@ -122,6 +127,7 @@ export function verifyRevisionChain(
         note: r.note,
         clientAgreement: r.clientAgreement,
         items: (r.itemsJson as RevisionItem[]) ?? [],
+        settlement: r.settlement,
       },
       prev,
     );

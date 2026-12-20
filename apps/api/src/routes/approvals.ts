@@ -48,7 +48,14 @@ import {
 
 // Перечень серверных проверок. Неизвестные действия всегда требуют согласования.
 const rules = [
+  ["Возвраты клиентам", "rental_change_cash", "Выдать сдачу за неполные сутки"],
+  ["Возвраты клиентам", "period_refund", "Вернуть разницу при изменении периода"],
+  ["Возвраты клиентам", "equipment_cash", "Вернуть деньги за экипировку"],
+  ["Возвраты клиентам", "early_cash", "Вернуть деньги при досрочной сдаче"],
+  ["Возвраты клиентам", "swap_cash", "Выдать разницу за замену скутера"],
+  ["Возвраты клиентам", "wallet_payout", "Выдать средства с депозита"],
   ["Паркинг", "parking_set", "Поставить на паркинг"],
+  ["Аренда", "damage_settlement", "Снизить сумму ущерба или удалить акт"],
   ["Паркинг", "parking_paid", "Принять оплату"],
   ["Паркинг", "parking_edit", "Изменить платёж"],
   ["Паркинг", "parking_ended", "Завершить досрочно"],
@@ -75,7 +82,7 @@ const rules = [
   ["Скутеры", "scooter_identity_change", "Изменить идентификационные данные"],
 ] as const;
 const boundAction = (action: string) => action.startsWith("parking_") ||
-  ["fine_forgive", "debt_forgive", "finance_edit", "finance_delete", "buyout_custom", "buyout_settle", "buyout_agreed"].includes(action);
+  ["damage_settlement","equipment_cash","period_refund","rental_change_cash","early_cash","swap_cash","wallet_payout","fine_forgive", "debt_forgive", "finance_edit", "finance_delete", "buyout_custom", "buyout_settle", "buyout_agreed"].includes(action);
 export const keyRequired = async (action: string) =>
   !rules.some(([, id]) => id === action) || await getSetting("approval:" + action) !== "off";
 

@@ -1,3 +1,4 @@
+import { rentalIncomeAmount } from "@/lib/clientTurnover";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePerms, type PermissionKey } from "@/lib/permissions";
 import { useApiRentals, useApiRentalsArchived } from "@/lib/api/rentals";
@@ -427,7 +428,7 @@ export function useMetricValues(periodOf: (metricId: string) => BoardPeriod) {
       for (const p of payments) {
         if (p.rentalId == null || excludedRentals.has(p.rentalId)) continue;
         if (!revenuePayment(p, r.from.getTime(), r.to.getTime() + 1)) continue;
-        sum += p.amount;
+        sum += rentalIncomeAmount(p);
         receipts.add(p.debtorReceiptId ?? p.id);
       }
       const n = receipts.size;

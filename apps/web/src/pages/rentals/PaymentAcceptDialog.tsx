@@ -65,7 +65,6 @@ import { useRentalDebt, equipmentDebtPortion } from "@/lib/api/debt";
 import { useRentalParking, unpaidParkingTotal } from "@/lib/api/parking";
 import { SquareParking } from "lucide-react";
 import {
-  extendInplaceAsync,
   getRentalChainIds,
   useRentals,
   useArchivedRentals,
@@ -281,20 +280,20 @@ export function PaymentAcceptDialog({
   // эта дата»: просрочка считается НА неё, а продление/закрытие — ОТ неё.
   // Это НЕ прощение просрочки — просто точка отсчёта дальнейших операций.
   const todayIso = useMemo(() => {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" }).format(new Date());
   }, []);
   const [paymentDateIso, setPaymentDateIso] = useState<string>(todayIso);
   const [dateConfirmed, setDateConfirmed] = useState(false);
   // back-date активен, когда подтверждена ПРОШЕДШАЯ дата оплаты.
   const isBackdated = dateConfirmed && paymentDateIso !== todayIso;
   // Timestamp для paidAt платежей: выбранная дата (полдень) или «сейчас».
+  const asOf = completing && intake.dateValid ? intake.returnDate : paymentDateIso;
   const paymentTimestamp = useMemo(
     () =>
-      paymentDateIso && paymentDateIso !== todayIso
-        ? new Date(paymentDateIso + "T12:00:00").toISOString()
+      asOf && asOf !== todayIso
+        ? new Date(asOf + "T12:00:00+03:00").toISOString()
         : null,
-    [paymentDateIso, todayIso],
+    [asOf, todayIso],
   );
 
   // v0.9: дневная ставка = аренда/сут (week → /7) + платная экипировка/сут;
@@ -312,7 +311,6 @@ export function PaymentAcceptDialog({
   // Компоненты долга. На СЕГОДНЯ берём из API (учитывают частичные
   // оплаты/прощения). При back-date — пересчитываем просрочку НА дату
   // оплаты: дни = max(0, дата − плановыйВозврат), долг = дни × ставка.
-  const asOf = completing && intake.dateValid ? intake.returnDate : paymentDateIso;
   const byDate = isBackdated || (completing && intake.dateValid);
   const overdueDaysCount = byDate ? effectiveOverdueDaysAsOf(rental.endPlanned, asOf)
     : debt?.overdueDays ?? 0;
@@ -354,7 +352,14 @@ export function PaymentAcceptDialog({
     0,
     overdueDaysBalanceRaw - overdueEquipCharge,
   );
-  const [forgiveChoice, setForgiveChoice] = useState<ForgiveChoice>("clear");
+  const [forgiveChoice, chooseForgiveness] = useState<ForgiveChoice>("clear");
+  const setForgiveChoice = (next: ForgiveChoice) => {
+    chooseForgiveness(next);
+    setIgnoreDebt(false);
+    setCashTouched(false);
+    setSplitCashStr("");
+    setDebtPayStr("");
+  };
   const [forgiveDaysN, setForgiveDaysN] = useState<number>(1);
   const [forgiveFineN, setForgiveFineN] = useState<number>(1);
   useEffect(() => {
@@ -375,7 +380,7 @@ export function PaymentAcceptDialog({
   // 'all'     — оба = 0.
   const partialDaysAmount =
     forgiveChoice === "days-n"
-      ? Math.min(overdueDaysBalanceRaw, forgiveDaysN * dailyRateBase - partPaid)
+      ? Math.min(overdueDaysBalanceRaw, Math.max(0, forgiveDaysN * dailyRateBase - partPaid))
       : 0;
   const partialFineAmount =
     forgiveChoice === "days-n"
@@ -418,7 +423,7 @@ export function PaymentAcceptDialog({
   void forgiveShiftDays;
 
   // Обратносовместимые алиасы для существующего UI/submit-кода.
-  const forgiveDebt = forgiveChoice !== "clear";
+  const forgiveDebt = hasOverdue && forgiveChoice !== "clear";
   const setClearDebt = () => setForgiveChoice("clear");
 
   // v0.6.3: Step 2 — toggle режима ввода периода продления.
@@ -600,18 +605,28 @@ export function PaymentAcceptDialog({
   });
   const quote = intake.dateValid && !parkIssue && !quoteQ.isFetching ? quoteQ.data : undefined;
   const earlyCredit = quote?.credit ?? 0;
+  const [returnChoice,setReturnChoice] = useState<{key:string;to:"cash"|"deposit"}>();
+  const returnKey = [rental.id,intake.returnDate,earlyCredit].join("/");
+  const earlyDestination = earlyCredit && returnChoice?.key===returnKey ? returnChoice.to : undefined;
   const unpaidParking = unpaidParkingTotal(parkingSessionsList);
   const unpaidParkingDays = parkingSessionsList
     .filter((s) => s.amount > s.paidAmount)
     .reduce((sum, s) => sum + s.days, 0);
-  const [payParking, setPayParking] = useState(true);
+  const [payParking, chooseParking] = useState(true);
+  const setPayParking = (on: boolean) => {
+    chooseParking(on);
+    setCashTouched(false);
+    setSplitCashStr("");
+  };
   // Правки 7.0 (п.16): «Игнорировать долг» — принять оплату за продление, не
   // трогая долг вне просрочки (ущерб, начисления, доплата за замену,
   // неоплаченная аренда, паркинг): с клиентом договорились, что его он
   // закроет отдельно. Просрочку переключатель не снимает — это те же дни
   // аренды, для неё есть прощение.
   const [ignoreDebt, setIgnoreDebt] = useState(false);
-  const ignoring = ignoreDebt && !completing && rental.status === "active";
+  // Срок нельзя сдвигать поверх неоплаченных суток. Старый штраф при
+  // продлении сохраняется отдельным начислением.
+  const ignoring = ignoreDebt && !completing && rental.status === "active" && !overdueDaysBalance;
   const parkingPart = useParkingAmount(unpaidParking);
   const collectingParking = unpaidParking > 0 && payParking && !ignoring;
   const parkingDue = completing ? unpaidParking : collectingParking ? parkingPart.amount : 0;
@@ -650,9 +665,9 @@ export function PaymentAcceptDialog({
   const [debtPayStr, setDebtPayStr] = useState("");
   // Правки 7.0 (п.16): долг, который можно оставить клиенту, и то, что
   // собираем сейчас (при «Игнорировать долг» — только просрочку).
-  const ignorableDebt = pendingRent + pendingSwapFee + damageBalance + manualBalance;
+  const ignorableDebt = pendingRent + pendingSwapFee + damageBalance + manualBalance + overdueFineBalance;
   const canIgnoreDebt =
-    !completing && rental.status === "active" && ignorableDebt + unpaidParking > 0;
+    !completing && rental.status === "active" && !overdueDaysBalance && ignorableDebt + unpaidParking > 0;
   const ignoredDebt = ignoring ? ignorableDebt : 0;
   const debtToCollect = totalDebt - ignoredDebt;
   const paidDebtNow =
@@ -713,10 +728,12 @@ export function PaymentAcceptDialog({
       const res = await payCrossDebt.mutateAsync({
         clientId: rental.clientId,
         amount: crossPayNow,
-        method: crossMethod,
+        rentalIds: crossSources.map(source => source.rentalId),
+        method: crossMethod, paidAt: paymentTimestamp ?? undefined,
       });
+      if (!res.paid) throw new Error("Сумма долга изменилась. Обновите расчёт.");
       toast.success(
-        "Долг с прошлых аренд погашен",
+        res.paid < crossDebtTotal ? "Принята часть долга" : "Долг с прошлых аренд погашен",
         `Принято ${fmt(res.paid)} ₽${
           res.paid < crossDebtTotal
             ? ` · останется ${fmt(crossDebtTotal - res.paid)} ₽`
@@ -788,7 +805,21 @@ export function PaymentAcceptDialog({
     () => (initialExtDays ?? 0) > 0,
   );
   /** «Игнорировать долг»: включили — сразу продление, долг в оплату не идёт. */
+  const toggleExtension = () => {
+    if (extendOn) {
+      setIgnoreDebt(false);
+      setExtInputOverride(0);
+      setMode("days");
+      setAmountInput("");
+    }
+    setCashTouched(false);
+    setSplitCashStr("");
+    setExtendOn(!extendOn);
+  };
   const toggleIgnoreDebt = (on: boolean) => {
+    setCashTouched(false);
+    setSplitCashStr("");
+    setUseSecurity(false);
     setIgnoreDebt(on);
     if (on) {
       setExtendOn(true);
@@ -1086,7 +1117,7 @@ export function PaymentAcceptDialog({
       damageReportId?: number;
     }[] = [
       { cap: overdueDaysBalance, target: "overdue_days" },
-      { cap: overdueFineBalance, target: "overdue_fine" },
+      { cap: ignoring ? 0 : overdueFineBalance, target: "overdue_fine" },
     ];
     // Правки 7.0 (п.16): «Игнорировать долг» — в очереди только просрочка и
     // продление; ущерб, начисления, доплата за замену и старая аренда не трогаются.
@@ -1208,8 +1239,9 @@ export function PaymentAcceptDialog({
   const addressSheet = askAddress && <ResidenceSheet id={rental.clientId}
     reason="Для продления уточните фактический адрес проживания. Затем повторите оплату."
     close={()=>setAskAddress(false)}/>;
+  const submitting = useRef(false);
   const submit = async () => {
-    if (saving || (completing && submitDisabled) || depositIssue || extensionGap) return;
+    if (saving || submitting.current || submitDisabled) return;
     if (needsAddress && (!residence.data?.address || residence.isError || residence.isFetching)) {
       setAskAddress(true);
       return;
@@ -1228,17 +1260,29 @@ export function PaymentAcceptDialog({
       }
       return;
     }
+    submitting.current = true;
     setSaving(true);
+    const recorded: string[] = [];
     try {
       // Подтверждаем только фактический излишек. При отмене проводок нет.
-      const change = depositToUse > 0 ? 0 : distribute(Math.max(0,accepted - topupAmount - parkingDue))
-        .find(op=>op.target==="deposit")?.amount ?? 0;
+      if (extEnabled && !completing) {
+        const previous = payments.find(p=>p.rentalId===rental.id && p.type==="rent" && p.paid && p.paidAt &&
+          new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Moscow"}).format(new Date(p.paidAt))===asOf &&
+          new RegExp("^продление на "+extDays+" дн","i").test(p.note??""));
+        if (previous && !await confirmDialog({
+          title:"В этот день уже было продление",
+          message:"По аренде №"+rental.id+" за "+asOf.split("-").reverse().join(".")+" уже записано продление на "+extDays+
+            " дн. Платёж №"+previous.id+". Проверьте, что клиент отдельно внёс ещё "+fmt(extCharged)+" ₽ за новый срок.",
+          confirmText:"Это другое продление",
+        })) return;
+      }
+      const change = overpay;
       const destination = change ? await askRefund(change) : null;
       if (change && !destination) return;
       const changeMessage = destination === "cash" ? `Верните клиенту ${fmt(change)} ₽.`
         : `На депозит клиента зачислено ${fmt(change)} ₽.`;
       // Ключ директора нужен до создания акта ущерба и любых иных проводок.
-      const parkingPayNow = Math.min(parkingDue, Math.max(0, accepted - topupAmount));
+      const parkingPayNow = Math.min(parkingDue - (parkingOnly ? depositToUse : 0), Math.max(0, accepted - topupAmount));
       const parkingPaid = parkingPayNow + (parkingOnly ? depositToUse : 0);
       const cash = splitValid ? Math.min(splitCash, parkingPayNow) : payMethod === "transfer" ? 0 : parkingPayNow;
       const scooterNext = intake.scooterNextStatus;
@@ -1248,17 +1292,18 @@ export function PaymentAcceptDialog({
         equipmentOk: true,
         returnReason: intake.returnReason,
         breakdownReason: scooterNext === "repair" ? intake.breakdownReason : null,
-        depositReturned: depositZachet === 0,
+        depositReturned: depositZachet === 0 || depositReturnToClient > 0,
         mileage: intake.mileageForApi(),
         expectedScooterId: rental.scooterId ?? null,
-        earlyCredit,
+        earlyCredit, earlyDestination,
         expectedClientId: rental.clientId,
         parkingPayment: { amount: parkingPayNow, cash },
         mileageCorrection: intake.mileageCorrectionForApi(),
       }, scooterNext, intake.hasDamage ? 0 : undefined, "") : null;
-      if (parkingPaid && !completing) {
+      const joint = !completing && !securityToUse && rental.status==="active" && totalReceived > change;
+      if (parkingPaid && !completing && !joint) {
         await api.post(`/api/rentals/${rental.id}/parking/pay`, {
-          amount: parkingPaid, expectedDue: unpaidParking,
+          amount: parkingPaid, expectedDue: unpaidParking, paidAt: paymentTimestamp ?? undefined,
           wallet: parkingOnly ? parkingWallet.payload : undefined,
           method: cash === parkingPayNow ? "cash" : cash === 0 ? "transfer" : "mixed",
           cashAmount: cash,
@@ -1311,6 +1356,7 @@ export function PaymentAcceptDialog({
             comment: `Прощение ${forgiveDaysN} дн просрочки при приёме оплаты`,
           });
         }
+        recorded.push("прощение");
       }
       // Этап 2: завершение с ущербом — СНАЧАЛА создаём акт ущерба
       // (зачёт залога внутри), чтобы платёж «вносит сейчас» лёг на него
@@ -1323,9 +1369,11 @@ export function PaymentAcceptDialog({
           rentalId: rental.id,
           items: intake.buildDamageSeedItems(),
           depositCovered: depositZachet,
+          depositPaidAt: depositZachet ? paymentTimestamp ?? undefined : undefined,
           note: null,
           sendScooterToRepair: false,
         });
+        recorded.push("акт ущерба №"+created.id);
         completionActId = created.id;
         completionActDebt = Math.max(
           0,
@@ -1352,7 +1400,7 @@ export function PaymentAcceptDialog({
       //    и единичный учёт выручки (без двойного счёта).
       if (securityToUse > 0) {
         await api.post(`/api/rentals/${rental.id}/deposit/withhold`, {
-          amount: securityToUse,
+          amount: securityToUse, paidAt: paymentTimestamp ?? undefined,
           comment:
             securityComment.trim() ||
             (isPartialDebt
@@ -1383,251 +1431,216 @@ export function PaymentAcceptDialog({
         0,
         accepted - topupAmount - parkingPayNow,
       );
-      if (depositToUse > 0 && !parkingOnly) {
+      // Один расчёт, одна транзакция для всех частей оплаты и продления.
+      const combined = joint || (!parkingOnly && depositToUse > 0);
+      const extension = extEnabled ? {
+        days: extDays, rate: extRate, period: extEffectivePeriod, unit: extIsWeekly ? "week" : "day",
+        equipment: extEquipment, previous: rental.equipmentJson ?? [],
+      } : undefined;
+      if (combined) {
         // Раскладываем долг по тому же приоритету, что и при оплате без депозита.
         // Сервер получает весь платёж сразу, в том числе части одного дня просрочки.
-        const paid = Math.min(acceptedForDistribute, grossTotal - parkingDue - depositToUse);
-        let debtLeft = depositToUse + paid - periodTotal;
+        const paid = joint ? accepted - change : Math.min(acceptedForDistribute, grossTotal - parkingDue - depositToUse);
+        let debtLeft = depositToUse + paid - periodTotal - (joint ? parkingPaid : 0);
         const take = (limit: number) => {
           const value = Math.min(Math.max(0, debtLeft), limit);
           debtLeft -= value;
           return value;
         };
-        const cashPart = splitValid ? Math.min(paid, Math.max(0, splitCash - cash)) : payMethod === "cash" ? paid : 0;
+        const cashPart = splitValid ? Math.min(paid, Math.max(0, splitCash - (joint ? 0 : cash))) : payMethod === "cash" ? paid : 0;
         await api.post(`/api/rentals/${rental.id}/pay-from-deposit`, {
           clientId: rental.clientId, expectedBalance: depositBalance, expectedDays: rental.days,
+          expected: { daysDebt: overdueDaysBalance, fine: overdueFineBalance, manual: manualBalance,
+            rent: pendingRent, swap: pendingSwapFee },
           deposit: depositToUse, cash: cashPart, transfer: paid - cashPart, paidAt: paymentTimestamp ?? undefined,
-          daysDebt: take(overdueDaysBalance), fine: take(overdueFineBalance),
+          daysDebt: take(overdueDaysBalance), fine: take(ignoring ? 0 : overdueFineBalance),
           manual: take(ignoring ? 0 : manualBalance), swap: take(ignoring ? 0 : pendingSwapFee),
           rent: take(ignoring ? 0 : pendingRent),
-          extension: extEnabled ? {
-            days: extDays, rate: extRate, period: extEffectivePeriod, unit: extIsWeekly ? "week" : "day",
-            equipment: extEquipment, previous: rental.equipmentJson ?? [],
-          } : undefined,
+          parking: joint && parkingPaid ? {amount:parkingPaid,expectedDue:unpaidParking,cash,deposit:parkingOnly ? depositToUse : 0} : undefined,
+          surplus:joint && change && destination ? {amount:change,destination} : undefined,
+          extension,
         });
       }
-      const ops = depositToUse > 0 ? [] : distribute(
-        acceptedForDistribute,
-        completionActId
-          ? [{ cap: completionActDebt, damageReportId: completionActId }]
-          : [],
-      );
-      // C3: при частичном погашении добавляем в комментарий «X из Y», чтобы в
-      // истории было видно «погасил долг … из …».
-      const debtNote = isPartialDebt
-        ? ` · частичное погашение долга ${fmt(paidDebtNow)} из ${fmt(totalDebt)} ₽`
-        : "";
-      // Первый проход: всё кроме rent.
-      for (const op of ops) {
-        if (op.amount <= 0) continue;
-        if (op.target === "rent" || op.target === "swap_fee") continue; // отложено (PATCH placeholder ниже)
-        if (op.target === "overdue_days") {
-          const days = ops.filter(x => x.target === "overdue_days" && x.amount > 0);
-          if (op !== days[0]) continue;
-          await api.post(`/api/rentals/${rental.id}/debt/payment`, {
-            kind: "overdue_days_payment",
-            amount: days.reduce((sum,x)=>sum+x.amount,0),
-            parts: days.length > 1 ? days.map(({method,amount})=>({method,amount})) : undefined,
-            method: op.method,
-            paidAt: paymentTimestamp ?? undefined,
-            comment: `Оплата клиента (${methodLabel(op.method)})${debtNote}`,
-          });
-        } else if (op.target === "overdue_fine") {
-          await api.post(`/api/rentals/${rental.id}/debt/payment`, {
-            kind: "overdue_fine_payment",
-            amount: op.amount,
-            method: op.method,
-            paidAt: paymentTimestamp ?? undefined,
-            comment: `Оплата клиента (${methodLabel(op.method)})${debtNote}`,
-          });
-        } else if (op.target === "damage") {
-          await api.post("/api/payments", {
-            rentalId: rental.id,
-            type: "damage",
-            amount: op.amount,
-            method: op.method,
-            paid: true,
-            paidAt: paymentTimestamp ?? new Date().toISOString(),
-            damageReportId: op.damageReportId,
-            note: `Оплата по акту${debtNote}`,
-          });
-        } else if (op.target === "manual") {
-          await api.post(`/api/rentals/${rental.id}/debt/payment`, {
-            kind: "manual_payment",
-            method: op.method,
-            paidAt: paymentTimestamp ?? undefined,
-            amount: op.amount,
-            comment: `Оплата клиента (${methodLabel(op.method)})${debtNote}`,
-          });
-        } else if (op.target === "deposit") {
-          if (destination === "deposit" && change === op.amount) {
-            await api.post(`/api/clients/${rental.clientId}/deposit/charge`, {
-              amount: op.amount, comment: `Переплата по аренде #${rental.id}`, rentalId:rental.id,
+      if (!combined && !parkingOnly) {
+        const ops = distribute(
+          acceptedForDistribute,
+          completionActId
+            ? [{ cap: completionActDebt, damageReportId: completionActId }]
+            : [],
+        );
+        // C3: при частичном погашении добавляем в комментарий «X из Y», чтобы в
+        // истории было видно «погасил долг … из …».
+        let expectedDays = rental.days;
+        const renewal = ops.filter(op=>op.target==="rent" && op.damageReportId===-1);
+        const renewalPart = (method: string) => renewal.reduce((sum,op)=>sum+(op.method===method?op.amount:0),0);
+        const extensionCash = renewalPart("cash");
+        const extensionTransfer = renewalPart("transfer");
+        if (extension && (!periodTotal || extensionCash+extensionTransfer!==periodTotal))
+          throw new Error("Для продления нужна полная оплата нового срока.");
+        const debtNote = isPartialDebt
+          ? ` · частичное погашение долга ${fmt(paidDebtNow)} из ${fmt(totalDebt)} ₽`
+          : "";
+        // Первый проход: всё кроме rent.
+        for (const op of ops) {
+          if (op.amount <= 0) continue;
+          if (op.target === "rent" || op.target === "swap_fee") continue; // отложено (PATCH placeholder ниже)
+          if (op.target === "overdue_days") {
+            const days = ops.filter(x => x.target === "overdue_days" && x.amount > 0);
+            if (op !== days[0]) continue;
+            const payment = await api.post<{endPlannedShift:number}>(`/api/rentals/${rental.id}/debt/payment`, {
+              kind: "overdue_days_payment",
+              amount: days.reduce((sum,x)=>sum+x.amount,0),
+              parts: days.length > 1 ? days.map(({method,amount})=>({method,amount})) : undefined,
+              method: op.method,
+              paidAt: paymentTimestamp ?? undefined,
+              comment: `Оплата клиента (${methodLabel(op.method)})${debtNote}`,
+            });
+            expectedDays += payment.endPlannedShift;
+          } else if (op.target === "overdue_fine") {
+            await api.post(`/api/rentals/${rental.id}/debt/payment`, {
+              kind: "overdue_fine_payment",
+              amount: op.amount,
+              method: op.method,
+              paidAt: paymentTimestamp ?? undefined,
+              comment: `Оплата клиента (${methodLabel(op.method)})${debtNote}`,
+            });
+          } else if (op.target === "damage") {
+            await api.post("/api/payments", {
+              rentalId: rental.id,
+              type: "damage",
+              amount: op.amount,
+              method: op.method,
+              paid: true,
+              paidAt: paymentTimestamp ?? new Date().toISOString(),
+              damageReportId: op.damageReportId,
+              note: `Оплата по акту${debtNote}`,
+            });
+          } else if (op.target === "manual") {
+            await api.post(`/api/rentals/${rental.id}/debt/payment`, {
+              kind: "manual_payment",
+              method: op.method,
+              paidAt: paymentTimestamp ?? undefined,
+              amount: op.amount,
+              comment: `Оплата клиента (${methodLabel(op.method)})${debtNote}`,
             });
           }
         }
-      }
 
-      // 3b. Extend (после payments просрочки → endPlanned уже на today,
-      // extend сдвинет дальше).
-      if (!depositToUse && extEnabled && extSum > 0) {
-        await extendInplaceAsync(
-          rental.id,
-          extDays,
-          extRate,
-          extEffectivePeriod,
-          extIsWeekly ? "week" : "day",
-          false, // autoMarkPaid=false → rent payment paid=false placeholder
-          // #177: экипировка нового периода — бэк посчитает equipDaily × extDays
-          // (НЕ остаток текущего периода) и зафиксирует набор как текущую
-          // экипировку аренды. periodTotal/«К приёму» уже учитывают её.
-          extEquipment,
-        );
-      }
+        const freshPayments = await api.get<{
+          items: Array<{
+            id: number;
+            rentalId: number;
+            type: string;
+            amount: number;
+            paid: boolean;
+          }>;
+        }>(`/api/payments?rentalId=${rental.id}`);
+        // Не смешиваем старый долг и новый срок. При параллельной правке
+        // нельзя угадывать нужную строку по порядку или повторно создавать платёж.
+        const unpaidRent = (freshPayments.items ?? [])
+          .filter((p) => p.rentalId === rental.id && p.type === "rent" && !p.paid)
+          .sort((a, b) => a.id - b.id);
+        const ignoreNote = ignoring
+          ? { note: `Продление без погашения долга: ${fmt(ignoredDebt + unpaidParking)} ₽ остаётся за клиентом по договорённости` }
+          : {};
 
-      // 3c. Получаем unpaid rent placeholders (после extend) для PATCH.
-      const freshPayments = await api.get<{
-        items: Array<{
-          id: number;
-          rentalId: number;
-          type: string;
-          amount: number;
-          paid: boolean;
-        }>;
-      }>(`/api/payments?rentalId=${rental.id}`);
-      // Не смешиваем старый долг и новый срок. При параллельной правке
-      // нельзя угадывать нужную строку по порядку или повторно создавать платёж.
-      const unpaidRent = (freshPayments.items ?? [])
-        .filter((p) => p.rentalId === rental.id && p.type === "rent" && !p.paid)
-        .sort((a, b) => a.id - b.id);
-      const currentExtension: typeof unpaidRent = [];
-      if (!depositToUse && extEnabled && extSum > 0) {
-        const previous = new Set(payments.filter(p => p.rentalId === rental.id).map(p => p.id));
-        const added = unpaidRent.filter(p => !previous.has(p.id));
-        if (added.length !== 1 || added[0]?.amount !== periodTotal) {
-          throw new Error("Срок уже изменён. Сверьте платежи в истории перед повторной оплатой.");
+        // Второй проход: только rent.
+        for (const op of ops) {
+          if (op.amount <= 0 || op.target !== "rent" || op.damageReportId === -1) continue;
+          {
+            let amountLeft = op.amount;
+            const targets = unpaidRent;
+            while (amountLeft > 0 && targets.length > 0) {
+              const ph = targets[0]!;
+              if (ph.amount <= amountLeft) {
+                await api.patch(`/api/payments/${ph.id}`, {
+                  paid: true,
+                  paidAt: paymentTimestamp ?? new Date().toISOString(),
+                  method: op.method,
+                  ...ignoreNote,
+                });
+                amountLeft -= ph.amount;
+                targets.shift();
+              } else {
+                // Частичное погашение placeholder: уменьшаем его сумму
+                // на amountLeft, создаём отдельный paid=true на amountLeft.
+                await api.patch(`/api/payments/${ph.id}`, {
+                  amount: ph.amount - amountLeft,
+                });
+                await api.post("/api/payments", {
+                  rentalId: rental.id,
+                  type: "rent",
+                  amount: amountLeft,
+                  method: op.method,
+                  paid: true,
+                  paidAt: paymentTimestamp ?? new Date().toISOString(),
+                  ...ignoreNote,
+                });
+                ph.amount = ph.amount - amountLeft;
+                amountLeft = 0;
+              }
+            }
+            // Остаток (placeholder'ов не было или мало) — новый paid=true
+            if (amountLeft > 0) throw new Error("Начисление изменилось. Обновите расчёт.");
+          }
         }
-        currentExtension.push(...unpaidRent.splice(unpaidRent.indexOf(added[0]), 1));
-      }
-      const ignoreNote = ignoring
-        ? { note: `Продление без погашения долга: ${fmt(ignoredDebt + unpaidParking)} ₽ остаётся за клиентом по договорённости` }
-        : {};
 
-      // Второй проход: только rent.
-      for (const op of ops) {
-        if (op.amount <= 0 || op.target !== "rent") continue;
-        {
-          // v0.4.50: вместо POST нового rent-платежа PATCH'аем
-          // существующие placeholder'ы paid=false (созданные
-          // extend-inplace или другими flow). FIFO по id —
-          // погашаем старые в первую очередь.
-          //
-          // Если placeholder.amount <= op.amount → PATCH paid=true,
-          //   списываем его сумму с op.amount.
-          // Если placeholder.amount > op.amount → разделяем:
-          //   PATCH placeholder.amount -= op.amount (остаток в долг),
-          //   POST новый paid=true с op.amount.
-          // Если placeholder'ов не хватило → POST новый paid=true.
+        // #20-B: проход по swap_fee — гасим существующие placeholder'ы
+        // (paid=false, созданы при свапе) PATCH paid=true, FIFO по id. Зеркало
+        // прохода по rent. Доплата за замену наконец-то собирается через окно.
+        const unpaidSwapFee = (freshPayments.items ?? [])
+          .filter(
+            (p) => p.rentalId === rental.id && p.type === "swap_fee" && !p.paid,
+          )
+          .sort((a, b) => a.id - b.id);
+        for (const op of ops) {
+          if (op.amount <= 0 || op.target !== "swap_fee") continue;
           let amountLeft = op.amount;
-          const targets = op.damageReportId === -1 ? currentExtension : unpaidRent;
-          while (amountLeft > 0 && targets.length > 0) {
-            const ph = targets[0]!;
+          while (amountLeft > 0 && unpaidSwapFee.length > 0) {
+            const ph = unpaidSwapFee[0]!;
             if (ph.amount <= amountLeft) {
               await api.patch(`/api/payments/${ph.id}`, {
                 paid: true,
                 paidAt: paymentTimestamp ?? new Date().toISOString(),
                 method: op.method,
-                ...ignoreNote,
               });
               amountLeft -= ph.amount;
-              targets.shift();
+              unpaidSwapFee.shift();
             } else {
-              // Частичное погашение placeholder: уменьшаем его сумму
-              // на amountLeft, создаём отдельный paid=true на amountLeft.
               await api.patch(`/api/payments/${ph.id}`, {
                 amount: ph.amount - amountLeft,
               });
               await api.post("/api/payments", {
                 rentalId: rental.id,
-                type: "rent",
+                type: "swap_fee",
                 amount: amountLeft,
                 method: op.method,
                 paid: true,
                 paidAt: paymentTimestamp ?? new Date().toISOString(),
-                ...ignoreNote,
               });
               ph.amount = ph.amount - amountLeft;
               amountLeft = 0;
             }
           }
-          // Остаток (placeholder'ов не было или мало) — новый paid=true
-          if (amountLeft > 0) {
-            await api.post("/api/payments", {
-              rentalId: rental.id,
-              type: "rent",
-              amount: amountLeft,
-              method: op.method,
-              paid: true,
-              paidAt: paymentTimestamp ?? new Date().toISOString(),
-              ...ignoreNote,
-            });
-          }
+          if (amountLeft > 0) throw new Error("Начисление изменилось. Обновите расчёт.");
         }
-      }
 
-      // #20-B: проход по swap_fee — гасим существующие placeholder'ы
-      // (paid=false, созданы при свапе) PATCH paid=true, FIFO по id. Зеркало
-      // прохода по rent. Доплата за замену наконец-то собирается через окно.
-      const unpaidSwapFee = (freshPayments.items ?? [])
-        .filter(
-          (p) => p.rentalId === rental.id && p.type === "swap_fee" && !p.paid,
-        )
-        .sort((a, b) => a.id - b.id);
-      for (const op of ops) {
-        if (op.amount <= 0 || op.target !== "swap_fee") continue;
-        let amountLeft = op.amount;
-        while (amountLeft > 0 && unpaidSwapFee.length > 0) {
-          const ph = unpaidSwapFee[0]!;
-          if (ph.amount <= amountLeft) {
-            await api.patch(`/api/payments/${ph.id}`, {
-              paid: true,
-              paidAt: paymentTimestamp ?? new Date().toISOString(),
-              method: op.method,
-            });
-            amountLeft -= ph.amount;
-            unpaidSwapFee.shift();
-          } else {
-            await api.patch(`/api/payments/${ph.id}`, {
-              amount: ph.amount - amountLeft,
-            });
-            await api.post("/api/payments", {
-              rentalId: rental.id,
-              type: "swap_fee",
-              amount: amountLeft,
-              method: op.method,
-              paid: true,
-              paidAt: paymentTimestamp ?? new Date().toISOString(),
-            });
-            ph.amount = ph.amount - amountLeft;
-            amountLeft = 0;
-          }
-        }
-        if (amountLeft > 0) {
-          await api.post("/api/payments", {
-            rentalId: rental.id,
-            type: "swap_fee",
-            amount: amountLeft,
-            method: op.method,
-            paid: true,
-            paidAt: paymentTimestamp ?? new Date().toISOString(),
+        // Этап 2: завершение аренды — ПОСЛЕ всех платежей (акт+погашения
+        // уже проведены, остаток ущерба остаётся мягким долгом). Судьбу
+        // скутера задаёт scooterNextStatus из приёмки.
+        // Залог покрывает прежний долг. Новый срок и его оплата всегда записываются вместе.
+        if (extension) {
+          await api.post(`/api/rentals/${rental.id}/pay-from-deposit`, {
+            clientId:rental.clientId, expectedBalance:depositBalance, expectedDays,
+            deposit:0, cash:extensionCash, transfer:extensionTransfer, paidAt:paymentTimestamp ?? undefined,
+            daysDebt:0, fine:0, manual:0, swap:0, rent:0, extension,
           });
         }
       }
-
-      // Этап 2: завершение аренды — ПОСЛЕ всех платежей (акт+погашения
-      // уже проведены, остаток ущерба остаётся мягким долгом). Судьбу
-      // скутера задаёт scooterNextStatus из приёмки.
-      if (finish) await finish();
+      if (finish) {
+        if (acceptedForDistribute > 0 || securityToUse > 0) recorded.push("оплата");
+        await finish();
+      }
       // v0.4.50: инвалидируем все связанные queries — фронт сразу
       // подтянет актуальные данные (payments, debt-summary, аренды).
       qc.invalidateQueries({ queryKey: ["payments"] });
@@ -1648,6 +1661,7 @@ export function PaymentAcceptDialog({
       // 23.10: платёж по аренде отражается и в деле «Должников».
       qc.invalidateQueries({ queryKey: ["debtors"] });
       qc.invalidateQueries({ queryKey: ["finance"] });
+      qc.invalidateQueries({ queryKey: ["revenue"] });
       qc.invalidateQueries({ queryKey: ["equipment"] });
 
       if (completing) {
@@ -1659,10 +1673,10 @@ export function PaymentAcceptDialog({
         // rental.status в пропсе ещё «active», поэтому статус для расчёта цели
         // отката передаём явно «completed».
         const doneRef = { id: rental.id, status: "completed" as const };
-        const softLeft = Math.max(debtRemainAfter, underpay);
+        const softLeft = debtRemainAfter + underpay;
         if (earlyCredit > 0) {
           toastRentalDone(doneRef, "Аренда завершена",
-            `На депозит зачислено ${fmt(earlyCredit)} ₽.${softLeft ? ` Долг ${fmt(softLeft)} ₽.` : ""}`);
+            `${earlyDestination==="cash" ? "Возврат наличными" : "На депозит зачислено"} ${fmt(earlyCredit)} ₽.${softLeft ? ` Долг ${fmt(softLeft)} ₽.` : ""}`);
         } else if (softLeft > 0) {
           toastRentalDone(
             doneRef,
@@ -1685,6 +1699,8 @@ export function PaymentAcceptDialog({
               : "Расчёт проведён, скутер оформлен.",
           );
         }
+      } else if (totalReceived === 0 && overdueForgivenAmt > 0) {
+        toastRentalDone(rental, "Прощение проведено", "Списано " + fmt(overdueForgivenAmt) + " ₽. Денег не поступало.");
       } else if (change > 0) {
         toastRentalDone(
           rental,
@@ -1720,13 +1736,17 @@ export function PaymentAcceptDialog({
         requestClose();
       }
     } catch (e) {
-      if (e instanceof ApiError && e.status === 428) return;
-      if (depositToUse) {
-        for (const key of ["clients","payments","rentals","rental-debt","equipment","activity","debt-aggregate"])
-          qc.invalidateQueries({ queryKey: [key] });
+      for (const key of ["clients","payments","rentals","rental-debt","equipment","activity","debt-aggregate","parking-sessions","debtors","finance","revenue"])
+        qc.invalidateQueries({ queryKey: [key] });
+      if (recorded.length) {
+        toast.error("Сохранено отдельно — "+recorded.join(", "), "Остальные шаги не подтверждены. Проверьте историю аренды перед повтором.");
+        requestClose();
+        return;
       }
+      if (e instanceof ApiError && e.status === 428) return;
       toast.error("Не удалось принять оплату", (e as Error).message ?? "");
     } finally {
+      submitting.current = false;
       setSaving(false);
     }
   };
@@ -1737,18 +1757,22 @@ export function PaymentAcceptDialog({
     debtQ.isError || parkingQ.isError || paymentsQ.isError;
   const canPrepay = !unavailable && !forgiveDebt && !ignoring && totalDebt + unpaidParking === 0 &&
     !periodTotal && !topupAmount && !hasOverdue;
+  const prepayDisabled = saving || accepted <= 0 || (!method && !splitValid);
   const submitDepositTopup = async () => {
-    if (!canPrepay || saving || accepted <= 0 || method === null) return;
+    if (!canPrepay || prepayDisabled || submitting.current) return;
     if (!await confirmDialog({
       title: "Зачислить на депозит?",
       message: `${fmt(accepted)} ₽ останутся у клиента на балансе. Срок аренды не изменится, долг не уменьшится.`,
       confirmText: "На депозит",
-    })) return;
+    }) || submitting.current) return;
+    submitting.current = true;
     setSaving(true);
     try {
       await api.post(`/api/clients/${rental.clientId}/deposit/charge`, {
-        amount: accepted,
-        comment: `Пополнение депозита (предоплата, ${methodLabel(method)})`,
+        amount: accepted, expectedBalance: depositBalance, paidAt: paymentTimestamp ?? undefined,
+        method: splitValid ? "mixed" : method,
+        split: splitValid ? {cash:splitCash,transfer:splitTransfer} : undefined,
+        comment: "Пополнение депозита (предоплата)",
         rentalId: rental.id,
       });
       qc.invalidateQueries({ queryKey: ["clients"] });
@@ -1765,8 +1789,10 @@ export function PaymentAcceptDialog({
       onPaid?.();
       requestClose();
     } catch (e) {
+      qc.invalidateQueries({ queryKey: ["clients"] });
       toast.error("Не удалось пополнить депозит", (e as Error).message ?? "");
     } finally {
+      submitting.current = false;
       setSaving(false);
     }
   };
@@ -1889,7 +1915,10 @@ export function PaymentAcceptDialog({
     !quote || parkingQ.isFetching || debtQ.isFetching || paymentsQ.isFetching ? "Проверяем расчёт…" :
     quote.days > 0 && pendingRent > 0 ? "Сначала сверьте неоплаченные дни аренды" : null;
   const depositIssue = unavailable ? "Дождитесь загрузки расчёта или обновите карточку"
+    : securityToUse > 0 && parkingDue > 0 && !completing ? "Для оплаты паркинга с продлением отключите зачёт залога"
     : invalidParking ? "Проверьте сумму за паркинг"
+    : useSecurity && canUseSecurity && !securityToUse ? "Укажите сумму из залога"
+    : overpay > 0 && (completing || securityToUse > 0 || rental.status !== "active" || !grossTotal) ? "Укажите точную сумму расчёта"
     : wallet.invalid ? "Проверьте сумму с депозита"
     : !depositToUse ? null
     : overpay > 0 ? "Уменьшите сумму оплаты до стоимости аренды"
@@ -1906,11 +1935,48 @@ export function PaymentAcceptDialog({
   const applied = Math.min(paidDebtNow, cashForDebt + securityToUse + (parkingOnly ? 0 : depositToUse));
   const toRent = Math.min(applied, overdueDaysBalance);
   const toFine = Math.min(applied - toRent, overdueFineBalance);
-  const allocation = !completing && (overdueDaysBalance + overdueFineBalance > 0) && (
-    <div data-debt-allocation className="space-y-1 text-[13px] tabular-nums text-ink-2">
-      {overdueDaysBalance > 0 && <div className="flex justify-between gap-2"><span>В счёт аренды</span><b>{fmt(toRent)} ₽</b></div>}
-      {overdueFineBalance > 0 && <div className="flex justify-between gap-2"><span>В счёт штрафа</span><b>{fmt(toFine)} ₽</b></div>}
-      {overdueFineBalance > toFine && <div className="flex justify-between gap-2 text-orange-ink"><span>Останется штрафа</span><b>{fmt(overdueFineBalance - toFine)} ₽</b></div>}
+  const toOther = applied - toRent - toFine;
+  const allocatedParking = Math.min(parkingDue, Math.max(0, accepted-topupAmount)+(parkingOnly?depositToUse:0));
+  const rentLeft = overdueDaysBalance - toRent;
+  const leftDays = dailyRateBase > 0 ? Math.ceil(rentLeft/dailyRateBase) : 0;
+  const unpaidPeriod = (() => {
+    if (!leftDays || !parsedDates || overdueDaysCount < leftDays) return "";
+    const start = new Date(parsedDates.anchor);
+    start.setDate(start.getDate()+1+overdueDaysCount-leftDays);
+    const end = new Date(start);
+    end.setDate(start.getDate()+leftDays-1);
+    const short = (day:Date) => fmtDDMMYYYY(day).slice(0,5);
+    return " · "+short(start)+(leftDays>1 ? "–"+short(end) : "");
+  })();
+  const distribution = [
+    {label:"Паркинг", now:allocatedParking, left:unpaidParking-allocatedParking},
+    {label:"Аренда", now:toRent, left:rentLeft},
+    {label:"Штраф", now:toFine, left:overdueFineBalance-toFine},
+    {label:"Другие начисления", now:toOther, left:Math.max(0,totalDebt-overdueDaysBalance-overdueFineBalance-toOther)},
+    {label:"Продление · "+extDays+" дн.", now:Math.max(0,Math.min(extCharged,totalReceived-allocatedParking-applied-topupAmount)), left:0},
+  ].filter(row=>row.now>0||row.left>0);
+  const allocation = !completing && (unpaidParking > 0 || totalDebt>0) && (
+    <div data-debt-allocation role="status" className="rounded-2xl border border-border bg-surface px-3 py-2 text-[13px] tabular-nums text-ink">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-3 gap-y-1">
+        <span className="text-xs text-muted-2">Назначение</span>
+        <span className="text-right text-xs text-muted-2">Зачтём</span>
+        <span className="text-right text-xs text-muted-2">Останется</span>
+        {distribution.map(row=><div key={row.label} className="contents">
+          <span>{row.label}</span>
+          <b className="whitespace-nowrap text-right">{row.now ? fmt(row.now)+" ₽" : "—"}</b>
+          <span className={cn("whitespace-nowrap text-right",row.left?"font-semibold text-orange-ink":"text-muted-2")}>
+            {row.left ? fmt(row.left)+" ₽" : "—"}
+          </span>
+        </div>)}
+      </div>
+      {extCharged>0 && newEnd && <div className="mt-1.5 border-t border-border pt-1.5 text-xs font-medium text-ink-2">
+        {extIsWeekly ? extWeeks+" нед. × "+fmt(extRate)+" ₽" : extDays+" дн. × "+fmt(extDailyRate)+" ₽"}
+        {equipDaily > 0 && " + экипировка "+fmt(equipDaily*extDays)+" ₽"}
+        {!isBackdated && <span className="ml-1 inline-block font-semibold text-blue-700">до {fmtDDMMYYYY(newEnd)}</span>}
+      </div>}
+      {leftDays>0 && <div className="mt-1.5 border-t border-border pt-1.5 text-xs text-muted-2">
+        За аренду останется {leftDays} дн.{unpaidPeriod}{rentLeft % dailyRateBase ? " · за первые сутки осталось "+fmt(rentLeft % dailyRateBase)+" ₽" : ""}
+      </div>}
     </div>
   );
   const parkingField = collectingParking && !completing ? (
@@ -1918,11 +1984,27 @@ export function PaymentAcceptDialog({
       setCashTouched(false); setSplitCashStr(""); parkingWallet.change(null);
     }}/>
   ) : null;
-  const paymentHint = depositIssue ?? (accepted > 0 && method === null && !splitValid
+  const settleLabel = forgiveDebt
+    ? totalReceived === 0 ? "Подтвердить прощение" : "Простить и зачесть платёж"
+    : depositToUse && !accepted ? "Списать с депозита" : "Принять";
+  const emptyExtension = !completing && extendOn && !extDays && mode !== "amount";
+  const paymentHint = depositIssue ?? (emptyExtension ? "Укажите срок продления" : accepted > 0 && method === null && !splitValid
     ? splitMode ? "Укажите обе части оплаты" : "Выберите способ оплаты" : null);
   const extensionGap = completing ? 0 : extensionShortfall(
     extCharged, overdueDaysBalance, paidDebtNow, totalReceived - parkingDue - topupAmount,
   );
+  const backdatedPeriod = (() => {
+    if (!isBackdated || completing || !parsedDates || !newEnd || !extEnabled || extensionGap) return null;
+    const first = new Date(parsedDates.extBase);
+    first.setDate(first.getDate()+1);
+    const next = new Date(newEnd);
+    next.setDate(next.getDate()+1);
+    const stillLate = effectiveOverdueDaysAsOf(fmtDDMMYYYY(newEnd),todayIso)>0;
+    return <div data-backdated-period role="status" className="rounded-xl bg-blue-50 px-3 py-2 text-xs leading-relaxed text-blue-900">
+      <div className="font-semibold">Продление с {fmtDDMMYYYY(first)} по {fmtDDMMYYYY(newEnd)}</div>
+      {stillLate ? "Новая просрочка с "+fmtDDMMYYYY(next) : "За этот период штрафа нет"}
+    </div>;
+  })();
   const extensionWarning = extensionGap > 0 && (
     <div role="alert" className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-950">
       {paidDebtNow < overdueDaysBalance
@@ -1937,9 +2019,10 @@ export function PaymentAcceptDialog({
   );
   const submitDisabled =
     saving || !!quoteIssue || !!depositIssue || extensionGap > 0 ||
+    emptyExtension ||
     (ignoring && extDays <= 0) ||
     (accepted > 0 && method === null && !splitValid) ||
-    (completing ? cStep !== 2 || intake.blocked : totalReceived <= 0 && !forgiveDebt);
+    (completing ? cStep !== 2 || intake.blocked || (!!earlyCredit && !earlyDestination) : totalReceived <= 0 && !forgiveDebt);
 
   /**
    * Пункт 8 (переработано по фидбэку 24.08): выбор способа оплаты — ТРИ
@@ -2482,7 +2565,7 @@ export function PaymentAcceptDialog({
                 type="button"
                 role="switch"
                 aria-checked={extendOn}
-                onClick={() => setExtendOn((v) => !v)}
+                onClick={toggleExtension}
                 title={extendOn ? "Не продлевать" : "Продлить аренду"}
                 className={cn(
                   "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors",
@@ -3040,6 +3123,10 @@ export function PaymentAcceptDialog({
               //   - депозит/topup
               const overdueAfterForgive = overdueDaysBalance + overdueFineBalance;
               const overdueForgiven = overdueBalanceRaw - overdueAfterForgive;
+              if (allocation) return <>
+                {overdueForgiven > 0 && <FooterRow label="Списать без оплаты" value={"−"+fmt(overdueForgiven)+" ₽"} tone="green" />}
+                {securityToUse > 0 && <FooterRow label="Из залога" value={fmt(securityToUse)+" ₽"} tone="green" />}
+              </>;
               // v0.9.1: ущерб по приёмке — ОТДЕЛЬНОЙ строкой ниже (не лумпим в
               // «прочий долг», иначе он дублировал блок «Ущерб по приёмке»).
               const otherDebt = pendingRent + damageBalance + manualBalance;
@@ -3148,7 +3235,7 @@ export function PaymentAcceptDialog({
                     type="button"
                     role="switch"
                     aria-checked={useSecurity}
-                    onClick={() => { wallet.change(null); setUseSecurity(!useSecurity); }}
+                    onClick={() => { wallet.change(null); setCashTouched(false); setSplitCashStr(""); setUseSecurity(!useSecurity); }}
                     className={cn(
                       "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors",
                       useSecurity ? "bg-amber-500" : "bg-border",
@@ -3189,7 +3276,7 @@ export function PaymentAcceptDialog({
                 )}
               </div>
             )}
-            {allocation}{extensionWarning}
+            {allocation}{backdatedPeriod}{extensionWarning}
             {walletField}
           </div>
 
@@ -3250,9 +3337,7 @@ export function PaymentAcceptDialog({
                     : "Завершить аренду"
                   : extDays > 0
                     ? (depositToUse && !accepted ? "Списать и продлить" : "Принять и продлить")
-                    : forgiveDebt
-                      ? "Простить и закрыть"
-                      : depositToUse && !accepted ? "Списать с депозита" : "Принять"}
+                    : settleLabel}
               </button>
             </div>
           </div>
@@ -3268,7 +3353,7 @@ export function PaymentAcceptDialog({
   // В режиме завершения дату фиксируем в приёмке («Дата возврата») — не
   // показываем отдельный шаг «когда поступила оплата» (это был бы второй
   // экран, ровно то, от чего уходим). Просрочка считается на сегодня.
-  const needDateStep = !completing && hasOverdue && !dateConfirmed;
+  const needDateStep = !completing && !dateConfirmed;
   // Просрочка НА выбранную дату (сколько дней просрочки на дату оплаты).
   const dateEffDays = effectiveOverdueDaysAsOf(
     rental.endPlanned,
@@ -3281,7 +3366,9 @@ export function PaymentAcceptDialog({
     rental.endPlanned,
     paymentDateIso,
   );
-  const dateRemovedAmount = dateDelayDays * (dailyRateBase + fineDailyRate);
+  const dateRemovedAmount = Math.max(0, (debt?.overdueBalance ?? 0) -
+    Math.max(0, dateEffDays * dailyRateBase - partPaid) -
+    Math.max(0, dateEffDays * fineDailyRate - settled) - carriedFine);
   const paymentRu = paymentDateIso.split("-").reverse().join(".");
   const startIso = ruToIsoDate(rental.start);
   const safeCalDate = (iso: string | null): CalendarDate | undefined => {
@@ -3307,17 +3394,15 @@ export function PaymentAcceptDialog({
     <>
       <div className="rounded-[12px] border border-border bg-surface-soft/50 px-3 py-2 text-[12px] text-ink-2">
         Аренда: <b>{rental.start}</b> → <b>{rental.endPlanned}</b>
-        {overdueDaysCount > 0 && (
+        {(debt?.overdueDays ?? 0) > 0 && (
           <>
             {" "}
             · сегодня просрочка{" "}
-            <b className="text-red-ink">{overdueDaysCount} дн</b>
+            <b className="text-red-ink">{debt?.overdueDays} дн</b>
           </>
         )}
         <div className="mt-1 text-[11px] text-muted">
-          Если клиент заплатил вовремя, а вы фиксируете позже — укажите дату
-          оплаты. Отсчёт продления/закрытия пойдёт от неё (как будто сегодня —
-          эта дата). Это не прощение долга.
+          Укажите дату поступления денег. В истории сохранится и время внесения записи.
         </div>
       </div>
 
@@ -3331,6 +3416,11 @@ export function PaymentAcceptDialog({
             onChange={(d) => {
               if (d) {
                 const cd = d as CalendarDate;
+                if (cd.toString() !== paymentDateIso) {
+                  setClearDebt();
+                  setUseSecurity(false);
+                  wallet.change(null);
+                }
                 setPaymentDateIso(
                   `${cd.year}-${String(cd.month).padStart(2, "0")}-${String(cd.day).padStart(2, "0")}`,
                 );
@@ -3340,26 +3430,12 @@ export function PaymentAcceptDialog({
         </I18nProvider>
       </div>
 
-      {dateEffDays === 0 ? (
-        <div className="rounded-[12px] border border-green-ink/30 bg-green-soft/50 px-3 py-2.5 text-[12.5px] text-green-ink">
-          Оплата <b>{paymentRu}</b> — в срок, просрочки на эту дату нет
-          {dateRemovedAmount > 0 && (
-            <> ({fmt(dateRemovedAmount)} ₽ за {dateDelayDays} дн не начисляются)</>
-          )}
-          . Продление и закрытие пойдут от <b>{paymentRu}</b>.
-        </div>
-      ) : dateDelayDays > 0 ? (
-        <div className="rounded-[12px] border border-amber-300 bg-amber-50 px-3 py-2.5 text-[12.5px] text-amber-900">
-          На <b>{paymentRu}</b> просрочка <b>{dateEffDays} дн</b> (вместо{" "}
-          {overdueDaysCount} сегодня). Отсчёт продления/закрытия — от этой
-          даты.
-        </div>
-      ) : (
-        <div className="rounded-[12px] border border-border bg-surface-soft/50 px-3 py-2.5 text-[12.5px] text-ink-2">
-          Просрочка <b>{overdueDaysCount} дн</b> начисляется полностью —
-          оплата фиксируется сегодня.
-        </div>
-      )}
+      <div className="rounded-xl bg-surface-soft px-3 py-2.5 text-[13px]" role="status">
+        <b>{paymentRu}</b> · {dateEffDays ? "просрочка " + dateEffDays + " дн." : "без новых дней просрочки"}
+        {dateDelayDays > 0 && dateRemovedAmount > 0 && <div className="mt-1 text-xs text-muted">
+          Расчёт на дату поступления. За дни, которые покроет продление, штрафа не будет.
+        </div>}
+      </div>
     </>
   );
 
@@ -3429,10 +3505,8 @@ export function PaymentAcceptDialog({
             ? "штраф"
             : "";
   const otherExistingDebt = pendingRent + damageBalance + manualBalance;
-  const dayForgiveRate =
-    overdueDaysCount > 0
-      ? Math.round(overdueDaysBalanceRaw / overdueDaysCount)
-      : 0;
+  const selectedDaysCredit = Math.max(0, Math.min(overdueDaysBalanceRaw, forgiveDaysN * dailyRateBase - partPaid))
+    + Math.min(currentFine, forgiveDaysN * fineDailyRate);
 
   // 23.10: справка «ущерб останется в «Должниках»» — при завершении аренды
   // (и при приёмке с новым ущербом), чтобы администратор не удивился.
@@ -3455,7 +3529,7 @@ export function PaymentAcceptDialog({
       </div>
     ) : null;
 
-  const returnHint = intake.blockedReason || quoteIssue || paymentHint;
+  const returnHint = intake.blockedReason || quoteIssue || (earlyCredit && !earlyDestination ? "Выберите, как вернуть остаток" : paymentHint);
   const money = (amount: number) => `${fmt(amount)} ₽`;
   const returnSummary = (
     <div aria-live="polite" className="mb-3 space-y-3 text-[13px] text-ink">
@@ -3476,17 +3550,25 @@ export function PaymentAcceptDialog({
       {!quoteIssue && quote && (
         <div className="space-y-2 rounded-xl bg-surface p-3">
           {earlyCredit > 0 && (
-            <div className="flex justify-between gap-2 text-sm font-bold text-green-ink">
-              <span>На депозит клиента</span><span className="tabular-nums">+{money(earlyCredit)}</span>
-            </div>
+            <fieldset data-return-choice>
+              <legend className="mb-2 text-sm font-semibold">Куда вернуть {money(earlyCredit)}?</legend>
+              <div className="grid grid-cols-2 gap-2">
+                {(["deposit","cash"] as const).map(to => <button key={to} type="button" disabled={saving}
+                  aria-pressed={earlyDestination===to} onClick={()=>setReturnChoice({key:returnKey,to})}
+                  className="min-h-12 rounded-xl border border-border px-2 font-semibold aria-pressed:border-blue-600 aria-pressed:bg-blue-50 aria-pressed:text-blue-700">
+                  {to==="deposit" ? "На депозит" : "Выдать клиенту"}
+                </button>)}
+              </div>
+            </fieldset>
           )}
           <div className="flex items-baseline justify-between gap-2 font-bold">
             <span>{parkingDue > 0 && parkingDue === amountDueNow ? "Принять за паркинг" : "Принять от клиента"}</span><span className="font-display text-xl tabular-nums">{money(amountDueNow)}</span>
           </div>
-          {earlyCredit > 0 && <p className="text-xs text-muted">Остаток за прокат сохранится на балансе клиента.</p>}
+          {earlyDestination && <p className="text-xs text-muted">{earlyDestination==="cash"
+            ? "Выдайте деньги после подтверждения операции." : "Остаток сохранится на депозите клиента."}</p>}
           {!intake.hasDamage && depositForZachet > 0 &&
             payments.some(p => p.rentalId === rental.id && p.type === "deposit" && p.paid) &&
-            !payments.some(p => p.rentalId === rental.id && p.type === "refund") && (
+            !payments.some(p => p.rentalId === rental.id && p.type === "refund" && p.note === "Залог возвращён клиенту при сдаче") && (
               <div className="flex justify-between gap-2 border-t border-border pt-2">
                 <span>Возврат залога отдельно</span><b className="tabular-nums">{money(depositForZachet)}</b>
               </div>
@@ -3627,7 +3709,7 @@ export function PaymentAcceptDialog({
                   <FineDetail bill={bill} days={overdueDaysCount} equipment={equipDailyForOverdue} />
                   {overdueForgivenAmt > 0 && (
                     <div className="mt-1 flex animate-toast-in items-center justify-between text-[12px]">
-                      <span className="text-green-ink">прощено: {forgiveLabel}</span>
+                      <span className="text-green-ink">К списанию · {forgiveLabel}</span>
                       <b className="tabular-nums text-green-ink">
                         −{fmt(overdueForgivenAmt)} ₽
                       </b>
@@ -3639,7 +3721,7 @@ export function PaymentAcceptDialog({
                         Простить просрочку
                       </div>
                       {[
-                        { key: "all", label: "Всё — дни и штраф", amount: overdueBalanceRaw, show: true },
+                        { key: "all", label: "Вся просрочка", amount: overdueBalanceRaw, show: true },
                         { key: "days-all", label: "Дни и штраф за них", amount: overdueDaysBalanceRaw + currentFine, show: hasOverdueDays && carriedFine > 0 },
                         { key: "fine", label: "Только штраф 50%", amount: overdueFineBalanceRaw, show: hasOverdueFine },
                       ]
@@ -3697,7 +3779,7 @@ export function PaymentAcceptDialog({
                             <span className="flex items-center overflow-hidden rounded-md border border-border">
                               <button
                                 type="button"
-                                onClick={() => setForgiveDaysN((n) => Math.max(1, n - 1))}
+                                onClick={() => { setForgiveChoice("days-n"); setForgiveDaysN((n) => Math.max(1, n - 1)); }}
                                 className="flex h-6 w-6 items-center justify-center text-muted-2 hover:bg-border"
                               >
                                 <Minus size={12} />
@@ -3708,7 +3790,7 @@ export function PaymentAcceptDialog({
                               <button
                                 type="button"
                                 onClick={() =>
-                                  setForgiveDaysN((n) => Math.min(overdueDaysCount, n + 1))
+                                  { setForgiveChoice("days-n"); setForgiveDaysN((n) => Math.min(overdueDaysCount, n + 1)); }
                                 }
                                 className="flex h-6 w-6 items-center justify-center text-muted-2 hover:bg-border"
                               >
@@ -3716,7 +3798,7 @@ export function PaymentAcceptDialog({
                               </button>
                             </span>
                             <b className="w-16 text-right tabular-nums text-muted">
-                              −{fmt(forgiveDaysN * dayForgiveRate)} ₽
+                              −{fmt(selectedDaysCredit)} ₽
                             </b>
                           </span>
                         </div>
@@ -3928,7 +4010,7 @@ export function PaymentAcceptDialog({
       pendingSwapFee > 0
     );
     const forgiveOptions = [
-      { key: "all", label: "Всё — дни и штраф", amount: overdueBalanceRaw, show: true },
+      { key: "all", label: "Вся просрочка", amount: overdueBalanceRaw, show: true },
       {
         key: "days-all",
         label: "Дни и штраф за них",
@@ -4051,7 +4133,7 @@ export function PaymentAcceptDialog({
                         {overdueForgivenAmt > 0 && (
                           <div className="mt-1 flex animate-toast-in items-center justify-between text-[12.5px]">
                             <span className="text-green-ink">
-                              прощено: {forgiveLabel}
+                              К списанию · {forgiveLabel}
                             </span>
                             <b className="tabular-nums text-green-ink">
                               −{fmt(overdueForgivenAmt)} ₽
@@ -4300,14 +4382,14 @@ export function PaymentAcceptDialog({
                         ) : (
                           <Circle size={18} className="text-muted-2" />
                         )}
-                        <span>N дней</span>
+                        <span>Дни и штраф</span>
                       </button>
                       <span className="ml-auto flex items-center gap-2">
                         <span className="flex items-center overflow-hidden rounded-lg border border-border">
                           <button
                             type="button"
                             onClick={() =>
-                              setForgiveDaysN((n) => Math.max(1, n - 1))
+                              { setForgiveChoice("days-n"); setForgiveDaysN((n) => Math.max(1, n - 1)); }
                             }
                             className="flex h-8 w-8 items-center justify-center text-muted-2 active:bg-border"
                           >
@@ -4329,7 +4411,7 @@ export function PaymentAcceptDialog({
                           </button>
                         </span>
                         <b className="w-16 text-right tabular-nums text-muted">
-                          −{fmt(forgiveDaysN * dayForgiveRate)} ₽
+                          −{fmt(selectedDaysCredit)} ₽
                         </b>
                       </span>
                     </div>
@@ -4386,8 +4468,8 @@ export function PaymentAcceptDialog({
     // оплаты (как окно «Когда поступила оплата?»); шаг «Долг» есть, пока
     // у клиента вообще есть долг — даже если его сейчас не берём.
     const wizSteps: ("date" | "debt" | "extend" | "pay")[] = [
-      ...(hasOverdue ? (["date"] as const) : []),
-      ...(totalDebt + unpaidParking > 0 || crossDebtTotal > 0 ? (["debt"] as const) : []),
+      "date",
+      ...(hasOverdue || totalDebt + unpaidParking > 0 || crossDebtTotal > 0 ? (["debt"] as const) : []),
       ...(canExtend ? (["extend"] as const) : []),
       "pay",
     ];
@@ -4406,7 +4488,7 @@ export function PaymentAcceptDialog({
     };
     const pAnim = payStepDir === "fwd" ? "animate-wz-fwd" : "animate-wz-back";
     const forgiveOptions = [
-      { key: "all", label: "Всё — дни и штраф", amount: overdueBalanceRaw, show: true },
+      { key: "all", label: "Вся просрочка", amount: overdueBalanceRaw, show: true },
       {
         key: "days-all",
         label: "Дни и штраф за них",
@@ -4422,7 +4504,7 @@ export function PaymentAcceptDialog({
     ].filter((o) => o.show);
     const totalDue = totalDebt + unpaidParking;
     // Долг показываем весь, даже если паркинг или прочее сейчас не берём.
-    const noDebt = totalDebt + unpaidParking <= 0;
+    const noDebt = !hasOverdue && totalDebt + unpaidParking <= 0;
     // Предоплата = нечего гасить И не продлеваем (клиент просто кладёт на депозит).
     const isPrepay = canPrepay;
     // Всё к сбору = долг(+паркинг) + продление; наличные = это минус источники.
@@ -4490,7 +4572,7 @@ export function PaymentAcceptDialog({
               pAnim,
             )}
           >
-            {/* ----- ШАГ «ДАТА ОПЛАТЫ» (только при просрочке) ----- */}
+            {/* ----- ШАГ «ДАТА ОПЛАТЫ» ----- */}
             {curStep === "date" && (
               <div className="flex flex-col gap-3 pt-1 [&_table]:mx-auto" data-pay-date-step>
                 {dateStepBody}
@@ -4527,7 +4609,7 @@ export function PaymentAcceptDialog({
                           <FineDetail bill={bill} days={overdueDaysCount} equipment={equipDailyForOverdue} />
                           {overdueForgivenAmt > 0 && (
                             <div className="mt-1 flex items-center justify-between text-[12.5px]">
-                              <span className="text-green-ink">прощено: {forgiveLabel}</span>
+                              <span className="text-green-ink">К списанию · {forgiveLabel}</span>
                               <b className="tabular-nums text-green-ink">−{fmt(overdueForgivenAmt)} ₽</b>
                             </div>
                           )}
@@ -4703,7 +4785,7 @@ export function PaymentAcceptDialog({
                         type="button"
                         role="switch"
                         aria-checked={extendOn}
-                        onClick={() => setExtendOn((v) => !v)}
+                        onClick={toggleExtension}
                         className={cn("relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors", extendOn ? "bg-blue-600" : "bg-border")}
                       >
                         <span className={cn("inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform", extendOn ? "translate-x-[22px]" : "translate-x-0.5")} />
@@ -4926,7 +5008,7 @@ export function PaymentAcceptDialog({
                         role="switch"
                         aria-checked={useSecurity}
                         onClick={() => {
-                          wallet.change(null); setUseSecurity(!useSecurity);
+                          wallet.change(null); setCashTouched(false); setSplitCashStr(""); setUseSecurity(!useSecurity);
                           setCashTouched(false);
                         }}
                         className={cn("relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors", useSecurity ? "bg-amber-500" : "bg-border")}
@@ -4951,10 +5033,7 @@ export function PaymentAcceptDialog({
                     )}
                   </div>
                 )}
-                {parkingDue > 0 && <div className="flex justify-between gap-2 px-2 text-sm">
-                  <span>В счёт паркинга</span><b>{money(Math.min(parkingDue, coveredNow))}</b>
-                </div>}
-                {allocation}{extensionWarning}
+                {allocation}{backdatedPeriod}{extensionWarning}
                 {walletField}
                 {/* Сводка: сколько закрываем сейчас / останется долгом.
                     Наличные («принимаем») вынесены ВНИЗ к кнопке — без дублей. */}
@@ -5047,8 +5126,8 @@ export function PaymentAcceptDialog({
                     <button
                       type="button"
                       onClick={submitDepositTopup}
-                      disabled={saving || accepted <= 0 || method === null}
-                      className={cn("inline-flex h-12 flex-[2] items-center justify-center gap-1.5 rounded-2xl text-[15px] font-bold text-white transition-transform active:scale-[0.98]", saving || accepted <= 0 || method === null ? "bg-surface-soft text-muted-2" : "bg-blue-600")}
+                      disabled={prepayDisabled}
+                      className={cn("inline-flex h-12 flex-[2] items-center justify-center gap-1.5 rounded-2xl text-[15px] font-bold text-white transition-transform active:scale-[0.98]", prepayDisabled ? "bg-surface-soft text-muted-2" : "bg-blue-600")}
                     >
                       <Check size={16} /> {accepted > 0 ? `Пополнить депозит ${fmt(accepted)} ₽` : "Введите сумму"}
                     </button>
@@ -5057,16 +5136,19 @@ export function PaymentAcceptDialog({
                       type="button"
                       onClick={async () => {
                         const ok = await confirmDialog({
-                          title: "Принять оплату?",
-                          message: `${depositToUse ? `С депозита ${fmt(depositToUse)} ₽. Принять от клиента ${fmt(accepted)} ₽. ` : ""}Закрываем ${fmt(coveredNow)} ₽${remainDebt > 0 ? `, останется долгом ${fmt(remainDebt)} ₽` : " — всё закрывается полностью"}.${ignoring ? ` Долг ${fmt(ignorableDebt + unpaidParking)} ₽ не трогаем — останется за клиентом.` : ""}`,
-                          confirmText: "Да, принять",
+                          title: forgiveDebt ? "Подтвердить прощение?" : "Принять оплату?",
+                          message: (forgiveDebt ? `Списать ${fmt(overdueForgivenAmt)} ₽. ` : "") +
+                            (forgiveDebt && !totalReceived
+                              ? `Без приёма денег. Остаток долга ${fmt(remainDebt)} ₽.`
+                              : `${depositToUse ? `С депозита ${fmt(depositToUse)} ₽. Принять от клиента ${fmt(accepted)} ₽. ` : ""}Закрываем ${fmt(coveredNow)} ₽${remainDebt > 0 ? `, останется долгом ${fmt(remainDebt)} ₽` : " — всё закрывается полностью"}.${ignoring ? ` Долг ${fmt(ignorableDebt + unpaidParking)} ₽ не трогаем — останется за клиентом.` : ""}`),
+                          confirmText: forgiveDebt ? "Подтвердить" : "Да, принять",
                         });
                         if (ok) submit();
                       }}
                       disabled={submitDisabled}
                       className={cn("inline-flex h-12 flex-[2] items-center justify-center gap-1.5 rounded-2xl text-[15px] font-bold text-white transition-transform active:scale-[0.98]", submitDisabled ? "bg-surface-soft text-muted-2" : "bg-green-600")}
                     >
-                      <Check size={16} /> {depositToUse && !accepted ? "Списать с депозита" : "Принять"}
+                      <Check size={16} /> {settleLabel}
                     </button>
                   )}
                 </div>
@@ -5113,19 +5195,19 @@ export function PaymentAcceptDialog({
                     <div className={cn("mb-2 flex items-center gap-3 rounded-2xl border px-4 py-3 text-[14px] transition-colors", forgiveChoice === "days-n" ? "border-blue-500 bg-blue-soft/40 text-blue-700" : "border-border bg-surface text-ink")}>
                       <button type="button" onClick={() => setForgiveChoice("days-n")} className="flex items-center gap-3">
                         {forgiveChoice === "days-n" ? <CheckCircle2 size={18} className="text-blue-600" /> : <Circle size={18} className="text-muted-2" />}
-                        <span>N дней</span>
+                        <span>Дни и штраф</span>
                       </button>
                       <span className="ml-auto flex items-center gap-2">
                         <span className="flex items-center overflow-hidden rounded-lg border border-border">
-                          <button type="button" onClick={() => setForgiveDaysN((n) => Math.max(1, n - 1))} className="flex h-8 w-8 items-center justify-center text-muted-2 active:bg-border">
+                          <button type="button" onClick={() => { setForgiveChoice("days-n"); setForgiveDaysN((n) => Math.max(1, n - 1)); }} className="flex h-8 w-8 items-center justify-center text-muted-2 active:bg-border">
                             <Minus size={14} />
                           </button>
                           <span className="w-8 text-center text-[14px] font-semibold tabular-nums">{forgiveDaysN}</span>
-                          <button type="button" onClick={() => setForgiveDaysN((n) => Math.min(overdueDaysCount, n + 1))} className="flex h-8 w-8 items-center justify-center text-muted-2 active:bg-border">
+                          <button type="button" onClick={() => { setForgiveChoice("days-n"); setForgiveDaysN((n) => Math.min(overdueDaysCount, n + 1)); }} className="flex h-8 w-8 items-center justify-center text-muted-2 active:bg-border">
                             <Plus size={14} />
                           </button>
                         </span>
-                        <b className="w-16 text-right tabular-nums text-muted">−{fmt(forgiveDaysN * dayForgiveRate)} ₽</b>
+                        <b className="w-16 text-right tabular-nums text-muted">−{fmt(selectedDaysCredit)} ₽</b>
                       </span>
                     </div>
                   )}
@@ -5315,7 +5397,7 @@ function FooterRow({
  * Карточка «Простить» на hover (с 200ms delay) или click открывает side
  * popover со списком 4 вариантов:
  *   • Все неоплаченные дни ({overdueDaysCount} дн)
- *   • Только N дней (укажу сколько) — inline-input для N
+ *   • Дни и штраф за них — inline-input для N
  *   • Только штраф (без дней)
  *   • Всю просрочку (дни + штраф)
  *
@@ -5448,7 +5530,7 @@ function ForgiveStepCards({
     forgiveChoice === "days-all"
       ? "Все дни (+штраф за них)"
       : forgiveChoice === "days-n"
-        ? `Только ${forgiveDaysN} ${forgiveDaysN === 1 ? "день" : forgiveDaysN < 5 ? "дня" : "дней"}`
+        ? `${forgiveDaysN} дн. и штраф за них`
         : forgiveChoice === "fine"
           ? "Только штраф"
           : forgiveChoice === "fine-n"
@@ -5571,7 +5653,7 @@ function ForgiveStepCards({
                     className="w-full px-3 py-2.5 text-left hover:bg-surface-soft"
                   >
                     <div className="text-[12.5px] font-bold text-ink">
-                      Только N дней (укажу сколько)
+                      Выбрать дни и штраф за них
                     </div>
                     <div className="mt-0.5 text-[11px] text-muted">
                       Простит выбранные дни (включая штраф за эти же дни).

@@ -1,14 +1,8 @@
 import type { ApiRental } from "./api/types";
 import type { ApiPayment } from "./api/payments";
 
-type Receipt = { type: string; paid: boolean; method: string; excludedFromRevenue?: boolean };
-
-// Повторное использование остатка клиента погашает долг, но денег в кассу не добавляет.
-// Удержанный залог становится выручкой только в момент удержания.
-export function isRentalIncome(p: Receipt) {
-  return p.paid && !p.excludedFromRevenue && p.type !== "deposit" && p.type !== "refund" &&
-    (p.method !== "deposit" || p.type === "deposit_forfeit");
-}
+import { isCorrection, isSecurityCredit, rentalIncomeAmount } from "../../../api/src/services/rentalIncome";
+export { isCorrection, isSecurityCredit, isRentalIncome, rentalIncomeAmount, isCashRefund } from "../../../api/src/services/rentalIncome";
 
 const businessDay = (t: number) => Math.floor((t + 3 * 3600000) / 86400000);
 
@@ -29,13 +23,16 @@ export function rentalDays(r: ApiRental, now: number) {
 
 export function clientTurnover(rentals: ApiRental[], payments: ApiPayment[], now = Date.now()) {
   const byId = new Map(rentals.map(r => [r.id, {
-    id:r.id, start:r.startAt, days:rentalDays(r,now), paid:0, fromDeposit:0,
+    id:r.id, start:r.startAt, days:rentalDays(r,now), paid:0, fromDeposit:0, fromSecurity:0, refunded:0,
   }]));
   for (const p of payments) {
     const row = byId.get(p.rentalId);
-    if (!row || !p.paid || p.excludedFromRevenue || p.type === "deposit" || p.type === "refund") continue;
-    if (isRentalIncome(p)) row.paid += p.amount;
-    else if (p.method === "deposit") row.fromDeposit += p.amount;
+    if (!row || !p.paid || p.excludedFromRevenue || p.type === "deposit" || isCorrection(p)) continue;
+    const amount = rentalIncomeAmount(p);
+    row.paid += amount;
+    if (amount < 0) row.refunded -= amount;
+    if (p.type === "deposit_forfeit") row.fromSecurity += amount;
+    else if (p.method === "deposit" && p.type !== "refund" && !isSecurityCredit(p)) row.fromDeposit += p.amount;
   }
   const periods = Array.from(byId.values());
   return {

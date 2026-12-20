@@ -1,3 +1,6 @@
+import { moscowDay } from "@/lib/moscowDay";
+import { usePartnerInfo } from "@/lib/partner";
+import { rentalIncomeAmount } from "@/lib/clientTurnover";
 import { useMemo } from "react";
 import { useApiPayments, type ApiPayment } from "@/lib/api/payments";
 import { useApiRentals, useApiRentalsArchived } from "@/lib/api/rentals";
@@ -6,6 +9,7 @@ import { useApiScooters } from "@/lib/api/scooters";
 import { useDebtAggregate } from "@/lib/api/debt";
 import {
   isRevenuePayment,
+  paymentTypeKey as typeKeyOf,
   isCashPayment,
   type RevenueScope,
   type MethodFilter,
@@ -29,16 +33,7 @@ import {
  * совпадали со списком и с KPI-плашкой.
  */
 
-export type RevenueTypeKey =
-  | "rent"
-  | "extend"
-  | "fine"
-  | "damage"
-  | "equipment_fee"
-  | "swap_fee"
-  | "parking"
-  | "buyout"
-  | "debtor";
+export type RevenueTypeKey = ReturnType<typeof typeKeyOf>;
 
 export type RevenueAnalytics = {
   total: number;
@@ -83,30 +78,11 @@ const TYPE_META: Record<RevenueTypeKey, { label: string; color: string }> = {
   damage: { label: "Ущерб", color: "#EF4444" },
   equipment_fee: { label: "Экипировка", color: "#8B5CF6" },
   swap_fee: { label: "Замена скутера", color: "#06B6D4" },
+  refund: { label: "Возвраты", color: "#E11D48" },
   parking: { label: "Паркинг", color: "#64748B" },
   buyout: {label: "Аренда с выкупом", color: "#2563EB"},
   debtor: { label: "Долги (Должники)", color: "#14B8A6" },
 };
-
-const isExtension = (p: ApiPayment): boolean =>
-  p.type === "rent" && !!p.note && /продлен/i.test(p.note);
-
-function typeKeyOf(p: ApiPayment): RevenueTypeKey {
-  if(p.buyoutDealId)return "buyout";
-  if(p.debtorReceiptId)return "debtor";
-  if (p.type === "rent") return isExtension(p) ? "extend" : "rent";
-  if (p.type === "fine") return "fine";
-  if (p.type === "damage") return "damage";
-  if (p.type === "equipment_fee") return "equipment_fee";
-  if (p.type === "swap_fee") return "swap_fee";
-  if (p.type === "parking") return "parking";
-  if (p.type === "debtor") return "debtor";
-  return "rent";
-}
-
-function ymd(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
 
 const TARIFF_LABEL: Record<string, string> = {
   day: "Посуточно",
@@ -140,6 +116,7 @@ export function useRevenueAnalytics(opts: {
 }): RevenueAnalytics {
   const { scope, start, end, types, method = "all" } = opts;
   const { data: payments = [] } = useApiPayments();
+  const { excludedRentals } = usePartnerInfo();
   const { data: activeRentalsData = [] } = useApiRentals();
   const { data: archivedRentals = [] } = useApiRentalsArchived();
   const { data: clients = [] } = useApiClients();
@@ -158,7 +135,7 @@ export function useRevenueAnalytics(opts: {
     const scooterById = new Map(scooters.map((s) => [s.id, s]));
 
     const inScope = (p: ApiPayment) =>
-      isRevenuePayment(p) && (scope !== "rentals" || p.rentalId != null);
+      isRevenuePayment(p) && !excludedRentals.has(p.rentalId) && (scope !== "rentals" || p.rentalId != null);
 
     let total = 0;
     let cashTotal = 0;
@@ -186,46 +163,45 @@ export function useRevenueAnalytics(opts: {
     for (const p of payments) {
       if (!inScope(p)) continue;
       if (!passFilter(p)) continue;
+      const amount = rentalIncomeAmount(p);
       const t = new Date(p.paidAt!).getTime();
       // предыдущий период (для Δ%)
-      if (t >= prevStartMs && t < startMs) prevTotal += p.amount;
+      if (t >= prevStartMs && t < startMs) prevTotal += amount;
       // текущее окно
       if (t < startMs || t >= endMs) continue;
-      total += p.amount;
+      total += amount;
       receipts.add(p.buyoutReceiptId??p.debtorReceiptId??p.id);
       count=receipts.size;
-      if (isCashPayment(p)) cashTotal += p.amount;
-      const day = p.paidAt!.slice(0, 10);
-      byDayMap.set(day, (byDayMap.get(day) ?? 0) + p.amount);
+      if (isCashPayment(p)) cashTotal += amount;
+      const day = moscowDay(p.paidAt!);
+      byDayMap.set(day, (byDayMap.get(day) ?? 0) + amount);
       const tk = typeKeyOf(p);
-      byTypeMap.set(tk, (byTypeMap.get(tk) ?? 0) + p.amount);
+      byTypeMap.set(tk, (byTypeMap.get(tk) ?? 0) + amount);
       const r = rentalById.get(p.rentalId);
       const cname = clientById.get(r?.clientId??p.clientId??-1)?.name ?? "—";
-      byClientMap.set(cname, (byClientMap.get(cname) ?? 0) + p.amount);
+      byClientMap.set(cname, (byClientMap.get(cname) ?? 0) + amount);
       if (r) {
         windowRentalIds.add(r.id);
         const scooter =
           r.scooterId != null ? scooterById.get(r.scooterId) : undefined;
         const model = scooter?.model ?? "—";
-        byModelMap.set(model, (byModelMap.get(model) ?? 0) + p.amount);
+        byModelMap.set(model, (byModelMap.get(model) ?? 0) + amount);
         const tlabel = TARIFF_LABEL[r.tariffPeriod] ?? r.tariffPeriod;
-        tariffSumMap.set(tlabel, (tariffSumMap.get(tlabel) ?? 0) + p.amount);
+        tariffSumMap.set(tlabel, (tariffSumMap.get(tlabel) ?? 0) + amount);
       }
     }
 
     // byDay с заполнением пустых дней (чтобы график был непрерывным).
     const byDay: { date: string; label: string; sum: number }[] = [];
-    const dayCursor = new Date(start.getFullYear(), start.getMonth(), start.getDate());
-    const lastDay = new Date(end.getTime() - 1); // включительно последний день
-    let guard = 0;
-    while (dayCursor.getTime() <= lastDay.getTime() && guard++ < 400) {
-      const key = ymd(dayCursor);
+    const first = Date.parse(moscowDay(start));
+    const last = Date.parse(moscowDay(new Date(endMs - 1)));
+    for (let cursor = first, guard = 0; cursor <= last && guard++ < 400; cursor += 86_400_000) {
+      const key = new Date(cursor).toISOString().slice(0, 10);
       byDay.push({
         date: key,
-        label: `${String(dayCursor.getDate()).padStart(2, "0")}.${String(dayCursor.getMonth() + 1).padStart(2, "0")}`,
+        label: key.slice(8, 10) + "." + key.slice(5, 7),
         sum: byDayMap.get(key) ?? 0,
       });
-      dayCursor.setDate(dayCursor.getDate() + 1);
     }
 
     const byType = [...byTypeMap.entries()]
@@ -235,7 +211,7 @@ export function useRevenueAnalytics(opts: {
         color: TYPE_META[key].color,
         sum,
       }))
-      .filter((x) => x.sum > 0)
+      .filter((x) => x.sum !== 0)
       .sort((a, b) => b.sum - a.sum);
 
     const topClients = [...byClientMap.entries()]
@@ -246,7 +222,7 @@ export function useRevenueAnalytics(opts: {
     // Выручка по моделям скутеров.
     const byModel = [...byModelMap.entries()]
       .map(([model, sum], i) => ({ model, sum, color: modelColor(i) }))
-      .filter((x) => x.sum > 0)
+      .filter((x) => x.sum !== 0)
       .sort((a, b) => b.sum - a.sum);
 
     // Топ тарифов (что выбирают): число аренд + выручка по типу тарифа;
@@ -356,6 +332,7 @@ export function useRevenueAnalytics(opts: {
     };
   }, [
     payments,
+    excludedRentals,
     activeRentalsData,
     archivedRentals,
     clients,

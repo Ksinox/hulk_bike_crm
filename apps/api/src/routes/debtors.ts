@@ -1,3 +1,7 @@
+import { planOverdueReceipt } from "../services/debtorOverdueReceipt.js";
+import { localDay } from "../services/overdueBill.js";
+import type { Funding } from "../services/rentalDeposit.js";
+import { collectiblePayment } from "../services/extensionReview.js";
 import { debit, walletSchema, assertAllowed } from "../services/clientWallet.js";
 import { rentalDebtDocument } from "../documents/rental-debt.js";
 /**
@@ -69,7 +73,7 @@ import { overdueAmount, overdueDays } from "../services/debtorOverdue.js";
 import { calculateInsuranceForecast } from "../services/debtorProfit.js";
 import { recommendNextAction } from "../services/debtorRecommend.js";
 import { syncRentalDebtorCases } from "../services/debtorSync.js";
-import { reconcileCaseHistory, rentOutstanding } from "../services/debtorLedger.js";
+import { casePaymentHistory, reconcileCaseHistory, rentOutstanding } from "../services/debtorLedger.js";
 import { recordBuyoutPayment } from "./buyout.js";
 import { requireDirectorApproval } from "./approvals.js";
 import { computeProgress } from "../services/buyoutMath.js";
@@ -263,7 +267,7 @@ async function loadPayments(debtorId: number) {
     .select()
     .from(debtorPayments)
     .where(eq(debtorPayments.debtorId, debtorId))
-    .orderBy(asc(debtorPayments.n)).then(paymentBalances);
+    .orderBy(asc(debtorPayments.n)).then(rows => casePaymentHistory(rows)).then(paymentBalances);
 }
 
 /**
@@ -443,7 +447,7 @@ async function confirmDebtParking(app: FastifyInstance, req: FastifyRequest, rep
     summary: "Принять платёж по делу с паркингом " + d.caseNumber,
     facts: [{ label: "Аренда", value: "#" + d.relatedRentalId }, { label: "Всего вносит", value: amount + " ₽" },
       ...open.map(s => ({ label: s.startDate + " – " + s.endDate, value: (s.amount - s.paidAmount) + " ₽ за паркинг" })),
-      { label: "Порядок", value: "Сначала ручной долг и аренда, затем паркинг" }],
+      { label: "Порядок", value: "Дни просрочки, штраф, ручной долг и аренда, затем паркинг" }],
   }));
   return ok ? "approved" : "denied";
 }
@@ -503,9 +507,9 @@ async function applyToRentDebt(
     const unpaid = await tx
       .select()
       .from(payments)
-      .where(and(eq(payments.rentalId, rid), eq(payments.type, "rent"), eq(payments.paid, false)))
+      .where(and(eq(payments.rentalId, rid), inArray(payments.type, ["rent", "swap_fee"]), eq(payments.paid, false), collectiblePayment))
       .orderBy(asc(payments.id));
-    let rentTaken = 0;
+    let rentTaken = 0, swapTaken = 0;
     for (const row of unpaid) {
       if (left <= 0) break;
       if (left >= row.amount) {
@@ -514,24 +518,27 @@ async function applyToRentDebt(
           .set({ paid: true, paidAt, debtorReceiptId, method, receivedByUserId: userId, note: row.note ? `${row.note} · ${note}` : note })
           .where(eq(payments.id, row.id));
         left -= row.amount;
-        rentTaken += row.amount;
+        if (row.type === "swap_fee") swapTaken += row.amount;
+        else rentTaken += row.amount;
       } else {
         await tx.update(payments).set({ amount: row.amount - left }).where(eq(payments.id, row.id));
         await tx.insert(payments).values({
           rentalId: rid,
-          type: "rent",
+          type: row.type,
           amount: left,
           method,
           paid: true,
           paidAt, debtorReceiptId,
           scheduledOn: row.scheduledOn,
           receivedByUserId: userId,
-          note: `Часть неоплаченной аренды · ${note}`,
+          note: (row.type === "swap_fee" ? "Часть доплаты за замену" : "Часть аренды") + " · " + note,
         });
-        rentTaken += left;
+        if (row.type === "swap_fee") swapTaken += left;
+        else rentTaken += left;
         left = 0;
       }
     }
+    if (swapTaken > 0) parts.push("замена скутера " + swapTaken.toLocaleString("ru-RU") + " ₽");
     if (rentTaken > 0) parts.push(`аренда ${rentTaken.toLocaleString("ru-RU")} ₽`);
 
     // 3. Паркинг
@@ -583,7 +590,7 @@ async function applyToRentDebt(
         entityId: rid,
         action: "debt_payment",
         summary: `Оплата долга за аренду ${applied.toLocaleString("ru-RU")} ₽ — принята в «Должниках» (${d.caseNumber}): ${parts.join(", ")}`,
-        meta: { debtorId: d.id, receiptId: debtorReceiptId, amount: applied, method },
+        meta: { debtorId: d.id, receiptId: debtorReceiptId, amount: applied, method, paidAt:paidAt.toISOString(), paidOn:localDay(paidAt) },
         diff: { payment: { label: "Принято", from: 0, to: applied, kind: "money" } },
       }, tx);
     return applied;
@@ -617,6 +624,79 @@ async function applyToBuyout(
   return { ok: true };
 }
 
+// Перенос штрафа и оплата дней проводятся в той же транзакции, что и
+// распределение по графику. При несовпадении хотя бы одного итога — откат.
+async function applyRentalReceipt(
+  req: FastifyRequest, tx: Tx, d: typeof debtors.$inferSelect, receiptId: string,
+  paidAt: Date, funding: Funding, parkingApproved: boolean,
+) {
+  const rid = d.relatedRentalId!;
+  const [rental] = await tx.select().from(rentals).where(eq(rentals.id, rid)).for("update");
+  if (!rental || !d.clientId || rental.clientId !== d.clientId)
+    throw new AccountConflict("Проверьте клиента и аренду.");
+  if (localDay(paidAt) < localDay(rental.startAt))
+    throw new AccountConflict("Дата оплаты раньше выдачи.");
+  const entries = await tx.select().from(debtEntries).where(eq(debtEntries.rentalId, rid));
+  const plan = planOverdueReceipt(rental, entries, paidAt, funding);
+  const userId = req.user?.userId ?? null;
+  const note = `Принято в «Должниках» · ${d.caseNumber}`;
+  if (plan.payments.length) {
+    const base = { rentalId: rid, createdByUserId: userId, comment: note };
+    if (plan.rent) {
+      await tx.insert(debtEntries).values({
+        ...base, kind: "overdue_days_payment", amount: plan.rent,
+        fineBasis: { dayDelta: plan.dayDelta }, appliedToEndPlanned: true,
+      });
+    }
+    if (plan.days) {
+      await tx.insert(debtEntries).values({
+        ...base, kind: "overdue_fine_carry", amount: plan.carry,
+        fineBasis: plan.fineBasis, appliedToEndPlanned: true,
+        comment: `Штраф за ${plan.days} дн. просрочки · ${d.caseNumber}`,
+      });
+      await tx.update(rentals).set({
+        endPlannedAt: plan.endPlannedAt, days: rental.days + plan.days,
+        sum: rental.sum + plan.dayCost, updatedAt: sql`now()`,
+      }).where(eq(rentals.id, rid));
+    }
+    if (plan.fine) {
+      await tx.insert(debtEntries).values({
+        ...base, kind: "overdue_fine_payment", amount: plan.fine,
+        fineBasis: { asOf: plan.paidOn }, appliedToEndPlanned: false,
+      });
+    }
+    await tx.insert(payments).values(plan.payments.map(p => ({
+      ...p, rentalId: rid, paid: true, paidAt, debtorReceiptId: receiptId,
+      note: p.note + " · " + note, receivedByUserId: userId,
+    })));
+  }
+
+  for (const part of plan.remainder) {
+    const applied = await applyToRentDebt(req,d,part.amount,part.method,paidAt,parkingApproved,tx,receiptId);
+    if (applied !== part.amount)
+      throw new AccountConflict("Сумма превышает начисления на дату платежа. Проверьте сумму и дату поступления.");
+  }
+  if (plan.payments.length) {
+    const amount = plan.rent + plan.fine;
+    const methods = new Set(plan.payments.map(p => p.method));
+    const cash = plan.payments.reduce((s,p) => s + (p.method === "cash" ? p.amount : 0), 0);
+    const transfer = plan.payments.reduce((s,p) => s + (p.method === "transfer" ? p.amount : 0), 0);
+    const summary = [plan.rent && `аренда ${plan.rent} ₽`,plan.fine && `штраф ${plan.fine} ₽`].filter(Boolean).join(", ");
+    await logActivity(req, {
+      entity: "rental", entityId: rid, action: "debt_payment",
+      summary: `${note} · ${summary}`,
+      meta: {
+        debtorId: d.id, receiptId, amount, paidAt: paidAt.toISOString(), paidOn: plan.paidOn,
+        paidPeriod: plan.paidPeriod, daysDebt: plan.rent, fine: plan.fine,
+        method: methods.size === 1 ? plan.payments[0]!.method : "mixed",
+        depositSpent: amount - cash - transfer, cash, transfer,
+        split: cash && transfer ? { cash, transfer } : undefined,
+      },
+      diff: { payment: { label: "Принято", from: 0, to: amount, kind: "money" } },
+    }, tx);
+  }
+}
+
 async function applyMoney(
   req: FastifyRequest,
   parkingApproved: boolean,
@@ -632,6 +712,10 @@ async function applyMoney(
     const bo = await applyToBuyout(req, d, amount, method, paidAt, cash, tx,appliedDeposit);
     return { ok: bo.ok, error: bo.error, penaltyPart: 0, cash, transfer };
   }
+  if (!d.damageReportId && d.type === "rental_overdue" && d.relatedRentalId) {
+    await applyRentalReceipt(req, tx, d, receiptId, paidAt, { cash, transfer, deposit: appliedDeposit }, parkingApproved);
+    return { ok: true, penaltyPart: 0, cash, transfer };
+  }
   let penaltyPart = 0;
   for (const [part, m] of [
     [appliedDeposit, "deposit"],
@@ -640,10 +724,6 @@ async function applyMoney(
   ] as const) {
     if (part <= 0) continue;
     penaltyPart += (await applyToDamageReport(req, d, part, m, paidAt, tx, receiptId)).penaltyPart;
-    if (!d.damageReportId && d.type === "rental_overdue" && d.relatedRentalId) {
-      const applied = await applyToRentDebt(req,d,part,m,paidAt,parkingApproved,tx,receiptId);
-      if (applied !== part) throw new AccountConflict("Проверьте начисления аренды и согласование паркинга");
-    }
   }
   return { ok: true, penaltyPart, cash, transfer };
 }
@@ -773,7 +853,7 @@ async function postReceipt(app: FastifyInstance, req: FastifyRequest, reply: imp
           throw new AccountConflict("Остаток изменился. Обновите дело и проверьте сумму");
         const rawPlan = await tx.select().from(debtorPayments).where(eq(debtorPayments.debtorId,d.id))
           .orderBy(debtorPayments.scheduledDate,debtorPayments.n).for("update");
-        const plan = paymentBalances(rawPlan);
+        const plan = paymentBalances(await casePaymentHistory(rawPlan, tx));
         if (p.expectedSchedule != null && scheduleKey(plan, d.paymentDueDate) !== p.expectedSchedule)
           throw new AccountConflict("График изменился. Обновите дело и проверьте сроки");
         const scheduleAllocations = allocateReceipt(plan, p.amount, d.paymentDueDate, opts);
@@ -799,7 +879,7 @@ async function postReceipt(app: FastifyInstance, req: FastifyRequest, reply: imp
         if (after.remaining !== f.remaining-p.amount) throw new AccountConflict("Сумма в основании изменилась. Платёж не проведён");
         await logActivity(req,{entity:"debtor",entityId:d.id,action:"payment_received",
           summary:`${d.caseNumber} · принято ${p.amount} ₽ (${text}) · остаток ${after.remaining} ₽`,
-          meta:{receiptId:requestId,scheduleAllocations,amount:p.amount,depositSpent,cash:take,transfer:due-take,remaining:after.remaining}},tx);
+          meta:{receiptId:requestId,scheduleAllocations,paidAt:now.toISOString(),paidOn:localDay(now),amount:p.amount,depositSpent,cash:take,transfer:due-take,remaining:after.remaining}},tx);
         if (opts.checkDueDate !== undefined) {
           const due = opts.checkDueDate;
           await tx.update(debtors).set({paymentDueDate:due,updatedAt:now}).where(eq(debtors.id,d.id));
@@ -926,7 +1006,7 @@ export async function debtorsRoutes(app: FastifyInstance) {
       return (id: number) => byId.get(id) ?? [];
     };
     const byCase = details && {
-      payments: group(details[0]), calls: group(details[1]), notes: group(details[2]), events: group(details[3]),
+      payments: group(await casePaymentHistory(details[0])), calls: group(details[1]), notes: group(details[2]), events: group(details[3]),
       rentals: new Map(details[5].map(r => [r.id, r])), reports: new Map(details[6].map(r => [r.id, r])),
     };
     const items = sorted.map((r) => {
@@ -942,6 +1022,7 @@ export async function debtorsRoutes(app: FastifyInstance) {
         clientName: c?.name ?? r.externalName ?? null,
         clientPhone: c?.phone ?? r.externalPhone ?? null,
         clientPhotoKey: r.clientId ? photos.get(r.clientId) ?? null : null,
+        totalAmount: f?.total ?? r.totalAmount,
         paid: f?.paid ?? 0,
         remaining: f?.remaining ?? r.totalAmount,
         penalty: f?.penalty ?? 0,
@@ -957,7 +1038,7 @@ export async function debtorsRoutes(app: FastifyInstance) {
       app.log.warn({ err: e }, "debtor sync failed"),
     );
     const rows = await db.select().from(debtors);
-    const payments = await db.select().from(debtorPayments);
+    const payments = await casePaymentHistory(await db.select().from(debtorPayments));
     const paymentsByDebtor = new Map<number, typeof payments>();
     for (const p of payments) {
       const arr = paymentsByDebtor.get(p.debtorId) ?? [];
@@ -1007,7 +1088,7 @@ export async function debtorsRoutes(app: FastifyInstance) {
       app.log.warn({ err: e }, "debtor sync failed"),
     );
     const rows = await db.select().from(debtors);
-    const payments = await db.select().from(debtorPayments);
+    const payments = await casePaymentHistory(await db.select().from(debtorPayments));
     const paymentsByDebtor = new Map<number, typeof payments>();
     for (const p of payments) {
       const arr = paymentsByDebtor.get(p.debtorId) ?? [];

@@ -341,6 +341,8 @@ async function bootstrap() {
     "./services/overdueScheduler.js"
   );
   scheduleRentalArchive();
+  const { scheduleSurplusExpiry } = await import("./services/walletSurplus.js");
+  scheduleSurplusExpiry();
 
   // Part B: чистка медиа-сирот ущерба (eager upload без сохранения акта).
   const { scheduleDamageMediaCleanup } = await import(

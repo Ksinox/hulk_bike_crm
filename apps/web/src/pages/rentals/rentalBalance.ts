@@ -1,11 +1,11 @@
 import type { ApiActivityItem } from "@/lib/api/activity";
 import type { DebtSummary } from "@/lib/api/debt";
 
-type Balance = Pick<DebtSummary,"overdueBalance" | "manualBalance" | "pendingRent" | "parkingBalance">;
+type Balance = Pick<DebtSummary,"overdueBalance" | "manualBalance" | "pendingRent" | "pendingSwap" | "parkingBalance">;
 
 // Просрочка уже включает перенесённые штрафы. Ущерб ведётся по актам.
 export function rentalBalance(d?: Balance) {
-  return d ? d.overdueBalance + d.manualBalance + (d.pendingRent ?? 0) + (d.parkingBalance ?? 0) : 0;
+  return d ? d.overdueBalance + d.manualBalance + (d.pendingRent ?? 0) + (d.pendingSwap ?? 0) + (d.parkingBalance ?? 0) : 0;
 }
 
 // Состояние штрафа на сегодня, а не новая проводка. Не относим к платежу

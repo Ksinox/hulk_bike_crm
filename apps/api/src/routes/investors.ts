@@ -1,3 +1,4 @@
+import { rentalIncomeAmount } from "../services/rentalIncome.js";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { and, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
@@ -97,8 +98,7 @@ async function scootersOf(investorIds: number[]): Promise<Map<number, ScooterLit
 
 /**
  * Доход инвестора за период [from..to]: выручка его техники × его процент.
- * Правила выручки — как в CRM: paid=true, не исключено из выручки, тип не
- * залог/возврат, метод «из залога» не считается (кроме deposit_forfeit).
+ * Выданные клиенту возвраты учитываем на дату операции, как в отчётах CRM.
  */
 async function investorIncome(
   units: ScooterLite[],
@@ -114,6 +114,8 @@ async function investorIncome(
       amount: payments.amount,
       type: payments.type,
       method: payments.method,
+      note: payments.note,
+      paid: payments.paid,
     })
     .from(payments)
     .innerJoin(rentals, eq(payments.rentalId, rentals.id))
@@ -126,12 +128,7 @@ async function investorIncome(
         sql`${payments.excludedFromRevenue} IS NOT TRUE`,
       ),
     );
-  let revenue = 0;
-  for (const r of rows) {
-    if (r.type === "deposit" || r.type === "refund") continue;
-    if (r.method === "deposit" && r.type !== "deposit_forfeit") continue;
-    revenue += r.amount;
-  }
+  const revenue = rows.reduce((total, row) => total + rentalIncomeAmount(row), 0);
   return { revenue, income: Math.floor((revenue * sharePct) / 100) };
 }
 
