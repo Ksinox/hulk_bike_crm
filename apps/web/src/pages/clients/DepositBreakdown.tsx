@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { CalendarClock, ChevronRight, Wallet } from "lucide-react";
 import { api } from "@/lib/api";
 import { clientsKeys } from "@/lib/api/clients";
+import { depositExpiry } from "./depositExpiry";
 import { ClientSheet } from "./ClientSheet";
 import "./clientOverview.css";
 
@@ -33,7 +34,8 @@ export function DepositBreakdown({clientId,compact=false}:{clientId:number;compa
   const q=useDepositDetails(clientId,true);
   if(q.isError)return <button type="button" className="min-h-11 text-sm text-blue-700" onClick={()=>q.refetch()}>Не удалось загрузить депозит. Повторить</button>;
   if(!q.data)return <div role="status" className="py-3 text-sm text-muted">Проверяем остатки…</div>;
-  const {available,permanent,lots}=q.data;
+  const {available,permanent,lots,asOf}=q.data;
+  const now=Date.parse(asOf);
   return <section data-deposit-detail="" className="text-left tabular-nums text-ink">
     <div className={"flex items-center justify-between gap-2 rounded-2xl bg-emerald-50 text-emerald-900 "+(compact?"p-3":"mt-3 p-4")}>
       <span className="flex items-center gap-2 text-[14px] font-semibold"><Wallet size={19} className="shrink-0"/>Доступно</span>
@@ -46,11 +48,15 @@ export function DepositBreakdown({clientId,compact=false}:{clientId:number;compa
           <span className="font-semibold">{names[lot.source]??"Зачисление"}</span>
           <strong className="whitespace-nowrap text-[16px]">{money(lot.remaining)}</strong>
         </div>
-        <div className="mt-1 text-[13px] text-muted">{when(lot.creditedAt)}{lot.rentalId?" · №"+String(lot.rentalId).padStart(4,"0"):""}</div>
-        {lot.remaining<lot.amount&&<div className="mt-1 text-[13px] text-muted">Внесено {money(lot.amount)} · использовано {money(lot.amount-lot.remaining)}</div>}
-        <div className={"mt-2 flex items-center gap-1.5 text-[13px] font-semibold "+(i===0?"text-amber-800":"text-ink-2")}>
-          <CalendarClock className="shrink-0" size={15}/>Сгорит {when(lot.expiresAt)}
+        <div className={"mt-1.5 flex items-center gap-1.5 text-[14px] font-semibold "+(i===0?"text-amber-800":"text-ink-2")}>
+          <CalendarClock className="shrink-0" size={16} aria-hidden="true"/>
+          {depositExpiry(Date.parse(lot.expiresAt)-now)}
         </div>
+        <div className="mt-1 text-[13px] leading-relaxed text-muted">
+          <div>До <time dateTime={lot.expiresAt}>{when(lot.expiresAt)}</time></div>
+          <div>Зачислено {when(lot.creditedAt)}{lot.rentalId?" · №"+String(lot.rentalId).padStart(4,"0"):""}</div>
+        </div>
+        {lot.remaining<lot.amount&&<div className="mt-1 text-[13px] text-muted">Внесено {money(lot.amount)} · использовано {money(lot.amount-lot.remaining)}</div>}
       </li>)}
       {permanent>0&&<li className="flex items-center justify-between py-3 text-sm">Без срока действия <b>{money(permanent)}</b></li>}
     </ul>
