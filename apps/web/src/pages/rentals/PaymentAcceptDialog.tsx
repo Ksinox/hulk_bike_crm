@@ -1501,6 +1501,7 @@ export function PaymentAcceptDialog({
             if (destination === "deposit" && change === op.amount) {
               await api.post(`/api/clients/${rental.clientId}/deposit/charge`, {
                 amount: op.amount, comment: `Переплата по аренде #${rental.id}`, rentalId:rental.id,
+                paidAt: paymentTimestamp ?? undefined, expectedBalance: depositBalance,
               });
             }
           }
@@ -1759,18 +1760,22 @@ export function PaymentAcceptDialog({
     debtQ.isError || parkingQ.isError || paymentsQ.isError;
   const canPrepay = !unavailable && !forgiveDebt && !ignoring && totalDebt + unpaidParking === 0 &&
     !periodTotal && !topupAmount && !hasOverdue;
+  const prepayDisabled = saving || accepted <= 0 || (!method && !splitValid);
   const submitDepositTopup = async () => {
-    if (!canPrepay || saving || accepted <= 0 || method === null) return;
+    if (!canPrepay || prepayDisabled || submitting.current) return;
     if (!await confirmDialog({
       title: "Зачислить на депозит?",
       message: `${fmt(accepted)} ₽ останутся у клиента на балансе. Срок аренды не изменится, долг не уменьшится.`,
       confirmText: "На депозит",
-    })) return;
+    }) || submitting.current) return;
+    submitting.current = true;
     setSaving(true);
     try {
       await api.post(`/api/clients/${rental.clientId}/deposit/charge`, {
-        amount: accepted,
-        comment: `Пополнение депозита (предоплата, ${methodLabel(method)})`,
+        amount: accepted, expectedBalance: depositBalance, paidAt: paymentTimestamp ?? undefined,
+        method: splitValid ? "mixed" : method,
+        split: splitValid ? {cash:splitCash,transfer:splitTransfer} : undefined,
+        comment: "Пополнение депозита (предоплата)",
         rentalId: rental.id,
       });
       qc.invalidateQueries({ queryKey: ["clients"] });
@@ -1787,8 +1792,10 @@ export function PaymentAcceptDialog({
       onPaid?.();
       requestClose();
     } catch (e) {
+      qc.invalidateQueries({ queryKey: ["clients"] });
       toast.error("Не удалось пополнить депозит", (e as Error).message ?? "");
     } finally {
+      submitting.current = false;
       setSaving(false);
     }
   };
@@ -5065,8 +5072,8 @@ export function PaymentAcceptDialog({
                     <button
                       type="button"
                       onClick={submitDepositTopup}
-                      disabled={saving || accepted <= 0 || method === null}
-                      className={cn("inline-flex h-12 flex-[2] items-center justify-center gap-1.5 rounded-2xl text-[15px] font-bold text-white transition-transform active:scale-[0.98]", saving || accepted <= 0 || method === null ? "bg-surface-soft text-muted-2" : "bg-blue-600")}
+                      disabled={prepayDisabled}
+                      className={cn("inline-flex h-12 flex-[2] items-center justify-center gap-1.5 rounded-2xl text-[15px] font-bold text-white transition-transform active:scale-[0.98]", prepayDisabled ? "bg-surface-soft text-muted-2" : "bg-blue-600")}
                     >
                       <Check size={16} /> {accepted > 0 ? `Пополнить депозит ${fmt(accepted)} ₽` : "Введите сумму"}
                     </button>

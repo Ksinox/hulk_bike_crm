@@ -7,6 +7,7 @@ import { db } from "../db/index.js";
 import { loadCaseFinance } from "../services/debtorFinance.js";
 import {
   clients,
+  rentals,
   clientDocuments,
   damageReports,
   debtorPayments,
@@ -642,6 +643,10 @@ export async function clientsRoutes(app: FastifyInstance) {
     if (!Number.isFinite(id)) return reply.code(400).send({ error: "bad id" });
     const Body = z.object({
       amount: z.number().int().positive(),
+      paidAt: z.string().datetime().optional(),
+      method: z.enum(["cash","transfer","mixed"]).optional(),
+      split: z.object({cash:z.number().int().positive(),transfer:z.number().int().positive()}).optional(),
+      expectedBalance: z.number().int().nonnegative().optional(),
       comment: z.string().max(500).optional(),
       rentalId: z.number().int().positive().optional(),
     });
@@ -651,24 +656,30 @@ export async function clientsRoutes(app: FastifyInstance) {
         .code(400)
         .send({ error: "validation", issues: parsed.error.issues });
     }
-    const [row] = await db
-      .update(clients)
-      .set({
-        depositBalance: sql`${clients.depositBalance} + ${parsed.data.amount}`,
-      })
-      .where(eq(clients.id, id))
-      .returning({ id: clients.id, balance: clients.depositBalance, name: clients.name });
-    if (!row) return reply.code(404).send({ error: "not found" });
-    await logActivity(req, {
-      entity: "client",
-      entityId: id,
-      action: "deposit_charged",
-      summary: `Депозит +${parsed.data.amount} ₽: ${row.name}${parsed.data.comment ? ` (${parsed.data.comment})` : ""}`,
-      meta: parsed.data.rentalId
-        ? { rentalId: parsed.data.rentalId }
-        : undefined,
+    const {amount, method, split, rentalId, expectedBalance} = parsed.data;
+    const paidAt = parsed.data.paidAt ? new Date(parsed.data.paidAt) : new Date();
+    if (localDay(paidAt) > localDay(new Date()) || (method === "mixed") !== !!split ||
+        (split && split.cash + split.transfer !== amount)) return reply.code(400).send({error:"validation"});
+    return db.transaction(async tx => {
+      if (rentalId) {
+        const [r] = await tx.select({clientId:rentals.clientId,startAt:rentals.startAt}).from(rentals)
+          .where(eq(rentals.id,rentalId)).for("update");
+        if (!r || r.clientId !== id || localDay(paidAt) < localDay(r.startAt))
+          return reply.code(409).send({error:"invalid_rental",message:"Проверьте клиента и дату платежа."});
+      }
+      const [row] = await tx
+        .update(clients)
+        .set({depositBalance:sql`${clients.depositBalance} + ${amount}`})
+        .where(and(eq(clients.id,id), expectedBalance == null ? undefined : eq(clients.depositBalance,expectedBalance)))
+        .returning({id:clients.id,balance:clients.depositBalance,name:clients.name});
+      if (!row) return reply.code(409).send({error:"balance_changed",message:"Остаток изменился. Обновите карточку."});
+      await logActivity(req, {
+        entity: "client", entityId:id, action:"deposit_charged",
+        summary: `Депозит +${amount} ₽: ${row.name}${parsed.data.comment ? ` (${parsed.data.comment})` : ""}`,
+        meta: {rentalId,amount,method,split,paidOn:localDay(paidAt),paidAt:paidAt.toISOString()},
+      },tx);
+      return row;
     });
-    return row;
   });
 
   // Отдельное списание без платежа обходило правила директора и не позволяло отменить операцию целиком.
