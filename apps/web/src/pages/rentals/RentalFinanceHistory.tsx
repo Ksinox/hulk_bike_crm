@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import {useQuery} from "@tanstack/react-query";
-import {ArrowDownLeft, ArrowUpRight, ChevronDown, ChevronRight, History, ReceiptText, X, Bike, SquareParking, HardHat} from "lucide-react";
+import {PaymentSummary} from "./PaymentSummary";
+import {ChevronDown, ChevronRight, History, ReceiptText, X, Bike, SquareParking, HardHat} from "lucide-react";
 import {fetchActivityPage, type ApiActivityItem} from "@/lib/api/activity";
 import {useApiPayments, type ApiPayment} from "@/lib/api/payments";
 import {useClientRentalHistory,useApiScooterSwaps} from "@/lib/api/rentals";
@@ -122,11 +123,8 @@ function FinanceHistory({clientId,rentalId,close}:Props&{close:()=>void}){
     const net=rentalIncomeAmount(p);
     const label=[on,methods[p.method]??p.method,p.rentalId&&code(p.rentalId)].filter(Boolean).join(" · ");
     if(!find([name,label,p.note,periodText,p.amount,p.id,e?.userName].join(" ")))return null;
-    const Icon=p.type==="refund"?ArrowUpRight:ArrowDownLeft;
     return <details key={"p"+p.id}>
-      <summary><i data-flow={net>0?"in":net<0?"out":"other"}><Icon size={18}/></i>
-        <span><b>{name}</b><small>{label}</small>{periodText&&<small>За {periodText}</small>}</span>
-        <strong data-flow={net>0?"in":net<0?"out":"other"}>{p.type==="refund"?"−":""}{money(p.amount)}</strong><ChevronDown size={16}/></summary>
+      <PaymentSummary name={name} label={label} periodText={periodText} net={net} amount={p.amount} refund={p.type==="refund"}/>
       <div className="rf-detail">
         <b>{p.id>0?"Платёж №"+p.id:p.buyoutDealId?"Выкуп "+code(p.buyoutDealId):"Платёж по делу"}</b>
         <span>Внесено в CRM · {recorded} в {journalTime(p.createdAt)}{e?" · "+e.userName:""}</span>
