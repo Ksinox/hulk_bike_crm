@@ -288,6 +288,31 @@ export function formatActivitySummary(
     view.headline = {text:m.amount.toLocaleString("ru-RU")+" ₽",tone:"green"};
     view.change = null;
   }
+  const backdate = readRecord(m?.backdate);
+  if (backdate && typeof backdate.paidOn === "string" && typeof backdate.enteredOn === "string") {
+    const money = (n:number) => n.toLocaleString("ru-RU") + " ₽";
+    const before = readRecord(backdate.before);
+    const after = readRecord(backdate.after);
+    const date = (v:string) => v.split("-").reverse().join(".");
+    const change = typeof backdate.recalculatedFine === "number" && backdate.recalculatedFine > 0
+      ? "Штраф уменьшился на " + money(backdate.recalculatedFine)
+      : typeof backdate.addedFine === "number" && backdate.addedFine > 0
+        ? "Штраф вырос на " + money(backdate.addedFine) : "";
+    const breakdown = (v:Record<string, unknown> | null, label:string) =>
+      v && typeof v.days==="number" && typeof v.rent==="number" && typeof v.fine==="number"
+        ? label + " · " + v.days + " дн. · аренда " + money(v.rent) + " + штраф " + money(v.fine) +
+          " = " + money(v.rent + v.fine) : "";
+    const paid = [typeof backdate.rentPaid==="number" ? "за аренду "+money(backdate.rentPaid) : "",
+      typeof backdate.finePaid==="number" ? "на штраф "+money(backdate.finePaid) : ""].filter(Boolean).join(" · ");
+    view.title = "Задним числом · " + view.title;
+    view.extras = [
+      [change && change+" при пересчёте","Поступило "+date(backdate.paidOn),"внесено "+date(backdate.enteredOn)].filter(Boolean).join(" · "),
+      paid && "Из платежа "+paid,
+      breakdown(before,"Просрочка до ввода"), breakdown(after,"После пересчёта"),
+      backdate.reconstructed ? (before && after ? "Расчёт восстановлен по истории" : "В архиве недостаточно данных для пересчёта") : "",
+      ...view.extras,
+    ].filter(Boolean);
+  }
   return view;
 }
 
@@ -313,6 +338,16 @@ function buildActivitySummary(
   }
   const money = (v: unknown): string =>
     `${Number(v ?? 0).toLocaleString("ru-RU")} ₽`;
+  if (item.entity === "damage_report" && action === "damage_payment_corrected") {
+    const m = readRecord(item.meta);
+    if (typeof m?.previousAmount === "number" && typeof m.actualAmount === "number") {
+      return {
+        title: "Уточнена оплата ущерба · акт №"+item.entityId,
+        change: {from:money(m.previousAmount),to:money(m.actualAmount),tone:"blue"},
+        extras: [String(m.reason ?? item.summary)],
+      };
+    }
+  }
   if (item.entity === "buyout" && action === "closed") {
     const meta = readRecord(item.meta);
     const settlement = readRecord(meta?.settlement);
@@ -1709,7 +1744,7 @@ export function ActivityEventRow({
   // Справа: денежный заголовок (если есть) + точная дата/время + «N назад · кто».
   if (feed) {
     const extrasToShow =
-      maxExtras != null ? view.extras.slice(0, maxExtras) : view.extras;
+      maxExtras != null && !readRecord(item.meta)?.backdate ? view.extras.slice(0, maxExtras) : view.extras;
     const clientId = item.action.startsWith("application_")
       ? item.links?.clientId ?? contextParts?.client?.id
       : item.entityId;

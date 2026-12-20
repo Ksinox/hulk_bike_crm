@@ -31,3 +31,22 @@ it("показывает снижение ущерба отдельно от п�
   expect(view.extras.join(" ").replace(/\s/g,"")).toContain("10000₽·коплате1500₽");
   expect(view.extras.join(" ")).toContain("Директор");
 });
+
+it("отдельно показывает дату поступления, пересчитанный и оплаченный штраф", () => {
+  const view=summary("rental_extended",{backdate:{enteredOn:"2026-12-19",paidOn:"2026-12-15",
+    before:{days:4,rent:2400,fine:1200},after:{days:1,rent:600,fine:300},
+    rentPaid:1800,finePaid:0,recalculatedFine:900,reconstructed:true}});
+  expect(view.title).toContain("Задним числом");
+  expect(view.extras.join(" ").replace(/\s/g,"")).toMatch(/900₽.*15.12.2026.*19.12.2026.*1800₽.*наштраф0₽.*3600₽.*900₽/);
+});
+it("не придумывает штраф по неполному архиву", () => {
+  const view=summary("rental_extended",{backdate:{enteredOn:"2026-12-19",paidOn:"2026-12-15",reconstructed:true}});
+  expect(view.extras.join(" ")).not.toMatch(/уменьшился|0 ₽|NaN/);
+});
+it("исправление суммы не является поступлением", () => {
+  const view=formatActivitySummary({entity:"damage_report",entityId:25,action:"damage_payment_corrected",
+    meta:{previousAmount:4000,actualAmount:2500,reason:"Возврата не было."}} as unknown as ApiActivityItem);
+  expect(view.change?.tone).toBe("blue");
+  expect(view.headline).toBeFalsy();
+  expect(view.extras).toContain("Возврата не было.");
+});

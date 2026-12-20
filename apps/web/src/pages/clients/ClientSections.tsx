@@ -113,7 +113,7 @@ function ClientEvent({item}:{item:ApiActivityItem}) {
   const heading = item.action === "note_added" && item.entity === "client" && source
     ? "Копия из аренды №" + String(source).padStart(4,"0")
     : isNote && item.entity === "rental" && ref ? lead + " · " + ref : lead;
-  const period = item.meta && typeof item.meta === "object" && ("paidPeriod" in item.meta && item.meta.paidPeriod || "paidOn" in item.meta || item.action.includes("forgiv")) ? extras[0] : "";
+  const period = item.meta && typeof item.meta === "object" && ("paidPeriod" in item.meta && item.meta.paidPeriod || "backdate" in item.meta || "paidOn" in item.meta || item.action.includes("forgiv")) ? extras[0] : "";
   const detail = note || period || context.join(" · ") || ref || item.userName;
   return <li className="cp-event">
     <button type="button" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
@@ -134,7 +134,7 @@ export function ClientTimelineTab({ clientId }: { clientId: number }) {
   const norm=(s:string)=>s.toLowerCase().replace(/[\s₽№]+/g,"");
   const term=norm(query);
   const items=q.data?.items??[];
-  const result=term?items.filter(i=>norm([i.summary,i.userName,i.links?.caseNumber,i.links?.rentalId,i.links?.rentalId?String(i.links.rentalId).padStart(4,"0"):"",i.entityId,
+  const result=term?items.filter(i=>norm([i.summary,...(i.meta && typeof i.meta==="object" && "backdate" in i.meta ? ["задним числом", ...formatActivitySummary(i).extras] : []),i.userName,i.links?.caseNumber,i.links?.rentalId,i.links?.rentalId?String(i.links.rentalId).padStart(4,"0"):"",i.entityId,
     new Date(i.createdAt).toLocaleDateString("ru-RU")].join(" ")).includes(term)):items;
   if(q.isError)return <button type="button" onClick={()=>void q.refetch()}>События не загрузились. Повторить</button>;
   return <div>
