@@ -23,7 +23,6 @@ import "./financeDesk.css";
 import "./financeTools.css";
 import { OverviewSettings, useOverviewLayout } from "./OverviewSettings";
 import { OverviewTotals } from "./OverviewTotals";
-import { initialLayout } from "./overviewLayout";
 import "./overviewLayout.css";
 
 const tabs = [
@@ -66,8 +65,8 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
   const approved = total(expenses.filter(r=>r.key.startsWith("bonus-")));
   const value = income-expense;
   const settings = useOverviewLayout();
-  const layout = settings.query.data ?? initialLayout;
-  const figures = {income,expense,incomeCount:incomes.length,salaries:payrollTotal,from:range.from,to:range.to,rows};
+  const layout = settings.query.data ?? settings.defaults;
+  const figures = {income,expense,incomeCount:incomes.length,salaries:payrollTotal};
   const flows = (["income", "expense"] as const).filter(kind=>layout[kind]);
   const isJournal = tab==="operations" || tab==="income" || tab==="expense";
   const active = isJournal ? "operations" : tab;

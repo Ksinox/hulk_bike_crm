@@ -1,3 +1,4 @@
+import { overviewLayout, readOverviewLayout } from "../services/overviewLayout.js";
 import { reservedIncomeName, includeMovement } from "../services/financeMovements.js";
 import { isDirectorSession, requireDirectorApproval } from "./approvals.js";
 import { lockBonuses, payrollResult, publicPayroll, registerBonus } from "./payrollBonus.js";
@@ -243,23 +244,14 @@ export async function financeRoutes(app: FastifyInstance) {
   app.addHook("preHandler", financeOnly);
 
   // Личный вид обзора. Идентификатор берём только из текущей сессии.
-  const layout = z.object({
-    view: z.enum(["summary", "classic", "compact", "rings", "flow", "trend", "receipt", "scale"]),
-    income: z.boolean(), expense: z.boolean(), budgets: z.boolean(), journal: z.boolean(),
-  }).strict();
   app.get("/overview-layout", async req => {
-    const key = "finance-layout:" + req.user!.userId;
+    const {userId, role} = req.user!;
+    const key = "finance-layout:" + userId;
     const [row] = await db.select({value:appSettings.value}).from(appSettings).where(eq(appSettings.key,key));
-    if (row) {
-      try {
-        const saved = layout.safeParse(JSON.parse(row.value));
-        if (saved.success) return saved.data;
-      } catch { /* Повреждённая настройка не должна блокировать отчёт. */ }
-    }
-    return {view:"summary", income:true, expense:true, budgets:true, journal:true};
+    return readOverviewLayout(row?.value, role);
   });
   app.put("/overview-layout", async (req,reply) => {
-    const parsed = layout.safeParse(req.body);
+    const parsed = overviewLayout.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({error:"validation",message:"Проверьте настройки обзора"});
     const userId = req.user!.userId;
     const data = {value:JSON.stringify(parsed.data), updatedByUserId:userId, updatedAt:new Date()};
