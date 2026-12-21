@@ -12,7 +12,7 @@
  * ровные суммы и только финальный — «доплата хвоста»).
  */
 
-export type ScheduleFrequency = "daily" | "weekly" | "biweekly" | "monthly";
+export type ScheduleFrequency = "daily" | "every3" | "weekly" | "biweekly" | "monthly";
 
 export type ScheduledPayment = {
   /** Порядковый номер 1..N. */
@@ -35,14 +35,17 @@ export function addPeriod(d: Date, periods: number, freq: ScheduleFrequency): Da
   const out = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
   if (freq === "daily") {
     out.setDate(out.getDate() + periods);
+  } else if (freq === "every3") {
+    out.setDate(out.getDate() + periods * 3);
   } else if (freq === "weekly") {
     out.setDate(out.getDate() + periods * 7);
   } else if (freq === "biweekly") {
     out.setDate(out.getDate() + periods * 14);
   } else {
-    // monthly — сохраняем «то же число месяца», JS Date сам справляется
-    // с разной длиной месяцев (31 янв → 28 фев, потом обратно 31 мар).
-    out.setMonth(out.getMonth() + periods);
+    // Всегда от даты первого взноса: 31 января → 28 февраля → 31 марта.
+    out.setMonth(out.getMonth() + periods, 1);
+    const last = new Date(out.getFullYear(), out.getMonth() + 1, 0).getDate();
+    out.setDate(Math.min(last, d.getDate()));
   }
   return out;
 }

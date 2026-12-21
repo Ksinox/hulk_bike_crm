@@ -177,7 +177,9 @@ const ScheduleBody = z
     /** Сумма к разбивке. По умолчанию — остаток долга (total − оплачено). */
     totalAmount: z.number().int().positive().optional(),
     startDate: z.string().date(),
-    frequency: z.enum(["daily", "weekly", "biweekly", "monthly"]),
+    frequency: z.enum(["daily", "every3", "weekly", "biweekly", "monthly"]),
+    expectedSchedule: z.string().max(8000).optional(),
+    expectedRemaining: z.number().int().positive().optional(),
   })
   .refine(
     (b) =>
@@ -1618,6 +1620,12 @@ export async function debtorsRoutes(app: FastifyInstance) {
       if (!d) return reply.code(404).send({ error: "not found" });
       const existing = await tx.select().from(debtorPayments).where(eq(debtorPayments.debtorId,id)).for("update");
       const remaining = (await caseFinance(d,tx)).remaining;
+      const {expectedSchedule, expectedRemaining} = parsed.data;
+      const previous = paymentBalances(await casePaymentHistory(existing, tx));
+      if ((expectedRemaining != null && expectedRemaining !== remaining) ||
+          (expectedSchedule != null && expectedSchedule !== scheduleKey(previous, d.paymentDueDate))) {
+        return reply.code(409).send({error:"schedule_conflict", message:"Долг или график изменился. Обновите дело и проверьте взносы."});
+      }
       const total = parsed.data.totalAmount ?? remaining;
       if (total>remaining||isClosed(d.stage as Stage)) return reply.code(409).send({error:"schedule_conflict",message:"Проверьте остаток по делу"});
       if (total <= 0) {
@@ -1676,32 +1684,28 @@ export async function debtorsRoutes(app: FastifyInstance) {
       // (минуя строгий state-machine), т.к. это действие по смыслу и есть
       // переход — иначе график без стадии выглядит несвязно.
       const userId = req.user?.userId ?? null;
-      if (d.stage !== "payment_schedule" && !isClosed(d.stage as Stage)) {
-        const now = new Date();
-        await tx
-          .update(debtors)
-          .set({ stage: "payment_schedule", stageEnteredAt: now, updatedAt: now })
-          .where(eq(debtors.id, id));
-        await tx.insert(debtorStageEvents).values({
-          debtorId: id,
-          fromStage: d.stage as Stage,
-          toStage: "payment_schedule",
-          reason: "создан график платежей",
-          userId,
-        });
-      }
-
-      const freqLabel: Record<string, string> = {
-        daily: "ежедневно",
-        weekly: "еженедельно",
-        biweekly: "раз в 2 недели",
-        monthly: "ежемесячно",
-      };
+      const now = new Date();
+      const changed = previous.some(p => !p.paidAt);
+      const freqLabel = {
+        daily: "ежедневно", every3: "каждые 3 дня", weekly: "еженедельно",
+        biweekly: "раз в 2 недели", monthly: "ежемесячно",
+      }[parsed.data.frequency];
+      const summary = `${changed ? "График изменён" : "График создан"} · ${total.toLocaleString("ru-RU")} ₽ · взносов ${inserted.length}, ${freqLabel} · с ${parsed.data.startDate.split("-").reverse().join(".")}`;
+      await tx.update(debtors).set({
+        stage: "payment_schedule", updatedAt: now,
+        ...(d.stage !== "payment_schedule" ? {stageEnteredAt: now} : {}),
+      }).where(eq(debtors.id, id));
+      await tx.insert(debtorStageEvents).values({
+        debtorId:id, fromStage:d.stage as Stage, toStage:"payment_schedule", reason:summary, userId,
+      });
+      const terms = (rows: typeof existing) => rows.filter(p=>!p.paidAt)
+        .map(p=>({id:p.id,date:p.scheduledDate,amount:p.scheduledAmount}));
       await logActivity(req, {
         entity: "debtor",
         entityId: id,
         action: "schedule_created",
-        summary: `${d.caseNumber}: график на ${inserted.length} платежей · ${freqLabel[parsed.data.frequency] ?? parsed.data.frequency} · ${total.toLocaleString("ru-RU")} ₽`,
+        summary: `${d.caseNumber} · ${summary}`,
+        meta: {remaining, previous: terms(previous), schedule: terms(inserted)},
       }, tx);
 
       return { schedule: inserted };
