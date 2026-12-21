@@ -51,7 +51,7 @@ export function EntryDate({at, bounds, label, onChange, onNext}: Props) {
       <p id="fw-date-note" aria-live="polite" className={invalid?"fw-error":"fw-hint"}>
         {invalid ? "Проверьте дату. Формат ДД.ММ.ГГГГ" :
           at && (at<bounds.from || at>bounds.to) ? "Операция попадёт в другой период." :
-          "Можно ввести только число выбранного месяца."}
+          "Введите дату целиком или число выбранного месяца."}
       </p>
     </div>
     <I18nProvider locale="ru-RU">

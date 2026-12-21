@@ -81,7 +81,10 @@ export function Chart({rows, onFilter, compact = false}: {
       <div className="fd-ring" style={{background:"conic-gradient("+gradient+")"}} aria-hidden="true">
         <div><b>{Math.round(shown.amount/sum*100)}%</b><span>{shown.name}</span></div>
       </div>
-      <div className="fd-chart-total"><small>Итого за период</small><strong>{fmtMoney(sum)}</strong></div>
+      <div className="fd-chart-total">
+        <small>Итого за период</small><strong>{fmtMoney(sum)}</strong>
+        <span className="fd-chart-key"><i style={{backgroundColor:colors[items.indexOf(shown)%colors.length]}}/>{shown.name}</span>
+      </div>
       </div>}
     <div className="fd-legend">{items.map(({name,amount},i)=><button key={name}
       onFocus={()=>setPicked(name)} onPointerEnter={()=>setPicked(name)}
