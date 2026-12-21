@@ -28,10 +28,18 @@ export function totalsByDate(rows: Operation[], from: string, to: string) {
   const list = [{x:0, income, expense}];
   for (const index of [...sums.keys()].sort((a,b)=>a-b)) {
     const day = sums.get(index)!;
+    // Дни без операций сохраняют прежний итог, даже если до платежа прошла неделя.
+    if ((index-1)/span > list[list.length-1].x) list.push({x:(index-1)/span, income, expense});
     income += day.income;
     expense += day.expense;
     list.push({x:index/span, income, expense});
   }
   if (!sums.has(span)) list.push({x:1,income,expense});
   return list;
+}
+
+// Не тянем линии в будущее, но учитываем все записи, попавшие в итог отчёта.
+export function chartEnd(rows: Operation[], from: string, to: string, today: string) {
+  const end = rows.reduce((date,row)=>row.at>date ? row.at : date, today);
+  return end<from ? from : end>to ? to : end;
 }

@@ -3,7 +3,8 @@ import { ArrowDownRight, ArrowUpRight, ChevronRight, Equal, Minus, Wallet } from
 import { fmtMoney } from "./Finance";
 import { Bill, FlowTotals, signed } from "./FinanceWidgets";
 import { plural } from "./EntryDialog";
-import { totalsByDate, type View } from "./overviewLayout";
+import { businessToday } from "./entryDateValue";
+import { chartEnd, totalsByDate, type View } from "./overviewLayout";
 import type { Operation } from "./financeReport";
 
 export type Figures = {
@@ -25,26 +26,41 @@ function Rings({income,expense}:Figures) {
 
 function Trend({data}:{data:Figures}) {
   const id=useId();
-  const dates = totalsByDate(data.rows,data.from,data.to);
+  const end = chartEnd(data.rows,data.from,data.to,businessToday());
+  const dates = totalsByDate(data.rows,data.from,end);
   const max = Math.max(data.income,data.expense,1);
   const label = (day:string)=>day.slice(8)+"."+day.slice(5,7);
+  const single = data.from === end;
   return <div className="fv-trend">
-    <svg viewBox="0 0 480 120" preserveAspectRatio="none" aria-hidden="true">
-      {[10,45,80,115].map(y=><path key={y} d={"M0 "+y+" h480"} stroke="#dce4f2" strokeDasharray="4 5"/>)}
-      {(["income","expense"] as const).map((kind,i)=>{
-        const line = dates.map(p=>p.x*480+","+ (115-105*p[kind]/max)).join(" ");
-        const color=i?"#ff8baf":"#6ef2cf";
-        return <g key={kind}>
+    <section className="fv-plot"><svg viewBox="0 0 480 120" preserveAspectRatio="none" aria-hidden="true">
+      {[0,1,2,3,4,5,6].map(i=><path key={i} d={"M"+i*80+" 6V116"} stroke="#ffffff20" strokeDasharray="2 5"/>)}
+      {(["expense","income"] as const).map(kind=>{
+        if (!data[kind]) return null;
+        const color=kind==="expense"?"var(--fd-down)":"var(--fd-up)";
+        const y = (v:number)=>115-103*v/max;
+        // Касательные в точках горизонтальны, кривая не выходит за пределы сумм.
+        let line="M0 115";
+        for(let i=1;i<dates.length;i++){
+          const a=dates[i-1], b=dates[i], mid=240*(a.x+b.x);
+          line+=" C"+mid+" "+y(a[kind])+" "+mid+" "+y(b[kind])+" "+480*b.x+" "+y(b[kind]);
+        }
+        const same = data.income===data.expense;
+        return <g key={kind} style={{color}}>
           <defs><linearGradient id={id+kind} x2="0" y2="1">
-            <stop stopColor={color} stopOpacity=".26"/><stop offset="1" stopColor={color} stopOpacity="0"/>
+            <stop stopColor="currentColor" stopOpacity=".26"/><stop offset="1" stopColor="currentColor" stopOpacity="0"/>
           </linearGradient></defs>
-          <polygon points={line+" 480,115 0,115"} fill={"url(#"+id+kind+")"}/>
-          <polyline points={line} fill="none" stroke={color} strokeWidth={3} strokeLinejoin="round"
-            vectorEffect="non-scaling-stroke" strokeDasharray={i?"7 4":undefined}/>
+          <path d={line+" V115 H0 Z"} fill={"url(#"+id+kind+")"}/>
+          <path d={line} fill="none" stroke="currentColor" strokeWidth={2.25} strokeLinecap="round"
+            className="fv-light" vectorEffect="non-scaling-stroke" strokeDasharray={same && kind==="income"?"9 8":undefined}/>
+          {dates.length<=16 && dates.slice(1,-1).map((p,i)=>p[kind]!==dates[i][kind] &&
+            <circle key={i} cx={480*p.x} cy={y(p[kind])} r="3" fill="white" className="fv-light"/>)}
         </g>;
       })}
     </svg>
-    <div><span>{label(data.from)}</span>Нарастающим итогом<span>{label(data.to)}</span></div>
+    {(["income","expense"] as const).map(kind=>data[kind]>0 &&
+      <i key={kind} aria-hidden="true" style={{top:(115-103*data[kind]/max)/1.2+"%",color:"var(--fd-"+(kind==="income"?"up":"down")+")"}}/>)}
+    </section>
+    <div>{!single && <span>{label(data.from)}</span>}{data.income||data.expense ? "Нарастающим итогом":"Нет операций"}<span>{label(end)}</span></div>
   </div>;
 }
 

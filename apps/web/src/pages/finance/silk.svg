@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="950" height="420" viewBox="0 0 950 420" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="glass" x1="0" x2="1" y1="0" y2=".3">
+      <stop stop-color="#02ffbc"/><stop offset=".26" stop-color="#33fdec"/>
+      <stop offset=".55" stop-color="#409cff"/><stop offset=".8" stop-color="#8767ff"/><stop offset="1" stop-color="#5717fa" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="silk" x="-20%" y="-50%" width="140%" height="200%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".005 .009" numOctaves="3" seed="23" result="fog"/>
+      <feDisplacementMap in="SourceGraphic" in2="fog" scale="80" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <filter id="haze"><feGaussianBlur stdDeviation="30"/></filter>
+    <filter id="soft"><feGaussianBlur stdDeviation="7"/></filter>
+    <path id="fold" d="M-50 150C140 475 238 250 411 344S656 431 724 198 852 156 978 -34"/>
+    <path id="curl" d="M-46 97C80 444 297 282 409 362S633 396 710 236 844 145 970 -40"/>
+    <path id="edge" d="M-80 195C132 429 256 298 403 363S667 431 699 233 853 155 945 -51"/>
+  </defs>
+  <g fill="none" stroke="url(#glass)" filter="url(#silk)">
+    <g filter="url(#haze)" stroke-width="92" opacity=".7">
+      <use href="#fold"/><use href="#curl" transform="translate(-60 89)"/>
+    </g>
+    <g filter="url(#soft)" stroke-width="12">
+      <use href="#curl" opacity=".83"/><use href="#edge" opacity=".6"/><use href="#fold" opacity=".65"/>
+    </g>
+    <g opacity=".45">
+      <use href="#fold" stroke-width="3"/><use href="#curl" stroke-width="2"/>
+      <use href="#edge"/><use href="#fold" transform="translate(0 5)"/>
+    </g>
+  </g>
+</svg>
