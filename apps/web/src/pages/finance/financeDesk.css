@@ -274,6 +274,7 @@
 .fd-structure .fd-chart {grid-template-columns:minmax(0,34%) minmax(0,1fr);gap:5%;min-height:214px}
 .fd-figure {display:grid;justify-items:center;gap:12px}
 .fd-ring {width:100%;max-width:216px}
+.fd-chart-key {display:none}
 .fd-chart-total {display:grid;text-align:center;gap:2px;max-width:100%}
 .fd-chart-total strong {font-size:clamp(16px,3.8cqw,20px);letter-spacing:-.03em;overflow-wrap:anywhere}
 .fd-structure .fd-ring b {font-size:clamp(22px,6cqw,38px)}
@@ -289,7 +290,9 @@
   .fd-figure .fd-ring {max-width:136px}
   .fd-figure .fd-chart-total {text-align:left}
   .fd-figure .fd-chart-total strong {font-size:clamp(17px,5.6cqw,24px)}
-  .fd-figure .fd-ring span {font-size:11px;line-height:1.2}
+  .fd-figure .fd-ring span {display:none}
+  .fd-chart-key {display:flex;align-items:center;gap:6px;overflow-wrap:anywhere;font-size:13px;font-weight:600;margin-top:4px}
+  .fd-chart-key i {flex:none;width:8px;height:8px;border-radius:50%}
   .fd-structure .fd-heading h2 {font-size:17px}
   .fd-structure .fd-heading button {flex:none}
 }
@@ -297,5 +300,4 @@
   .fd-structure .fd-heading h2 {font-size:16px}
   .fd-structure .fd-heading button {font-size:12px;gap:3px}
   .fd-structure .fd-legend button {gap:5px}
-  .fd-structure .fd-ring span {display:none}
 }
