@@ -198,7 +198,7 @@ const EntryBody = z
     categoryId: z.number().int().positive().nullable().optional(),
     name: z.string().trim().min(1).max(200),
     amount: z.number().int().min(0).max(1_000_000_000),
-    at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    at: z.string().date().refine(value => !value.startsWith("0000-")),
     note: z.string().max(500).nullable().optional(),
   })
   .strict();
