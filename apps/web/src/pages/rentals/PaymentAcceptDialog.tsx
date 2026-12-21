@@ -1,3 +1,4 @@
+import { useSimilarPayment } from "./SimilarPaymentDialog";
 import {FooterRow} from "./PaymentFooterRow";
 import { extensionShortfall, limitPriorCharges } from "./extensionFunding";
 import { ParkingAmount, useParkingAmount } from "./ParkingAmount";
@@ -191,7 +192,7 @@ export function PaymentAcceptDialog({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector('[aria-label="Подтверждение директора"], [data-return-damage], [data-parking-panel][aria-modal]')) requestClose();
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector('[data-payment-review], [aria-label="Подтверждение директора"], [data-return-damage], [data-parking-panel][aria-modal]')) requestClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -1240,6 +1241,7 @@ export function PaymentAcceptDialog({
   const addressSheet = askAddress && <ResidenceSheet id={rental.clientId}
     reason="Для продления уточните фактический адрес проживания. Затем повторите оплату."
     close={()=>setAskAddress(false)}/>;
+  const similar = useSimilarPayment(rental.id);
   const submitting = useRef(false);
   const submit = async () => {
     if (saving || submitting.current || submitDisabled) return;
@@ -1265,19 +1267,13 @@ export function PaymentAcceptDialog({
     setSaving(true);
     const recorded: string[] = [];
     try {
-      // Подтверждаем только фактический излишек. При отмене проводок нет.
-      if (extEnabled && !completing) {
-        const previous = payments.find(p=>p.rentalId===rental.id && p.type==="rent" && p.paid && p.paidAt &&
-          new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Moscow"}).format(new Date(p.paidAt))===asOf &&
-          new RegExp("^продление на "+extDays+" дн","i").test(p.note??""));
-        if (previous && !await confirmDialog({
-          title:"В этот день уже было продление",
-          message:"По аренде №"+rental.id+" за "+asOf.split("-").reverse().join(".")+" уже записано продление на "+extDays+
-            " дн. Платёж №"+previous.id+". Проверьте, что клиент отдельно внёс ещё "+fmt(extCharged)+" ₽ за новый срок.",
-          confirmText:"Это другое продление",
-        })) return;
-      }
       const change = overpay;
+      // Сверка до прощения, списаний с депозита и остальных операций.
+      const receipt = securityToUse ? extCharged : totalReceived - change;
+      const confirmedReceipts = !completing && receipt>0 && rental.status==="active"
+        ? await similar.check({paidOn:asOf,amount:receipt,days:extEnabled?extDays:0,extensionAmount:extCharged})
+        : [];
+      if (confirmedReceipts===null) return;
       const destination = change ? await askRefund(change) : null;
       if (change && !destination) return;
       const changeMessage = destination === "cash" ? `Верните клиенту ${fmt(change)} ₽.`
@@ -1450,6 +1446,7 @@ export function PaymentAcceptDialog({
         };
         const cashPart = splitValid ? Math.min(paid, Math.max(0, splitCash - (joint ? 0 : cash))) : payMethod === "cash" ? paid : 0;
         await api.post(`/api/rentals/${rental.id}/pay-from-deposit`, {
+          confirmedReceipts,
           clientId: rental.clientId, expectedBalance: depositBalance, expectedDays: rental.days,
           expected: { daysDebt: overdueDaysBalance, fine: overdueFineBalance, manual: manualBalance,
             rent: pendingRent, swap: pendingSwapFee },
@@ -1632,6 +1629,7 @@ export function PaymentAcceptDialog({
         // Залог покрывает прежний долг. Новый срок и его оплата всегда записываются вместе.
         if (extension) {
           await api.post(`/api/rentals/${rental.id}/pay-from-deposit`, {
+            confirmedReceipts,
             clientId:rental.clientId, expectedBalance:depositBalance, expectedDays,
             deposit:0, cash:extensionCash, transfer:extensionTransfer, paidAt:paymentTimestamp ?? undefined,
             daysDebt:0, fine:0, manual:0, swap:0, rent:0, extension,
@@ -4025,7 +4023,7 @@ export function PaymentAcceptDialog({
 
     return (
       <>
-        {addressSheet}{actPreview}
+        {similar.dialog}{addressSheet}{actPreview}
         <div role="dialog" aria-label="Завершение аренды" aria-modal="true" onKeyDown={keepReturnFocus} className="fixed inset-0 z-[100] flex flex-col bg-surface lg:items-center lg:bg-ink/45 lg:backdrop-blur-sm animate-fade-in">
           {/* Планшет: мастер колонкой по центру (mobile/tablet.ts). */}
           <div className={TABLET_WIZARD_PANEL}>
@@ -4525,7 +4523,7 @@ export function PaymentAcceptDialog({
           : { label: "Клиент даёт", hint: "посчитаем, до какой даты хватит", initial: Number(amountInput || "0"), max: undefined as number | undefined };
     return (
       <>
-        {addressSheet}{actPreview}
+        {similar.dialog}{addressSheet}{actPreview}
         <div className="fixed inset-0 z-[100] flex flex-col bg-surface lg:items-center lg:bg-ink/45 lg:backdrop-blur-sm animate-fade-in">
           {/* Планшет: мастер колонкой по центру (mobile/tablet.ts). */}
           <div className={cn(tabletLayout ? "flex min-h-0 w-full flex-1 flex-col bg-surface" : TABLET_WIZARD_PANEL)}>
@@ -5257,7 +5255,7 @@ export function PaymentAcceptDialog({
   if (completing) {
     return (
       <>
-        {addressSheet}{actPreview}
+        {similar.dialog}{addressSheet}{actPreview}
         <div
           className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-ink/25 p-4 backdrop-blur-sm sm:p-6"
           onClick={requestClose}
@@ -5288,14 +5286,14 @@ export function PaymentAcceptDialog({
         <aside className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-card-sm">
           {panel}
         </aside>
-        {addressSheet}{actPreview}
+        {similar.dialog}{addressSheet}{actPreview}
       </>
     );
   }
 
   return (
     <>
-      {addressSheet}{actPreview}
+      {similar.dialog}{addressSheet}{actPreview}
       {/* v0.6.46: drawer без backdrop'a — календарь и левая колонка карточки
           остаются чёткими и интерактивными. Панель slide-in справа, поверх
           контента, закрытие — крестик внутри / Escape. */}
