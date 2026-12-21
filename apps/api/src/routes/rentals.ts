@@ -1,3 +1,4 @@
+import { checkMatches, lookupReceipts } from "../services/similarReceipts.js";
 import { splitParkingFunds, walletUse, restoreWalletUse, type WalletUse } from "../services/rentalCollection.js";
 import { allocateParking, parkingRange } from "./parking.js";
 import { collectiblePayment, needsExtensionReview } from "../services/extensionReview.js";
@@ -288,12 +289,22 @@ function assertFinancialRole(
 export async function rentalsRoutes(app: FastifyInstance) {
   // Деньги клиента, доплата и изменение договора фиксируются одной транзакцией.
   // В отличие от залога, депозит уже учтён при поступлении денег в кассу.
+  app.post<{ Params: { id: string } }>("/:id/check-receipt", async (req,reply) => {
+    if (!assertFinancialRole(req,reply)) return reply;
+    const id=Number(req.params.id);
+    const parsed=z.object({paidOn:z.string().date(),amount:z.number().int().positive(),
+      days:z.number().int().min(0).max(3650),extensionAmount:z.number().int().nonnegative()}).strict().safeParse(req.body);
+    if (!Number.isSafeInteger(id) || !parsed.success) return reply.code(400).send({error:"validation"});
+    return {matches:await lookupReceipts(db,id,parsed.data.paidOn,parsed.data)};
+  });
+
   app.post<{ Params: { id: string } }>("/:id/pay-from-deposit", async (req, reply) => {
     if (!assertFinancialRole(req, reply)) return reply;
     const id = Number(req.params.id);
     const rub = z.number().int().min(0).max(1_000_000_000);
     const body = z.object({
       clientId: z.number().int().positive(), expectedBalance: rub, expectedDays: rub,
+      confirmedReceipts: z.array(z.number().int().positive()).max(200).optional(),
       expected: z.object({daysDebt:rub, fine:rub, manual:rub, rent:rub, swap:rub}).strict().optional(),
       deposit: rub, cash: rub, transfer: rub, paidAt: z.string().datetime().optional(),
       daysDebt: rub, fine: rub, manual: rub, swap: rub, rent: rub,
@@ -363,6 +374,8 @@ export async function rentalsRoutes(app: FastifyInstance) {
       if (d.expected && (d.expected.daysDebt !== bill.daysCharge || d.expected.fine !== fine ||
           d.expected.manual !== Math.max(0, manual))) paymentConflict();
       const extra = ext ? extensionCost(ext.rate, ext.unit === "week", ext.days, equipDailyFromJson(ext.equipment)) : 0;
+      const confirmed = checkMatches(await lookupReceipts(tx,id,localDay(paidAt),
+        {amount:receiptAmount,days:ext?.days ?? 0,extensionAmount:extra}),d.confirmedReceipts);
       const charges: Charge[] = [
         { type: "rent", amount: d.daysDebt, note: "Оплата дней просрочки" },
         { type: "fine", amount: d.fine, note: "Оплата штрафа просрочки" },
@@ -470,10 +483,11 @@ export async function rentalsRoutes(app: FastifyInstance) {
       await logActivity(req, {
         entity: "rental", entityId: id, action: ext ? "rental_extended" : parkingOnly ? "parking_paid" : "debt_payment",
         summary: (backdate ? "Задним числом · поступление "+parkingDate(paidOn)+" · пересчёт штрафа −"+parkingMoney(backdate.recalculatedFine)+" · " : "") +
+          (confirmed ? "Подтверждено отдельное поступление после сверки с "+confirmed.map(p=>"№"+p.id).join(", ")+" · " : "") +
           `${ext ? "Продление на " + ext.days + " дн." : parkingOnly ? "Оплата паркинга" : "Оплата долга"} ${label} · ${details}` +
           (parking && !parkingOnly ? " · в том числе паркинг " + parkingMoney(parking.amount) : "") +
           (surplus ? (surplus.destination==="cash" ? " · сдача " : " · на депозит ") + parkingMoney(surplus.amount) : ""),
-        meta: { ...d, surplus, backdate, expected: undefined, paidOn, paidAt: paidAt.toISOString(), paidPeriod,
+        meta: { ...d, similarPayments: confirmed, surplus, backdate, expected: undefined, paidOn, paidAt: paidAt.toISOString(), paidPeriod,
           paymentId: pairedPaymentIds.at(-1), payKind, paymentIds: pairedPaymentIds,
           parkingTitle: parkingOnly ? "Оплата паркинга · " + parkingMoney(receiptAmount) : undefined,
           parkingFacts: parkResult?.parts, allocations: parkResult?.allocations,
@@ -2402,6 +2416,8 @@ export async function rentalsRoutes(app: FastifyInstance) {
         ).reduce((s, it) => s + (it.free ? 0 : it.price ?? 0), 0);
 
         const extraSum = extensionCost(d.newRate, (d.newRateUnit ?? old.rateUnit) === "week", d.extraDays, equipmentDaily);
+        checkMatches(await lookupReceipts(tx,id,localDay(new Date()),
+          {amount:extraSum,days:d.extraDays,extensionAmount:extraSum}));
 
         const newEndPlanned = new Date(
           old.endPlannedAt.getTime() + d.extraDays * 86_400_000,
@@ -2541,6 +2557,8 @@ export async function rentalsRoutes(app: FastifyInstance) {
         ).reduce((s, it) => s + (it.free ? 0 : it.price ?? 0), 0);
 
         const extraSum = extensionCost(d.newRate, (d.newRateUnit ?? old.rateUnit) === "week", d.extraDays, equipmentDaily);
+        checkMatches(await lookupReceipts(tx,id,localDay(new Date()),
+          {amount:extraSum,days:d.extraDays,extensionAmount:extraSum}));
 
         const newEndPlanned = new Date(
           old.endPlannedAt.getTime() + d.extraDays * 86_400_000,
