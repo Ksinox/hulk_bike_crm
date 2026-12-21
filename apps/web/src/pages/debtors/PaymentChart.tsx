@@ -11,12 +11,12 @@ import {
   ReceiptText,
   AlertCircle,
 } from "lucide-react";
-import { day, money, pretty, source, time, type Account } from "./account";
+import { accounts, caseTitle, day, money, pretty, source, time, type Account, type RecordCase } from "./account";
 import { paymentChart, type ChartPoint } from "./paymentTimeline";
 import "./paymentChart.css";
 import { ScheduleBuilderDialog } from "./ScheduleBuilderDialog";
 import { AccountDialog } from "./AccountDialog";
-import { accounts, type RecordCase } from "./account";
+
 
 const caption = {
   received: "Внесено",
@@ -44,6 +44,9 @@ function dateLabel(date: string) {
     ? "Без даты"
     : pretty(date) + (date.slice(0, 4) !== day().slice(0, 4) ? " " + date.slice(0, 4) : "");
 }
+const statusLabel = (p: ChartPoint) =>
+  p.status === "paid" && p.latest && day(p.latest) < p.date ? "Досрочно" : caption[p.status];
+
 function SymbolMark({ point: p }: { point: ChartPoint }) {
   const Mark = icons[p.status];
   return (
@@ -91,11 +94,11 @@ export function PaymentChart({
       {cases.length > 1 && <div className="flex flex-wrap gap-2 pt-4" role="group" aria-label="Выберите дело">
         {cases.map(c => <button key={c.id} aria-pressed={c.id===d.id}
           className="rounded-xl bg-surface-soft px-3 py-2.5 text-sm font-medium aria-pressed:bg-blue-50 aria-pressed:text-blue-700"
-          onClick={()=>pick(c.id)}>{source(c)} · {c.caseNumber}</button>)}
+          onClick={()=>pick(c.id)}>{caseTitle(c)}</button>)}
       </div>}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-5">
         <div className="grid gap-1">
-          <strong className="text-[15px]">{source(d)} · {d.caseNumber}</strong>
+          <strong className="text-[15px]">{caseTitle(d)}</strong>
           <span className="text-sm text-muted">
             {!rows.length ? "Дело закрыто" : planned
               ? "Осталось " + money(d.remaining) + " · взносов " + rows.length
@@ -119,7 +122,7 @@ export function PaymentChart({
       </button>}
       {paying && <AccountDialog a={paying} panel="pay" open={open} onClose={()=>pay(undefined)}/>}
       {editing && <ScheduleBuilderDialog debtorId={editing.id} caseNumber={editing.caseNumber}
-        basis={source(editing)} editing={editing.plan.some(p=>!p.paidAt)} expectedSchedule={editing.scheduleKey}
+        basis={caseTitle(editing)} editing={editing.plan.some(p=>!p.paidAt)} expectedSchedule={editing.scheduleKey}
         remaining={editing.remaining} onClose={()=>edit(undefined)} onCreated={()=>{pick(editing.id);edit(undefined)}}/>}
     </>
   );
@@ -216,7 +219,7 @@ export function PaymentTimeline({points,open,history}: {
             data-next={(!p.left && points[i + 1]?.left === 0) || undefined}
             aria-label={[
               dateLabel(p.date),
-              caption[p.status],
+              statusLabel(p),
               money(p.left || p.total),
               p.paid && p.left ? "Внесено " + money(p.paid) + " из " + money(p.total) : "",
             ]
@@ -239,7 +242,7 @@ export function PaymentTimeline({points,open,history}: {
             <span>{dateLabel(p.date)}</span>
             <SymbolMark point={p} />
             <b>{money(p.left || p.total)}</b>
-            <span>{p.status === "future" ? "" : caption[p.status]}</span>
+            <span>{p.status === "future" ? "" : statusLabel(p)}</span>
           </button>
         ))}
       </div>

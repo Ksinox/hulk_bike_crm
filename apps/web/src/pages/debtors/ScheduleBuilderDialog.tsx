@@ -141,12 +141,12 @@ export function ScheduleBuilderDialog({
 
   return createPortal(
     <dialog ref={ref} aria-label="График платежей" onCancel={e=>{ e.preventDefault(); if(!create.isPending) onClose(); }}
-      className="fixed inset-0 m-auto max-h-none w-full max-w-[550px] overflow-hidden bg-white text-ink shadow-card-lg backdrop:bg-ink/40 backdrop:backdrop-blur-sm sm:rounded-[22px]">
+      className="debt-plan-editor fixed inset-0 m-auto max-h-none w-full max-w-[550px] overflow-hidden bg-white text-ink shadow-card-lg backdrop:bg-ink/40 backdrop:backdrop-blur-sm sm:rounded-[22px]">
       <div className="flex h-[100dvh] flex-col overflow-hidden sm:h-auto sm:max-h-[92dvh]">
         <header className="flex items-start justify-between gap-2 border-b border-border p-5">
           <div>
             <div className="mb-1 inline-flex items-center gap-2 text-sm text-muted">
-              <CalendarRange size={16}/> {basis ? basis + " · " : ""}{caseNumber}
+              <CalendarRange size={16}/> {basis ?? caseNumber}
             </div>
             <h3 className="text-xl font-bold tracking-tight">График платежей</h3>
           </div>
@@ -261,17 +261,17 @@ export function ScheduleBuilderDialog({
           {/* Превью */}
           {preview.length > 0 && (
             <div className="rounded-[14px] border border-border bg-surface-soft/50 p-4">
-              <div className="mb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-2">
-                <span>Взносов · {preview.length}</span>
-                <span>итог {fmtNum(preview.reduce((s, r) => s + r.amount, 0))} ₽</span>
+              <div className="mb-2 flex items-center justify-between text-sm font-semibold text-ink">
+                <span>Взносов {preview.length}</span>
+                <span>Итого {fmtNum(preview.reduce((s, r) => s + r.amount, 0))} ₽</span>
               </div>
               <div className="space-y-0.5">
                 {preview.map((r) => (
                   <div
                     key={r.n}
-                    className="flex items-center justify-between rounded-[8px] bg-white px-3 py-1.5 text-[12.5px]"
+                    className="flex items-center justify-between rounded-[8px] bg-white px-3 py-1.5 text-[14px]"
                   >
-                    <span className="font-mono text-[10.5px] text-muted-2">
+                    <span className="font-mono text-xs text-muted">
                       {r.n}
                     </span>
                     <span className="text-ink-2">{fmtDate(r.date)}</span>

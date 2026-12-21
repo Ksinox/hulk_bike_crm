@@ -41,6 +41,9 @@ export const source = (d: RecordCase) =>
       : d.relatedRentalId
         ? "Аренда " + num(d.relatedRentalId)
         : TYPE_LABEL[d.type] + " · " + d.caseNumber;
+export const caseTitle = (d: RecordCase) =>
+  [source(d), d.damageReportId || d.buyoutDealId || d.relatedRentalId ? d.caseNumber : null]
+    .filter(Boolean).join(" · ");
 export const reason = (d: RecordCase) => d.report?.note || d.comment || TYPE_LABEL[d.type];
 export function schedule(d: RecordCase) {
   let left = isClosed(d.stage) ? 0 : d.remaining;
