@@ -153,11 +153,11 @@ body:has(.fd-dialog[open]) {overflow:hidden}
 body:has(.fw-layer) {overflow:hidden}
 .fd-dialog.fw-entry {display:flex;flex-direction:column;max-height:92dvh;width:min(94vw,640px);overflow:hidden;outline:none}
 .fw-entry.fw-phone {width:100%;margin:auto 0 0;border-radius:22px 22px 0 0}
-.fw-entry header {margin:0;padding:14px 20px;gap:8px;border-bottom:1px solid var(--fd-line)}
-.fw-entry header h2 {margin-right:auto}
-.fw-entry header .fw-entry-date {display:flex;width:auto;font-size:14px;gap:6px;padding:0 12px;font-weight:600;background:var(--fw-bg);color:var(--fd-blue);border:none}
+.fw-entry>header {margin:0;padding:14px 20px;gap:8px;border-bottom:1px solid var(--fd-line)}
+.fw-entry>header h2 {margin-right:auto}
+.fw-entry>header .fw-entry-date {display:flex;width:auto;font-size:14px;gap:6px;padding:0 12px;font-weight:600;background:var(--fw-bg);color:var(--fd-blue);border:none}
 .fd-dialog>.fw-entry-main {overflow-y:auto;overscroll-behavior:contain}
-.fw-entry-calendar {margin-bottom:14px}
+.fw-steps button:nth-child(2) {flex:1.55}
 .fw-steps,.fw-steps button,.fw-path,.fw-batch>div,.fw-batch button,.fw-new-cat>div,.fw-choices {display:flex;align-items:center;gap:8px}
 .fw-steps {margin-bottom:18px;gap:12px}
 .fw-steps button {position:relative;flex:1;justify-content:center;min-height:44px;font-weight:650;font-size:14px;border-bottom:3px solid var(--fd-line);color:var(--fw-dim)}
@@ -196,16 +196,16 @@ body:has(.fw-layer) {overflow:hidden}
 .fw-entry footer .fd-primary {white-space:normal}
 @media(max-width:760px){
   .fw-cat-choices {grid-template-columns:repeat(2,minmax(0,1fr))}
-  .fw-entry header {padding:12px 16px}
-  .fw-entry header h2 {font-size:17px}
+  .fw-entry>header {padding:12px 16px}
+  .fw-entry>header h2 {font-size:17px}
   .fw-steps,.fw-steps button {gap:4px;font-size:13px}
   .fw-steps button span {display:none}
   .fw-next {grid-template-columns:minmax(0,1fr)}
   .fw-cat-choices button {font-size:13px}
 }
 @media(max-width:364px){
-  .fw-entry header .fw-entry-date {font-size:13px;padding:0 8px}
-  .fw-entry header h2 {font-size:16px}
+  .fw-entry>header .fw-entry-date {font-size:13px;padding:0 8px}
+  .fw-entry>header h2 {font-size:16px}
   .fw-choice button {white-space:normal}
   .fw-choices .fd-primary {padding:6px 12px}
 }
@@ -291,3 +291,44 @@ body:has(.fw-layer) {overflow:hidden}
   .fb-deal b {font-size:14px}
   .fb-totals>div {flex-wrap:wrap;gap:4px}
 }
+
+.fw-description .fd-input {margin:0;min-height:48px}
+.fw-entry-calendar {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:22px;margin-top:18px;border-top:1px solid var(--fd-line);padding-top:16px}
+.fw-date-fields label {display:block;font-weight:700;margin:4px 0 8px}
+.fw-date-fields .fd-input {font-size:19px;font-weight:650;letter-spacing:.01em;font-variant-numeric:tabular-nums}
+.fw-date-fields input:focus {outline:3px solid var(--fw-tint);border-color:var(--fd-blue)}
+.fw-date-fields [aria-invalid=true] {border-color:var(--fd-down)}
+.fw-date-quick,.fw-description-actions {display:flex;align-items:center;gap:8px}
+.fw-date-quick {margin-block:10px}
+.fw-date-quick button {flex:1;background:var(--fw-bg);color:var(--fw-dim);border-radius:12px;min-height:42px;font-weight:650}
+.fw-date-quick button[aria-pressed=true],.fw-date-quick button:hover {background:var(--fw-tint);color:var(--fd-blue)}
+.fw-date-fields p {font-size:13px;line-height:1.4;margin:0}
+.fw-entry .fw-inline-month {width:100%;max-width:380px;margin-inline:auto}
+.fw-inline-month header {margin:0;padding:0 0 4px;gap:2px}
+.fw-inline-month header h2 {font-size:16px}
+.fw-inline-month table {width:100%;table-layout:fixed}
+.fw-inline-month th {height:28px;font-size:11px}
+.fw-inline-month td [role=button] {margin:auto;width:100%;max-width:44px;height:40px;font-size:14px;border-radius:12px}
+.fw-inline-month [data-selected] [role=button],.fw-inline-month [role=button][data-selected] {color:white;background:var(--fd-blue)}
+.fw-description-actions {justify-content:space-between}
+.fw-description-actions .fd-primary {width:auto;min-width:45%}
+.fw-entry>footer,.fw-entry>header {flex-shrink:0}
+.fw-entry .fw-description-actions button:disabled {opacity:.5}
+.fw-entry .fw-path button {overflow-wrap:anywhere}
+@media(max-width:620px){
+  .fd-dialog.fw-entry {max-height:calc(100dvh - max(8px,env(safe-area-inset-top)))}
+  .fw-entry .fw-entry-main {padding:10px 16px}
+  .fw-entry .fw-steps {margin-bottom:6px;gap:4px}
+  .fw-entry .fw-path {margin-bottom:2px}
+  .fw-entry-calendar {display:block;margin-top:12px;padding:0;border:0}
+  .fw-date-fields {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 8px;align-items:center;margin-bottom:8px}
+  .fw-date-fields label,.fw-date-fields p {grid-column:1/-1;margin:0}
+  .fw-date-fields .fd-input {padding:8px;font-size:16px;min-width:0}
+  .fw-date-quick {margin:0;gap:4px}
+  .fw-date-quick button {padding:0 9px;min-height:46px;font-size:13px}
+  .fw-entry>footer {padding:10px 16px}
+  .fw-inline-month td [role=button] {height:clamp(34px,4.7dvh,42px)}
+}
+.fw-inline-month header button {width:40px;height:40px}
+.fw-description-actions .fw-link {display:inline-flex;align-items:center;gap:6px}
+.fw-entry .fw-steps [aria-current] {text-wrap:balance}
