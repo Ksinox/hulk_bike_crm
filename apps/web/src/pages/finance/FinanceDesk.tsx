@@ -117,12 +117,21 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
         <FlowTotals income={income} expense={expense} incomeCount={incomes.length} salaries={payrollTotal} onSelect={k=>change(k)}/>
       </section>
       <div className="fd-duo">
-        <section className="fd-card fd-structure">
-          <div className="fd-heading"><h2>Структура расходов</h2><button onClick={()=>change("expense")}>Все расходы <ArrowRight/></button></div>
-          <Chart rows={expenses} onFilter={name=>change("expense",name)}/>
-        </section>
-        <section className="fd-card fd-budgets">
+        {(["income", "expense"] as const).map(kind => {
+          const incoming = kind === "income";
+          const caption = incoming ? "Структура приходов" : "Структура расходов";
+          return <section key={kind} aria-label={caption} className="fd-card fd-structure" data-flow={kind}>
+            <div className="fd-heading">
+              <h2>{caption}</h2>
+              <button onClick={()=>change(kind)}>{incoming ? "Все приходы" : "Все расходы"} <ArrowRight/></button>
+            </div>
+            <Chart key={range.from + range.to} rows={incoming ? incomes : expenses} onFilter={name=>change(kind,name)}/>
+          </section>;
+        })}
+      </div>
+      <section className="fd-card fd-budgets">
           <div className="fd-heading"><h2>Бюджеты</h2><button onClick={()=>change("budgets")}>Все бюджеты <ArrowRight/></button></div>
+          <div className="fd-budget-grid">
           {budgets.slice(0,3).map(b=><button className="fd-budget" key={b.id} onClick={()=>{setBudgetId(b.id);change("budgets")}}>
             <span className="fd-split">{b.name}<ChevronRight size={16}/></span>
             {b.periods.slice(0,2).map(p=><div key={p.at}>{b.periods.length>1&&<small>С {p.at.split("-").reverse().join(".")}</small>}
@@ -130,8 +139,8 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
             {b.periods.length>2&&<small>Ещё периодов · {b.periods.length-2}</small>}
           </button>)}
           {!budget&&<button className="fd-back" onClick={()=>change("categories")}><Plus size={16}/>Задать лимит расходов</button>}
-        </section>
-      </div>
+          </div>
+      </section>
       <section className="fd-card">
         <div className="fd-heading"><h2>Операции</h2><button onClick={()=>change("operations")}>Весь журнал <ArrowRight/></button></div>
         <Journal rows={rows.slice(0,5)} onOpen={open}/>
