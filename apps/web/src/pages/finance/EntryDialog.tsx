@@ -11,7 +11,8 @@ import {
 } from "lucide-react";
 import { duplicateCategory } from "./financeReport";
 import { toast } from "@/lib/toast";
-import { DatePicker } from "@/components/ui/date-picker";
+import { EntryDate } from "./EntryDate";
+import { businessToday, displayDate } from "./entryDateValue";
 import { SuggestInput } from "@/components/SuggestInput";
 import { useIsMobile, useIsPhoneWidth } from "@/lib/useIsMobile";
 import type { FinanceCategory, FinanceKind } from "@/lib/api/finance";
@@ -31,8 +32,7 @@ export type EntryRow = EntryDraft & { key: string };
 type Step = "name" | "amount" | "category";
 
 const todayISO = (from: string, to: string): string => {
-  const now = new Date();
-  const iso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const iso = businessToday();
   return iso >= from && iso <= to ? iso : from;
 };
 
@@ -43,19 +43,6 @@ export function plural(n: number, one: string, few: string, many: string): strin
   if (mod10 === 1 && mod100 !== 11) return one;
   if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
   return many;
-}
-
-function dateLabel(iso: string): string {
-  const [y, m, d] = iso.split("-").map(Number);
-  const date = new Date(y!, (m ?? 1) - 1, d ?? 1);
-  const today = new Date();
-  const same =
-    date.getDate() === today.getDate() &&
-    date.getMonth() === today.getMonth() &&
-    date.getFullYear() === today.getFullYear();
-  return same
-    ? "сегодня"
-    : date.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }).replace(".", "");
 }
 
 export function EntryDialog({
@@ -106,11 +93,11 @@ export function EntryDialog({
   const [rows, setRows] = useState<EntryRow[]>([]);
   const [step, setStep] = useState<Step>(initialCategory || edit?.categoryId && cats.some(c=>c.id===edit.categoryId) ? "name" : "category");
   const [catIndex, setCatIndex] = useState(-1);
-  const [dateOpen, setDateOpen] = useState(false);
   const [addingCat, setAddingCat] = useState(false);
   const [catDraft, setCatDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
+  useEffect(()=>{listRef.current?.scrollTo(0,0)},[step]);
 
   const choose = (categoryId?: number | null) => {
     if (!categoryId || busy) return;
@@ -127,16 +114,15 @@ export function EntryDialog({
       if (e.key === "Escape" && !busy && !e.defaultPrevented) {
         e.preventDefault();
         if (addingCat) setAddingCat(false);
-        else if (dateOpen) setDateOpen(false);
         else close();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [rows.length, addingCat, dateOpen,busy,draft]);
+  }, [rows.length, addingCat, busy,draft]);
 
   useEffect(() => {
-    if (step !== "category" || addingCat || busy || dateOpen) return;
+    if (step !== "category" || addingCat || busy) return;
     let armed = false;
     // Тот самый Enter, которым пришли с суммы, не должен выбрать категорию.
     const arm = window.setTimeout(() => {
@@ -168,7 +154,7 @@ export function EntryDialog({
       window.clearTimeout(arm);
       window.removeEventListener("keydown", onKey);
     };
-  }, [step, catIndex, cats, draft, addingCat,dateOpen,busy]);
+  }, [step, catIndex, cats, draft, addingCat,busy]);
 
   useEffect(() => {
     if (step !== "category") return;
@@ -189,6 +175,7 @@ export function EntryDialog({
 
   /** Строка готова: правку сохраняем, новую — кладём в пачку. */
   const commit = async (d: EntryDraft) => {
+    if (!d.at) {setStep("name");return}
     if (!d.categoryId) { setStep("category"); return; }
     if (busy || d.amount>1e9) return;
     if (rows.length>=100){toast.error("Сначала запишите 100 операций");return}
@@ -240,6 +227,7 @@ export function EntryDialog({
   const button=edit?"Сохранить":rows.length?"Добавить к списку":"Добавить в список";
   const nameNext=()=>{
     if(!draft.name.trim()){toast.error("Введите название операции");return}
+    if(!draft.at){panel.current?.querySelector<HTMLInputElement>("#fw-date-value")?.focus();return}
     setStep("amount");
   };
   const caption=(edit?"Изменить ": "Новый ")+word;
@@ -248,23 +236,22 @@ export function EntryDialog({
     <div className="fw-layer" onClick={e=>{if(e.target===e.currentTarget&&!busy)close()}}>
       <div className={"fd-dialog fw-entry"+(sheet?" fw-phone":"")} role="dialog" aria-modal="true" tabIndex={-1}
         ref={panel} aria-label={caption} onKeyDown={event=>{
-          if(event.key!=="Tab"||busy||dateOpen)return;
-          const all=Array.from(panel.current!.querySelectorAll<HTMLElement>("button:not(:disabled),input:not(:disabled),[tabindex='0']")).filter(e=>e.offsetWidth);
+          if(event.key!=="Tab"||busy)return;
+          const all=Array.from(panel.current!.querySelectorAll<HTMLElement>("button:not(:disabled):not([tabindex='-1']),input:not(:disabled),[tabindex='0']")).filter(e=>e.offsetWidth);
           if(event.shiftKey&&(event.target===all[0]||event.target===panel.current)){event.preventDefault();all.at(-1)?.focus()}
           else if(!event.shiftKey&&event.target===all.at(-1)){event.preventDefault();all[0]?.focus()}
         }}>
-        <header><h2>{caption}</h2><button className="fw-entry-date" onClick={()=>setDateOpen(!dateOpen)} aria-expanded={dateOpen}>
-          <Calendar size={16}/>{dateLabel(draft.at)}</button>
+        <header><h2>{caption}</h2>
+          {step==="amount" && <button className="fw-entry-date" onClick={()=>setStep("name")}>
+            <Calendar size={16}/>{displayDate(draft.at)}</button>}
           <button type="button" aria-label="Закрыть" disabled={busy} onClick={close}><X size={19}/></button>
         </header>
         <div className="fw-entry-main" ref={listRef}>
-          {dateOpen&&<div className="fw-entry-calendar"><DatePicker value={draft.at} clearable={false}
-            onChange={v=>{setDraft({...draft,at:v??draft.at});setDateOpen(false)}}/></div>}
           <div className="fw-steps">
             {(["category","name","amount"] as const).map((id,i)=>
               <button type="button" key={id} aria-current={id===step?"step":undefined}
-                disabled={i>0&&(!draft.categoryId||i===2&&!draft.name.trim())} onClick={()=>{setStep(id);setAddingCat(false)}}>
-                <span>{i+1}</span>{["Категория","Название","Сумма"][i]}
+                disabled={i>0&&(!draft.categoryId||i===2&&(!draft.name.trim()||!draft.at))} onClick={()=>{setStep(id);setAddingCat(false)}}>
+                <span>{i+1}</span>{["Категория","Название и дата","Сумма"][i]}
               </button>)}
           </div>
           {step!=="category"&&<div className="fw-path">
@@ -286,12 +273,13 @@ export function EntryDialog({
               <button className="fw-link" onClick={()=>setAddingCat(true)}><Plus size={16}/>Своя категория</button>
             </div>}
           </>}
-          {step==="name"&&<div className="fw-next">
+          {step==="name"&&<div className="fw-description">
             <SuggestInput autoFocus touch minChars={1} value={draft.name} suggestions={suggestions} maxLength={200}
               heading="Недавние названия" placeholder={kind==="income"?"За что пришли деньги":"На что потратили"}
               className="fd-input" aria-label="Название операции" onValueChange={name=>setDraft({...draft,name})}
               onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();nameNext()}}}/>
-            <button className="fd-primary" onClick={nameNext}>Далее <ChevronRight size={16}/></button>
+            <EntryDate at={draft.at} bounds={bounds} label={kind==="income"?"Дата поступления":"Дата расхода"}
+              onChange={at=>setDraft(old=>({...old,at}))} onNext={nameNext}/>
           </div>}
           {step==="amount"&&<>
             <label className="fw-input-money">
@@ -313,13 +301,17 @@ export function EntryDialog({
                 setDraft({categoryId:r.categoryId,name:r.name,amount:r.amount,at:r.at});
                 setAddingCat(false);setStep("name");listRef.current?.scrollTo(0,0);
               }}>
-                <span><b>{r.name}</b><small>{catName(r.categoryId)} · {dateLabel(r.at)}</small></span>
+                <span><b>{r.name}</b><small>{catName(r.categoryId)} · {displayDate(r.at)}</small></span>
                 <b>{fmtMoney(r.amount)}</b><Pencil size={15}/>
               </button>
               <button title="Убрать из списка" aria-label={"Убрать "+r.name} disabled={busy} onClick={()=>setRows(list=>list.filter(x=>x.key!==r.key))}><Trash2 size={17}/></button>
             </div>)}
           </section>}
         </div>
+        {step==="name"&&<footer className="fw-description-actions">
+          <button className="fw-link" onClick={()=>setStep("category")}><ArrowLeft size={16}/>Назад</button>
+          <button className="fd-primary" disabled={busy||!draft.at} onClick={nameNext}>Далее <ChevronRight size={16}/></button>
+        </footer>}
         {showSubmit&&<footer>
           <button className="fd-primary" disabled={busy} onClick={submitAll}>
             Записать {rows.length} {plural(rows.length,"строку","строки","строк")} · {fmtMoney(total)}
