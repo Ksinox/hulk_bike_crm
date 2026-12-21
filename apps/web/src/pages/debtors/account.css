@@ -1015,7 +1015,31 @@
   }
 }
 
-.debt-plan-editor :is(button,input):focus-visible {
+.debt-plan-editor :is(button,input[type=date]):focus-visible {
   outline: 3px solid hsl(var(--blue-600) / 0.35);
   outline-offset: 2px;
+}
+
+.debt-plan-editor .db-plan-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 8px 14px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+}
+.debt-plan-editor .db-plan-field:focus-within {
+  border-color: hsl(var(--blue-600));
+  box-shadow: 0 0 0 3px hsl(var(--blue-600) / 0.1);
+}
+.debt-plan-editor .db-plan-field[data-invalid=true] {
+  border-color: #dc363e;
+}
+.debt-plan-editor .db-plan-field[data-invalid=true]:focus-within {
+  box-shadow: 0 0 0 3px rgb(220 54 62 / 10%);
+}
+.debt-plan-editor .db-plan-field input:focus {
+  outline: none;
+  box-shadow: none;
 }

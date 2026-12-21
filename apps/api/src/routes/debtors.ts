@@ -172,11 +172,11 @@ const ScheduleBody = z
   .object({
     /** Режим разбивки: по количеству платежей или по комфортной сумме платежа. */
     mode: z.enum(["by_count", "by_amount"]).default("by_count"),
-    count: z.number().int().min(1).max(120).optional(),
+    count: z.number().int().min(1).max(60).optional(),
     perPayment: z.number().int().positive().optional(),
     /** Сумма к разбивке. По умолчанию — остаток долга (total − оплачено). */
     totalAmount: z.number().int().positive().optional(),
-    startDate: z.string().date(),
+    startDate: z.string().date().regex(/^[1-9]\d{3}-/, "Введите полный четырёхзначный год"),
     frequency: z.enum(["daily", "every3", "weekly", "biweekly", "monthly"]),
     expectedSchedule: z.string().max(8000).optional(),
     expectedRemaining: z.number().int().positive().optional(),

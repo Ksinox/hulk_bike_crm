@@ -47,18 +47,22 @@ export function addPeriod(d: Date, periods: number, freq: ScheduleFrequency): Da
     const last = new Date(out.getFullYear(), out.getMonth() + 1, 0).getDate();
     out.setDate(Math.min(last, d.getDate()));
   }
+  if (!Number.isFinite(out.getTime()) || out.getFullYear() < 1000 || out.getFullYear() > 9999) {
+    throw new Error("Проверьте даты графика. Год каждого взноса должен состоять из четырёх цифр");
+  }
   return out;
 }
 
 /** Построить график. Бросает Error при некорректных параметрах. */
 export function buildSchedule(params: ScheduleParams): ScheduledPayment[] {
   const { totalAmount, count, startDate, frequency } = params;
-  if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
+  if (!Number.isSafeInteger(totalAmount) || totalAmount <= 0) {
     throw new Error("totalAmount must be a positive number");
   }
   if (!Number.isInteger(count) || count < 1 || count > 60) {
-    throw new Error("count must be integer between 1 and 60");
+    throw new Error("Укажите от 1 до 60 платежей");
   }
+  if (count > totalAmount) throw new Error("Каждый взнос должен быть не меньше 1 ₽");
   const base = Math.floor(totalAmount / count);
   const remainder = totalAmount - base * count;
   return Array.from({ length: count }, (_, i) => ({
@@ -81,11 +85,14 @@ export function buildScheduleByAmount(params: {
   frequency: ScheduleFrequency;
 }): ScheduledPayment[] {
   const { totalAmount, perPayment, startDate, frequency } = params;
-  if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
+  if (!Number.isSafeInteger(totalAmount) || totalAmount <= 0) {
     throw new Error("totalAmount must be a positive number");
   }
-  if (!Number.isFinite(perPayment) || perPayment <= 0) {
-    throw new Error("perPayment must be a positive number");
+  if (!Number.isSafeInteger(perPayment) || perPayment <= 0) {
+    throw new Error("Укажите целую сумму от 1 ₽");
+  }
+  if (perPayment > totalAmount) {
+    throw new Error(`Взнос превышает сумму графика. Максимум — ${totalAmount.toLocaleString("ru-RU")} ₽`);
   }
   const count = Math.ceil(totalAmount / perPayment);
   if (count > 120) {
