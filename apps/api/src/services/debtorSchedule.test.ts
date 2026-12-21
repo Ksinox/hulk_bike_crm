@@ -145,16 +145,19 @@ describe("debtorSchedule — buildSchedule", () => {
 describe("debtorSchedule — addPeriod edge cases", () => {
   it("31 января + 1 месяц → 28 февраля 2026 (невисокосный)", () => {
     const r = addPeriod(d("2026-01-31"), 1, "monthly");
-    // JS Date overflow: 31+1мес → 3 марта (потому что 31 февраля → 3 марта)
-    // Но это известное поведение и нас устраивает (если клиент платил
-    // 31-го числа, а в феврале нет — платёж выпадает на начало марта).
-    expect(r.getMonth()).toBeGreaterThanOrEqual(1); // фев или мар
+    expect(r).toEqual(d("2026-02-28"));
+    expect(addPeriod(d("2026-01-31"), 2, "monthly")).toEqual(d("2026-03-31"));
+  });
+  it("делит 7000 ₽ на семь взносов каждые три дня через границу года", () => {
+    const rows = buildSchedule({totalAmount:7000,count:7,startDate:d("2026-12-29"),frequency:"every3"});
+    expect(rows.map(p=>p.amount)).toEqual(Array(7).fill(1000));
+    expect(rows[1]!.date).toEqual(d("2027-01-01"));
+    expect(rows[6]!.date).toEqual(d("2027-01-16"));
   });
   it("29 февраля 2028 (високосный) + 1 год → 28 февраля 2029", () => {
     const r = addPeriod(d("2028-02-29"), 12, "monthly");
     expect(r.getFullYear()).toBe(2029);
-    // месяц 1=feb, день 28 или 29 — зависит от JS, но не должно быть mar
-    expect(r.getMonth()).toBeLessThanOrEqual(2);
+    expect(r).toEqual(d("2029-02-28"));
   });
 });
 
