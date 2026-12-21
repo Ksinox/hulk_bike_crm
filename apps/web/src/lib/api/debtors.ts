@@ -251,7 +251,9 @@ export function useCreateSchedule() {
       perPayment?: number;
       totalAmount?: number;
       startDate: string;
-      frequency: "daily" | "weekly" | "biweekly" | "monthly";
+      expectedSchedule?: string;
+      expectedRemaining: number;
+      frequency: "daily" | "every3" | "weekly" | "biweekly" | "monthly";
     }) =>
       api.post<{ schedule: unknown[] }>(`/api/debtors/${args.id}/schedule`, {
         mode: args.mode,
@@ -260,6 +262,8 @@ export function useCreateSchedule() {
         totalAmount: args.totalAmount,
         startDate: args.startDate,
         frequency: args.frequency,
+        expectedSchedule: args.expectedSchedule,
+        expectedRemaining: args.expectedRemaining,
       }),
     onSuccess: (_d, vars) => {
       qc.invalidateQueries({ queryKey: keys.detail(vars.id) });

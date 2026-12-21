@@ -18,7 +18,11 @@ type Slot = {
   credits: Credit[];
   open: Account["plan"];
 };
-export function paymentChart(a: Account, today = day()) {
+export function paymentChart(a: Account, today = day(), caseId?: number) {
+  // История хранит все поступления. Для графика важна только часть чека
+  // по выбранному делу, даже если несколько дел оплачены одной операцией.
+  const ids = new Set((a.active.length ? a.active : a.all).map(d => d.id));
+  const include = (id: number) => ids.has(id) && (caseId == null || id === caseId);
   // У нескольких оснований может быть общий срок. Факт на эту дату складываем
   // из распределений, а не из полной суммы каждой квитанции.
   const groups = new Map<string, Slot>();
@@ -27,12 +31,14 @@ export function paymentChart(a: Account, today = day()) {
     return groups.get(key)!;
   }
   for (const p of a.plan) {
+    if (!include(p.d.id)) continue;
     const s = slot(p.date, !!p.date, p.date || "open");
     s.open.push(p);
     s.left += p.amount;
   }
   for (const receipt of a.receipts) {
     for (const line of receipt.lines) {
+      if (!include(line.d.id)) continue;
       const parts = line.scheduleAllocations?.length
         ? line.scheduleAllocations
         : [{ planId: null, dueDate: null, amount: line.paidAmount ?? 0 }];

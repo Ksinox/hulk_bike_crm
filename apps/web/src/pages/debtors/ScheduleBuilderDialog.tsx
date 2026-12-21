@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useRef, useEffect } from "react";
 import { CalendarRange, Check, X } from "lucide-react";
 import { useCreateSchedule } from "@/lib/api/debtors";
 import { toast } from "@/lib/toast";
-import { DatePicker } from "@/components/ui/date-picker";
+import { day } from "./account";
+import { createPortal } from "react-dom";
 
 /**
  * Диалог формирования графика платежей.
@@ -16,27 +17,28 @@ import { DatePicker } from "@/components/ui/date-picker";
  * Живое превью строк перед созданием.
  */
 
-type Freq = "daily" | "weekly" | "biweekly" | "monthly";
+type Freq = "daily" | "every3" | "weekly" | "biweekly" | "monthly";
 type Mode = "by_amount" | "by_count";
 
 const FREQ: { id: Freq; label: string }[] = [
-  { id: "daily", label: "Каждый день" },
+  { id: "daily", label: "День" },
+  { id: "every3", label: "3 дня" },
   { id: "weekly", label: "Неделя" },
   { id: "biweekly", label: "2 недели" },
   { id: "monthly", label: "Месяц" },
 ];
 
-function todayISO(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
 function addPeriod(base: Date, i: number, freq: Freq): Date {
   const out = new Date(base.getFullYear(), base.getMonth(), base.getDate());
   if (freq === "daily") out.setDate(out.getDate() + i);
+  else if (freq === "every3") out.setDate(out.getDate() + i * 3);
   else if (freq === "weekly") out.setDate(out.getDate() + i * 7);
   else if (freq === "biweekly") out.setDate(out.getDate() + i * 14);
-  else out.setMonth(out.getMonth() + i);
+  else {
+    out.setMonth(out.getMonth() + i, 1);
+    const last = new Date(out.getFullYear(), out.getMonth() + 1, 0).getDate();
+    out.setDate(Math.min(last, base.getDate()));
+  }
   return out;
 }
 
@@ -48,27 +50,33 @@ function fmtNum(n: number): string {
 }
 
 export function ScheduleBuilderDialog({
-  debtorId,
+  debtorId, expectedSchedule, editing, basis,
   remaining,
   caseNumber,
   onClose,
   onCreated,
 }: {
-  debtorId: number;
+  debtorId: number; expectedSchedule?: string; editing: boolean; basis?: string;
   remaining: number;
   caseNumber: string;
   onClose: () => void;
   onCreated: () => void;
 }) {
   const [mode, setMode] = useState<Mode>("by_amount");
-  const [total, setTotal] = useState<string>(String(remaining));
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const el = ref.current!;
+    el.showModal();
+    el.querySelector("input")?.focus();
+    return () => el.close();
+  }, []);
   const [perPayment, setPerPayment] = useState<string>("");
   const [count, setCount] = useState<string>("3");
   const [freq, setFreq] = useState<Freq>("monthly");
-  const [startDate, setStartDate] = useState<string>(todayISO());
+  const [startDate, setStartDate] = useState<string>(day());
   const create = useCreateSchedule();
 
-  const totalNum = Math.max(0, Math.floor(Number(total) || 0));
+  const totalNum = remaining;
   const perNum = Math.floor(Number(perPayment) || 0);
   const countNum = Math.floor(Number(count) || 0);
 
@@ -89,7 +97,7 @@ export function ScheduleBuilderDialog({
         left -= amount;
       }
     } else {
-      if (countNum < 1 || countNum > 120) return [];
+      if (countNum < 1 || countNum > 60 || countNum > totalNum) return [];
       const baseAmt = Math.floor(totalNum / countNum);
       const rem = totalNum - baseAmt * countNum;
       for (let i = 0; i < countNum; i++) {
@@ -115,13 +123,14 @@ export function ScheduleBuilderDialog({
         id: debtorId,
         mode,
         totalAmount: totalNum,
+        expectedRemaining: remaining, expectedSchedule,
         perPayment: mode === "by_amount" ? perNum : undefined,
         count: mode === "by_count" ? countNum : undefined,
         startDate,
         frequency: freq,
       });
       toast.success(
-        "График создан",
+        editing ? "График изменён" : "График создан",
         `${preview.length} платежей на ${fmtNum(totalNum)} ₽`,
       );
       onCreated();
@@ -130,50 +139,31 @@ export function ScheduleBuilderDialog({
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-[100] flex items-stretch justify-center overflow-y-auto bg-ink/40 p-0 backdrop-blur-sm sm:items-center sm:p-4">
-      <div className="flex h-[100dvh] max-h-[100dvh] w-full max-w-[560px] flex-col overflow-hidden rounded-none bg-white shadow-card-lg sm:h-auto sm:max-h-[90vh] sm:rounded-[20px]">
-        <header className="flex items-start justify-between border-b border-border p-6 pb-4">
+  return createPortal(
+    <dialog ref={ref} aria-label="График платежей" onCancel={e=>{ e.preventDefault(); if(!create.isPending) onClose(); }}
+      className="fixed inset-0 m-auto max-h-none w-full max-w-[550px] overflow-hidden bg-white text-ink shadow-card-lg backdrop:bg-ink/40 backdrop:backdrop-blur-sm sm:rounded-[22px]">
+      <div className="flex h-[100dvh] flex-col overflow-hidden sm:h-auto sm:max-h-[92dvh]">
+        <header className="flex items-start justify-between gap-2 border-b border-border p-5">
           <div>
-            <div className="mb-1 inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.08em] text-muted">
-              <CalendarRange size={14} /> График платежей · {caseNumber}
+            <div className="mb-1 inline-flex items-center gap-2 text-sm text-muted">
+              <CalendarRange size={16}/> {basis ? basis + " · " : ""}{caseNumber}
             </div>
-            <h3 className="font-display text-[24px] font-bold tracking-[-0.018em] text-ink">
-              Разбить долг на платежи
-            </h3>
-            <div className="mt-0.5 text-[13px] text-muted">
-              К разбивке — остаток {fmtNum(remaining)} ₽
-            </div>
+            <h3 className="text-xl font-bold tracking-tight">График платежей</h3>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="grid h-8 w-8 place-items-center rounded-full text-muted-2 hover:bg-surface-soft hover:text-ink"
-          >
-            <X size={16} />
+          <button type="button" aria-label="Закрыть" disabled={create.isPending}
+            onClick={onClose} className="grid size-10 place-items-center rounded-full bg-surface-soft text-muted">
+            <X size={18}/>
           </button>
         </header>
-
-        <div className="min-h-0 flex-1 overflow-auto p-6">
-          {/* Сумма к разбивке */}
-          <Label>Сумма к разбивке</Label>
-          <div className="mb-4 flex items-baseline gap-2 rounded-[12px] border border-border bg-white px-4 py-2.5 focus-within:border-ink">
-            <input
-              inputMode="numeric"
-              value={total}
-              onChange={(e) => setTotal(e.target.value.replace(/[^\d]/g, ""))}
-              className="min-w-0 flex-1 border-none bg-transparent p-0 font-display text-[24px] font-bold text-ink outline-none"
-            />
-            <span className="text-[18px] font-semibold text-muted-2">₽</span>
-          </div>
-
+        <div className="min-h-0 flex-1 overflow-auto overscroll-contain p-4 sm:p-5">
+          {editing && <p className="mb-4 text-sm text-muted">Новые сроки заменят прежние только для остатка долга. Все поступления сохранятся.</p>}
           {/* Режим */}
           <div className="mb-4 grid grid-cols-2 gap-2">
             <ModeBtn
               active={mode === "by_amount"}
               onClick={() => setMode("by_amount")}
-              title="По сумме платежа"
-              hint="комфортная сумма"
+              title="По сумме"
+              hint="размер взноса"
             />
             <ModeBtn
               active={mode === "by_count"}
@@ -187,10 +177,10 @@ export function ScheduleBuilderDialog({
           {mode === "by_amount" ? (
             <div className="mb-4">
               <Label>Сумма одного платежа</Label>
-              <div className="flex items-baseline gap-2 rounded-[12px] border border-border bg-white px-4 py-2.5 focus-within:border-ink">
+              <div className="flex items-baseline gap-2 rounded-[12px] border border-border bg-white px-4 py-2.5 focus-within:border-blue-600">
                 <input
                   inputMode="numeric"
-                  placeholder="напр. 500"
+                  aria-label="Сумма одного платежа" placeholder="Например, 1 000"
                   value={perPayment}
                   onChange={(e) =>
                     setPerPayment(e.target.value.replace(/[^\d]/g, ""))
@@ -215,10 +205,10 @@ export function ScheduleBuilderDialog({
           ) : (
             <div className="mb-4">
               <Label>Количество платежей</Label>
-              <div className="flex items-baseline gap-2 rounded-[12px] border border-border bg-white px-4 py-2.5 focus-within:border-ink">
+              <div className="flex items-baseline gap-2 rounded-[12px] border border-border bg-white px-4 py-2.5 focus-within:border-blue-600">
                 <input
                   inputMode="numeric"
-                  value={count}
+                  aria-label="Количество платежей" value={count}
                   onChange={(e) =>
                     setCount(e.target.value.replace(/[^\d]/g, ""))
                   }
@@ -242,16 +232,18 @@ export function ScheduleBuilderDialog({
           )}
 
           {/* Периодичность */}
-          <Label>Периодичность</Label>
-          <div className="mb-4 grid grid-cols-4 gap-1.5">
+          {((mode==="by_amount" && perNum>0 && Math.ceil(totalNum/perNum)>120) || (mode==="by_count" && countNum>Math.min(totalNum,60))) &&
+            <p role="alert" className="mb-3 text-sm text-red-700">{mode==="by_amount" ? "Увеличьте взнос. В графике может быть до 120 платежей." : "Допустимо взносов от 1 до " + Math.min(totalNum,60)}</p>}
+          <Label>Интервал между взносами</Label>
+          <div className="mb-4 grid grid-cols-5 gap-1">
             {FREQ.map((f) => (
               <button
                 key={f.id}
                 type="button"
-                onClick={() => setFreq(f.id)}
+                aria-pressed={freq===f.id} onClick={() => setFreq(f.id)}
                 className={`h-10 rounded-[10px] border text-[12.5px] font-semibold transition-colors ${
                   freq === f.id
-                    ? "border-ink bg-ink text-white"
+                    ? "border-blue-600 bg-blue-600 text-white"
                     : "border-border text-ink-2 hover:border-ink"
                 }`}
               >
@@ -263,17 +255,17 @@ export function ScheduleBuilderDialog({
           {/* Дата первого платежа */}
           <Label>Первый платёж</Label>
           <div className="mb-5">
-            <DatePicker value={startDate || null} onChange={(v) => setStartDate(v ?? "")} />
+            <input type="date" aria-label="Первый платёж" className="h-11 w-full min-w-0 rounded-xl border border-border px-3 text-base" value={startDate} onChange={e=>setStartDate(e.target.value)}/>
           </div>
 
           {/* Превью */}
           {preview.length > 0 && (
             <div className="rounded-[14px] border border-border bg-surface-soft/50 p-4">
               <div className="mb-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-2">
-                <span>Превью · {preview.length} платежей</span>
+                <span>Взносов · {preview.length}</span>
                 <span>итог {fmtNum(preview.reduce((s, r) => s + r.amount, 0))} ₽</span>
               </div>
-              <div className="max-h-[180px] space-y-0.5 overflow-auto">
+              <div className="space-y-0.5">
                 {preview.map((r) => (
                   <div
                     key={r.n}
@@ -293,25 +285,21 @@ export function ScheduleBuilderDialog({
           )}
         </div>
 
-        <footer className="flex items-center gap-2.5 border-t border-border bg-surface-soft p-4">
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-[13px] text-muted hover:text-ink"
-          >
-            Отмена
-          </button>
+        <footer className="flex items-center gap-2.5 border-t border-border bg-surface-soft p-4 pb-[max(16px,env(safe-area-inset-bottom))]">
+          <div className="ml-auto text-right"><div className="text-xs text-muted">Остаток долга</div>
+            <b className="text-lg tabular-nums">{fmtNum(remaining)} ₽</b>
+          </div>
           <button
             type="button"
             disabled={!canCreate || create.isPending}
             onClick={submit}
-            className="ml-auto inline-flex h-11 items-center gap-2 rounded-[12px] bg-ink px-5 text-[14px] font-semibold text-white shadow-card-sm hover:bg-[#16213a] disabled:opacity-40"
+            className="inline-flex h-11 items-center gap-2 rounded-[12px] bg-blue-600 px-4 text-[14px] font-semibold text-white shadow-card-sm hover:bg-blue-700 disabled:opacity-40"
           >
-            <Check size={15} /> Создать график
+            <Check size={15} /> {editing ? "Сохранить" : "Создать график"}
           </button>
         </footer>
       </div>
-    </div>
+    </dialog>, document.body
   );
 }
 
@@ -337,9 +325,9 @@ function ModeBtn({
   return (
     <button
       type="button"
-      onClick={onClick}
+      aria-pressed={active} onClick={onClick}
       className={`flex flex-col items-start rounded-[12px] border px-4 py-2.5 text-left transition-colors ${
-        active ? "border-ink bg-ink text-white" : "border-border hover:border-ink"
+        active ? "border-blue-600 bg-blue-600 text-white" : "border-border hover:border-ink"
       }`}
     >
       <span className="text-[14px] font-semibold">{title}</span>
