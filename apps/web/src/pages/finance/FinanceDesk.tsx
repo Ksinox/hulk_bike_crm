@@ -17,10 +17,13 @@ import { fmtMoney, type FinanceTab } from "./Finance";
 import { plural } from "./EntryDialog";
 import { FinanceFlows } from "./FinanceFlows";
 import { operations, budgetUse, total, type Operation } from "./financeReport";
-import { Bill, FlowTotals, Chart, BudgetMeter, Journal, signed } from "./FinanceWidgets";
+import { FlowTotals, Chart, BudgetMeter, Journal, signed } from "./FinanceWidgets";
 import { FinanceDialog } from "./FinanceDialog";
 import "./financeDesk.css";
 import "./financeTools.css";
+import { OverviewSettings, useOverviewLayout } from "./OverviewSettings";
+import { OverviewTotals } from "./OverviewTotals";
+import "./overviewLayout.css";
 
 const tabs = [
   ["overview","Обзор",ChartPie], ["operations","Операции",List],
@@ -46,7 +49,7 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
   useEffect(() => {
     if (embedded) setSlot(document.getElementById("finance-header"));
   }, [embedded]);
-  const [dialog, show] = useState<"period"|"tools"|"bill"|"limit"|null>(null);
+  const [dialog, show] = useState<"period"|"tools"|"view"|"bill"|"limit"|null>(null);
   const [editor, edit] = useState<{kind:FinanceKind; entry?:FinanceEntry; initialCategory?:number}>();
   const [budgetId, setBudgetId] = useState<number>();
   const [query, search] = useState<string>();
@@ -61,6 +64,10 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
   const income = total(incomes), expense=total(expenses);
   const approved = total(expenses.filter(r=>r.key.startsWith("bonus-")));
   const value = income-expense;
+  const settings = useOverviewLayout();
+  const layout = settings.query.data ?? settings.defaults;
+  const figures = {income,expense,incomeCount:incomes.length,salaries:payrollTotal};
+  const flows = (["income", "expense"] as const).filter(kind=>layout[kind]);
   const isJournal = tab==="operations" || tab==="income" || tab==="expense";
   const active = isJournal ? "operations" : tab;
   const tool = tools.find(t=>t[0]===tab && tab!=='payroll');
@@ -89,17 +96,20 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
   const dates = <button className="fd-date" onClick={()=>show("period")}><CalendarDays size={17}/>{range.label}
     <span>{range.from.slice(0,4)}{range.to.slice(0,4)!==range.from.slice(0,4) ? " – "+range.to.slice(0,4) : ""}</span></button>;
   const more = <button className="fd-more" aria-label="Другие разделы финансов" onClick={()=>show("tools")}><Ellipsis size={22}/></button>;
+  const customize = <button className="fv-trigger" aria-label="Вид обзора" title="Вид обзора" onClick={()=>show("view")}>
+    <SlidersHorizontal size={17}/><span>Вид обзора</span>
+  </button>;
   const nav = <nav className="fd-nav" aria-label="Финансы">
     {tabs.map(([id,label,Icon])=><button key={id} aria-current={active===id?"page":undefined} onClick={()=>change(id)}>
       <Icon size={16}/>{label}</button>)}
   </nav>;
   const controls = <div className="fd-controls">{dates}{more}</div>;
   return <div ref={head} className={"fd"+(embedded?" fd-embedded":"")}>
-    <div className="fd-top">{nav}{embedded&&!slot&&controls}
+    <div className="fd-top">{nav}{!embedded && tab==="overview" && customize}{embedded&&!slot&&controls}
       {embedded&&slot&&createPortal(<div className="fd-mobile-tools">
         <button onClick={()=>show("period")} aria-label={"Расчётный период "+range.label}>
           <b>Финансы</b><span>{range.label}<CalendarDays size={13}/></span>
-        </button>{more}
+        </button><div className="fv-actions">{tab==="overview"&&customize}{more}</div>
       </div>,slot)}</div>
     {!embedded&&<header className="fd-title"><div><h1>Финансы</h1>{dates}</div>{more}{actions}</header>}
     {embedded&&<BottomTabs phone>{actions}</BottomTabs>}
@@ -112,12 +122,9 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
         onBudget={id=>{setBudgetId(id);change("budgets")}}/>:
         tab==="recurring"?<FinanceRecurringList categories={categories} rows={rows} onOpen={open}/>:children}
     </> : tab==="overview" ? <>
-      <section className="fd-summary fd-card">
-        <Bill caption="Итог периода" value={value} line={<>До вычета зарплат <b>{signed(value+payrollTotal)}</b></>} onClick={()=>show("bill")}/>
-        <FlowTotals income={income} expense={expense} incomeCount={incomes.length} salaries={payrollTotal} onSelect={k=>change(k)}/>
-      </section>
-      <div className="fd-duo">
-        {(["income", "expense"] as const).map(kind => {
+      <OverviewTotals data={figures} view={layout.view} onOpen={kind=>kind==="result"?show("bill"):change(kind)}/>
+      {flows.length>0&&<div className="fd-duo" data-single={flows.length===1}>
+        {flows.map(kind => {
           const incoming = kind === "income";
           const caption = incoming ? "Структура приходов" : "Структура расходов";
           return <section key={kind} aria-label={caption} className="fd-card fd-structure" data-flow={kind}>
@@ -128,8 +135,8 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
             <Chart key={range.from + range.to} rows={incoming ? incomes : expenses} onFilter={name=>change(kind,name)}/>
           </section>;
         })}
-      </div>
-      <section className="fd-card fd-budgets">
+      </div>}
+      {layout.budgets&&<section className="fd-card fd-budgets">
           <div className="fd-heading"><h2>Бюджеты</h2><button onClick={()=>change("budgets")}>Все бюджеты <ArrowRight/></button></div>
           <div className="fd-budget-grid">
           {budgets.slice(0,3).map(b=><button className="fd-budget" key={b.id} onClick={()=>{setBudgetId(b.id);change("budgets")}}>
@@ -140,11 +147,11 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
           </button>)}
           {!budget&&<button className="fd-back" onClick={()=>change("categories")}><Plus size={16}/>Задать лимит расходов</button>}
           </div>
-      </section>
-      <section className="fd-card">
+      </section>}
+      {layout.journal&&<section className="fd-card fv-journal">
         <div className="fd-heading"><h2>Операции</h2><button onClick={()=>change("operations")}>Весь журнал <ArrowRight/></button></div>
         <Journal rows={rows.slice(0,5)} onOpen={open}/>
-      </section>
+      </section>}
       <button className="fd-back" onClick={()=>change("analysis")}>Динамика и сравнение периодов <ArrowRight size={17}/></button>
     </> : isJournal ? <>
       <div className="fd-toolbar">
@@ -190,7 +197,9 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
         <button className="fd-back" onClick={()=>change("categories")}>Выбрать категорию <ArrowRight size={17}/></button></section>}
       <button className="fd-back" onClick={()=>change("categories")}>Настроить категории и лимиты <ChevronRight size={16}/></button>
     </> : <FinancePayroll rows={payroll} expense={expense} review={review}/>}
+    {dialog==="view"&&<OverviewSettings settings={settings} data={figures} onClose={()=>show(null)}/>}
     {dialog==="tools"&&<FinanceDialog title="Финансы" onClose={()=>show(null)}>
+      <button className="fd-option fw-option" onClick={()=>show("view")}><SlidersHorizontal size={20}/>Вид обзора<ChevronRight size={16}/></button>
       {tools.map(([id,label,Icon])=><button className="fd-option fw-option" key={id} onClick={()=>change(id)}><Icon size={20}/>{label}<ChevronRight size={16}/></button>)}
     </FinanceDialog>}
     {dialog==="period"&&<FinanceDialog title="Расчётный период" onClose={()=>show(null)}>

@@ -1,3 +1,4 @@
+import { overviewLayout, readOverviewLayout } from "../services/overviewLayout.js";
 import { reservedIncomeName, includeMovement } from "../services/financeMovements.js";
 import { isDirectorSession, requireDirectorApproval } from "./approvals.js";
 import { lockBonuses, payrollResult, publicPayroll, registerBonus } from "./payrollBonus.js";
@@ -6,6 +7,7 @@ import { z } from "zod";
 import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
 import {
+  appSettings,
   billingPeriodAnchors,
   financeCategories,
   financeEntries,
@@ -240,6 +242,23 @@ const kindWord = (k: string) => (k === "income" ? "приход" : "расход
 
 export async function financeRoutes(app: FastifyInstance) {
   app.addHook("preHandler", financeOnly);
+
+  // Личный вид обзора. Идентификатор берём только из текущей сессии.
+  app.get("/overview-layout", async req => {
+    const {userId, role} = req.user!;
+    const key = "finance-layout:" + userId;
+    const [row] = await db.select({value:appSettings.value}).from(appSettings).where(eq(appSettings.key,key));
+    return readOverviewLayout(row?.value, role);
+  });
+  app.put("/overview-layout", async (req,reply) => {
+    const parsed = overviewLayout.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({error:"validation",message:"Проверьте настройки обзора"});
+    const userId = req.user!.userId;
+    const data = {value:JSON.stringify(parsed.data), updatedByUserId:userId, updatedAt:new Date()};
+    await db.insert(appSettings).values({key:"finance-layout:" + userId,...data})
+      .onConflictDoUpdate({target:appSettings.key,set:data});
+    return parsed.data;
+  });
   registerBonus(app, async () => {
     const a = await anchors();
     return {current:keyOf(businessDate(),a),bounds:key=>boundsOf(key,a)};
