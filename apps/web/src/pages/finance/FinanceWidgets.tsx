@@ -1,5 +1,5 @@
 import { plural } from "./EntryDialog";
-import { ArrowDownRight, ArrowUpRight, Bike, Building2, ChevronRight, CircleDollarSign, Megaphone, Repeat, UsersRound, Wallet, Wrench, Wifi, type LucideIcon } from "lucide-react";
+import { ChevronDown, ArrowDownRight, ArrowUpRight, Bike, Building2, ChevronRight, CircleDollarSign, Megaphone, Repeat, UsersRound, Wallet, Wrench, Wifi, type LucideIcon } from "lucide-react";
 import { fmtMoney } from "./Finance";
 import { breakdown, total, type Operation } from "./financeReport";
 import { Fragment, useState, type ReactNode } from "react";
@@ -58,31 +58,42 @@ export function Chart({rows, onFilter, compact = false}: {
   rows: Operation[]; onFilter:(name:string)=>void; compact?:boolean;
 }) {
   const [picked,setPicked] = useState("");
+  const [expanded, setExpanded] = useState(false);
   const all = breakdown(rows,compact ? "group" : "category");
   const sum = total(rows);
   if (!sum) return <p className="fd-empty">За этот период операций нет</p>;
   const more = !compact && all.length>6;
-  const items = more ? [...all.slice(0,5),{ name:"Остальные категории",amount:all.slice(5).reduce((s,r)=>s+r.amount,0)}] : all;
+  const items = more && !expanded ? all.slice(0,5) : all;
   const shown = items.find(i=>i.name === picked) ?? items[0]!;
-  const colors = compact ? rows[0]?.kind === "income" ? positive : negative : chartColors;
+  const colors = compact ? rows[0]?.kind === "income" ? positive : negative :
+    rows[0]?.kind === "income" ? ["#00886c","#50cba9","#4c84c9","#9673d6","#e89d46","#637c97"] : chartColors;
   let start = 0;
-  const gradient = items.map(({amount},i)=>{
+  const gradient = all.map(({amount},i)=>{
     const from = start;
     start += amount / sum * 100;
     return colors[i%colors.length]+" "+from+"% "+start+"%";
   }).join(",");
+  const rest = all.slice(items.length).reduce((s,r)=>s+r.amount,0);
   return <div className={compact ? "fd-composition" : "fd-chart"}>
     {compact ? <div className="fd-stack">{items.map(({name,amount},i)=><i key={name}
       style={{width:amount/sum*100+"%",backgroundColor:colors[i%colors.length]}}/>)}</div> :
+      <div className="fd-figure">
       <div className="fd-ring" style={{background:"conic-gradient("+gradient+")"}} aria-hidden="true">
         <div><b>{Math.round(shown.amount/sum*100)}%</b><span>{shown.name}</span></div>
+      </div>
+      <div className="fd-chart-total"><small>Итого за период</small><strong>{fmtMoney(sum)}</strong></div>
       </div>}
     <div className="fd-legend">{items.map(({name,amount},i)=><button key={name}
       onFocus={()=>setPicked(name)} onPointerEnter={()=>setPicked(name)}
-      onClick={()=>onFilter(more&&i===5 ? "" : name)}>
+      onClick={()=>onFilter(name)}>
       <i style={{backgroundColor:colors[i%colors.length]}}/><span>{name}</span><b>{fmtMoney(amount)}</b>
       {!compact&&<ChevronRight size={15}/>}
-    </button>)}</div>
+    </button>)}
+      {more && <button className="fd-show-categories" aria-expanded={expanded} onClick={()=>{setExpanded(!expanded); setPicked("")}}>
+        <span>{expanded ? "Свернуть" : "Ещё " + (all.length-5) + " " + plural(all.length-5,"категория","категории","категорий")}</span>
+        {!expanded && <b>{fmtMoney(rest)}</b>}<ChevronDown size={16}/>
+      </button>}
+    </div>
   </div>;
 }
 

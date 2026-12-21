@@ -82,3 +82,18 @@ describe("Вложенные разделы",()=>{
     expect(duplicateCategory([category],"income","Реклама")).toBe(false);
   });
 });
+
+it("сводит каждую категорию прихода с журналом за выбранный период",()=>{
+  const cats = Array.from({length:7},(_,i)=>({...category,id:i+1,name:"Статья "+i,kind:"income" as const}));
+  const receipts = cats.map((c,i)=>({...entry(i+1,"manual",100*(i+1)),categoryId:c.id}));
+  const all=operations([...receipts,{...entry(9,"manual",1250),categoryId:2},entry(10,"manual",80),
+    entry(11,"recurring",1000,"expense")],cats,{"2026-12-15":{salary:4000,bonus:500}});
+  const income=all.filter(r=>r.kind==="income");
+  const parts=breakdown(income,"category");
+  expect(parts).toHaveLength(8);
+  expect(parts[0]).toEqual({name:"Статья 1",amount:1450});
+  expect(parts.at(-1)).toEqual({name:"Без категории",amount:80});
+  expect(parts.reduce((s,p)=>s+p.amount,0)).toEqual(4130);
+  for(const item of parts) expect(total(income.filter(r=>r.category===item.name))).toBe(item.amount);
+  expect(breakdown([],"category")).toEqual([]);
+});
