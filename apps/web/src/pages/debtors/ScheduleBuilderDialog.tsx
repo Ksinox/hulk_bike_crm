@@ -114,7 +114,12 @@ export function ScheduleBuilderDialog({
     return rows;
   }, [mode, totalNum, value, freq, startDate]);
 
-  const canCreate = preview.length > 0 && !create.isPending;
+  // Без этой проверки new Date(26, ...) молча заменит введённый год на 1926.
+  const dateError = !startDate ? "Укажите дату первого платежа"
+    : !/^[1-9]\d{3}-/.test(startDate) ? "Введите полный четырёхзначный год"
+    : (preview.at(-1)?.date.getFullYear() ?? 0) > 9999 ? "Последний взнос выходит за пределы 9999 года"
+    : "";
+  const canCreate = !dateError && preview.length > 0 && !create.isPending;
 
   const submit = async () => {
     if (!canCreate || value === null) return;
@@ -224,11 +229,15 @@ export function ScheduleBuilderDialog({
           {/* Дата первого платежа */}
           <Label>Первый платёж</Label>
           <div className="mb-5">
-            <input type="date" aria-label="Первый платёж" className="h-11 w-full min-w-0 rounded-xl border border-border px-3 text-base" value={startDate} onChange={e=>setStartDate(e.target.value)}/>
+            <input type="date" aria-label="Первый платёж" min="1000-01-01" max="9999-12-31"
+              aria-invalid={!!dateError} aria-describedby={dateError ? "plan-date-error" : undefined}
+              className="h-11 w-full min-w-0 rounded-xl border border-border px-3 text-base aria-[invalid=true]:border-red-600"
+              value={startDate} onChange={e=>setStartDate(e.target.value)}/>
+            {dateError && <p role="alert" id="plan-date-error" className="mt-1.5 text-[13px] text-red-700">{dateError}</p>}
           </div>
 
           {/* Превью */}
-          {preview.length > 0 && (
+          {!dateError && preview.length > 0 && (
             <div className="rounded-[14px] border border-border bg-surface-soft/50 p-4">
               <div className="mb-2 flex items-center justify-between text-sm font-semibold text-ink">
                 <span>Взносов {preview.length}</span>

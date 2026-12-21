@@ -47,6 +47,9 @@ export function addPeriod(d: Date, periods: number, freq: ScheduleFrequency): Da
     const last = new Date(out.getFullYear(), out.getMonth() + 1, 0).getDate();
     out.setDate(Math.min(last, d.getDate()));
   }
+  if (!Number.isFinite(out.getTime()) || out.getFullYear() < 1000 || out.getFullYear() > 9999) {
+    throw new Error("Проверьте даты графика. Год каждого взноса должен состоять из четырёх цифр");
+  }
   return out;
 }
 

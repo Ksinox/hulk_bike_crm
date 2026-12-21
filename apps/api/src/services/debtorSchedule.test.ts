@@ -222,3 +222,17 @@ describe("График по размеру взноса", () => {
     expect(() => amounts(1, 121)).toThrow();
   });
 });
+
+describe("Границы дат графика", () => {
+  it("оставляет последний день допустимым только если все взносы помещаются", () => {
+    const params = {totalAmount:2, startDate:d("9999-12-31"), frequency:"daily" as const};
+    expect(buildSchedule({...params,count:1})).toHaveLength(1);
+    expect(() => buildSchedule({...params,count:2})).toThrow(/дат/);
+    expect(() => buildScheduleByAmount({...params,perPayment:1})).toThrow(/дат/);
+  });
+  it("возвращается к 31 числу после февраля", () => {
+    const rows = buildScheduleByAmount({totalAmount:7000, perPayment:3000,
+      startDate:d("2028-01-31"), frequency:"monthly"});
+    expect(rows.map(p=>localDate(p.date))).toEqual(["2028-01-31","2028-02-29","2028-03-31"]);
+  });
+});

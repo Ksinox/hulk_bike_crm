@@ -22,3 +22,9 @@ describe("Проверка взноса до расчёта графика", () 
     expect(scheduleInput("by_count", "2", 2).value).toBe(2);
   });
 });
+
+it("на границе 120 взносов не меняет сумму и не создаёт лишний взнос", () => {
+  expect(scheduleInput("by_amount", "100", 12000).value).toBe(100);
+  expect(scheduleInput("by_amount", "100", 12001).value).toBeNull();
+  expect(scheduleInput("by_amount", "100", 11901).value).toBe(100);
+});
