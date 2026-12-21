@@ -45,7 +45,7 @@
 .fv-trend-view {
   grid-template-columns:29fr 38fr 31fr;color:white;--fd-up:#60ffcf;--fd-down:#ff9aab;
   background:
-    linear-gradient(90deg,transparent 23%,#080f1cc7 36%,transparent 60%),
+    linear-gradient(90deg,transparent 23%,#080f1cc7 36%,#080f1c 43%,transparent 55%),
     url("./silk.svg") left center / 43% 110% no-repeat,
     radial-gradient(ellipse at 2% 2%,#0d4e4b,transparent 25%),
     radial-gradient(ellipse at 97% 120%,#49233e,transparent 28%),#080f1c;
@@ -116,11 +116,11 @@
   .fv-flow-view {grid-template-columns:1fr 20% 1fr;gap:8px}
   .fv-flow-view .fv-result {border:none;border-top:1px dashed #c3ccdd;padding:12px 0 0}
   .fv-flow {height:62px}
-  .fv-trend-view {background-size:0 0,100% 160px,100% 100%,100% 100%,auto;background-position:top,center -44px,top,bottom,center}
+  .fv-trend-view {background-image:linear-gradient(180deg,transparent 83px,#080f1c 116px,transparent 150px),url("./silk.svg"),radial-gradient(ellipse at 2% 2%,#0d4e4b,transparent 25%),radial-gradient(ellipse at 97% 120%,#49233e,transparent 28%);background-size:auto,100% 160px,auto,auto;background-position:top,center -44px,top,bottom;background-repeat:no-repeat}
   .fv-trend-view .fv-result {gap:5px;padding:3px 4px 21px}
   .fv-trend-view .fv-pair {grid-column:1/-1;grid-template-columns:1fr 1fr;padding:0;gap:8px}
   .fv-trend-view .fv-pair .fv-tile {padding:10px;background-color:#080f1ca8}
-  .fv-trend-view .fv-pair .fv-tile[data-wide=true],.fv-classic-view .fv-tile[data-wide=true] {grid-column:1/-1}
+  .fv-classic-view:has(.fv-tile[data-wide=true]) {grid-template-columns:1fr}
   .fv-trend-view .fv-pair:has([data-wide=true]) .fv-tile {grid-column:1/-1;flex-direction:row;align-items:center}
   .fv-trend-view .fv-trend {grid-row:3}
   .fv-receipt-view,.fv-scale-view {grid-template-columns:1fr}
