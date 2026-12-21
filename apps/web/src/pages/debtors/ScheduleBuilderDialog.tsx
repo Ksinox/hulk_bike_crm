@@ -2,6 +2,7 @@ import { useMemo, useState, useRef, useEffect } from "react";
 import { CalendarRange, Check, X } from "lucide-react";
 import { useCreateSchedule } from "@/lib/api/debtors";
 import { toast } from "@/lib/toast";
+import { scheduleInput, type ScheduleMode } from "./scheduleInput";
 import { day } from "./account";
 import { createPortal } from "react-dom";
 
@@ -18,7 +19,7 @@ import { createPortal } from "react-dom";
  */
 
 type Freq = "daily" | "every3" | "weekly" | "biweekly" | "monthly";
-type Mode = "by_amount" | "by_count";
+
 
 const FREQ: { id: Freq; label: string }[] = [
   { id: "daily", label: "День" },
@@ -62,7 +63,7 @@ export function ScheduleBuilderDialog({
   onClose: () => void;
   onCreated: () => void;
 }) {
-  const [mode, setMode] = useState<Mode>("by_amount");
+  const [mode, setMode] = useState<ScheduleMode>("by_amount");
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = ref.current!;
@@ -71,67 +72,66 @@ export function ScheduleBuilderDialog({
     return () => el.close();
   }, []);
   const [perPayment, setPerPayment] = useState<string>("");
-  const [count, setCount] = useState<string>("3");
+  const [count, setCount] = useState<string>(String(Math.min(remaining, 3)));
   const [freq, setFreq] = useState<Freq>("monthly");
   const [startDate, setStartDate] = useState<string>(day());
   const create = useCreateSchedule();
 
   const totalNum = remaining;
-  const perNum = Math.floor(Number(perPayment) || 0);
-  const countNum = Math.floor(Number(count) || 0);
+  const byAmount = mode === "by_amount";
+  const raw = byAmount ? perPayment : count;
+  const update = byAmount ? setPerPayment : setCount;
+  const {min, max, error, value} = scheduleInput(mode, raw, remaining);
+  const presets = (byAmount ? [300, 500, 1000, 2000, 5000] : [2, 3, 6, 12])
+    .filter(n => n >= min && (byAmount ? n < max : n <= max));
+  const label = byAmount ? "Сумма одного платежа" : "Количество платежей";
 
   const preview = useMemo(() => {
-    if (totalNum <= 0) return [];
+    if (value === null) return [];
     const [y, m, dd] = startDate.split("-").map(Number);
     if (!y || !m || !dd) return [];
     const base = new Date(y, m - 1, dd);
     const rows: { n: number; date: Date; amount: number }[] = [];
     if (mode === "by_amount") {
-      if (perNum <= 0) return [];
-      const cnt = Math.ceil(totalNum / perNum);
-      if (cnt > 120) return [];
+      const cnt = Math.ceil(totalNum / value);
       let left = totalNum;
       for (let i = 0; i < cnt; i++) {
-        const amount = Math.min(perNum, left);
+        const amount = Math.min(value, left);
         rows.push({ n: i + 1, date: addPeriod(base, i, freq), amount });
         left -= amount;
       }
     } else {
-      if (countNum < 1 || countNum > 60 || countNum > totalNum) return [];
-      const baseAmt = Math.floor(totalNum / countNum);
-      const rem = totalNum - baseAmt * countNum;
-      for (let i = 0; i < countNum; i++) {
+      const baseAmt = Math.floor(totalNum / value);
+      const rem = totalNum - baseAmt * value;
+      for (let i = 0; i < value; i++) {
         rows.push({
           n: i + 1,
           date: addPeriod(base, i, freq),
-          amount: baseAmt + (i === countNum - 1 ? rem : 0),
+          amount: baseAmt + (i === value - 1 ? rem : 0),
         });
       }
     }
     return rows;
-  }, [mode, totalNum, perNum, countNum, freq, startDate]);
+  }, [mode, totalNum, value, freq, startDate]);
 
-  const canCreate =
-    totalNum > 0 &&
-    preview.length > 0 &&
-    (mode === "by_amount" ? perNum > 0 : countNum >= 1);
+  const canCreate = preview.length > 0 && !create.isPending;
 
   const submit = async () => {
-    if (!canCreate) return;
+    if (!canCreate || value === null) return;
     try {
       await create.mutateAsync({
         id: debtorId,
         mode,
         totalAmount: totalNum,
         expectedRemaining: remaining, expectedSchedule,
-        perPayment: mode === "by_amount" ? perNum : undefined,
-        count: mode === "by_count" ? countNum : undefined,
+        perPayment: mode === "by_amount" ? value : undefined,
+        count: mode === "by_count" ? value : undefined,
         startDate,
         frequency: freq,
       });
       toast.success(
         editing ? "График изменён" : "График создан",
-        `${preview.length} платежей на ${fmtNum(totalNum)} ₽`,
+        `Взносов — ${preview.length} на сумму ${fmtNum(totalNum)} ₽`,
       );
       onCreated();
     } catch (e) {
@@ -173,67 +173,36 @@ export function ScheduleBuilderDialog({
             />
           </div>
 
-          {/* Параметр режима */}
-          {mode === "by_amount" ? (
-            <div className="mb-4">
-              <Label>Сумма одного платежа</Label>
-              <div className="flex items-baseline gap-2 rounded-[12px] border border-border bg-white px-4 py-2.5 focus-within:border-blue-600">
-                <input
-                  inputMode="numeric"
-                  aria-label="Сумма одного платежа" placeholder="Например, 1 000"
-                  value={perPayment}
-                  onChange={(e) =>
-                    setPerPayment(e.target.value.replace(/[^\d]/g, ""))
-                  }
-                  className="min-w-0 flex-1 border-none bg-transparent p-0 text-[18px] font-semibold text-ink outline-none"
-                />
-                <span className="text-[14px] text-muted-2">₽ / платёж</span>
-              </div>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {[300, 500, 1000, 2000, 5000].map((v) => (
-                  <button
-                    key={v}
-                    type="button"
-                    onClick={() => setPerPayment(String(v))}
-                    className="rounded-full border border-border px-3 py-1 text-[12px] font-semibold text-ink-2 hover:border-ink"
-                  >
-                    {fmtNum(v)}
-                  </button>
-                ))}
-              </div>
+          <div className="mb-4">
+            <label htmlFor="plan-value" className="mb-1.5 block text-sm font-semibold">{label}</label>
+            <div className="db-plan-field" data-invalid={!!error}>
+              <input id="plan-value" inputMode="numeric" autoComplete="off"
+                aria-label={label} aria-invalid={!!error} aria-describedby="plan-hint"
+                placeholder={byAmount ? fmtNum(Math.min(max, Math.max(min, 1000))) : "1"}
+                value={raw} onChange={event => update(event.target.value)}
+                className="min-w-0 flex-1 border-none bg-transparent p-0 text-[18px] font-semibold tabular-nums text-ink"/>
+              <span className="text-sm text-muted">{byAmount ? "₽" : "платежей"}</span>
             </div>
-          ) : (
-            <div className="mb-4">
-              <Label>Количество платежей</Label>
-              <div className="flex items-baseline gap-2 rounded-[12px] border border-border bg-white px-4 py-2.5 focus-within:border-blue-600">
-                <input
-                  inputMode="numeric"
-                  aria-label="Количество платежей" value={count}
-                  onChange={(e) =>
-                    setCount(e.target.value.replace(/[^\d]/g, ""))
-                  }
-                  className="min-w-0 flex-1 border-none bg-transparent p-0 text-[18px] font-semibold text-ink outline-none"
-                />
-                <span className="text-[14px] text-muted-2">платежей</span>
-              </div>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {[2, 3, 6, 12].map((v) => (
-                  <button
-                    key={v}
-                    type="button"
-                    onClick={() => setCount(String(v))}
-                    className="rounded-full border border-border px-3 py-1 text-[12px] font-semibold text-ink-2 hover:border-ink"
-                  >
-                    {v}
-                  </button>
-                ))}
-              </div>
+            <p id="plan-hint" aria-live="polite" className={`mt-1.5 text-[13px] ${error ? "text-red-700" : "text-muted"}`}>
+              {error || (byAmount
+                ? min === max ? "Остаток долга — 1 ₽" : `От ${fmtNum(min)} до ${fmtNum(max)} ₽ за взнос`
+                : max === 1 ? "Доступен один платёж" : `От 1 до ${max} платежей`)}
+            </p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {presets.map(n => (
+                <button key={n} type="button" onClick={() => update(String(n))}
+                  className="rounded-full border border-border px-3 py-1.5 text-[13px] font-semibold text-ink-2 hover:border-blue-600">
+                  {fmtNum(n)}
+                </button>
+              ))}
+              {byAmount && max > 0 &&
+                <button type="button" onClick={() => update(String(max))}
+                  className="rounded-full bg-blue-50 px-3 py-1.5 text-[13px] font-semibold text-blue-700 hover:bg-blue-100">
+                  Весь долг
+                </button>}
             </div>
-          )}
+          </div>
 
-          {/* Периодичность */}
-          {((mode==="by_amount" && perNum>0 && Math.ceil(totalNum/perNum)>120) || (mode==="by_count" && countNum>Math.min(totalNum,60))) &&
-            <p role="alert" className="mb-3 text-sm text-red-700">{mode==="by_amount" ? "Увеличьте взнос. В графике может быть до 120 платежей." : "Допустимо взносов от 1 до " + Math.min(totalNum,60)}</p>}
           <Label>Интервал между взносами</Label>
           <div className="mb-4 grid grid-cols-5 gap-1">
             {FREQ.map((f) => (
@@ -291,7 +260,7 @@ export function ScheduleBuilderDialog({
           </div>
           <button
             type="button"
-            disabled={!canCreate || create.isPending}
+            disabled={!canCreate}
             onClick={submit}
             className="inline-flex h-11 items-center gap-2 rounded-[12px] bg-blue-600 px-4 text-[14px] font-semibold text-white shadow-card-sm hover:bg-blue-700 disabled:opacity-40"
           >
