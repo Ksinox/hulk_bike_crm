@@ -14,6 +14,9 @@ import {
 import { day, money, pretty, source, time, type Account } from "./account";
 import { paymentChart, type ChartPoint } from "./paymentTimeline";
 import "./paymentChart.css";
+import { ScheduleBuilderDialog } from "./ScheduleBuilderDialog";
+import { AccountDialog } from "./AccountDialog";
+import { accounts, type RecordCase } from "./account";
 
 const caption = {
   received: "Внесено",
@@ -75,7 +78,51 @@ export function PaymentChart({
   open: (id: number) => void;
   history: () => void;
 }) {
-  return <PaymentTimeline points={paymentChart(a)} open={open} history={history}/>;
+  const [picked, pick] = useState<number>();
+  const [editing, edit] = useState<RecordCase>();
+  const [paying, pay] = useState<Account>();
+  const cases = a.active.length ? a.active : a.all;
+  const d = cases.find(c => c.id === picked) ?? a.plan[0]?.d ?? cases[0]!;
+  const rows = a.plan.filter(p => p.d.id === d.id);
+  const planned = rows.some(p => p.planId != null);
+  const points = paymentChart(a, day(), d.id);
+  return (
+    <>
+      {cases.length > 1 && <div className="flex flex-wrap gap-2 pt-4" role="group" aria-label="Выберите дело">
+        {cases.map(c => <button key={c.id} aria-pressed={c.id===d.id}
+          className="rounded-xl bg-surface-soft px-3 py-2.5 text-sm font-medium aria-pressed:bg-blue-50 aria-pressed:text-blue-700"
+          onClick={()=>pick(c.id)}>{source(c)} · {c.caseNumber}</button>)}
+      </div>}
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-5">
+        <div className="grid gap-1">
+          <strong className="text-[15px]">{source(d)} · {d.caseNumber}</strong>
+          <span className="text-sm text-muted">
+            {!rows.length ? "Дело закрыто" : planned
+              ? "Осталось " + money(d.remaining) + " · взносов " + rows.length
+              : money(d.remaining) + (d.paymentDueDate ? " до " + pretty(d.paymentDueDate) : " · без срока оплаты")}
+          </span>
+        </div>
+        {!!rows.length && !d.buyoutDealId && (
+          <button type="button" className="db-btn db-primary" onClick={()=>edit(d)}>
+            <CalendarPlus size={17}/>{planned ? "Изменить график" : "Составить график"}
+          </button>
+        )}
+      </div>
+      {!planned && rows.length && !points.some(p=>p.paid) ? (
+        <p className="mt-4 rounded-xl bg-surface-soft p-3 text-sm text-muted">
+          {d.buyoutDealId ? "Сроки платежей указаны в договоре выкупа." :
+          "Рассрочка не согласована. Договоритесь с клиентом о первом платеже, сумме и периодичности взносов."}
+        </p>
+      ) : <PaymentTimeline key={d.id + ":" + d.scheduleKey} points={points} open={open} history={history}/>}
+      {a.active.length > 1 && <button className="db-btn mt-3" onClick={()=>pay(accounts([d])[0])}>
+        Принять платёж по делу {d.caseNumber}
+      </button>}
+      {paying && <AccountDialog a={paying} panel="pay" open={open} onClose={()=>pay(undefined)}/>}
+      {editing && <ScheduleBuilderDialog debtorId={editing.id} caseNumber={editing.caseNumber}
+        basis={source(editing)} editing={editing.plan.some(p=>!p.paidAt)} expectedSchedule={editing.scheduleKey}
+        remaining={editing.remaining} onClose={()=>edit(undefined)} onCreated={()=>{pick(editing.id);edit(undefined)}}/>}
+    </>
+  );
 }
 
 export function PaymentTimeline({points,open,history}: {

@@ -204,6 +204,16 @@ describe("Взносы и квитанции", () => {
     expect(remainingLate(customer.plan, 6500, 3500, 4, "term", null, today)).toBe(2500);
     expect(remainingLate(customer.plan, 6500, 3000, 3, "term", null, today)).toBe(0);
   });
+  it("в графике акта нет прошлых закрытых дел, а история их сохраняет", () => {
+    const old = {...customer, stage:"closed_paid" as const, remaining:0};
+    const act = {...damage, remaining:7000};
+    const account = accounts([old, act], today)[0]!;
+    expect(account.receipts).toHaveLength(2);
+    expect(paymentChart(account,today)).toMatchObject([{left:7000,paid:0}]);
+    const both = accounts([customer,act],today)[0]!;
+    expect(paymentChart(both,today,act.id)).toMatchObject([{left:7000,paid:0}]);
+    expect(paymentChart(both,today,customer.id)).toEqual(paymentChart(a,today));
+  });
   it("не объявляет старые оплаты своевременными и не теряет взносы на одну дату", () => {
     const legacy = { ...customer, plan: customer.plan.map((p) => ({ ...p, scheduleAllocations: null })) };
     const points = paymentChart(accounts([legacy, damage], today)[0]!, today);

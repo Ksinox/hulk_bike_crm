@@ -1064,6 +1064,8 @@ export function DebtorCase({
       {scheduleOpen && (
         <ScheduleBuilderDialog
           debtorId={id}
+          expectedSchedule={d.scheduleKey}
+          editing={d.payments.some(p=>!p.paidAt)}
           caseNumber={d.caseNumber}
           remaining={remaining}
           onClose={() => setScheduleOpen(false)}
