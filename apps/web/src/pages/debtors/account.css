@@ -1014,3 +1014,8 @@
     }
   }
 }
+
+.debt-plan-editor :is(button,input):focus-visible {
+  outline: 3px solid hsl(var(--blue-600) / 0.35);
+  outline-offset: 2px;
+}

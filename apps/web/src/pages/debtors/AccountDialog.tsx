@@ -10,6 +10,7 @@ import { useAddNote, useLogCall, useReceipt } from "@/lib/api/debtors";
 import { toast } from "@/lib/toast";
 import {
   allocate,
+  caseTitle,
   day,
   money,
   num,
@@ -200,7 +201,8 @@ export function AccountDialog({
         });
         toast.success(
           "Принято " + money(amount),
-          amount === a.total ? "Долг погашен" : "Осталось " + money(a.total - Number(amount)),
+          (a.active.length === 1 ? a.head.caseNumber + " · " : "") +
+            (amount === a.total ? "Долг погашен" : "Осталось " + money(a.total - Number(amount))),
         );
       } else if (calling) {
         await call.mutateAsync({
@@ -250,6 +252,7 @@ export function AccountDialog({
             </h2>
             <small>
               {a.name}
+              {paying && a.active.length === 1 && <span className="block font-semibold text-ink">{caseTitle(a.active[0]!)}</span>}
               {!paying && panel !== "explain" && (calling ? " · общий долг " : " · ") + money(a.total)}
             </small>
           </div>
