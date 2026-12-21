@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   buildSchedule,
+  buildScheduleByAmount,
   addPeriod,
   paidSoFar,
   progressPercent,
@@ -95,6 +96,10 @@ describe("debtorSchedule — buildSchedule", () => {
   it("сумма всех платежей всегда = totalAmount", () => {
     for (const total of [99_999, 12_345, 7, 100, 1_000_001]) {
       for (const count of [1, 3, 5, 12]) {
+        if (count > total) {
+          expect(() => buildSchedule({totalAmount:total, count, startDate:d("2026-01-01"), frequency:"weekly"})).toThrow(/1 ₽/);
+          continue;
+        }
         const s = buildSchedule({
           totalAmount: total,
           count,
@@ -199,5 +204,21 @@ describe("debtorSchedule — paidSoFar / progress / isFullyPaid", () => {
   it("isFullyPaid: true даже при переплате", () => {
     const overpaid = [{ paidAt: "2026-05-11", paidAmount: 100_000 }];
     expect(isFullyPaid(90_000, overpaid)).toBe(true);
+  });
+});
+
+describe("График по размеру взноса", () => {
+  const amounts = (perPayment: number, totalAmount = 7000) =>
+    buildScheduleByAmount({ totalAmount, perPayment, startDate: d("2026-12-21"), frequency: "monthly" }).map(p => p.amount);
+
+  it.each([52000, 7001, 0, -200, 1.5, Infinity, NaN, 58])("отклоняет взнос %s при долге 7000", n => {
+    expect(() => amounts(n)).toThrow();
+  });
+  it("допускает полное погашение и уменьшает только последний взнос", () => {
+    expect(amounts(7000)).toEqual([7000]);
+    expect(amounts(6999)).toEqual([6999, 1]);
+    expect(amounts(2000)).toEqual([2000, 2000, 2000, 1000]);
+    expect(amounts(1, 120)).toHaveLength(120);
+    expect(() => amounts(1, 121)).toThrow();
   });
 });
