@@ -34,16 +34,17 @@ const HIDDEN_KEYS = new Set([
   "director_totp_secret",
   "director_totp_used_step",
 ]);
+const hidden = (key: string) => HIDDEN_KEYS.has(key) || key.startsWith("finance-layout:");
 const WRITABLE_KEYS = new Set(["work_hours_start", "work_hours_end", "return_reasons", "breakdown_reasons"]);
 
 export async function appSettingsRoutes(app: FastifyInstance) {
   app.get("/", async () => {
     const rows = await db.select().from(appSettings);
-    return { items: rows.filter((r) => !HIDDEN_KEYS.has(r.key)) };
+    return { items: rows.filter((r) => !hidden(r.key)) };
   });
 
   app.get<{ Params: { key: string } }>("/:key", async (req, reply) => {
-    if (HIDDEN_KEYS.has(req.params.key)) return reply.code(404).send({ error: "not found" });
+    if (hidden(req.params.key)) return reply.code(404).send({ error: "not found" });
     const [row] = await db
       .select()
       .from(appSettings)

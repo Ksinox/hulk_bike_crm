@@ -6,6 +6,7 @@ import { z } from "zod";
 import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { db } from "../db/index.js";
 import {
+  appSettings,
   billingPeriodAnchors,
   financeCategories,
   financeEntries,
@@ -240,6 +241,32 @@ const kindWord = (k: string) => (k === "income" ? "приход" : "расход
 
 export async function financeRoutes(app: FastifyInstance) {
   app.addHook("preHandler", financeOnly);
+
+  // Личный вид обзора. Идентификатор берём только из текущей сессии.
+  const layout = z.object({
+    view: z.enum(["summary", "classic", "compact", "rings", "flow", "trend", "receipt", "scale"]),
+    income: z.boolean(), expense: z.boolean(), budgets: z.boolean(), journal: z.boolean(),
+  }).strict();
+  app.get("/overview-layout", async req => {
+    const key = "finance-layout:" + req.user!.userId;
+    const [row] = await db.select({value:appSettings.value}).from(appSettings).where(eq(appSettings.key,key));
+    if (row) {
+      try {
+        const saved = layout.safeParse(JSON.parse(row.value));
+        if (saved.success) return saved.data;
+      } catch { /* Повреждённая настройка не должна блокировать отчёт. */ }
+    }
+    return {view:"summary", income:true, expense:true, budgets:true, journal:true};
+  });
+  app.put("/overview-layout", async (req,reply) => {
+    const parsed = layout.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({error:"validation",message:"Проверьте настройки обзора"});
+    const userId = req.user!.userId;
+    const data = {value:JSON.stringify(parsed.data), updatedByUserId:userId, updatedAt:new Date()};
+    await db.insert(appSettings).values({key:"finance-layout:" + userId,...data})
+      .onConflictDoUpdate({target:appSettings.key,set:data});
+    return parsed.data;
+  });
   registerBonus(app, async () => {
     const a = await anchors();
     return {current:keyOf(businessDate(),a),bounds:key=>boundsOf(key,a)};
