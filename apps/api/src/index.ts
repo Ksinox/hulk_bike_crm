@@ -18,6 +18,7 @@ import { filesRoutes } from "./routes/files.js";
 import { clientDocumentsRoutes } from "./routes/client-documents.js";
 import { scooterDocumentsRoutes } from "./routes/scooter-documents.js";
 import { authRoutes } from "./routes/auth.js";
+import { fittingRoutes, publicFitting } from "./routes/fitting.js";
 import { usersRoutes } from "./routes/users.js";
 import { approvalsRoutes } from "./routes/approvals.js";
 import { scooterModelsRoutes } from "./routes/scooter-models.js";
@@ -167,6 +168,7 @@ async function bootstrap() {
 
   // ==== AUTH ROUTES (без требования авторизации) ====
   await app.register(authRoutes, { prefix: "/api/auth" });
+  await app.register(publicFitting, { prefix: "/api/public/fitting" });
 
   // ==== PUBLIC ROUTES (без авторизации) ====
   // Раздаются на лендинг hulkbike.ru. Только то, что безопасно
@@ -207,6 +209,7 @@ async function bootstrap() {
     await protectedApp.register(rentalsRoutes, { prefix: "/api/rentals" });
     await protectedApp.register(parkingRoutes, { prefix: "/api/rentals" });
     await protectedApp.register(stickersRoutes, { prefix: "/api/stickers" });
+    await protectedApp.register(fittingRoutes, { prefix: "/api/fitting" });
     await protectedApp.register(paymentsRoutes, { prefix: "/api/payments" });
     await protectedApp.register(incidentsRoutes, { prefix: "/api/incidents" });
     await protectedApp.register(tasksRoutes, { prefix: "/api/tasks" });

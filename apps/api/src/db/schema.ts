@@ -175,6 +175,16 @@ export const scooterDocKindEnum = pgEnum("scooter_doc_kind", [
  * На MVP: хранит учётки для входа в CRM.
  * ============================================================ */
 
+export const fittingDesigns = pgTable("fitting_designs", {
+  id: text("id").primaryKey(),
+  owner: bigint("owner_id", { mode: "number" }).notNull().references(() => users.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  config: jsonb("config").notNull(),
+  thumb: text("thumb").notNull(),
+  token: text("share_token").unique(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, table => ({ ownerCreated: index("fitting_owner_created").on(table.owner, table.createdAt.desc()) }));
+
 export const users = pgTable("users", {
   id: bigserial("id", { mode: "number" }).primaryKey(),
   name: text("name").notNull(),
