@@ -37,6 +37,7 @@
     "lucide-react": "^0.460.0",
     "mammoth": "^1.12.0",
     "marked": "^18.0.2",
+    "qrcode-generator": "1.4.4",
     "react": "^18.3.1",
     "react-aria-components": "^1.17.0",
     "react-dom": "^18.3.1",
@@ -44,7 +45,8 @@
     "recharts": "^2.13.0",
     "swiper": "^12.2.0",
     "tailwind-merge": "^2.5.4",
-    "tailwindcss-animate": "^1.0.7"
+    "tailwindcss-animate": "^1.0.7",
+    "three": "0.175.0"
   },
   "devDependencies": {
     "@tailwindcss/container-queries": "^0.1.1",

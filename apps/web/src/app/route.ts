@@ -12,6 +12,7 @@ export type RouteId =
   | "sales"
   | "service"
   | "fleet"
+  | "fitting"
   | "warehouse"
   | "incidents"
   | "tasks"
@@ -52,6 +53,7 @@ const READY: RouteId[] = [
   "debtors",
   "finance",
   "fleet",
+  "fitting",
   "warehouse",
   "sales",
   "rassrochki",

@@ -1,3 +1,4 @@
+import { Palette } from "lucide-react";
 import { Warehouse } from "lucide-react";
 import {
   BarChart3,
@@ -49,6 +50,7 @@ export function buildMoreItems(
 ): MobileNavItem[] {
   const items: MobileNavItem[] = [
     { id: "debtors", label: "Должники", icon: Scale, ready: true },
+    { id: "fitting", label: "Примерка", icon: Palette, ready: true },
     { id: "warehouse", label: "Склад", icon: Warehouse, ready: true },
     { id: "service", label: "Ремонты", icon: Wrench, ready: true },
     { id: "docs", label: "Документы", icon: FileText, ready: true },
@@ -87,6 +89,7 @@ export function routeTitle(route: RouteId): string {
     rentals: "Аренды",
     clients: "Клиенты",
     fleet: "Скутеры",
+    fitting: "Примерка",
     warehouse: "Склад",
     applications: "Заявки",
     debtors: "Должники",
