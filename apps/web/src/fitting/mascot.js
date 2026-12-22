@@ -1,0 +1,29 @@
+// Контуры по присланному макету № 47. Система координат исходника 1088 × 1445.
+export function mascot(c,x,y,width,height,lime){
+  c.save()
+  c.translate(x,y);c.scale(width/580,height/810);c.translate(-540,-986)
+  const k='#0b0c0f',w='#fdfdfc'
+  function shape(d,fill,stroke,size){
+    const p=new Path2D(d)
+    if(stroke){c.lineWidth=size;c.strokeStyle=stroke;c.stroke(p)}
+    if(fill){c.fillStyle=fill;c.fill(p)}
+  }
+  c.lineJoin='round'
+  const contour='M322 932 Q260 805 308 748 L318 784 Q357 668 443 622 L395 700 Q444 660 492 649 L474 714 L646 620 L574 698 Q698 659 788 774 L755 774 L797 814 L762 830 L787 841 L757 932 C839 966 820 1064 759 1083 L752 1213 Q741 1384 540 1373 Q327 1382 323 1206 L323 1083 C256 1061 246 963 322 932 Z'
+  shape(contour,lime,w,44)
+  shape(contour,lime,k,15)
+  shape('M350 957 Q375 995 347 1061 C281 1051 293 952 350 957 M730 957 Q704 1001 735 1061 C797 1044 787 948 730 957',lime,k,15)
+  shape('M322 1009 Q333 977 360 990 L358 1001 Q331 996 322 1009 M761 1009 Q748 977 721 990 L723 1001 Q745 996 761 1009',k)
+  shape('M348 1223 L352 951 Q300 833 307 809 L323 839 Q331 773 360 732 L353 796 Q398 725 463 685 L429 760 L520 714 L474 769 Q624 692 765 771 L708 777 L773 810 L718 832 L743 842 L721 855 L764 853 L729 961 L735 1227 L720 1262 L712 923 L684 861 Q523 929 399 841 L370 923 L357 1262 Z',k)
+  shape('M451 802 Q562 738 705 777 Q592 751 451 802 M539 818 Q620 775 712 802 Q620 792 539 818',lime)
+  for(const s of [-1,1]){
+    c.save();c.translate(540,0);c.scale(s,1);c.translate(-540,0)
+    shape('M576 969 L680 923 C702 1004 606 1032 576 969 Z',w,k,16)
+    shape('M551 969 L561 932 L568 958 L678 905 L720 923 L681 934 L573 982 Z',k)
+    c.restore()
+  }
+  shape('M499 1045 L507 1054 H575 L583 1045 V1065 Q540 1070 499 1065 Z',k)
+  shape('M385 1247 L397 1155 Q403 1092 476 1093 H606 Q681 1092 687 1155 L698 1247 Q702 1327 541 1327 Q379 1327 385 1247 Z',w,k,17)
+  shape('M470 1093 L454 1323 M541 1094 V1328 M614 1094 L630 1323 M392 1190 Q541 1214 692 1190',null,k,8)
+  c.restore()
+}
