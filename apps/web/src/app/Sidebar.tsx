@@ -59,7 +59,6 @@ function buildMainItems(canManageStaff: boolean, canFinance: boolean): NavItem[]
     { id: "clients", label: "Клиенты", icon: Users, ready: true },
     { id: "rentals", label: "Аренды", icon: Bike, ready: true },
     { id: "fleet", label: "Скутеры", icon: ShoppingBag, ready: true },
-    { id: "fitting", label: "Примерка", icon: Palette, ready: true },
     { id: "warehouse", label: "Склад", icon: Warehouse, ready: true },
     { id: "sales", label: "Продажи", icon: Wallet, ready: true },
     { id: "partners", label: "Партнёрка", icon: Handshake, ready: true },
@@ -84,6 +83,7 @@ function buildMainItems(canManageStaff: boolean, canFinance: boolean): NavItem[]
   // Аналитика открыта с 06.09 — доска показателей и экран на второй монитор.
   items.push({ id: "analytics", label: "Аналитика", icon: BarChart3, ready: true });
   items.push(
+    { id: "fitting", label: "Примерка", icon: Palette, ready: true },
     { id: "incidents", label: "Инциденты", icon: CircleAlert },
     { id: "tasks", label: "Задачи", icon: ClipboardCheck },
   );
