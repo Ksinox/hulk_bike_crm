@@ -122,8 +122,13 @@ export async function createViewer(container,signal,readOnly=false,onMove=()=>{}
       anchors[slot.id]=new T.Vector3().fromBufferAttribute(position,index)
     }
   })
+  const viewport=new T.Vector2()
   function redraw(){
     if(signal.aborted)return
+    // setSize очищает буфер. Меняем размер вместе с отрисовкой нового кадра,
+    // чтобы при раскрытии сайдбара не мелькал пустой фон.
+    renderer.getSize(viewport)
+    if(viewport.x!==width||viewport.y!==height)renderer.setSize(width,height,false)
     const columns=comparing?2:1,sw=width/columns
     camera.aspect=sw/height;camera.updateProjectionMatrix()
     renderer.setScissorTest(true)
@@ -223,10 +228,10 @@ export async function createViewer(container,signal,readOnly=false,onMove=()=>{}
     flight=requestAnimationFrame(tick)
   }
   function resize(){
+    if(!container.clientWidth||!container.clientHeight)return
     width=container.clientWidth;height=container.clientHeight
-    renderer.setSize(width,height)
-    if(manual)queue()
-    else view(selected,detail,!finishFlight)
+    if(!manual)view(selected,detail,!finishFlight)
+    queue()
   }
   controls.addEventListener('change',queue)
   controls.addEventListener('start',()=>{stop();manual=true;onMove()})

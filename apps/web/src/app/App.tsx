@@ -1,7 +1,8 @@
 import {saveSettingsTab} from "./sectionTabs";
 import { SectionLoader } from "@/components/SectionLoader";
 import { EquipmentCatalog } from "@/pages/fleet/EquipmentCatalog";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { FittingPage } from "@/fitting/FittingPage";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
 import { queryClient } from "@/lib/queryClient";
 import { authKeys } from "@/lib/api/auth";
@@ -59,8 +60,6 @@ import { MobileApp } from "@/mobile/MobileApp";
 import { ReleaseTour } from "@/release/ReleaseTour";
 import { RentalCalculator } from "@/pages/calculator/RentalCalculator";
 import { DirectorKeyGateProvider } from "@/components/DirectorKeyGate";
-
-const Fitting = lazy(() => import("../fitting/Fitting"));
 
 export function App() {
   const isMobile = useIsMobile();
@@ -129,6 +128,12 @@ export function App() {
     });
   }, []);
 
+  useEffect(() => {
+    if (route !== "fitting" && location.hash.startsWith("#/fitting")) {
+      history.replaceState(null, "", location.pathname + location.search);
+    }
+  }, [route]);
+
   const onSelect = (id: RouteId) => {
     if(id==="settings")saveSettingsTab("main");
     const r = normalizeRoute(id);
@@ -162,15 +167,6 @@ export function App() {
   // Показываем блокирующий экран — пока не поменяет, в CRM не пускаем.
   if (me.mustChangePassword) {
     return <ForceChangePassword />;
-  }
-
-  if (route === "fitting") {
-    return <Suspense fallback={<SectionLoader label="Открываем примерку" />}>
-      <Fitting user={me.id} close={() => {
-        if (location.hash.startsWith("#/fitting")) history.replaceState(null, "", location.pathname + location.search);
-        onSelect("dashboard");
-      }} />
-    </Suspense>;
   }
 
   // Тост «Доступна новая версия» — ОБЩИЙ для мобилы и десктопа. Одна
@@ -250,7 +246,7 @@ function AppShell({
   // v0.7.0: «Аренды» — на всю ширину (своя push-раскладка карточки).
   // Остальные страницы — центрированный контейнер max-w-[1440px].
   // Аналитика (07.09) сама держит отступы и высоту — ей нужен весь экран.
-  const fullWidth = route === "settings" || route === "rentals" || route === "analytics";
+  const fullWidth = route === "fitting" || route === "settings" || route === "rentals" || route === "analytics";
   const scrollRef = useRef<HTMLDivElement>(null);
   // Высота скролл-области = вьюпорт минус electron-titlebar (36px).
   const shellHeight = isElectron ? "calc(100vh - 36px)" : "100vh";
@@ -335,7 +331,11 @@ function AppShell({
   }, [hasDrawers, rentalRail]);
 
   const pageNode =
-    route === "clients" ? (
+    route === "fitting" ? (
+      <div className="flex min-w-0 flex-1 p-[18px]" style={{ height: shellHeight }}>
+        <FittingPage />
+      </div>
+    ) : route === "clients" ? (
       <Clients />
     ) : route === "applications" ? (
       <Applications />
