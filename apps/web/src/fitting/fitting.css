@@ -193,6 +193,12 @@
   inset: 0;
   cursor: grab;
 }
+/* На низком экране оставляем под моделью место для палитры или действий. */
+@media (min-height: 521px) and (max-height: 880px) {
+  .fit-embedded #stage:has(.fit-paints, .fit-actions) .fit-model {
+    bottom: 48px;
+  }
+}
 .fit-model:active {
   cursor: grabbing;
 }
