@@ -1,4 +1,4 @@
-import { StrictMode } from "react";
+import { lazy, Suspense, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { App } from "./app/App";
@@ -20,10 +20,16 @@ const isPublicApplyRoute =
     window.location.hash.startsWith("#/apply?") ||
     window.location.pathname.replace(/\/$/, "").endsWith("/apply"));
 
+const sharedFitting = /^#\/fitting\/(view|show)\//.test(location.hash);
+const Fitting = lazy(() => import("./fitting/Fitting"));
+window.addEventListener("hashchange", e => {
+  if ([e.oldURL, e.newURL].some(url => new URL(url).hash.startsWith("#/fitting"))) location.reload();
+});
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      {isPublicApplyRoute ? <ApplicationForm /> : <App />}
+      {sharedFitting ? <Suspense fallback="Открываем макет…"><Fitting /></Suspense> : isPublicApplyRoute ? <ApplicationForm /> : <App />}
     </QueryClientProvider>
   </StrictMode>,
 );

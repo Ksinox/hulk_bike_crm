@@ -1,7 +1,7 @@
 import {saveSettingsTab} from "./sectionTabs";
 import { SectionLoader } from "@/components/SectionLoader";
 import { EquipmentCatalog } from "@/pages/fleet/EquipmentCatalog";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
 import { queryClient } from "@/lib/queryClient";
 import { authKeys } from "@/lib/api/auth";
@@ -60,6 +60,8 @@ import { ReleaseTour } from "@/release/ReleaseTour";
 import { RentalCalculator } from "@/pages/calculator/RentalCalculator";
 import { DirectorKeyGateProvider } from "@/components/DirectorKeyGate";
 
+const Fitting = lazy(() => import("../fitting/Fitting"));
+
 export function App() {
   const isMobile = useIsMobile();
   const { data: me, isLoading, isError, error: meError } = useMe();
@@ -98,7 +100,7 @@ export function App() {
    * версия 2.0.2», хотя человек уже на 2.0.2).
    */
   const [webUpdate, setWebUpdate] = useState<{ version: string; same: boolean } | null>(null);
-  const [route, setRoute] = useState<RouteId>(() => loadRoute());
+  const [route, setRoute] = useState<RouteId>(() => location.hash.startsWith("#/fitting") ? "fitting" : loadRoute());
 
   // Синхронизация роли в UI-сторе (lib/role) с реальной ролью из сессии.
   // - director/admin: role фиксируется = me.role
@@ -160,6 +162,15 @@ export function App() {
   // Показываем блокирующий экран — пока не поменяет, в CRM не пускаем.
   if (me.mustChangePassword) {
     return <ForceChangePassword />;
+  }
+
+  if (route === "fitting") {
+    return <Suspense fallback={<SectionLoader label="Открываем примерку" />}>
+      <Fitting user={me.id} close={() => {
+        if (location.hash.startsWith("#/fitting")) history.replaceState(null, "", location.pathname + location.search);
+        onSelect("dashboard");
+      }} />
+    </Suspense>;
   }
 
   // Тост «Доступна новая версия» — ОБЩИЙ для мобилы и десктопа. Одна
