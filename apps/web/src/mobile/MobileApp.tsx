@@ -1,3 +1,4 @@
+import { FittingPage } from "@/fitting/FittingPage";
 import { NotificationsBell } from "@/pages/clients/NotificationsBell";
 import { DealJournalButton } from "@/pages/dashboard/DealJournalButton";
 import { EquipmentCatalog } from "@/pages/fleet/EquipmentCatalog";
@@ -139,15 +140,19 @@ export function MobileApp({
 
         <main
           ref={mainRef}
-          className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 pb-6 pt-3 overscroll-contain"
+          className={route === "fitting"
+            ? "flex min-h-0 flex-1 overflow-hidden"
+            : "min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 pb-6 pt-3 overscroll-contain"}
         >
           {/* key={route} + fade — плавный переход между вкладками вместо резкой
               подмены контента. На планшете контент — колонкой по центру:
               строка списка во всю ширину 1180–1366px не читается (имя у
               левого края, сумма у правого). */}
-          <div key={route} className={cn("mx-auto w-full animate-page-in", TABLET_COLUMN)}>
-            <MobilePage route={route} onSelect={go} />
-          </div>
+          {route === "fitting" ? <FittingPage /> : (
+            <div key={route} className={cn("mx-auto w-full animate-page-in", TABLET_COLUMN)}>
+              <MobilePage route={route} onSelect={go} />
+            </div>
+          )}
         </main>
 
         {/* Полоса для ряда разделов планшета: сюда «телепортируется»

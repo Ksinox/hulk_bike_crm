@@ -12,7 +12,9 @@ import {
   Images,
   Layers,
   Link2Off,
-  Maximize,
+  Expand,
+  Focus,
+  Shrink,
   Pencil,
   Save,
   Share2,
@@ -50,7 +52,7 @@ type Row = PublicDesign & {
   thumb: string;
   createdAt: string;
 };
-type Props = { user?: number | string; close?: () => void };
+type Props = { user?: number };
 const endpoint = "/api/fitting/";
 const photos: Record<string, string> = icons;
 const short = [
@@ -117,7 +119,7 @@ export default function Fitting(props: Props) {
   const [, , mode, source] = location.hash.split("/");
   const shared = useQuery({
     queryKey: ["fitting-public", mode, source],
-    enabled: !props.close,
+    enabled: props.user == null,
     retry: false,
     gcTime: 0,
     queryFn: async () => {
@@ -127,7 +129,7 @@ export default function Fitting(props: Props) {
       return api.get<PublicDesign>("/api/public/fitting/" + source);
     },
   });
-  if (!props.close && !shared.data)
+  if (props.user == null && !shared.data)
     return (
       <div className="fit-wait">
         {shared.isError ? (
@@ -155,7 +157,6 @@ export default function Fitting(props: Props) {
 
 function Studio({
   user,
-  close,
   shared,
   transfer,
 }: Props & { shared?: PublicDesign; transfer?: string }) {
@@ -170,6 +171,33 @@ function Studio({
       return preset(0);
     }
   });
+  const root = useRef<HTMLElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const screenLabel = expanded ? "Выйти из полноэкранного режима" : "На весь экран";
+  useEffect(() => {
+    const sync = () => setExpanded(document.fullscreenElement === root.current);
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
+  async function toggleScreen() {
+    const node = root.current;
+    if (!node) return;
+    if (expanded) {
+      if (document.fullscreenElement === node) await document.exitFullscreen();
+      else setExpanded(false);
+      return;
+    }
+    // На телефонах без Fullscreen API занимаем доступное окно поверх навигации.
+    if (document.fullscreenEnabled && node.requestFullscreen) {
+      try {
+        await node.requestFullscreen();
+        return;
+      } catch {
+        // Встроенный браузер может запретить системный полноэкранный режим.
+      }
+    }
+    setExpanded(true);
+  }
   const [viewer, setViewer] = useState<Viewer>();
   const [loadError, setLoadError] = useState(false);
   const [zone, setZone] = useState("");
@@ -281,7 +309,6 @@ function Studio({
       setSelected(undefined);
       setPanel("gallery");
     } else if (zone || panel !== "parts") focus("");
-    else close?.();
   }
   useEffect(() => {
     const el = place.current!;
@@ -291,10 +318,15 @@ function Studio({
     const onKey = (e: KeyboardEvent) => {
       if (
         e.key !== "Escape" ||
-        document.querySelector(".fit dialog[open]") ||
+        e.defaultPrevented ||
+        document.querySelector("dialog[open], [aria-modal=true]") ||
         printing
       )
         return;
+      if (expanded) {
+        void toggleScreen();
+        return;
+      }
       if (shared) setPanel("closed");
       else back();
     };
@@ -421,18 +453,32 @@ function Studio({
   );
   const editor = !showing && (panel === "parts" || panel === "sets");
   return (
-    <main className="fit" aria-busy={busy}>
+    <section
+      ref={root}
+      className={shared ? "fit" : expanded ? "fit fit-expanded" : "fit fit-embedded"}
+      aria-label={shared ? "Просмотр макета" : "Примерка"}
+      aria-busy={busy}
+    >
       <header {...(busy ? { inert: "" } : {})}>
-        {!shared && (
+        {selected && (
           <button title="Назад" aria-label="Назад" onClick={back}>
             <ArrowLeft />
           </button>
         )}
-        <strong>
-          HULK <em>BIKE</em>
-        </strong>
+        {(shared || expanded) && <strong>HULK <em>BIKE</em></strong>}
         <h1>{showing?.title ?? "Примерка"}</h1>
         <div className="fit-spacer" />
+        {!shared && (
+          <button
+            className="fit-expand"
+            title={screenLabel}
+            aria-label={screenLabel}
+            onClick={toggleScreen}
+          >
+            {expanded ? <Shrink /> : <Expand />}
+            <span>{expanded ? "Свернуть" : "На весь экран"}</span>
+          </button>
+        )}
         {!shared && galleryButton}
         {printButton}
         {!shared && (
@@ -559,7 +605,7 @@ function Studio({
                 aria-label="Весь скутер"
                 onClick={() => viewer.view("Общий")}
               >
-                <Maximize />
+                <Focus />
               </button>
               {editor && (
                 <>
@@ -863,6 +909,6 @@ function Studio({
         </Modal>
       )}
       {notice && <output role="status">{notice}</output>}
-    </main>
+    </section>
   );
 }
