@@ -44,8 +44,8 @@ export function ClientsFilters({
   onChange: (next: FiltersState) => void;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-end gap-2 rounded-2xl bg-surface p-3 shadow-card-sm">
-      <div className="flex min-w-0 items-center gap-2 overflow-auto whitespace-nowrap py-1">
+    <div className="flex flex-wrap items-center justify-end lg:justify-between gap-2 rounded-2xl bg-surface p-3 shadow-card-sm">
+      <div className="flex min-w-0 lg:mr-auto items-center gap-2 overflow-auto whitespace-nowrap py-1">
         <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-2">
           Статус
         </span>
