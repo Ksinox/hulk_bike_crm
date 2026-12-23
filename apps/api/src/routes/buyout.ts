@@ -1,3 +1,5 @@
+import { correctionInput, CorrectionConflict } from "../services/buyoutCorrection.js";
+import { applyBuyoutCorrection } from "../services/applyBuyoutCorrection.js";
 import { debit, walletSchema, walletPart, depositNote, type Wallet, conflict } from "../services/clientWallet.js";
 import { agreedSettlement, moscowDay, payoffStart, payoffQuote, settlementChanges, type Settlement } from "../services/buyoutSettlement.js";
 import type { FastifyInstance, FastifyRequest } from "fastify";
@@ -161,6 +163,19 @@ async function checkTariff(app: FastifyInstance, req: Parameters<typeof requireD
 
 export async function buyoutRoutes(app: FastifyInstance) {
   /* ==================== СПРАВОЧНИК НАЦЕНОК ==================== */
+
+  app.post<{ Params: { id: string } }>("/deals/:id/correction", { preHandler: directorOnly }, async (req,reply)=>{
+    const id=Number(req.params.id);
+    const data=correctionInput.safeParse(req.body);
+    if(!Number.isSafeInteger(id) || id<1 || !data.success)
+      return reply.code(400).send({message:"Проверьте даты, суммы взносов и причину исправления."});
+    try {
+      return await db.transaction(tx=>applyBuyoutCorrection(tx,req,id,data.data));
+    } catch (error) {
+      if(error instanceof CorrectionConflict) return reply.code(409).send({message:error.message});
+      throw error;
+    }
+  });
 
   app.get("/markups", async () => ({ markups: await loadMarkups() }));
 
@@ -448,6 +463,9 @@ export async function buyoutRoutes(app: FastifyInstance) {
     const terms = { ...deal, period: deal.period as BuyoutPeriod };
     if (!terms.financed || custom.some(r => r.paidAt && !validPaymentDate(r.paidAt))) {
       return reply.code(409).send({error: "invalid_schedule", message: "Проверьте остаток и даты платежей"});
+    }
+    if (useCustom && deal.startDate && custom[0]!.dueDate !== deal.startDate) {
+      return reply.code(409).send({error:"schedule_mismatch",message:"Дата первого платежа отличается от графика. Проверьте условия перед подписанием."});
     }
     if (useCustom) {
       const sum = custom.reduce((s, r) => s + r.amount, 0);
