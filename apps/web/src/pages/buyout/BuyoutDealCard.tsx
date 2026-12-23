@@ -1,3 +1,4 @@
+import { CorrectSchedule } from "./CorrectSchedule";
 import { SectionLoader } from "@/components/SectionLoader";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -7,7 +8,7 @@ import {
   FileText,
   Printer,
   Trash2,
-  Ellipsis, UserRound, Bike, History, Phone, ChevronLeft, ArrowDownLeft, Clock3, Minus,
+  CalendarRange, Ellipsis, UserRound, Bike, History, Phone, ChevronLeft, ArrowDownLeft, Clock3, Minus,
 } from "lucide-react";
 import "./buyoutCard.css";
 import { DealProgress } from "./Recovery";
@@ -46,6 +47,7 @@ export function BuyoutDealCard({
   const detail = useBuyoutPayments(deal.id);
   const cancel = useCancelBuyoutDeal();
   const del = useDeleteBuyoutDeal();
+  const [correcting,setCorrecting]=useState(false);
   const [payOpen, setPayOpen] = useState<"regular" | "close" | null>(null);
   const settlement = deal.earlySettlement;
   // 23.10: «Передать в «Должники»» — окно с обязательным комментарием.
@@ -102,7 +104,7 @@ export function BuyoutDealCard({
 
   return (
     <div className="bo" data-tone={tone} onKeyDown={e=>{
-      if(e.key!=="Escape" || e.defaultPrevented || payOpen || contractOpen) return;
+      if(e.key!=="Escape" || e.defaultPrevented || correcting || payOpen || contractOpen) return;
       if(more){e.stopPropagation();setMore(false);owner.current?.focus()}
       else if(debtorsOpen) setDebtorsOpen(false);
       else onClose();
@@ -117,6 +119,7 @@ export function BuyoutDealCard({
         {showActions && <div ref={moreRef} className="relative">
           <button type="button" ref={owner} className="bo-tool" aria-expanded={more} aria-label="Действия по сделке" onClick={()=>setMore(!more)}><Ellipsis size={22}/></button>
           {more && <div className="bo-menu" onClick={()=>setMore(false)} onBlur={e=>{if(e.relatedTarget && !moreRef.current?.contains(e.relatedTarget as Node)) setMore(false)}}>
+            {active && isDirector && rows.length>0 && <button type="button" onClick={()=>setCorrecting(true)}><CalendarRange size={17}/>Исправить график</button>}
             {deal.clientId && <button type="button" onClick={()=>navigate({route:"clients",clientId:deal.clientId!})}><UserRound size={17}/>Карточка клиента</button>}
             {deal.clientPhone && <a href={"tel:"+deal.clientPhone.replace(/[^\d+]/g,"")}><Phone size={17}/>{deal.clientPhone}</a>}
                     {deal.status !== "cancelled" && deal.status !== "closed" && (
@@ -308,6 +311,7 @@ export function BuyoutDealCard({
           <button type="button" onClick={()=>setPayOpen("close")} disabled={!p.left}>Закрыть выкуп</button></>}
       </footer>}
       {contractOpen && <BuyoutContractPreview dealId={deal.id} onClose={()=>setContractOpen(false)}/>}
+      {correcting && <CorrectSchedule deal={deal} close={()=>{setCorrecting(false);owner.current?.focus()}}/>}
       {payOpen && (
         <PaymentDialog deal={deal} closeInitially={payOpen === "close"} onClose={() => setPayOpen(null)} />
       )}
