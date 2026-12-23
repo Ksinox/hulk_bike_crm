@@ -235,7 +235,7 @@ export async function activityRoutes(app: FastifyInstance) {
         // Один платёж через дело уже есть в ленте должника.
         orParts.push(and(eq(activityLog.entity,"buyout"),
           inArray(activityLog.entityId,db.select({id:buyoutDeals.id}).from(buyoutDeals).where(eq(buyoutDeals.clientId,id))),
-          inArray(activityLog.action,["signed","payment","closed"]),
+          inArray(activityLog.action,["signed","payment","closed","schedule_corrected"]),
           sql`coalesce(${activityLog.meta}->>'source','') <> 'debtors'`));
         orParts.push(and(eq(activityLog.entity,"service_order"),
           inArray(activityLog.entityId,db.select({id:serviceOrders.id}).from(serviceOrders).where(eq(serviceOrders.clientId,id))),
@@ -275,6 +275,7 @@ export async function activityRoutes(app: FastifyInstance) {
           const rub = (n: unknown) => typeof n==="number"?n.toLocaleString("ru-RU")+" ₽":"";
           const deposit = typeof meta.depositSpent==="number"&&meta.depositSpent>0?" · с депозита "+rub(meta.depositSpent):"";
           if(row.entity==="buyout"){
+            if(row.action==="schedule_corrected") return {...row,meta:null};
             const label="Аренда с выкупом №"+String(row.entityId).padStart(4,"0");
             const payment=row.action==="signed"
               ? "Договор на "+rub(meta.total)+(meta.downPayment?" · взнос "+rub(meta.downPayment):"")
