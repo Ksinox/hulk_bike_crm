@@ -170,6 +170,10 @@ export function registerRedaction(app: FastifyInstance): void {
           rule.keys.forEach((k) => keys.add(k));
         }
       }
+      // При приёмке отдельное право проверяет сам обработчик. Не обнуляем
+      // цену до этой проверки. В ответе она по-прежнему скрыта.
+      if (req.method === "POST" && /^\/api\/scooters(?:\/batch)?\/?$/.test(path))
+        keys.delete("purchasePrice");
       if (keys.size) stripKeys(req.body, keys);
     }
   });
