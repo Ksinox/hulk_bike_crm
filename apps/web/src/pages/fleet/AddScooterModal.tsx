@@ -73,6 +73,7 @@ import {
   type RowIssue,
   type UnitRow,
 } from "./addScooterDraft";
+import { parsePurchaseInput } from "./purchaseInput";
 import { PasteListDialog, UnitsEditor, applyGrid, columnsFor, type ColKey } from "./AddScooterUnits";
 import { DatePicker } from "@/components/ui/date-picker";
 
@@ -338,7 +339,7 @@ export function AddScooterModal({
   const slotsShort = holds ? Math.max(0, autoRows - autoPool) : 0;
   const leftAfter = holds ? Math.max(0, freeSlots.length - rows.length) : null;
 
-  const purchaseNum = draft.purchasePrice ? Number(draft.purchasePrice) : null;
+  const { value: purchaseNum, error: costError } = parsePurchaseInput(showPurchase ? draft.purchasePrice : "");
 
   // «+ Модель» у партии: номер и дата — из партии (один раз при открытии).
   useEffect(() => {
@@ -383,10 +384,9 @@ export function AddScooterModal({
   const priceSum = priced.reduce((s, r) => s + Number(r.price), 0);
 
   /* ── переходы ── */
-  const invalidCost = showPurchase && purchaseNum != null && purchaseNum > 100_000_000;
   const stepValid = [
     !!category,
-    !invalidCost && !!model &&
+    !costError && !!model &&
       (modelFits || otherModelOk) &&
       rows.length >= 1 &&
       slotsShort === 0 &&
@@ -397,7 +397,7 @@ export function AddScooterModal({
   ];
   const stepHint = [
     "Выберите, куда добавляем технику",
-    invalidCost ? "Цена закупа до 100 000 000 ₽" : !model
+    costError ? "Проверьте цену закупа" : !model
       ? "Выберите модель"
       : !(modelFits || otherModelOk)
         ? "Выберите модель заново"
@@ -551,6 +551,7 @@ export function AddScooterModal({
   /* ── отправка ── */
   const submit = async () => {
     if (!model || !category) return;
+    if (costError) return goStep(1);
     setSubmitError(null);
     const body: BatchInput = {
       modelId: model.id,
@@ -786,11 +787,15 @@ export function AddScooterModal({
               >
                 <input
                   value={draft.purchasePrice}
-                  onChange={(e) => patch({ purchasePrice: e.target.value.replace(/\D/g, "").slice(0, 9) })}
+                  onChange={(e) => patch({ purchasePrice: e.target.value })}
+                  aria-label="Цена закупа за единицу, ₽"
+                  aria-invalid={!!costError}
+                  aria-describedby={costError ? "purchase-error" : undefined}
                   inputMode="numeric"
                   placeholder="85000"
                   className={cn(inputCls(touch), "tabular-nums")}
                 />
+                {costError && <p id="purchase-error" role="alert" className="mt-1.5 text-[13px] text-red-600">{costError}</p>}
                 {purchaseNum != null && rows.length > 1 && (
                   <div className="mt-1.5 text-[12px] text-muted">
                     {rows.length} × {fmtMoney(purchaseNum)} ={" "}
