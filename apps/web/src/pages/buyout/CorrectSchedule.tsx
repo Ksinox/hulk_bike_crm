@@ -1,3 +1,5 @@
+import {PhotoPicker,ScheduleChanges} from "./Impact";
+import {useBuyoutView} from "./BuyoutView";
 import {useEffect,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
@@ -48,6 +50,10 @@ export function CorrectSchedule({deal:live,payments,close}:{deal:BuyoutDeal;paym
   const [pendingPlan,setPendingPlan]=useState(false);
   const [actual,setActual]=useState<Record<number,string>>({});
   const today=localDay();
+  const {layout}=useBuyoutView();
+  const [photos,setPhotos]=useState<string[]>([]);
+  const [reading,setReading]=useState(false);
+  const [placement,setPlacement]=useState<"next"|"separate">("separate");
   const [day,setDay]=useState(today);
   const [due,setDue]=useState(deal.progress.nextDue?.date??today);
   const [cost,setCost]=useState("");
@@ -66,10 +72,15 @@ export function CorrectSchedule({deal:live,payments,close}:{deal:BuyoutDeal;paym
   const dates=mode==="dates"?payments.filter(p=>actual[p.id]!==undefined&&actual[p.id]!==localDay(p.paidAt))
     .map(p=>({id:p.id,from:localDay(p.paidAt),to:actual[p.id]})):undefined;
   const charge=mode==="damage"?parts.reduce((s,p)=>s+Number(p.amount),0):mode==="fine"?Number(fine):0;
+  const nearest=deal.schedule.find(r=>r.dueDate>=day&&r.amount>r.paidAmount);
+  const separate=mode==="damage"&&placement==="separate";
+  const dueDay=mode==="damage"&&!separate?nearest?.dueDate??"":due;
+  const occupied=separate&&deal.schedule.some(r=>r.dueDate===dueDay);
+  const safeCharge=Number.isSafeInteger(charge)&&charge>=0&&charge<=2147483647;
   const creditLimit=Math.min(source?.amount??0,expected.filter(r=>r.dueDate===cutDay).reduce((s,r)=>s+r.amount-r.paidAmount,0));
   const entry:Entry|undefined=mode==="credit"&&source?{kind:"credit",cost:0,charge:0,date:today,items:[],
     credit:{basis:source.id,amount:Number(cut),dueDate:cutDay}}:mode==="damage"||mode==="investment"||mode==="fine"?{
-    kind:mode,date:day,cost:mode==="fine"?0:Number(cost),charge,dueDate:charge?due:undefined,
+    kind:mode,date:day,cost:mode==="fine"?0:Number(cost),charge,dueDate:charge?dueDay:undefined,
     items:mode==="damage"?parts.map(p=>({title:p.title.trim(),amount:Number(p.amount)})):[],
   }:undefined;
   const total=rows.reduce((s,r)=>s+r.amount,terms?.downPayment??deal.downPayment)+charge-(entry?.credit?.amount??0);
@@ -91,11 +102,13 @@ export function CorrectSchedule({deal:live,payments,close}:{deal:BuyoutDeal;paym
     :dates?.some(d=>!d.to||d.to>today)?"Поступление не может быть позже сегодня."
     :mode==="credit"&&cut&&(!valid(cut)||Number(cut)<1||Number(cut)>creditLimit)?"Укажите от 1 ₽ до "+rub(creditLimit)+"."
     :entry&&(!entry.date||entry.date>today)?"Проверьте дату операции."
-    :charge&&(!due||due<day)?"Срок оплаты не может быть раньше начисления."
+    :mode==="damage"&&(!safeCharge||parts.some(p=>p.amount&&!valid(p.amount)))?"Укажите компенсацию целым числом от 0 ₽."
+    :charge&&occupied?"На эту дату уже есть взнос. Выберите другой день или добавьте сумму к взносу."
+    :charge&&(!dueDay||dueDay<day)?"Срок оплаты не может быть раньше начисления."
     :mode==="investment"&&cost&&(!valid(cost)||!Number(cost))?"Введите целое число от 1 ₽."
     :mode==="fine"&&fine&&(!valid(fine)||!Number(fine))?"Введите целое число от 1 ₽."
     :mode==="damage"&&cost&&!valid(cost)?"Проверьте расходы компании.":"";
-  const ready=changed&&(mode!=="credit"||Number(cut)>0)&&!invalid&&reason.trim().length>=5&&(mode!=="investment"||Number(cost)>0)&&
+  const ready=!reading&&changed&&(mode!=="credit"||Number(cut)>0)&&!invalid&&reason.trim().length>=5&&(mode!=="investment"||Number(cost)>0)&&
     (mode!=="fine"||charge>0)&&(mode!=="damage"||parts.every(p=>p.title.trim().length>=2&&valid(p.amount)));
   const changeItems=(next:typeof items)=>{
     setItems(next);
@@ -114,14 +127,22 @@ export function CorrectSchedule({deal:live,payments,close}:{deal:BuyoutDeal;paym
     setItems(plan.map((r,i)=>({id:expected[i]?.id??-i-1,dueDate:r.dueDate,value:String(r.amount),removed:false})));
     setError("");
   }
-  function go(m:Mode){setMode(m);setError("");setReason("");setBasis(undefined);setCost("");setResult(null)}
+  function go(m:Mode){
+    if(m==="damage"||m==="fine"){
+      setPhotos([]); setParts([{title:"",amount:""}]);setFine("");setDay(today);
+      let free=today;
+      while(deal.schedule.some(r=>r.dueDate===free))free=new Date(Date.parse(free)+86400000).toISOString().slice(0,10);
+      setDue(m==="damage"?free:deal.progress.nextDue?.date??today);
+      setPlacement(layout.compensation==="next"&&deal.progress.nextDue?"next":"separate");
+    }
+    setMode(m);setError("");setReason("");setBasis(undefined);setCost("");setResult(null)}
   const back=()=>{if(result){setResult(null);setError("")}else if(mode==="home")close();else go("home")};
   async function submit(){
     if(busy||!ready)return;
     setError("");setBusy(true);
     try{
       const data=await api.post<Result>("/api/buyout/deals/"+deal.id+"/correction",{
-        expected,rows,terms,dates,entry,reason,basis,undo:mode==="undo"?undo:undefined,confirm:result?.version,
+        expected,rows,terms,dates,entry,reason,basis,photos:mode==="damage"&&photos.length?photos:undefined,undo:mode==="undo"?undo:undefined,confirm:result?.version,
       });
       if(!result){setResult(data);return;}
       await query.invalidateQueries();
@@ -139,7 +160,7 @@ export function CorrectSchedule({deal:live,payments,close}:{deal:BuyoutDeal;paym
   const percent=deal.total>0?Math.max(0,Math.min(deal.progress.left?99:100,Math.round(paid/deal.total*100))):0;
   const entryCost=mode==="undo"?-(historyItem?.entry?.cost??0):entry?.cost??0;
   const afterNet=net===null||!Number.isFinite(entryCost)?null:net-entryCost;
-  const displayNet=afterNet;
+
   const signedDelta=(delta>0?"+":"−")+rub(Math.abs(delta));
   const balance=<aside className="bc-ledger">
     <div className="bc-progress">
@@ -162,17 +183,17 @@ export function CorrectSchedule({deal:live,payments,close}:{deal:BuyoutDeal;paym
         <div><dt>По договору</dt><dd>{invalid?"—":rub(deal.total+delta)}</dd></div>
         <div><dt>К выплате</dt><dd>{invalid?"—":rub(deal.progress.left+delta)}</dd></div>
         {entryCost!==0&&<div><dt>Вложения</dt><dd>{invalid?"—":rub(invested+entryCost)}</dd></div>}
-        {displayNet!==null&&<div><dt>{displayNet<0?"До окупаемости":"Прибыль"}</dt><dd>{invalid?"—":rub(Math.abs(displayNet))}</dd></div>}
+        {afterNet!==null&&<div><dt>{afterNet<0?"До окупаемости":"Прибыль"}</dt><dd>{invalid?"—":rub(Math.abs(afterNet))}</dd></div>}
       </dl>
     </div>}
   </aside>;
   return createPortal(<dialog ref={dialog} data-mode={mode} className="bo-correct" aria-labelledby="bc-title"
-    onKeyDown={e=>e.stopPropagation()} onCancel={e=>{e.preventDefault();if(!busy)back()}}>
+    onKeyDown={e=>e.stopPropagation()} onCancel={e=>{e.preventDefault();if(!busy&&!reading)back()}}>
     <header>
-      {mode!=="home"&&<button type="button" aria-label="Назад" onClick={back} disabled={busy}><ChevronLeft size={19}/></button>}
+      {mode!=="home"&&<button type="button" aria-label="Назад" onClick={back} disabled={busy||reading}><ChevronLeft size={19}/></button>}
       <div className="grow"><small>Выкуп №{String(deal.id).padStart(4,"0")} · {deal.clientName}</small>
       <h2 id="bc-title">{result?"Проверьте изменения":labels[mode]}</h2></div>
-      <button type="button" aria-label="Закрыть" onClick={close} disabled={busy}><X size={19}/></button>
+      <button type="button" aria-label="Закрыть" onClick={close} disabled={busy||reading}><X size={19}/></button>
     </header>
     <div className="bc-body">
     {mode!=="home"&&balance}
@@ -238,12 +259,13 @@ export function CorrectSchedule({deal:live,payments,close}:{deal:BuyoutDeal;paym
         </>}
         {entry&&mode!=="credit"&&<>
           <div className="bc-grid">
-            <label>Дата операции<input type="date" max={today} value={day} onChange={e=>setDay(e.target.value)}/></label>
+            <label>Дата операции<input type="date" max={today} value={day} onChange={e=>{setDay(e.target.value);if(due<e.target.value)setDue(e.target.value);if(!deal.schedule.some(r=>r.dueDate>=e.target.value&&r.amount>r.paidAmount))setPlacement("separate")}}/></label>
             {mode==="fine"?<label>Сумма штрафа, ₽<input inputMode="numeric" placeholder="0" value={fine} onChange={e=>setFine(numeric(e.target.value))}/></label>:
               <label>Расход компании, ₽<input inputMode="numeric" placeholder="0" value={cost} onChange={e=>setCost(numeric(e.target.value))}/></label>}
           </div>
           {mode!=="fine"&&<small className="bc-caption">Расход увеличит себестоимость. В кассе новой записи не будет.</small>}
           {mode==="damage"&&<>
+            <PhotoPicker photos={photos} setPhotos={setPhotos} reading={reading} setReading={setReading}/>
             <h3 className="bc-part-title">Компенсация клиента</h3>
             <div className="bc-part bc-label" data-single={parts.length===1}><span>Повреждение</span><span>Сумма, ₽</span></div>
             {parts.map((part,i)=><div key={i} className="bc-part" data-single={parts.length===1}>
@@ -254,7 +276,18 @@ export function CorrectSchedule({deal:live,payments,close}:{deal:BuyoutDeal;paym
             <button type="button" className="bc-generate" disabled={parts.length>=30} onClick={()=>setParts([...parts,{title:"",amount:""}])}><Plus size={16}/>Добавить позицию</button>
             {!charge&&<small className="bc-caption">Для акта без компенсации укажите 0 ₽.</small>}
           </>}
-          {charge>0&&<label className="bc-reason">Оплатить до<input type="date" min={day} value={due} onChange={e=>setDue(e.target.value)}/></label>}
+          {mode==="damage"&&safeCharge&&charge>0&&<div className="bi-modes" role="group" aria-label="Как добавить в график">
+            <button type="button" aria-pressed={separate} onClick={()=>setPlacement("separate")}>Отдельно<small>{rub(charge)} · {due?date(due):"Дата"}</small></button>
+            <button type="button" aria-pressed={!separate} disabled={!nearest} onClick={()=>setPlacement("next")}>К взносу<small>{nearest?date(nearest.dueDate):"Нет будущих взносов"}</small></button>
+          </div>}
+          {charge>0&&safeCharge&&mode==="damage"&&!separate&&nearest&&<div className="bi-sum">
+            <span>Взнос {date(nearest.dueDate)}</span><b>{rub(nearest.amount-nearest.paidAmount)} + {rub(charge)} = {rub(nearest.amount-nearest.paidAmount+charge)}</b>
+          </div>}
+          {charge>0&&safeCharge&&(mode!=="damage"||separate)&&<label className="bc-reason">Оплатить до<input type="date" min={day} value={due} onChange={e=>setDue(e.target.value)}/></label>}
+          {mode==="damage"&&!invalid&&<div className="bi-share">
+            <span>{Number(cost)>=charge?"За счёт компании после оплаты":"Сверх затрат после оплаты"}</span>
+            <b>{rub(Math.abs(Number(cost)-charge))}</b>
+          </div>}
           {!invalid&&<div className="bc-effect" aria-live="polite">
             <div><span>{charge?"К сумме договора":"Долг клиента"}</span><b>{charge?"+"+rub(charge):"Без изменений"}</b></div>
             {afterNet!==null&&entryCost>0&&<div><span>{afterNet<0?"До окупаемости":"Прибыль"}</span><b>{rub(Math.abs(afterNet))}</b></div>}
@@ -285,20 +318,22 @@ export function CorrectSchedule({deal:live,payments,close}:{deal:BuyoutDeal;paym
             ["Остаток",rub(result.old.left),rub(result.progress.left)],
           ]).filter(([label,from,to])=>from!==to&&label!=="Остаток").map(([label,from,to])=><div key={label}><span>{label}</span><span>{from}</span><ArrowRight size={14}/><b>{to}</b></div>)}
         </div>
-        {entry&&<><h3 className="bc-act">{labels[entry.kind]}<small>{date(entry.date)}</small></h3><EntryDetail entry={entry}/></>}
+        {entry&&<><h3 className="bc-act">{labels[entry.kind]}<small>{date(entry.date)}</small></h3><EntryDetail entry={{...entry,photos:mode==="damage"?photos:[]}}/></>}
         {mode==="undo"&&historyItem?.entry&&<p>Отменяем запись №{undo} · {labels[historyItem.entry.kind]}. {historyItem.entry.cost>0&&"Вложения уменьшатся на "+rub(historyItem.entry.cost)+"."}</p>}
         {dates?.map(p=><p key={p.id}>Платёж №{p.id} · {date(p.from)} → {date(p.to)}</p>)}
         {mode==="undo"&&historyItem?.dates.map(p=><p key={p.id}>Платёж №{p.id} · {received(p.to)} → {received(p.from)}</p>)}
         <p className="bc-why"><small>{mode==="damage"?"Обстоятельства":"Причина"}</small>{basis?"Акт №"+basis+" · ":""}{reason}</p>
         <div className="bc-stable"><CircleCheck size={17}/> Поступления без изменений · {rub(paid)}</div>
-        {(!entry||!!charge||!!entry.credit)&&<>
+        <ScheduleChanges before={deal.schedule} after={result.schedule}/>
+        {(!entry||!!charge||!!entry.credit)&&<details className="bi-full" open={editing||mode==="dates"}>
+          <summary>Весь график · {result.schedule.length}<ChevronRight size={17}/></summary>
           <div className="bc-review bc-label"><span>По графику</span><span>Внесено</span><span>Остаток</span></div>
           {result.schedule.map(r=><div className="bc-review" key={r.id}>
             <span>{date(r.dueDate)}<small className="block">{rub(r.amount)}</small></span>
             <span>{r.paidAmount?rub(r.paidAmount):"—"}{r.paidAt&&<small className="block">{received(r.paidAt)}</small>}</span>
             <b>{r.amount>r.paidAmount?rub(r.amount-r.paidAmount):<span className="text-green-700">0 ₽ ✓</span>}</b>
           </div>)}
-        </>}
+        </details>}
       </>}
     </div></div>
     {mode!=="home"&&<footer>

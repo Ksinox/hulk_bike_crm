@@ -1,3 +1,4 @@
+import {ViewButton} from "./BuyoutView";
 import { CompactChoice } from "@/components/CompactChoice";
 import { DealJournalButton } from "@/pages/dashboard/DealJournalButton";
 import { SectionLoader } from "@/components/SectionLoader";
@@ -157,7 +158,7 @@ export function Buyout() {
       {!isMobile && <div className="bx-between">
         <h1 className="font-display text-[32px] font-extrabold leading-tight tracking-tight">Аренда с выкупом</h1>
         <div className="flex items-center gap-3">
-          <DealJournalButton section="buyout"/>
+          <ViewButton/><DealJournalButton section="buyout"/>
           <button className="bx-primary" onClick={()=>setWizard({open:true})}><Plus size={19}/>Новый договор</button>
         </div>
       </div>}
@@ -427,7 +428,7 @@ function DealsList({deals,onOpen,filters,setFilters,selected}:ListProps&{selecte
     }
   });
   return <>
-    <Query placeholder="Клиент, телефон, договор, техника" q={q} onChange={q=>setFilters({q,status})}/>
+    <div className="bv-search"><Query placeholder="Клиент, телефон, договор, техника" q={q} onChange={q=>setFilters({q,status})}/><ViewButton compact/></div>
     <div className="flex items-center gap-4 sm:hidden">
       <CompactChoice label="Статус договора" value={status} onChange={next=>setFilters({q,status:next})} options={statuses}/>
       <span className="pr-1 text-sm text-muted">Договоров <b className="ml-1 tabular-nums text-ink">{list.length}</b></span>

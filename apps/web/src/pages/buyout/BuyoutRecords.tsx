@@ -1,10 +1,11 @@
+import {fileUrl} from "@/lib/files";
 import {useState} from "react";
 import {ChevronDown, Printer, Undo2, ClipboardList, ReceiptText, CalendarRange, Wrench, TriangleAlert, MinusCircle} from "lucide-react";
 import type {BuyoutDeal} from "@/lib/api/buyout";
 import {localDay} from "./portfolio";
 
 export type EntryKind="credit"|"investment"|"damage"|"fine";
-export type Entry={kind:EntryKind;date:string;cost:number;charge:number;credit?:{basis:number;amount:number;dueDate:string};dueDate?:string;items:{title:string;amount:number}[]};
+export type Entry={photos?:string[];kind:EntryKind;date:string;cost:number;charge:number;credit?:{basis:number;amount:number;dueDate:string};dueDate?:string;items:{title:string;amount:number}[]};
 type Terms=Pick<BuyoutDeal,"period"|"termMonths"|"downPayment"|"total"|"startDate"|"paymentsCount"|"scooterPrice">;
 export type Revision={id:number;createdAt:string;author:string;entry:Entry|null;reason:string;before:Terms;after:Terms;
   dates:{id:number;from:string;to:string}[];reversedAt:string|null;reversalReason:string|null};
@@ -19,6 +20,11 @@ export function EntryDetail({entry:e}:{entry:Entry}){
     {e.kind!=="fine"&&<div><span>Расход компании</span><b>{rub(e.cost)}</b></div>}
     <div><span>{e.kind==="damage"?"Компенсация клиента":e.kind==="fine"?"Сумма штрафа":"К долгу клиента"}</span><b>{rub(e.charge)}</b></div>
     {e.items.map((row,i)=><div className="bc-entry-item" key={i}><span>{row.title}</span>{e.items.length>1&&<b>{rub(row.amount)}</b>}</div>)}
+    {e.kind==="damage"&&e.cost>0&&<div><span>{e.cost>=e.charge?"За счёт компании после оплаты":"Сверх затрат после оплаты"}</span><b>{rub(Math.abs(e.cost-e.charge))}</b></div>}
+    {!!e.photos?.length&&<div className="bi-pictures">{e.photos.map((key,i)=>{
+      const url=key.startsWith("data:image/jpeg;base64,")?key:fileUrl(key)!;
+      return <a key={i} href={url} target="_blank" rel="noopener" {...(url.startsWith("data:")?{download:"photo-"+(i+1)+".jpg"}:{})}><img src={url} alt={"Повреждение "+(i+1)}/></a>;
+    })}</div>}
     {e.dueDate&&<div><span>Срок оплаты</span><b>{date(e.dueDate)}</b></div>}
   </div>
 }
