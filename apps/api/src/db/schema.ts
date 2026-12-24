@@ -2537,6 +2537,7 @@ export const buyoutDeals = pgTable(
     scooterId: bigint("scooter_id", { mode: "number" }),
     managerId: bigint("manager_id", { mode: "number" }),
     /** Базовая стоимость техники на момент сделки. */
+    extraCharges: integer("extra_charges").notNull().default(0),
     scooterPrice: integer("scooter_price").notNull().default(0),
     customTariff: boolean("custom_tariff").notNull().default(false),
     termMonths: integer("term_months").notNull().default(1),
@@ -2587,6 +2588,20 @@ export const buyoutDeals = pgTable(
     clientIdx: index("buyout_deals_client_idx").on(t.clientId),
   }),
 );
+
+export const buyoutRevisions = pgTable("buyout_revisions", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  dealId: bigint("deal_id", { mode: "number" }).notNull().references(()=>buyoutDeals.id),
+  userId: bigint("user_id", { mode: "number" }).notNull().references(()=>users.id),
+  createdAt: timestamp("created_at", {withTimezone:true}).notNull().defaultNow(),
+  reason: text("reason").notNull(),
+  entry: jsonb("entry").$type<import("../services/buyoutCorrection.js").Entry>(),
+  before: jsonb("before_state").$type<import("../services/applyBuyoutCorrection.js").Snapshot>().notNull(),
+  after: jsonb("after_state").$type<import("../services/applyBuyoutCorrection.js").Snapshot>().notNull(),
+  reversedAt: timestamp("reversed_at", {withTimezone:true}),
+  reversedBy: bigint("reversed_by", {mode:"number"}).references(()=>users.id),
+  reversalReason: text("reversal_reason"),
+});
 
 export const buyoutSchedule = pgTable(
   "buyout_schedule",

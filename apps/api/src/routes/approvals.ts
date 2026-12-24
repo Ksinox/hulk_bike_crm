@@ -49,7 +49,7 @@ import {
 // Перечень серверных проверок. Неизвестные действия всегда требуют согласования.
 import { rules } from "../auth/approvalPolicy.js";
 const boundAction = (action: string) => action.startsWith("parking_") ||
-  ["debt_adjust","damage_settlement","equipment_cash","period_refund","rental_change_cash","early_cash","swap_cash","wallet_payout","fine_forgive", "debt_forgive", "finance_edit", "finance_delete", "urgent_investment_remove", "buyout_custom", "buyout_settle", "buyout_agreed"].includes(action);
+  ["rental_balance_correction","debt_adjust","damage_settlement","equipment_cash","period_refund","rental_change_cash","early_cash","swap_cash","wallet_payout","fine_forgive", "debt_forgive", "finance_edit", "finance_delete", "urgent_investment_remove", "buyout_custom", "buyout_settle", "buyout_agreed"].includes(action);
 export async function keyRequired(action: string, userId: number) {
   if (!rules.some(([, id]) => id === action)) return true;
   const [user] = await db.select({ role:users.role, permissions:users.permissions }).from(users).where(eq(users.id,userId));
@@ -214,7 +214,8 @@ export async function requireDirectorApproval(
   onDecision?: (decision: { requestId?: number; directorId?: number; name: string }) => void,
 ): Promise<boolean> {
   const header = String(req.headers["x-director-approval"] ?? "");
-  if (!await keyRequired(action, req.user.userId)) return true;
+  const mandatory=action==="rental_balance_correction";
+  if (!mandatory&&!await keyRequired(action, req.user.userId)) return true;
   const parking = boundAction(action);
   if (header === "self") {
     // Директор сам, из своего аккаунта — одно нажатие «Подтвердить».

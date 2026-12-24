@@ -950,7 +950,7 @@ export async function debtorsRoutes(app: FastifyInstance) {
     const {rent,fine,before,reason}=parsed.data;
     if((before.rent===rent && before.fine===fine)||!before.rent&&!before.fine)
       return reply.code(400).send({error:"no_change"});
-    const action=rent>before.rent||fine>before.fine?"debt_adjust":rent<before.rent?"debt_forgive":"fine_forgive";
+    const action="rental_balance_correction";
     const summary="Аренда №"+rid+" · долг "+before.rent+" → "+rent+" ₽ · штраф "+before.fine+" → "+fine+" ₽";
     if(!(await isDirectorSession(req))){
       if(req.user.role!=="admin")return reply.code(403).send({error:"forbidden"});

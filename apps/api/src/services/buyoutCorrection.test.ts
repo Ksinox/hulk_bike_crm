@@ -46,3 +46,29 @@ describe("Изменение графика действующего выкуп�
     expect(()=>correctedBuyout(deal,expected,receipts.slice(0,-1),input)).toThrow();
   });
 });
+
+describe("Основания и новые условия выкупа",()=>{
+  const base={...input,rows:expected.map(({paidAmount,...r})=>r)};
+  const entry={kind:"damage" as const,items:[{title:"Замена двигателя",amount:5000}],cost:9000,charge:5000,
+    date:"2020-03-01",dueDate:expected[9]!.dueDate};
+  it("добавляет только согласованную компенсацию, сохраняет наценку и зачтённые деньги",()=>{
+    const r=correctedBuyout(deal,expected,receipts,{...base,entry});
+    expect(r.terms).toMatchObject({total:160000,extraCharges:5000,markup:45000,scooterPrice:110000});
+    expect(r.schedule[9]!.amount).toBe(8960);
+    expect(r.progress.left).toBe(101240);
+    const cost=correctedBuyout(deal,expected,receipts,{...base,entry:{kind:"investment",date:entry.date,cost:9000,items:[],charge:0}});
+    expect(cost.terms.total).toBe(deal.total);
+  });
+  it("отклоняет чужой платёж, двойное изменение, неверный акт и необеспеченный взнос",()=>{
+    for(const patch of [{entry:{...entry,charge:4000}},{entry:{...entry,kind:"investment" as const}},
+      {dates:[{id:999,from:"2020-03-01",to:"2020-03-02"}]},{entry,rows},
+      {terms:{period:"month" as const,termMonths:2,scooterPrice:80000,downPayment:70000}}])
+      expect(()=>correctedBuyout(deal,expected,receipts,{...base,...patch})).toThrow();
+  });
+  it("меняет назначение первоначального взноса, не создавая поступления",()=>{
+    const r=correctedBuyout(deal,expected,receipts,{...base,terms:{period:"week",termMonths:6,scooterPrice:110000,downPayment:34000}});
+    expect(r.schedule[6]!.paidAmount).toBe(1000);
+    expect(r.allocations.reduce((s,a)=>s+a.amount,0)).toBe(58760);
+    expect(r.receipts).toHaveLength(receipts.length);
+  });
+});
