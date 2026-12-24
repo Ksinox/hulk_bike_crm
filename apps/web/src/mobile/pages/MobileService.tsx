@@ -86,19 +86,20 @@ export function MobileService() {
   const openJob = source.find((j) => j.id === openId) ?? null;
 
   const scopeChips: ChipOption<Scope>[] = [
-    { id: "outside", label: "Сторонние" },
+    { id: "outside", label: "Сторонние", count: ordersQ.data?.length },
     { id: "price", label: "Прейскурант" },
-    { id: "own", label: "Свой парк" },
+    { id: "own", label: "Свой парк", count: activeQ.data?.length },
   ];
 
   return (
     <div className="flex flex-col gap-3">
       <BottomTabs>
         <div role="group" aria-label="Раздел ремонта" className="grid w-full grid-cols-[1fr_1.15fr_1fr] rounded-full bg-surface p-1 shadow-card-sm">
-          {scopeChips.map(({ id, label }) => (
+          {scopeChips.map(({ id, label, count }) => (
             <button type="button" key={id} aria-pressed={scope === id} onClick={() => setScope(id)}
               className="min-h-10 rounded-full text-[13px] font-semibold text-muted aria-pressed:bg-ink aria-pressed:text-white max-[359px]:text-[12px]">
               {label}
+              {count != null && <span className="ml-1 text-[12px] tabular-nums max-[399px]:sr-only">{count}</span>}
             </button>
           ))}
         </div>
