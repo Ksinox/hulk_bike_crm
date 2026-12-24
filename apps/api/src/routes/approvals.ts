@@ -214,8 +214,7 @@ export async function requireDirectorApproval(
   onDecision?: (decision: { requestId?: number; directorId?: number; name: string }) => void,
 ): Promise<boolean> {
   const header = String(req.headers["x-director-approval"] ?? "");
-  const mandatory=action==="rental_balance_correction";
-  if (!mandatory&&!await keyRequired(action, req.user.userId)) return true;
+  if (!await keyRequired(action, req.user.userId)) return true;
   const parking = boundAction(action);
   if (header === "self") {
     // Директор сам, из своего аккаунта — одно нажатие «Подтвердить».

@@ -20,7 +20,7 @@ export function StaffApprovals({original, changes, onChange}:{
     onChange(patch);
   }
   return <>
-    <p className="mb-2 text-[13px] leading-snug text-muted">Включено — сотруднику нужен код или ваше подтверждение. Выключено — может выполнить действие самостоятельно. Изменения касаются только этого сотрудника.</p>
+    <p className="mb-2 text-[13px] leading-snug text-muted">По умолчанию действуют общие правила. Включите запрос, чтобы сотруднику понадобился ваш код или подтверждение. Личное правило имеет приоритет. Исправление выкупа остаётся у директора.</p>
     {[...new Set(q.data.map(r=>r.group))].map(group=>{
       const list=q.data.filter(r=>r.group===group);
       const expanded=open===group;
@@ -35,7 +35,7 @@ export function StaffApprovals({original, changes, onChange}:{
           <div className="min-w-0 flex-1">
             <label htmlFor={"key-"+r.id} className="block cursor-pointer text-sm">{r.label}</label>
             {value(r.id)==null ? <span className="text-xs text-muted">Общее правило · {r.required?"с ключом":"без ключа"}</span> :
-              <button type="button" onClick={()=>update(r.id,null)} className="py-1 text-left text-xs font-semibold text-accent">Вернуть общее правило · {r.required?"с ключом":"без ключа"}</button>}
+              <><span className="block text-xs font-semibold text-blue-700">Личное · {value(r.id)?"с ключом":"без ключа"}</span><button type="button" onClick={()=>update(r.id,null)} className="min-h-11 py-1 text-left text-xs font-semibold text-accent">Вернуть общее правило · {r.required?"с ключом":"без ключа"}</button></>}
           </div>
           <Switch id={"key-"+r.id} checked={value(r.id)??r.required} onChange={v=>update(r.id,v)}/>
         </div>)}

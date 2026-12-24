@@ -1349,8 +1349,9 @@ export async function debtorsRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: "validation", issues: parsed.error.issues });
     }
     const body = parsed.data;
+    if(body.addCharge&&!body.comment?.trim())return reply.code(400).send({message:"Укажите причину начисления."});
     if (body.addCharge && !(await isDirectorSession(req)) &&
-        (req.user.role!=="admin" || !await requireDirectorApproval(app,req,reply,"debt_adjust",()=>({
+        (req.user.role!=="admin" || !await requireDirectorApproval(app,req,reply,"rental_balance_correction",()=>({
           summary:"Начислить долг по аренде №"+body.relatedRentalId,
           facts:[{label:"Сумма",value:body.totalAmount+" ₽"},{label:"Причина",value:body.comment??""}]
         })))) return reply.sent?reply:reply.code(403).send({error:"forbidden"});
