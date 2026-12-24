@@ -98,7 +98,7 @@ export function PriceListView() {
   const empty = kindGroups.length === 0;
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3 [&_input:focus]:outline-none [&_input:focus]:border-blue-500 [&_input:focus]:ring-2 [&_input:focus]:ring-blue-500/20 [&_input[aria-invalid=true]]:border-red-500 [&_input[aria-invalid=true]:focus]:ring-red-500/15 [&_button:focus-visible]:outline-blue-500">
       <div className="flex flex-wrap items-center gap-2">
       <div className="grid w-full grid-cols-3 gap-1 rounded-2xl bg-surface-soft p-1 sm:flex sm:w-fit sm:rounded-full">
         {(
@@ -597,26 +597,27 @@ function PriceItemRow({
     }
   };
 
+  const simplePrice = !withCost && !hasTwoPrices;
   const removeButton = (
-            <button
-              type="button"
-              onClick={async () => {
-                if (!confirm(`Удалить позицию «${item.name}»?`)) return;
-                try {
-                  await del.mutateAsync(item.id);
-                } catch (e) {
-                  toast.error(
-                    "Не удалось удалить",
-                    (e as Error).message ?? "",
-                  );
-                }
-              }}
-              disabled={del.isPending || patch.isPending}
-              className={cn("grid place-items-center rounded-lg p-1.5 text-muted hover:bg-red-soft hover:text-red-600", TOUCH_HIT, editing ? "mr-auto text-red-600 sm:hidden" : "max-sm:hidden")}
-              title="Удалить"
-            >
-              <Trash2 size={16} />
-            </button>
+    <button
+      type="button"
+      onClick={async () => {
+        if (!confirm(`Удалить позицию «${item.name}»?`)) return;
+        try {
+          await del.mutateAsync(item.id);
+        } catch (e) {
+          toast.error(
+            "Не удалось удалить",
+            (e as Error).message ?? "",
+          );
+        }
+      }}
+      disabled={del.isPending || patch.isPending}
+      className={cn("grid place-items-center rounded-lg p-1.5 text-muted hover:bg-red-soft hover:text-red-600", TOUCH_HIT, editing ? "mr-auto text-red-600 sm:hidden" : "max-sm:hidden")}
+      title="Удалить"
+    >
+      <Trash2 size={16} />
+    </button>
   );
 
   if (editing) {
@@ -649,6 +650,7 @@ function PriceItemRow({
             <span className="mb-1 block text-xs text-muted sm:hidden">{"Закуп"}</span>
             <input
               value={c}
+              aria-invalid={!!parseWholeRubles(c).error}
               onChange={(e) => setC(e.target.value)}
               inputMode="numeric"
               placeholder="—"
@@ -660,7 +662,7 @@ function PriceItemRow({
         <td className="px-3 py-1.5 align-top">
           <span className="mb-1 block text-xs text-muted sm:hidden">{labelA}</span>
             <input aria-label={labelA}
-            value={a}
+            value={a} aria-invalid={!!parseWholeRubles(a).error}
             onChange={(e) => setA(e.target.value)}
             inputMode="numeric"
             placeholder="—"
@@ -671,7 +673,7 @@ function PriceItemRow({
           <td className="px-3 py-1.5">
             <span className="mb-1 block text-xs text-muted sm:hidden">{labelB}</span>
             <input aria-label={labelB}
-              value={b}
+              value={b} aria-invalid={!!parseWholeRubles(b).error}
               onChange={(e) => setB(e.target.value)}
               inputMode="numeric"
               placeholder="—"
@@ -686,10 +688,10 @@ function PriceItemRow({
               type="button"
               onClick={save}
               disabled={patch.isPending || del.isPending || !!error}
-              className="rounded-[8px] bg-ink p-1.5 text-white hover:bg-blue-600 disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 rounded-[10px] bg-blue-600 p-1.5 text-white hover:bg-blue-700 disabled:opacity-50 max-sm:px-3"
               title="Сохранить"
             >
-              <Save size={12} />
+              <Save size={14} /><span className="sm:hidden">Сохранить</span>
             </button>
             <button
               type="button"
@@ -715,23 +717,28 @@ function PriceItemRow({
   }
 
   return (
-    <tr className="border-t border-border hover:bg-surface-soft/40 max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:items-center max-sm:[&_td:not(:last-child)]:col-start-1 max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11 max-sm:py-2 max-sm:[&_td]:px-2 max-sm:[&_td]:py-0.5">
-      <td className={cn("px-3 py-1.5 text-ink max-sm:break-words max-sm:font-semibold", !canEdit && "max-sm:col-span-2")}>{item.name}</td>
+    <tr className={cn(
+      "border-t border-border hover:bg-surface-soft/40 max-sm:grid max-sm:items-center max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11 max-sm:[&_td]:px-2 max-sm:[&_td]:py-0.5",
+      simplePrice
+        ? "max-sm:grid-cols-[minmax(0,1fr)_auto_auto] max-sm:py-1 max-sm:[&_td:last-child]:px-0"
+        : "max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:[&_td:not(:last-child)]:col-start-1 max-sm:py-2",
+    )}>
+      <td className={cn("px-3 py-1.5 text-ink max-sm:break-words max-sm:text-[14px]", !simplePrice && "max-sm:font-semibold")}>{item.name}</td>
       {withCost && (
         <td className="px-3 py-1.5 text-right tabular-nums text-muted max-sm:flex max-sm:justify-between max-sm:gap-1"><span className="sm:hidden">Закуп</span>{fmt(item.cost ?? null)}</td>
       )}
-      <td className="px-3 py-1.5 text-right font-semibold tabular-nums text-ink max-sm:flex max-sm:justify-between max-sm:gap-1">
-        <span className="text-left font-normal text-muted sm:hidden">{labelA}</span>
+      <td className="px-3 py-1.5 text-right font-semibold tabular-nums text-ink max-sm:whitespace-nowrap max-sm:flex max-sm:justify-between max-sm:gap-1">
+        {!simplePrice && <span className="text-left font-normal text-muted sm:hidden">{labelA}</span>}
         {fmt(item.priceA)}
       </td>
       {hasTwoPrices && (
-        <td className="px-3 py-1.5 text-right font-semibold tabular-nums text-ink max-sm:flex max-sm:justify-between max-sm:gap-1">
+        <td className="px-3 py-1.5 text-right font-semibold tabular-nums text-ink max-sm:whitespace-nowrap max-sm:flex max-sm:justify-between max-sm:gap-1">
         <span className="text-left font-normal text-muted sm:hidden">{labelB}</span>
         {fmt(item.priceB)}
         </td>
       )}
       {canEdit && (
-        <td className="px-3 py-1.5 max-sm:col-start-2 max-sm:row-start-1 max-sm:row-span-3">
+        <td className={cn("px-3 py-1.5", !simplePrice && "max-sm:col-start-2 max-sm:row-start-1 max-sm:row-span-3")}>
           <div className="flex justify-end gap-1">
             <button
               type="button"
@@ -792,7 +799,7 @@ function NewItemForm({
       />
       {withCost && (
         <input
-          value={cost}
+          value={cost} aria-invalid={!!parseWholeRubles(cost).error}
           onChange={(e) => setCost(e.target.value)}
           inputMode="numeric"
           placeholder="Закуп"
@@ -800,7 +807,7 @@ function NewItemForm({
         />
       )}
       <input
-        value={a}
+        value={a} aria-invalid={!!parseWholeRubles(a).error}
         onChange={(e) => setA(e.target.value)}
         inputMode="numeric"
         placeholder={priceALabel}
@@ -808,7 +815,7 @@ function NewItemForm({
       />
       {hasTwoPrices && (
         <input
-          value={b}
+          value={b} aria-invalid={!!parseWholeRubles(b).error}
           onChange={(e) => setB(e.target.value)}
           inputMode="numeric"
           placeholder={priceBLabel ?? "Цена 2"}
