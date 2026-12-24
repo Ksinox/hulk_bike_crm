@@ -1,3 +1,4 @@
+import { useTabScroll } from "@/lib/useTabScroll";
 import { PriceListView } from "@/pages/rentals/PriceListView";
 import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useRef, useState } from "react";
@@ -61,6 +62,7 @@ type Scope = "outside" | "own" | "price";
  */
 export function Service() {
   const [scope, setScope] = useState<Scope>("outside");
+  const sectionScroll = useTabScroll(scope,setScope);
   const [tab, setTab] = useState<Tab>("active");
   const [search, setSearch] = useState("");
   const ordersQ = useServiceOrders();
@@ -84,7 +86,7 @@ export function Service() {
   const visibleJobs = tab === "active" ? activeQ : completedQ;
 
   return (
-    <div className="flex w-full flex-col gap-3">
+    <div ref={sectionScroll.ref} className="flex w-full flex-col gap-3">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-[26px] font-extrabold text-ink">
@@ -124,7 +126,7 @@ export function Service() {
           <button
             key={s.id}
             type="button"
-            onClick={() => setScope(s.id)}
+            onClick={() => sectionScroll.open(s.id)}
             className={cn(
               "inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-bold transition-colors",
               scope === s.id ? "bg-ink text-white" : "text-muted hover:text-ink",

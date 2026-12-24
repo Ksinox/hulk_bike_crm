@@ -1,3 +1,4 @@
+import { useTabScroll } from "@/lib/useTabScroll";
 import {PaymentComparison} from "@/pages/progress/PaymentComparison";
 import { Topbar } from "@/pages/dashboard/Topbar";
 import { useDevTab } from "@/app/sectionTabs";
@@ -12,10 +13,11 @@ import { DevTabs } from "./DevTabs";
  */
 export function Progress() {
   const [tab, setTab] = useDevTab();
+  const sectionScroll = useTabScroll(tab,setTab);
   return (
-    <main className="flex min-w-0 flex-1 flex-col gap-4">
+    <main ref={sectionScroll.ref} className="flex min-w-0 flex-1 flex-col gap-4">
       <Topbar />
-      <DevTabs tab={tab} onTab={setTab} />
+      <DevTabs tab={tab} onTab={sectionScroll.open} />
       {tab === "bugs" ? <PaymentComparison/> : tab === "now" ? (
         <div className="w-full min-w-0 pb-4">
           <ProgressBoard />

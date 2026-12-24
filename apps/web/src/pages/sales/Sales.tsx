@@ -1,3 +1,4 @@
+import { useTabScroll } from "@/lib/useTabScroll";
 import { stockList, type Segment } from "./saleSegments";
 import { DealJournalButton } from "@/pages/dashboard/DealJournalButton";
 import { MobileSalesNav } from "./MobileSales";
@@ -50,6 +51,7 @@ export function Sales(_props:{onMobileSale?:()=>void}={}) {
   useRefreshSalesAccess();
   const [urgentId,setUrgentId]=useState<number|null>(null);
   const [tab, setTab] = useState<Tab>("overview");
+  const sectionScroll = useTabScroll(tab,setTab);
   const [openScooterId, setOpenScooterId] = useState<number | null>(null);
   const [openDealId, setOpenDealId] = useState<number | null>(null);
   const [wizard, setWizard] = useState<
@@ -139,12 +141,12 @@ export function Sales(_props:{onMobileSale?:()=>void}={}) {
   }
 
   return (
-    <main className="flex min-w-0 flex-1 flex-col gap-4">
+    <main ref={sectionScroll.ref} className="flex min-w-0 flex-1 flex-col gap-4">
       {/* На телефоне свой app-shell со своей шапкой — десктопная панель
           поверх него дублировала поиск и ломала строку (фидбэк 01.09). */}
       {!isMobile && <Topbar />}
       {isMobile?<MobileSalesNav tab={tab} stock={stockCount} hidden={!!drawer||wizard.open}
-        change={id=>{setTab(id);setOpenDealId(null);setOpenScooterId(null)}}
+        change={id=>{sectionScroll.open(id);setOpenDealId(null);setOpenScooterId(null)}}
         sell={()=>setWizard({open:true})}/>:<header className="flex flex-wrap items-center gap-3">
         {!isMobile && <h1 className="font-display text-[34px] font-extrabold leading-none text-ink">
           Продажи
@@ -178,7 +180,19 @@ export function Sales(_props:{onMobileSale?:()=>void}={}) {
                 <button
                   key={t.id}
                   type="button"
-                  aria-label={t.label} aria-pressed={tab===t.id} onClick={e => {setTab(t.id);setOpenDealId(null);setOpenScooterId(null);e.currentTarget.scrollIntoView({block:"nearest",inline:"nearest"})}}
+                  aria-label={t.label} aria-pressed={tab===t.id} onClick={e => {
+                    sectionScroll.open(t.id);
+                    setOpenDealId(null);
+                    setOpenScooterId(null);
+                    // Показываем выбранную кнопку, не двигая страницу по вертикали.
+                    const button = e.currentTarget;
+                    const bar = button.parentElement;
+                    if (bar) {
+                      const r = button.getBoundingClientRect();
+                      const b = bar.getBoundingClientRect();
+                      bar.scrollLeft += Math.min(0,r.left-b.left) + Math.max(0,r.right-b.right);
+                    }
+                  }}
                   className={cn(
                     "inline-flex min-h-11 flex-auto items-center justify-center gap-1.5 rounded-full px-2 py-2 text-[13px] sm:px-4 font-semibold transition-colors",
                     t.id==="urgent"?"col-span-6":t.id==="stock"||t.id==="managers"?"col-span-6":"col-span-3",

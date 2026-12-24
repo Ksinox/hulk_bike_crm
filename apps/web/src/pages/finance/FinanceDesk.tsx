@@ -1,3 +1,4 @@
+import { useTabScroll } from "@/lib/useTabScroll";
 import { SectionLoader } from "@/components/SectionLoader";
 import type { Wages } from "./financeReport";
 import type { PayrollPeriod } from "@/lib/api/finance";
@@ -8,7 +9,7 @@ import { FinanceCategories } from "./FinanceCategories";
 import { FinanceRecurringList } from "./FinanceRecurring";
 import { ChartNoAxesCombined, Repeat, Tags } from "lucide-react";
 import { createPortal } from "react-dom";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo,  useState, type ReactNode } from "react";
 import { ArrowRight, ChartPie, CalendarDays, ChevronLeft, ChevronRight, Ellipsis, Gauge, List, Plus, Search, SlidersHorizontal, UsersRound, X } from "lucide-react";
 import { useUpdateFinanceCategory, type FinanceEntry, type FinanceCategory, type FinanceKind, type FinancePayrollRow } from "@/lib/api/finance";
 import { toast } from "@/lib/toast";
@@ -55,7 +56,7 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
   const [query, search] = useState<string>();
   const [filter, select] = useState<{name:string; key:"group"|"category"}>();
   const [back, setBack] = useState<FinanceTab>("overview");
-  const head = useRef<HTMLDivElement>(null);
+  const sectionScroll = useTabScroll(tab,setTab);
   const rows = useMemo(()=>operations(entries,categories,payrollByPeriod),[entries,categories,payrollByPeriod]);
   const budgets = useMemo(()=>budgetUse(rows,categories,periods),[rows,categories,periods]);
   const budget = budgets.find(b=>b.id===budgetId) ?? budgets[0];
@@ -81,8 +82,7 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
     search(undefined);
     select(name ? {name,key} : undefined);
     show(null);
-    setTab(next);
-    if (head.current && head.current.getBoundingClientRect().top < 0) head.current.scrollIntoView({block:"start"});
+    sectionScroll.open(next, !!name);
   };
   const open = (row:Operation) => {
     const e = row.entry;
@@ -104,7 +104,7 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
       <Icon size={16}/>{label}</button>)}
   </nav>;
   const controls = <div className="fd-controls">{dates}{more}</div>;
-  return <div ref={head} className={"fd"+(embedded?" fd-embedded":"")}>
+  return <div ref={sectionScroll.ref} className={"fd"+(embedded?" fd-embedded":"")}>
     <div className="fd-top">{nav}{!embedded && tab==="overview" && customize}{embedded&&!slot&&controls}
       {embedded&&slot&&createPortal(<div className="fd-mobile-tools">
         <button onClick={()=>show("period")} aria-label={"Расчётный период "+range.label}>
@@ -168,7 +168,7 @@ export function FinanceDesk({ range, tab, setTab, embedded, entries, categories,
           <small>{visible.length} {plural(visible.length,"операция","операции","операций")}</small></div>
         <strong className={plus>minus?"fd-plus":plus<minus?"fd-minus":""}>{signed(plus-minus)}</strong>
         {tab==="operations" ? <FlowTotals income={plus} expense={minus}
-          incomeCount={visible.filter(r=>r.kind==="income").length} salaries={total(visible.filter(r=>!r.entry))} onSelect={k=>setTab(k)}/> :
+          incomeCount={visible.filter(r=>r.kind==="income").length} salaries={total(visible.filter(r=>!r.entry))} onSelect={k=>sectionScroll.open(k,true)}/> :
           !!visible.length && <Chart compact rows={visible} onFilter={name=>select(filter?.name===name ? undefined : {name,key:"group"})}/>}
       </section>
       <section className="fd-card fd-list"><Journal rows={visible} onOpen={open} byDay/></section>

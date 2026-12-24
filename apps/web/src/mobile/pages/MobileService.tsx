@@ -1,3 +1,4 @@
+import { useTabScroll } from "@/lib/useTabScroll";
 import { PriceListView } from "@/pages/rentals/PriceListView";
 import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useRef, useState } from "react";
@@ -53,6 +54,7 @@ function progressLabel(progress: ApiRepairProgress[]): string {
 
 export function MobileService() {
   const [scope, setScope] = useState<Scope>("outside");
+  const sectionScroll = useTabScroll(scope,setScope);
   const [filter, setFilter] = useState<Filter>("active");
   const [search, setSearch] = useState("");
   const [openId, setOpenId] = useReloadRestoredState<number | null>(
@@ -92,11 +94,11 @@ export function MobileService() {
   ];
 
   return (
-    <div className="flex flex-col gap-3">
+    <div ref={sectionScroll.ref} className="flex flex-col gap-3">
       <BottomTabs>
         <div role="group" aria-label="Раздел ремонта" className="grid w-full grid-cols-[1fr_1.15fr_1fr] rounded-full bg-surface p-1 shadow-card-sm">
           {scopeChips.map(({ id, label, count }) => (
-            <button type="button" key={id} aria-pressed={scope === id} onClick={() => setScope(id)}
+            <button type="button" key={id} aria-pressed={scope === id} onClick={() => sectionScroll.open(id)}
               className="min-h-10 rounded-full text-[13px] font-semibold text-muted aria-pressed:bg-ink aria-pressed:text-white max-[359px]:text-[12px]">
               {label}
               {count != null && <span className="ml-1 text-[12px] tabular-nums max-[399px]:sr-only">{count}</span>}

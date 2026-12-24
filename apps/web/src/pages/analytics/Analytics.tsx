@@ -1,3 +1,4 @@
+import { useTabScroll } from "@/lib/useTabScroll";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BottomTabs } from "@/mobile/BottomTabs";
 import {
@@ -63,6 +64,7 @@ export function Analytics() {
   const save = useSaveAnalyticsBoard();
 
   const [section, setSection] = useState<Section>("overview");
+  const sectionScroll = useTabScroll(section,setSection);
   const [draft, setDraft] = useState<Board | null>(null);
   // 14.09: плиток без права нет ни на миниатюре, ни в раскладке — соседние
   // занимают их место. При сохранении они возвращаются в доску, чтобы не
@@ -207,7 +209,7 @@ export function Analytics() {
   );
 
   return (
-    <main
+    <main ref={sectionScroll.ref}
       className={cn(
         "an-root flex min-w-0 flex-1 flex-col gap-3",
         // Экран помещается в окно целиком: корень — ровно высота окна.
@@ -223,9 +225,9 @@ export function Analytics() {
         {!isMobile && <h1 className="font-display text-[30px] font-extrabold leading-none text-ink">Аналитика</h1>}
         <BottomTabs phone>
           <div className="an-nav an-switch" role="group" aria-label="Раздел аналитики">
-            <SectionTab active={section === "overview"} onClick={() => setSection("overview")} icon={<Eye size={16}/>}>Обзор</SectionTab>
-            <SectionTab active={section === "plans"} onClick={() => setSection("plans")} icon={<Target size={16}/>}>План и факт</SectionTab>
-            {canEdit && <SectionTab active={editing} onClick={() => setSection("setup")} icon={<Settings2 size={16}/>}>{draft ? "Экран •" : "Экран"}</SectionTab>}
+            <SectionTab active={section === "overview"} onClick={() => sectionScroll.open("overview")} icon={<Eye size={16}/>}>Обзор</SectionTab>
+            <SectionTab active={section === "plans"} onClick={() => sectionScroll.open("plans")} icon={<Target size={16}/>}>План и факт</SectionTab>
+            {canEdit && <SectionTab active={editing} onClick={() => sectionScroll.open("setup")} icon={<Settings2 size={16}/>}>{draft ? "Экран •" : "Экран"}</SectionTab>}
           </div>
         </BottomTabs>
         <div className="an-tools">

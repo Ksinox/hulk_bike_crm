@@ -1,3 +1,4 @@
+import { useTabScroll } from "@/lib/useTabScroll";
 import {ViewButton} from "./BuyoutView";
 import { CompactChoice } from "@/components/CompactChoice";
 import { DealJournalButton } from "@/pages/dashboard/DealJournalButton";
@@ -82,6 +83,7 @@ const TABS: { id: Tab; label: string; icon: typeof Users }[] = [
 
 export function Buyout() {
   const [tab, setTab] = useState<Tab>("overview");
+  const sectionScroll = useTabScroll(tab,setTab);
   const [openDealId, setOpenDealId] = useState<number | null>(null);
   const [openScooterId, setOpenScooterId] = useState<number | null>(null);
   const [wizard, setWizard] = useState<
@@ -151,7 +153,7 @@ export function Buyout() {
 
   const [filters,setFilters]=useState({q:"",status:"Выплаты"});
   return (
-    <main className="flex min-w-0 flex-1 flex-col gap-4">
+    <main ref={sectionScroll.ref} className="flex min-w-0 flex-1 flex-col gap-4">
       {/* На телефоне свой app-shell со своей шапкой — десктопная панель
           поверх него дублировала поиск и ломала строку (фидбэк 01.09). */}
       {!isMobile && <Topbar />}
@@ -166,7 +168,7 @@ export function Buyout() {
         <div className="bx min-w-0 flex-1">
           <BottomTabs>
             <nav className="bx-nav" aria-label="Аренда с выкупом">
-              {TABS.map(t=><button key={t.id} type="button" aria-current={tab===t.id?"page":undefined} onClick={()=>{setOpenDealId(null);setOpenScooterId(null);setTab(t.id)}}>
+              {TABS.map(t=><button key={t.id} type="button" aria-current={tab===t.id?"page":undefined} onClick={()=>{setOpenDealId(null);setOpenScooterId(null);sectionScroll.open(t.id)}}>
                 <t.icon size={18}/>{t.label}
                 {t.id==="overdue"&&overdue.length>0&&<b>{overdue.length}</b>}
                 {t.id==="stock"&&stock.length>0&&<small>{stock.length}</small>}

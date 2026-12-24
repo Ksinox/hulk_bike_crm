@@ -26,10 +26,7 @@ export function DevTabs({ tab, onTab, touch = false }: { tab: DevTab; onTab: (t:
       attr="dev-tab"
       touch={touch}
       value={tab==="bugs"?"now":tab}
-      onChange={(t) => {
-        onTab(t);
-        window.scrollTo({ top: 0 });
-      }}
+      onChange={onTab}
       tabs={[
         { id: "now", label: "Текущие работы", icon: Hammer, badge: fresh },
         { id: "done", label: touch?"Готово":"Что уже сделано", icon: Sparkles, badge: unreadCount },

@@ -1,3 +1,4 @@
+import { useTabScroll } from "@/lib/useTabScroll";
 import {useEffect,useRef,useState} from "react";
 import {useQuery} from "@tanstack/react-query";
 import {PaymentSummary} from "./PaymentSummary";
@@ -98,6 +99,7 @@ function FinanceHistory({clientId,rentalId,close}:Props&{close:()=>void}){
   const sessions=(park.data??[]).filter(s=>ids.has(s.rentalId));
   const find=(text:string)=>text.toLowerCase().replace(/\s/g,"").includes(search.toLowerCase().replace(/\s/g,""));
   const body=useRef<HTMLDivElement>(null);
+  const pages=useTabScroll(tab,setTab,{mode:"pane",container:body,scope});
   function reset(){filter("");body.current?.scrollTo(0,0)}
   function show(id:number){setScope(id);reset()}
   const ready=history.ready&&payments.isSuccess;
@@ -160,7 +162,7 @@ function FinanceHistory({clientId,rentalId,close}:Props&{close:()=>void}){
         <option value="0">Все операции</option>
         {history.rows.map(r=><option key={r.id} value={r.id}>Аренда {code(r.id)}</option>)}
       </select><span><small>{scope?"Оборот аренды":"Оборот по арендам"}</small><strong>{ready?money(income):"…"}</strong></span></div>
-      <nav>{["Платежи","Операции","Продления"].map((t,i)=><button type="button" key={t} aria-pressed={tab===i} onClick={()=>{setTab(i);reset()}}>{t}</button>)}</nav>
+      <nav>{["Платежи","Операции","Продления"].map((t,i)=><button type="button" key={t} aria-pressed={tab===i} onClick={()=>{pages.open(i);filter("")}}>{t}</button>)}</nav>
       <input type="search" value={search} onChange={e=>filter(e.target.value)} aria-label="Поиск по истории" placeholder="Дата, сумма или операция"/>
       <div className="rf-scroll" ref={body}>
         {failed&&<p role="alert">Часть данных не загрузилась. <button onClick={()=>{void log.refetch();void payments.refetch()}}>Повторить</button></p>}

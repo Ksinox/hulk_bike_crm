@@ -1,3 +1,4 @@
+import { useTabScroll } from "@/lib/useTabScroll";
 import { useMemo, useState } from "react";
 import { BottomTabs } from "@/mobile/BottomTabs";
 import { useCan } from "@/lib/permissions";
@@ -43,6 +44,7 @@ export function Partners() {
   const canShares = useCan("data.partnerShares");
   const tabs = TABS.filter((t) => t.id !== "investors" || canShares);
   const [tab, setTab] = useState<Tab>("rentals");
+  const sectionScroll = useTabScroll(tab,setTab);
   /**
    * Открытая карточка техники — рендерится ВНУТРИ партнёрки на всю ширину
    * (та же ScooterCard, что в «Скутерах»), с возвратом назад в партнёрку.
@@ -68,7 +70,7 @@ export function Partners() {
   }, [openScooterId, FLEET, rentals]);
 
   return (
-    <main className="flex min-w-0 flex-1 flex-col gap-4">
+    <main ref={sectionScroll.ref} className="flex min-w-0 flex-1 flex-col gap-4">
       {/* На телефоне свой app-shell — десктопная панель дублировала шапку (06.09). */}
       {!isMobile && <Topbar />}
       <header className="flex flex-wrap items-center gap-3">
@@ -88,7 +90,7 @@ export function Partners() {
                 <button
                   key={t.id}
                   type="button"
-                  onClick={() => setTab(t.id)}
+                  onClick={() => sectionScroll.open(t.id)}
                   className={cn(
                     "inline-flex shrink-0 items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-semibold transition-colors",
                     tab === t.id

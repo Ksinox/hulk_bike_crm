@@ -1,8 +1,9 @@
+import { useTabScroll } from "@/lib/useTabScroll";
 import {ViewButton,useBuyoutView} from "./BuyoutView";
 import { CorrectSchedule } from "./CorrectSchedule";
 import { SectionLoader } from "@/components/SectionLoader";
 import { scheduleView } from "./scheduleView";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Ban,
   Check,
@@ -66,28 +67,7 @@ export function BuyoutDealCard({
   const [tab, setTab] = useState<"plan" | "receipts" | "contract">(unfinished ? "contract" : "plan");
   const {layout}=useBuyoutView();
   const priority=layout.priority;
-  const scrollRef=useRef<HTMLDivElement>(null);
-  const panelRef=useRef<HTMLDivElement>(null);
-  const offsets=useRef({plan:0,receipts:0,contract:0});
-  const restore=useRef<number|null>(null);
-  function openTab(next:typeof tab, fromLink=false){
-    const scroller=scrollRef.current;
-    const panel=panelRef.current;
-    if(!scroller || !panel || (tab===next&&!fromLink))return;
-    const top=scroller.scrollTop;
-    // Координата, в которой вкладки закрепляются под шапкой карточки.
-    const pin=top+panel.getBoundingClientRect().top-scroller.getBoundingClientRect().top
-      -(panel.previousElementSibling?.clientHeight??0);
-    offsets.current[tab]=Math.max(0,top-pin);
-    const target=fromLink?pin:top<pin-1?top:pin+offsets.current[next];
-    if(next===tab){scroller.scrollTop=target;return}
-    restore.current=target;
-    setTab(next);
-  }
-  useLayoutEffect(()=>{
-    if(restore.current!==null&&scrollRef.current)scrollRef.current.scrollTop=restore.current;
-    restore.current=null;
-  },[tab]);
+  const {ref:panelRef,open:openTab}=useTabScroll(tab,setTab,{mode:"sticky",scope:deal.id});
   useEffect(()=>{
     if(active)setTab(priority==="history"?"receipts":"plan");
   },[priority,active]);
@@ -239,7 +219,7 @@ export function BuyoutDealCard({
           </div>}
         </div>}
       </header>
-      <div className="bo-scroll" ref={scrollRef}>
+      <div className="bo-scroll">
         <div className="bo-inner">
           <section className="bo-hero" data-balance={byBalance} aria-label="Состояние выкупа">
             <div className="bo-glint" aria-hidden="true"/>
