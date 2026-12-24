@@ -38,6 +38,7 @@ import {
 import { Balance, Operations } from "./Balance";
 import { AccountDialog, Basis, type Panel } from "./AccountDialog";
 import "./account.css";
+import {AdjustmentButton} from "./DebtAdjustment";
 import { morning, type View } from "./morning";
 import { MorningList } from "./MorningList";
 import { PaymentChart } from "./PaymentChart";
@@ -218,10 +219,13 @@ export function DebtorWorkspace({
             </button>
           );
         })}
+        <div className="ml-auto flex items-center gap-1">
+        <AdjustmentButton/>
         <button className="db-btn db-primary" aria-label="Новое дело" onClick={onNew}>
           <Plus size={18} />
           <span>Дело</span>
         </button>
+        </div>
       </nav>
       {q.isError && (
         <button className="db-red" onClick={() => q.refetch()}>

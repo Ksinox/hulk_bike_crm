@@ -299,10 +299,11 @@ export type ScooterNextStatus =
 
 export async function prepareCompletion(
   id: number, inspection: ReturnInspection, scooterNextStatus?: ScooterNextStatus,
-  damageAmount?: number, note?: string,
+  damageAmount?: number, note?: string, compensation?: {amount:number;comment:string}[],
 ) {
   const path = `/api/rentals/${id}/complete`;
   const body = {
+    compensation,
     dateActual: toIsoDay(inspection.dateActual),
     conditionOk: inspection.conditionOk,
     equipmentOk: inspection.equipmentOk,
@@ -332,9 +333,9 @@ export async function prepareCompletion(
 }
 
 export async function completeRentalNoDamage(
-  id: number, inspection: ReturnInspection, scooterNextStatus?: ScooterNextStatus,
+  id: number, inspection: ReturnInspection, scooterNextStatus?: ScooterNextStatus, compensation?: {amount:number;comment:string}[],
 ) {
-  const submit = await prepareCompletion(id, inspection, scooterNextStatus);
+  const submit = await prepareCompletion(id, inspection, scooterNextStatus,undefined,undefined,compensation);
   await submit();
 }
 

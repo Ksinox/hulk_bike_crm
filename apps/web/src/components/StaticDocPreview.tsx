@@ -22,7 +22,8 @@ export function StaticDocPreview({
   onClose: () => void;
 }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const [ready, setReady] = useState(false);
+  const [loaded, setLoaded] = useState<string>();
+  const ready = loaded === html;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -112,10 +113,11 @@ export function StaticDocPreview({
             </div>
           )}
           <iframe
+            key={docFilename}
             ref={iframeRef}
             srcDoc={html}
             title={title}
-            onLoad={() => setReady(true)}
+            onLoad={() => setLoaded(html)}
             className="h-full w-full bg-white"
           />
         </div>

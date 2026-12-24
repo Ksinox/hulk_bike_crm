@@ -6,7 +6,7 @@ const date = new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Moscow",year:"num
 export const localDay = (d: Date) => date.format(d);
 const plus = (d:string,n:number)=>new Date(Date.parse(d)+n*day).toISOString().slice(0,10);
 
-export type FineBasis = { end?: string; days?: number; perDay?: number; asOf?: string; clear?: boolean; dayDelta?: number };
+export type FineBasis = { end?: string; days?: number; perDay?: number; asOf?: string; clear?: boolean; dayDelta?: number; fixedFine?: number };
 type Entry = { id:number; kind:string; amount:number; createdAt:Date; appliedToEndPlanned:boolean; fineBasis?:FineBasis|null };
 type Rental = { status:string; rate:number; rateUnit:string; equipmentJson:unknown; endPlannedAt:Date };
 type Portion = { id:number; recorded:string; from?:string; to?:string; days?:number; perDay?:number; charge:number; balance:number };

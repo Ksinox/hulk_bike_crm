@@ -8,7 +8,7 @@ export function InventoryPreview({groups,onClose}:{groups:InventoryGroup[];onClo
   const list=useMemo(()=>category?groups.filter(g=>g.title===category):groups,[groups,category]);
   const html=useMemo(()=>buildInventorySheetHtml(list),[list]);
   const count=groups.reduce((sum,g)=>sum+g.rows.length,0);
-  return <StaticDocPreview key={name} title="Ревизия парка" html={html}
+  return <StaticDocPreview title="Ревизия парка" html={html}
     docFilename={`Ревизия_${name}_${new Date().toLocaleDateString("sv-SE")}.doc`} onClose={onClose}
     toolbar={<div className="flex flex-wrap gap-1 border-b border-border p-2" role="group" aria-label="Что печатать">
       {[{title:"",n:count},...groups.map(g=>({title:g.title,n:g.rows.length}))].map(({title,n})=>

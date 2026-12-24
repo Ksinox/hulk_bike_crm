@@ -20,7 +20,7 @@ import {
   setRentalStatus,
 } from "./rentalsStore";
 import { clientStore } from "@/pages/clients/clientStore";
-import { api } from "@/lib/api";
+import {toast} from "@/lib/toast";
 import { useActivityTimeline } from "@/lib/api/activity";
 import { useApiScooter } from "@/lib/api/scooters";
 import { useApiPriceList } from "@/lib/api/price-list";
@@ -30,16 +30,6 @@ import { PaymentAcceptDialog } from "./PaymentAcceptDialog";
 import { DamageReportDialog, type DamageSeedItem } from "./DamageReportDialog";
 import { scooterModelName } from "@/components/ScooterName";
 import { useScooterNaming } from "@/lib/scooterNaming";
-
-/** v0.4.57: helper для записи компенсаций с залога. Использует
- *  существующий endpoint /debt/manual (kind=manual_charge). */
-async function postManualCharge(rentalId: number, amount: number, comment: string) {
-  try {
-    await api.post(`/api/rentals/${rentalId}/debt/manual`, { amount, comment });
-  } catch (e) {
-    console.error("postManualCharge", e);
-  }
-}
 
 /** v0.4.57: ISO yyyy-mm-dd → DD.MM.YYYY (формат inspection.dateActual). */
 function isoDateToRu(iso: string): string {
@@ -274,17 +264,7 @@ export function RentalActionDialog({
 
   // По-братски: manual_charge per item, без акта. Аренда → completed.
   const finalizeBrotherly = async () => {
-    const charges: Promise<unknown>[] = [];
-    // Скутер
-    for (const d of scooterDamages) {
-      charges.push(
-        postManualCharge(
-          rental.id,
-          d.amount,
-          `Скутер при возврате: ${d.name}`,
-        ),
-      );
-    }
+    const charges = scooterDamages.filter(d=>d.amount>0).map(d=>({amount:d.amount,comment:"Скутер при возврате: "+d.name}));
     // Экипировка
     const eqList =
       rental.equipmentJson && rental.equipmentJson.length > 0
@@ -296,15 +276,8 @@ export function RentalActionDialog({
       if (!damage || damage.amount <= 0) continue;
       const idx = Number(key.split("-")[1]);
       const eqName = (eqList[idx] as { name?: string } | undefined)?.name ?? "Экипировка";
-      charges.push(
-        postManualCharge(
-          rental.id,
-          damage.amount,
-          `Компенсация экипировки «${eqName}»: ${damage.name}`,
-        ),
-      );
+      charges.push({amount:damage.amount,comment:"Компенсация экипировки «"+eqName+"»: "+damage.name});
     }
-    await Promise.all(charges).catch(() => {});
     try {
       await completeRentalNoDamage(
         rental.id,
@@ -317,10 +290,11 @@ export function RentalActionDialog({
           mileageCorrection: mileageCorrectionForApi(),
           breakdownReason: scooterNextStatus === "repair" ? breakdownReason : null,
         },
-        scooterNextStatus,
+        scooterNextStatus,charges.length?charges:undefined,
       );
-    } catch (e) {
-      console.error("completeRentalNoDamage failed", e);
+    } catch {
+      toast.error("Возврат не сохранён","Проверьте согласование компенсации и повторите возврат.");
+      return;
     }
     // v0.5.9: после успешного завершения открываем акт возврата —
     // оператор печатает/скачивает и отдаёт клиенту.

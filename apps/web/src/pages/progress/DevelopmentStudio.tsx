@@ -32,7 +32,7 @@ export function DevelopmentStudio({ period, status }: { period: string; status: 
     onError:()=>toast.error("Отметка не сохранилась. Повторите попытку."),
   });
   const control=(t:ProgressItem)=> <label className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center" title={verified(t)?"Снять отметку":"Отметить как проверенную"}>
-    <input type="checkbox" className="size-5 cursor-pointer accent-emerald-600" aria-label={"Проверено · "+t.title}
+    <input type="checkbox" className="size-5 cursor-pointer rounded-md accent-emerald-600" aria-label={"Проверено · "+t.title}
       disabled={!checks.data||check.isPending} checked={verified(t)} onChange={()=>check.mutate(t)}/>
   </label>;
   const { isFresh, markSeen,markMany } = useProgressSeen();

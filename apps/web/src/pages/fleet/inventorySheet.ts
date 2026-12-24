@@ -92,7 +92,21 @@ export function buildInventorySheetHtml(groups: InventoryGroup[], now = new Date
   .sign div { flex: 1; }
   .line { border-bottom: 1px solid #111827; height: 26px; }
   .small { font-size: 10.5px; color: #6b7280; margin-top: 3px; }
-  @media print { body { padding: 0; } }
+  td.name,td.vin { white-space: normal; overflow-wrap: anywhere; }
+  .gcount { white-space: nowrap; }
+  @media screen and (max-width:560px) {
+    body { padding:14px; }
+    .ghint { display:block; margin:3px 0; }
+    thead { display:none; }
+    tr { display:grid; grid-template-columns:22px 1fr 24px; align-items:center; border-bottom:1px solid #e5e7eb; padding:8px 0; }
+    td { padding:2px; min-width:0; border:0; }
+    td.name { font-size:14px; }
+    td.vin,td.state { grid-column:2; }
+    td.chk { grid-column:3;grid-row:1/4; width:auto; }
+    td.n { grid-column:1;grid-row:1; width:auto; }
+    .sign { gap:12px; }
+  }
+  @media print { body { padding: 0; } tr { break-inside:avoid; } }
 </style>
 </head>
 <body>

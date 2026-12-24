@@ -203,6 +203,8 @@ const SCOOTER_NEXT_STATUSES = [
 
 const CompleteBody = z
   .object({
+    compensation:z.array(z.object({amount:z.number().int().positive().max(10000000),
+      comment:z.string().trim().min(3).max(500)}).strict()).min(1).max(40).optional(),
     dateActual: z.string().date(),
     earlyDestination: z.enum(["cash","deposit"]).optional(),
     earlyCredit: z.number().int().nonnegative().optional(),
@@ -1800,7 +1802,16 @@ export async function rentalsRoutes(app: FastifyInstance) {
       const move = sc && sc.baseStatus !== next && cur?.scooterId;
       if (d.earlyCredit && !d.earlyDestination) return reply.code(409).send({error:"choose_return",message:"Выберите способ возврата за неиспользованные дни."});
       let parkingApprover: string | undefined;
-      if (d.earlyCredit && d.earlyDestination==="cash" && await keyRequired("early_cash", req.user.userId)) {
+      if(d.compensation && (d.damageAmount || d.earlyCredit || d.parkingPayment?.amount))
+        return reply.code(400).send({error:"incompatible_compensation"});
+      if(d.compensation && !assertFinancialRole(req,reply))return reply;
+      if(d.compensation && await keyRequired("debt_adjust",req.user.userId)){
+        if(!await requireDirectorApproval(app,req,reply,"debt_adjust",async()=>({
+          summary:"Компенсация при возврате · "+await summaryForRental(id),
+          facts:[...d.compensation!.map(c=>({label:c.comment,value:parkingMoney(c.amount)})),
+            ...(move ? (await briefRentalScooterStatus(id,move,next,"Закрытие аренды")).facts:[])]
+        })))return reply;
+      } else if (d.earlyCredit && d.earlyDestination==="cash" && await keyRequired("early_cash", req.user.userId)) {
         if (!await requireDirectorApproval(app,req,reply,"early_cash",async()=>({
           summary:"Досрочный возврат · " + await summaryForRental(id),
           facts:[{label:"Дата сдачи",value:parkingDate(d.dateActual)},
@@ -1829,7 +1840,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       // по доплате за свап или штрафом — клиент должен, но в системе
       // запись «висит на завершённой аренде», работать с ней неудобно.
       // Если оператор хочет завершить с непогашенным платежом — его
-      // нужно явно списать (forgive-overdue / debt/manual) или принять
+      // нужно урегулировать через «Должники» или принять
       // (PaymentAcceptDialog), либо использовать «Закрыть с ущербом»
       // (complete с damageAmount) — тогда долг будет в damage_report.
       const unpaidExtras = await db
@@ -1922,10 +1933,16 @@ export async function rentalsRoutes(app: FastifyInstance) {
         // После возврата уже нет динамической просрочки. Остаток становится
         // фиксированной задолженностью, погашаемой через существующий реестр.
         const debtEvents = await tx.select().from(debtEntries).where(eq(debtEntries.rentalId, id)).for("update");
+        if(d.compensation){
+          await tx.insert(debtEntries).values(d.compensation.map(c=>({...c,rentalId:id,kind:"manual_charge",createdByUserId:req.user.userId})));
+          await logActivity(req,{entity:"rental",entityId:id,action:"return_compensation",
+            summary:"Компенсация при возврате · "+d.compensation.map(c=>c.comment+" "+c.amount+" ₽").join(", "),
+            meta:{items:d.compensation}},tx);
+        }
         const {daysCharge,fine:fineLeft,total:fixed} = overdueBill(current, debtEvents, d.dateActual);
         if (fixed > 0) {
           await tx.insert(debtEntries).values({
-            rentalId: id, kind: "manual_charge", amount: fixed, appliedToEndPlanned: true,
+            rentalId: id, kind: "manual_charge", amount: fixed, appliedToEndPlanned: true, fineBasis:{fixedFine:fineLeft},
             comment: "Остаток при возврате " + d.dateActual + " · аренда " + daysCharge + " ₽, штраф " + fineLeft + " ₽",
             createdByUserId: req.user.userId,
           });
@@ -4512,8 +4529,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
    *  v0.3.8 — учёт долгов (просрочка / ущерб / ручной)
    *
    *  - GET    /api/rentals/:id/debt          — сводка + история событий
-   *  - POST   /api/rentals/:id/debt/manual   — начислить ручной долг
-   *  - POST   /api/rentals/:id/debt/forgive-overdue — сбросить просрочку
+   *  Начисления и списания меняются в разделе «Должники».
    *
    *  Долг по ущербу = сумма damage_reports.debt по аренде (не дублируем).
    *  Общий расчёт просрочки для аренды и дела — services/overdueBill.ts.
@@ -5113,81 +5129,8 @@ export async function rentalsRoutes(app: FastifyInstance) {
   app.post<{
     Params: { id: string };
     Body: { amount: number; comment: string };
-  }>("/:id/debt/manual", async (req, reply) => {
-    if (!assertFinancialRole(req, reply)) return reply;
-    const id = Number(req.params.id);
-    if (!Number.isFinite(id)) return reply.code(400).send({ error: "bad id" });
-    const Body = z.object({
-      amount: z.number().int().positive(),
-      comment: z.string().min(1).max(500),
-    });
-    const parsed = Body.safeParse(req.body);
-    if (!parsed.success) {
-      return reply
-        .code(400)
-        .send({ error: "validation", issues: parsed.error.issues });
-    }
-    const [rental] = await db
-      .select({ id: rentals.id })
-      .from(rentals)
-      .where(eq(rentals.id, id));
-    if (!rental) return reply.code(404).send({ error: "not found" });
-    const userId = req.user?.userId ?? null;
-    let userName = "система";
-    if (userId) {
-      const [u] = await db
-        .select({ name: usersTable.name })
-        .from(usersTable)
-        .where(eq(usersTable.id, userId));
-      userName = u?.name ?? "система";
-    }
-    const [row] = await db
-      .insert(debtEntries)
-      .values({
-        rentalId: id,
-        kind: "manual_charge",
-        amount: parsed.data.amount,
-        comment: parsed.data.comment,
-        createdByUserId: userId,
-        createdByName: userName,
-      })
-      .returning();
-    await logActivity(req, {
-      entity: "rental",
-      entityId: id,
-      action: "debt_manual",
-      summary: `Начислен долг ${parsed.data.amount} ₽ по аренде #${id}: ${parsed.data.comment}`,
-      // entryId/amount — для отката начисления «в день совершения»
-      // (rollback-action удаляет именно эту запись долга).
-      // comment — «за что» начислен долг: показываем в хронологии (структурно,
-      // а не только хвостом summary), чтобы всегда было видно причину.
-      meta: {
-        entryId: row?.id ?? null,
-        amount: parsed.data.amount,
-        comment: parsed.data.comment,
-      },
-      diff: {
-        debt: {
-          label: "Долг",
-          from: 0,
-          to: parsed.data.amount,
-          kind: "money",
-        },
-      },
-    });
-    // «Все комментарии — в заметки»: причина начисления оседает заметкой, чтобы
-    // была видна в разделе «Заметки» аренды (не только в хронологии).
-    await db.insert(noteStickers).values({
-      entity: "rental",
-      entityId: id,
-      kind: "note",
-      text: `Долг +${parsed.data.amount} ₽: ${parsed.data.comment}`,
-      color: "red",
-      createdByUserId: userId,
-      createdByName: userName,
-    });
-    return row;
-  });
+  }>("/:id/debt/manual", async (_req,reply)=>reply.code(403).send({
+    error:"adjust_in_debtors",message:"Корректировка доступна в разделе «Должники»."}));
 
   /**
    * Удержать сумму из ЗАЛОГА (rental.deposit) в доход — «списать залог» за
@@ -5290,408 +5233,11 @@ export async function rentalsRoutes(app: FastifyInstance) {
     });
   });
 
-  /**
-   * v0.4.3 / v0.4.4: списание просрочки с возможностью выбрать что списываем.
-   *  body.target:
-   *   • 'days' — только «неоплаченные дни» (rate × days), штраф остаётся
-   *   • 'fine' — только штраф 50%, дни остаются
-   *   • 'all'  — и дни, и штраф
-   *   • undefined — обратная совместимость, считаем как 'all'
-   */
-  app.post<{
-    Params: { id: string };
-    Body: {
-      comment?: string;
-      target?: "all" | "fine" | "days";
-      daysCount?: number;
-    };
-  }>("/:id/debt/forgive-overdue", async (req, reply) => {
-    if (!assertFinancialRole(req, reply)) return reply;
-    const id = Number(req.params.id);
-    if (!Number.isFinite(id)) return reply.code(400).send({ error: "bad id" });
-    const Body = z.object({
-      comment: z.string().max(500).optional(),
-      asOf: z.string().date().optional(),
-      target: z.enum(["all", "fine", "days"]).optional(),
-      // v0.4.55: частичное прощение дней. Если задан — прощается ровно
-      // N дней (по сумме N × dailyRate). Применяется только при
-      // target='days'. Если undefined — прощается всё (старое поведение).
-      daysCount: z.number().int().positive().optional(),
-    });
-    const parsed = Body.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      return reply
-        .code(400)
-        .send({ error: "validation", issues: parsed.error.issues });
-    }
-    const target = parsed.data.target ?? "all";
-    return db.transaction(async (tx) => {
-    const [rental] = await tx
-      .select()
-      .from(rentals)
-      .where(eq(rentals.id, id)).for("update");
-    if (!rental) return reply.code(404).send({ error: "not found" });
-    if (rental.status !== "active") return reply.code(409).send({ error: "rental_closed" });
-    const events = await tx.select().from(debtEntries).where(eq(debtEntries.rentalId,id));
-    const asOf = parsed.data.asOf ?? localDay(new Date());
-    if(asOf>localDay(new Date())) return reply.code(400).send({error:"future_date"});
-    const bill = overdueBill(rental,events,asOf);
-    const {days:overdueDays,daysCharge:daysRemaining,fine:fineRemaining,daily:dailyRate}=bill;
-    const userId = req.user?.userId ?? null;
-    let userName = "система";
-    if (userId) {
-      const [u] = await tx
-        .select({ name: usersTable.name })
-        .from(usersTable)
-        .where(eq(usersTable.id, userId));
-      userName = u?.name ?? "система";
-    }
-
-    // v0.4.55/v0.4.68: helper — сдвинуть endPlannedAt на N дней +
-    // нормализовать status (overdue → active если новый endPlanned >=
-    // сегодня). Возвращает {shift, newStatus} для лога.
-    const shiftEndPlanned = async (
-      daysToAdd: number,
-    ): Promise<{ shift: number; newStatus: string | null }> => {
-      if (daysToAdd <= 0) return { shift: 0, newStatus: null };
-      const newEnd = new Date(
-        rental.endPlannedAt.getTime() + daysToAdd * 86_400_000,
-      );
-      await tx
-        .update(rentals)
-        .set({
-          endPlannedAt: newEnd,
-          updatedAt: sql`now()`,
-        })
-        .where(eq(rentals.id, id));
-      return { shift: daysToAdd, newStatus: null };
-    };
-    const normalizeIfFullyResolved = async (
-      _newDaysRemaining: number,
-      _newFineRemaining: number,
-    ): Promise<{ shift: number; newStatus: string | null }> => {
-      void _newDaysRemaining;
-      void _newFineRemaining;
-      return { shift: 0, newStatus: null };
-    };
-
-    const approve = (days: number, fine: number) => requireDirectorApproval(app, req, reply,
-      target === "fine" || !days ? "fine_forgive" : "debt_forgive", () => ({
-        summary: "Списание по аренде №" + id + " на " + (days + fine).toLocaleString("ru-RU") + " ₽",
-        facts: [
-          { label: "Аренда", value: "№" + id },
-          { label: "Расчёт на", value: asOf.split("-").reverse().join(".") },
-          { label: "Долг за дни", from: daysRemaining + " ₽", to: (daysRemaining - days) + " ₽" },
-          { label: "Штраф", from: fineRemaining + " ₽", to: (fineRemaining - fine) + " ₽" },
-          { label: "Причина", value: parsed.data.comment || "Не указана" },
-        ],
-      }));
-    if (target === "fine") {
-      if (fineRemaining <= 0) {
-        return reply.code(400).send({
-          error: "already_zero",
-          message: "Штраф просрочки уже списан/оплачен.",
-        });
-      }
-      // v0.6.13: частичное прощение штрафа — daysCount × fineDailyRate.
-      // Если daysCount задан → прощаем только эту часть. Иначе — весь
-      // остаток (старое поведение). endPlanned НЕ сдвигаем (дни остаются
-      // в долге, мы прощаем только их штраф).
-      const fineDailyRateLocal = Math.round(dailyRate * 0.5);
-      const fineAmount =
-        parsed.data.daysCount && parsed.data.daysCount > 0
-          ? Math.min(
-              fineRemaining,
-              parsed.data.daysCount * Math.max(1, fineDailyRateLocal),
-            )
-          : fineRemaining;
-      if (!await approve(0, fineAmount)) return reply;
-      const [row] = await tx
-        .insert(debtEntries)
-        .values({
-          rentalId: id,
-          kind: "overdue_fine_forgive",
-          fineBasis:{asOf},
-          amount: fineAmount,
-          comment: parsed.data.comment ?? null,
-          createdByUserId: userId,
-          createdByName: userName,
-        })
-        .returning();
-      // v0.4.68: после прощения штрафа — нормализуем status, если
-      // суммарная просрочка обнулилась.
-      const fineLeftAfter = Math.max(0, fineRemaining - fineAmount);
-      const norm = await normalizeIfFullyResolved(daysRemaining, fineLeftAfter);
-      await logActivity(req, {
-        entity: "rental",
-        entityId: id,
-        action: "debt_overdue_fine_forgiven",
-        summary: `Списан штраф просрочки ${fineAmount} ₽${parsed.data.daysCount ? ` (за ${parsed.data.daysCount} дн)` : ""} по аренде #${id}${parsed.data.comment ? `: ${parsed.data.comment}` : ""}${norm.newStatus ? " · статус → active" : ""}`,
-        meta: {
-          asOf,
-          daysShift: norm.shift,
-          newStatus: norm.newStatus,
-          daysCount: parsed.data.daysCount ?? null,
-          // Для отката прощения «в день совершения»: какую запись удалять.
-          // Штраф-прощение endPlanned не сдвигает — восстановление не нужно.
-          entryId: row?.id ?? null,
-          amount: fineAmount,
-        },
-        diff: {
-          fine: {
-            label: "Штраф",
-            from: fineRemaining,
-            to: fineLeftAfter,
-            kind: "money",
-          },
-        },
-      }, tx);
-      return {
-        row,
-        mode: "fine",
-        amount: fineAmount,
-        daysShift: norm.shift,
-        newStatus: norm.newStatus,
-      };
-    }
-
-    if (target === "days") {
-      if (daysRemaining <= 0) {
-        return reply.code(400).send({
-          error: "already_zero",
-          message: "Долг по неоплаченным дням уже списан/оплачен.",
-        });
-      }
-      // v0.4.55: частичное прощение. Если daysCount задан, прощаем
-      // ровно N дней (capped до фактического остатка). Иначе — всё.
-      const requestedAmount =
-        parsed.data.daysCount && parsed.data.daysCount > 0
-          ? Math.min(
-              daysRemaining,
-              parsed.data.daysCount * Math.max(1, dailyRate) - bill.dayCredit,
-            )
-          : daysRemaining;
-      const daysToShift = Math.floor((requestedAmount + bill.dayCredit) / Math.max(1, dailyRate));
-      // v0.4.73: при прощении дней автоматически прощаем штраф за эти
-      // же дни. Бизнес-логика: «снять день» = «этот день не считать»,
-      // включая и штраф. Иначе абсурд: оператор «снял 1 день», а в долге
-      // остаётся штраф 250₽ за этот день — оператор ожидал что день
-      // полностью убран. fineToForgive = K дней × 0.5 × dailyRate, но
-      // не больше реального остатка fine.
-      const fineDailyRate = Math.round(dailyRate * 0.5);
-      const fineToForgive = Math.min(
-        bill.current,
-        daysToShift * fineDailyRate,
-      );
-      if (!await approve(requestedAmount, fineToForgive)) return reply;
-      const [row] = await tx
-        .insert(debtEntries)
-        .values({
-          rentalId: id,
-          kind: "overdue_days_forgive",
-          fineBasis:{dayDelta:-bill.dayCredit},
-          amount: requestedAmount,
-          comment: parsed.data.comment ?? null,
-          createdByUserId: userId,
-          createdByName: userName,
-          appliedToEndPlanned: true, // v0.4.56: применяем сразу
-        })
-        .returning();
-      // Сдвигаем endPlanned пропорционально прощённой части.
-      let autoFineRow: { id: number } | undefined;
-      if (fineToForgive > 0) {
-        const [r2] = await tx
-          .insert(debtEntries)
-          .values({
-            rentalId: id,
-            kind: "overdue_fine_forgive",
-            amount: fineToForgive,
-            comment: `Авто-списание штрафа за прощённые ${daysToShift} дн`,
-            createdByUserId: userId,
-            createdByName: userName,
-            appliedToEndPlanned: true,
-          })
-          .returning();
-        autoFineRow = r2;
-      }
-      const shiftRes = await shiftEndPlanned(daysToShift);
-      // v0.4.68: страховка — если status всё ещё overdue (например shift=0
-      // из-за дробной суммы или legacy-payment частично разобрал дни),
-      // но просрочка по дням+штрафу обнулилась → нормализуем.
-      const remainAfter = Math.max(0, daysRemaining - requestedAmount);
-      const fineAfter = Math.max(0, fineRemaining - fineToForgive);
-      const norm =
-        shiftRes.newStatus == null
-          ? await normalizeIfFullyResolved(remainAfter, fineAfter)
-          : { shift: 0, newStatus: null };
-      const finalShift = shiftRes.shift + norm.shift;
-      const finalStatus = shiftRes.newStatus ?? norm.newStatus;
-      await logActivity(req, {
-        entity: "rental",
-        entityId: id,
-        action: "debt_overdue_days_forgiven",
-        summary: `Списан долг по дням просрочки ${requestedAmount} ₽ (${daysToShift} дн) по аренде #${id}${parsed.data.comment ? `: ${parsed.data.comment}` : ""}${finalStatus ? " · статус → active" : ""}`,
-        meta: {
-          asOf,
-          daysToShift,
-          newStatus: finalStatus,
-          // Для отката прощения: какие записи удалить (дни + авто-штраф)
-          // и куда вернуть endPlannedAt (абсолютный снимок до сдвига).
-          entryIds: [row?.id, autoFineRow?.id].filter(
-            (n): n is number => typeof n === "number",
-          ),
-          endPlannedBefore: rental.endPlannedAt.toISOString(),
-          amount: requestedAmount,
-          fineAmount: fineToForgive,
-        },
-        diff: {
-          debt: {
-            label: "Долг по дням",
-            from: daysRemaining,
-            to: remainAfter,
-            kind: "money",
-          },
-          fine: { label: "Штраф", from: fineRemaining, to: fineAfter, kind: "money" },
-          overdueDays: {
-            label: "Дней просрочки",
-            from: overdueDays,
-            to: Math.max(0, overdueDays - daysToShift),
-            kind: "number",
-            suffix: "дн",
-          },
-        },
-      }, tx);
-      return {
-        row,
-        mode: "days",
-        amount: requestedAmount,
-        daysShift: finalShift,
-        newStatus: finalStatus,
-      };
-    }
-
-    // target === 'all' — списываем и дни, и штраф двумя записями.
-    if (daysRemaining <= 0 && fineRemaining <= 0) {
-      return reply
-        .code(400)
-        .send({ error: "already_zero", message: "Долг по просрочке уже 0." });
-    }
-    if (!await approve(daysRemaining, fineRemaining)) return reply;
-    const inserted: typeof events = [];
-    if (daysRemaining > 0) {
-      const [row] = await tx
-        .insert(debtEntries)
-        .values({
-          rentalId: id,
-          kind: "overdue_days_forgive",
-          fineBasis:{dayDelta:-bill.dayCredit},
-          amount: daysRemaining,
-          comment: parsed.data.comment ?? null,
-          createdByUserId: userId,
-          createdByName: userName,
-          appliedToEndPlanned: true, // v0.4.56
-        })
-        .returning();
-      if (row) inserted.push(row);
-    }
-    if (fineRemaining > 0) {
-      const [row] = await tx
-        .insert(debtEntries)
-        .values({
-          rentalId: id,
-          kind: "overdue_fine_forgive",
-          fineBasis:{asOf,clear:true},
-          amount: fineRemaining,
-          comment: parsed.data.comment ?? null,
-          createdByUserId: userId,
-          createdByName: userName,
-          appliedToEndPlanned: true, // v0.4.56
-        })
-        .returning();
-      if (row) inserted.push(row);
-    }
-    // v0.4.55: при target='all' сдвигаем endPlanned на дни-часть.
-    const daysToShiftAll = bill.days;
-    const shiftResAll = await shiftEndPlanned(daysToShiftAll);
-    // v0.4.68: после всех списаний остатки = 0 (мы только что списали
-    // daysRemaining + fineRemaining). Если shift не сбросил status
-    // (было shift=0 из-за нулевого daysRemaining перед операцией) —
-    // принудительно нормализуем status и подвинем endPlanned до today.
-    const norm =
-      shiftResAll.newStatus == null
-        ? await normalizeIfFullyResolved(0, 0)
-        : { shift: 0, newStatus: null };
-    const finalShiftAll = shiftResAll.shift + norm.shift;
-    const finalStatusAll = shiftResAll.newStatus ?? norm.newStatus;
-    const total = daysRemaining + fineRemaining;
-    await logActivity(req, {
-      entity: "rental",
-      entityId: id,
-      action: "debt_overdue_forgiven",
-      summary: `Списан долг за просрочку ${total} ₽ (дни ${daysRemaining} + штраф ${fineRemaining}) по аренде #${id}${parsed.data.comment ? `: ${parsed.data.comment}` : ""}${finalShiftAll > 0 ? ` · срок продлён на ${finalShiftAll} дн` : ""}${finalStatusAll ? ", статус → active" : ""}`,
-      meta: {
-        asOf,
-        daysShift: finalShiftAll,
-        newStatus: finalStatusAll,
-        // Для отката прощения: записи (дни и/или штраф) + снимок endPlanned.
-        entryIds: inserted.map((r) => r.id),
-        endPlannedBefore: rental.endPlannedAt.toISOString(),
-        amountDays: daysRemaining,
-        amountFine: fineRemaining,
-      },
-      diff: {
-        debt: {
-          label: "Просрочка",
-          from: total,
-          to: 0,
-          kind: "money",
-        },
-      },
-    }, tx);
-    return {
-      entries: inserted,
-      mode: "all",
-      amount: total,
-      daysShift: finalShiftAll,
-      newStatus: finalStatusAll,
-    };
-    });
-  });
-
-  /** Удаление события долга — для случаев когда оператор ошибся
-   *  при ручном начислении. Доступно только директору / создателю. */
-  app.delete<{
-    Params: { id: string; entryId: string };
-  }>("/:id/debt/:entryId", async (req, reply) => {
-    const id = Number(req.params.id);
-    const entryId = Number(req.params.entryId);
-    if (!Number.isFinite(id) || !Number.isFinite(entryId))
-      return reply.code(400).send({ error: "bad id" });
-    if (req.user?.role !== "director" && req.user?.role !== "creator") {
-      return reply.code(403).send({ error: "forbidden" });
-    }
-    const deleted = await db.transaction(async tx => {
-      await tx.select({id: rentals.id}).from(rentals).where(eq(rentals.id, id)).for("update");
-      const [row] = await tx.select().from(debtEntries)
-        .where(and(eq(debtEntries.id, entryId), eq(debtEntries.rentalId, id))).for("update");
-      if (!row) return false;
-      if (row.kind !== "manual_charge" || row.appliedToEndPlanned)
-        paymentConflict("Удалить можно только ручное начисление. Связанные платежи отменяются целиком.");
-      const [settled] = await tx.select({id: debtEntries.id}).from(debtEntries)
-        .where(and(eq(debtEntries.rentalId, id), eq(debtEntries.kind, "manual_forgive"),
-          gt(debtEntries.id, row.id))).limit(1);
-      if (settled) paymentConflict("После начисления уже было погашение. Сначала сверьте оплату.");
-      await tx.delete(debtEntries).where(eq(debtEntries.id, row.id));
-      await logActivity(req, {
-        entity: "rental", entityId: id, action: "debt_entry_deleted",
-        summary: `Удалено ручное начисление #${entryId} по аренде #${id} (${row.amount} ₽)`,
-        meta: { entryId, amount: row.amount, comment: row.comment },
-      }, tx);
-      return true;
-    });
-    if (!deleted) return reply.code(404).send({ error: "not found" });
-    return { ok: true };
-  });
+  // Старые вкладки не должны менять остаток через карточку.
+  app.post("/:id/debt/forgive-overdue", async (_req, reply) => reply.code(403).send({
+    error:"adjust_in_debtors", message:"Измените долг или штраф в разделе «Должники»."}));
+  app.delete("/:id/debt/:entryId", async (_req,reply) => reply.code(403).send({
+    error:"adjust_in_debtors", message:"Сохраните корректировку в разделе «Должники»."}));
 
   /**
    * POST /api/rentals/:id/rollback-action — откат БЕЗДЕНЕЖНОЙ операции
