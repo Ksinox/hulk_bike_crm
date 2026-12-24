@@ -746,6 +746,13 @@ function RentalTableRow({
 }) {
   return (
     <tr
+      tabIndex={0}
+      aria-label={`Аренда №${row.rental.id} · ${row.clientName}`}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+        e.preventDefault();
+        onSelect(row.rental.id);
+      }}
       onClick={() => onSelect(row.rental.id)}
       className={cn(
         "cursor-pointer border-b border-border text-[13px] transition-colors",
@@ -933,7 +940,9 @@ function RentalTile({
       tabIndex={0}
       onClick={() => onSelect(row.rental.id)}
       onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") onSelect(row.rental.id);
+        if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+        e.preventDefault();
+        onSelect(row.rental.id);
       }}
       className={cn(
         "group flex w-[230px] cursor-pointer flex-col overflow-hidden rounded-2xl border text-left transition-colors",
