@@ -93,14 +93,13 @@ export function PriceListView() {
     : zone
       ? kindGroups.filter((g) => splitPriceGroup(g.name).zone === zone)
       : kindGroups;
-  const itemCount = kindGroups.reduce((n, g) => n + g.items.length, 0);
 
   const empty = kindGroups.length === 0;
 
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-      <div className="flex w-fit flex-wrap gap-1 rounded-full bg-surface p-1 shadow-card-sm">
+      <div className="grid w-full grid-cols-3 gap-1 rounded-2xl bg-surface-soft p-1 sm:flex sm:w-fit sm:rounded-full">
         {(
           [
             { id: "damage" as const, label: "Прайс ущерба" },
@@ -112,6 +111,7 @@ export function PriceListView() {
             key={k.id}
             type="button"
             data-price-tab={k.id}
+            aria-pressed={kind === k.id}
             onClick={() => {
               setKind(k.id);
               setCreatingGroup(false);
@@ -119,16 +119,17 @@ export function PriceListView() {
               setZone(null);
             }}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-bold transition-colors",
+              "inline-flex flex-col items-center justify-center rounded-xl py-1 text-[13px] font-bold transition-colors sm:flex-row sm:gap-1.5 sm:rounded-full sm:px-4 sm:py-2",
               TOUCH_TALL,
-              kind === k.id ? "bg-ink text-white" : "text-muted hover:text-ink",
+              kind === k.id ? "bg-surface text-blue-700 shadow-card-sm" : "text-muted hover:text-ink",
             )}
           >
-            {k.label}
+            <span className="hidden sm:inline">{k.label}</span>
+            <span className="sm:hidden">{{ damage: "Ущерб", service: "Работы", part: "Запчасти" }[k.id]}</span>
             <span
               className={cn(
                 "tabular-nums",
-                kind === k.id ? "text-white/60" : "text-muted-2",
+                kind === k.id ? "text-blue-600" : "text-muted",
               )}
             >
               {allGroups
@@ -144,44 +145,22 @@ export function PriceListView() {
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder={kind === "part" ? "Найти запчасть или модель: ремень Gear" : "Найти позицию"}
+            type="search"
+            aria-label="Поиск по прейскуранту"
+            placeholder={kind === "part" ? "Запчасть или модель" : "Найти позицию"}
             className="h-10 w-full rounded-full bg-surface pl-9 pr-3 text-[13px] shadow-card-sm outline-none focus:ring-2 focus:ring-blue-500/30"
           />
         </div>
       )}
       </div>
 
-      <div className="rounded-[10px] bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
-        {kind === "damage" ? (
-          <>
-            Прейскурант — это справочник цен на детали, штрафы, повреждения и
-            экипировку. Используется при <b>фиксации ущерба</b> по аренде:
-            выбираешь позиции из списка — сумма считается автоматически.
-          </>
-        ) : kind === "service" ? (
-          <>
-            Прайс работ — то, из чего собирают <b>сторонний ремонт</b>: строка
-            «что делали» и цена по умолчанию. В заказ-наряде позиция берётся
-            одним кликом, а цену можно поправить прямо в счёте. Работа, вписанная
-            в ремонте вручную, сама попадает сюда — в группу «Добавлено из ремонтов».
-          </>
-        ) : (
-          <>
-            Прайс запчастей для <b>сторонних ремонтов</b> — {itemCount} позиций по
-            узлам скутера, у каждой указано, на какие модели подходит.
-            {canCost ? " Закуп — для прибыли, цена — клиенту." : ""} Запчасть,
-            вписанная в ремонте вручную, сама попадает сюда — в группу «Добавлено из
-            ремонтов»; перенести её в нужную группу можно кнопкой «Изменить».
-          </>
-        )}
-        {canEdit && (
-          <>
-            {" "}
-            Можно добавлять группы, позиции и менять цены — изменения видны
-            всем сразу.
-          </>
-        )}
-      </div>
+      <p className="px-1 text-[13px] leading-snug text-muted">
+        {kind === "damage"
+          ? "По этим ценам рассчитывается ущерб в аренде."
+          : "Цену можно изменить в заказ-наряде. Новые позиции из ремонта появятся в группе «Добавлено из ремонтов»."}
+        {kind === "part" && canCost && " Закуп учитывается в прибыли."}
+        {canEdit && " Изменения прайса сразу видны всем."}
+      </p>
 
       {empty && kind === "part" && (
         <div className="flex flex-col items-center gap-2 rounded-[14px] border border-dashed border-border px-6 py-10 text-center">
