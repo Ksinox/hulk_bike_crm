@@ -163,10 +163,10 @@ export function MobileApp({
           className="shrink-0 empty:hidden [&:not(:empty)]:border-t [&:not(:empty)]:border-border [&:not(:empty)]:bg-bg [&:not(:empty)]:px-4 [&:not(:empty)]:py-2"
         />
 
-        {route==="rassrochki" && fab && !tabletLayout && !overlayOpen && !moreOpen && (
+        {(route==="rassrochki" || route==="rentals") && fab && !tabletLayout && !overlayOpen && !moreOpen && (
           <div className="shrink-0 border-t border-border bg-surface px-4 py-2">
-            <button type="button" className="bx-primary w-full" data-tour="fab" onClick={fab.onClick}>
-              <Plus size={19}/>Новый договор
+            <button type="button" className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 text-[15px] font-bold text-white" data-tour="fab" onClick={fab.onClick}>
+              <Plus size={19}/>{route === "rentals" ? "Новая аренда" : "Новый договор"}
             </button>
           </div>
         )}
@@ -178,7 +178,7 @@ export function MobileApp({
           action={tabletLayout && !overlayOpen && !moreOpen ? fab : null}
         />
 
-        {route!=="rassrochki" && fab && !tabletLayout && !overlayOpen && !moreOpen && (
+        {route!=="rassrochki" && route!=="rentals" && fab && !tabletLayout && !overlayOpen && !moreOpen && (
           <button
             type="button"
             data-tour="fab"

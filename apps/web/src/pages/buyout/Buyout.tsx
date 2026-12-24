@@ -1,3 +1,4 @@
+import { CompactChoice } from "@/components/CompactChoice";
 import { DealJournalButton } from "@/pages/dashboard/DealJournalButton";
 import { SectionLoader } from "@/components/SectionLoader";
 import { bucketKey } from "@/pages/sales/salesUtils";
@@ -409,6 +410,8 @@ function Dynamics({deals,onOpen,paymentsQ}:WithPayments){
 type Filters={q:string;status:string};
 function DealsList({deals,onOpen,filters,setFilters,selected}:ListProps&{selected:number|null;filters:Filters;setFilters:(f:Filters)=>void}){
   const {q,status}=filters;
+  const statuses = ["Все","Выплаты","Сегодня","Просрочки","Оформление","Закрыты","Сорваны","Отменены"]
+    .map(id => ({ id, label: id === "Выплаты" ? "Активные" : id }));
   const access=useCostAccess();
   const list=deals.filter(d=>{
     if(!search([d.clientName,d.clientPhone,d.scooterName,d.modelName,d.engineNo,d.frameNumber,d.vin,refNo(d.id)].join(" "),q))return false;
@@ -425,8 +428,12 @@ function DealsList({deals,onOpen,filters,setFilters,selected}:ListProps&{selecte
   });
   return <>
     <Query placeholder="Клиент, телефон, договор, техника" q={q} onChange={q=>setFilters({q,status})}/>
-    <div className="bx-status">{["Все","Выплаты","Сегодня","Просрочки","Оформление","Закрыты","Сорваны","Отменены"].map(s=>
-      <button key={s} onClick={()=>setFilters({q,status:s})} aria-pressed={status===s}>{s==="Выплаты"?"Активные":s}</button>)}</div>
+    <div className="flex items-center gap-4 sm:hidden">
+      <CompactChoice label="Статус договора" value={status} onChange={next=>setFilters({q,status:next})} options={statuses}/>
+      <span className="pr-1 text-sm text-muted">Договоров <b className="ml-1 tabular-nums text-ink">{list.length}</b></span>
+    </div>
+    <div className="bx-status max-sm:!hidden">{statuses.map(s=>
+      <button key={s.id} onClick={()=>setFilters({q,status:s.id})} aria-pressed={status===s.id}>{s.label}</button>)}</div>
     <div className="bx-panel bx-deals">
       {access.allowed && list.some(d=>d.status==="active") && <div className="bx-scale-key">
         {access.visible && <span className="bx-point" aria-hidden="true"/>}
