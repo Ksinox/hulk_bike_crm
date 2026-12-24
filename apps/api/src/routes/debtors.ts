@@ -979,12 +979,18 @@ export async function debtorsRoutes(app: FastifyInstance) {
       await logActivity(req,{entity:"rental",entityId:rid,...audit},tx);
       for(const d of open){
         const f=await caseFinance(d,tx);
-        await tx.update(debtors).set({totalAmount:f.total,updatedAt:new Date()}).where(eq(debtors.id,d.id));
+        // При полном списании сохраняется последняя сумма дела и фактическая оплата.
+        // Остаток закрытого дела равен нулю, в кассу деньги не поступали.
+        if(f.remaining>0)await tx.update(debtors).set({totalAmount:f.total,updatedAt:new Date()}).where(eq(debtors.id,d.id));
         await tx.insert(debtorNotes).values({debtorId:d.id,text:note,userId});
         await logActivity(req,{entity:"debtor",entityId:d.id,...audit},tx);
         if(!f.remaining){
-          await autoCloseIfPaid(req,d,tx);
-          await tx.update(debtors).set({closedReason:"Остаток снят корректировкой · "+reason}).where(eq(debtors.id,d.id));
+          const at=new Date();
+          const closedReason="Списание остатка · "+reason;
+          await tx.update(debtors).set({stage:"closed_written_off",clientStatus:"closed",
+            stageEnteredAt:at,closedAt:at,updatedAt:at,closedReason}).where(eq(debtors.id,d.id));
+          await tx.insert(debtorStageEvents).values({debtorId:d.id,fromStage:d.stage,
+            toStage:"closed_written_off",reason:closedReason,userId});
         }
       }
       return after;
