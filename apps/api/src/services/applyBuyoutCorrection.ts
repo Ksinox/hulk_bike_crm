@@ -56,8 +56,14 @@ export async function applyBuyoutCorrection(tx:Tx,req:FastifyRequest,id:number,i
       fail("После правки были другие операции. Автоматический откат изменил бы их. Сверьте историю.");
     target=last.before;
   }else{
+    if(entry?.credit){
+      const {basis,amount}=entry.credit;
+      const charge=revisions.find(r=>r.id===basis)?.entry?.charge??0;
+      const credited=revisions.reduce((s,r)=>s+(r.entry?.credit?.basis===basis?r.entry.credit.amount:0),0);
+      if(amount>charge-credited)fail("Снижение превышает остаток начисления. Проверьте историю.");
+    }
     const calc=correctedBuyout(deal,before,receipts,input);
-    if(!entry||entry.charge){
+    if(!entry||entry.charge||entry.credit){
       allocations=calc.allocations;
       const rows=calc.schedule.map(r=>({...r,dealId:id,note:before.find(x=>x.id===r.id)?.note??null}));
       const newReceipts=receipts.map(p=>({...p,paidAt:calc.receipts.find(v=>v.id===p.id)!.paidAt}));
@@ -86,7 +92,7 @@ export async function applyBuyoutCorrection(tx:Tx,req:FastifyRequest,id:number,i
   }
   const now=new Date();
   await tx.update(buyoutDeals).set({...terms,updatedAt:now}).where(eq(buyoutDeals.id,id));
-  const title=undo?"Отмена изменения №"+undo:entry?.kind==="damage"?"Акт ущерба":entry?.kind==="investment"?"Вложение в технику":entry?.kind==="fine"?"Штраф":"Исправлены условия";
+  const title=undo?"Отмена изменения №"+undo:entry?.credit?"Снижение начисления №"+entry.credit.basis+" на "+rub(entry.credit.amount):entry?.kind==="damage"?"Акт ущерба":entry?.kind==="investment"?"Вложение в технику":entry?.kind==="fine"?"Штраф":"Исправлены условия";
   const summary=title+" · выкуп №"+id+" · "+rub(deal.total)+" → "+rub(terms.total)+" · остаток "+rub(progress.left)+
     (entry?.charge?" · начислено "+rub(entry.charge):"")+(entry?.cost?" · вложено "+rub(entry.cost):"")+
     (input.basis?" · акт №"+input.basis:"")+(input.dates??[]).map(d=>" · платёж №"+d.id+" "+date(d.from)+" → "+date(d.to)).join("")+" · "+reason;

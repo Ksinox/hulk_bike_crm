@@ -259,10 +259,17 @@ export async function buyoutRoutes(app: FastifyInstance) {
           .where(inArray(buyoutSchedule.dealId, ids))
           .orderBy(asc(buyoutSchedule.seq))
       : [];
+    const charges=new Map<number,{id:number;kind:string;dueDate:string;amount:number}[]>();
     const investments=new Map<number,{id:number;date:string;cost:number}[]>();
     if(ids.length){
       const records=await db.select({dealId:buyoutRevisions.dealId,id:buyoutRevisions.id,entry:buyoutRevisions.entry})
         .from(buyoutRevisions).where(and(inArray(buyoutRevisions.dealId,ids),sql`${buyoutRevisions.reversedAt} IS NULL`));
+      for(const row of records)if(row.entry?.charge&&row.entry.dueDate){
+        const list=charges.get(row.dealId)??[];
+        const credit=records.reduce((s,v)=>s+(v.entry?.credit?.basis===row.id?v.entry.credit.amount:0),0);
+        list.push({id:row.id,kind:row.entry.kind,dueDate:row.entry.dueDate,amount:row.entry.charge-credit});
+        charges.set(row.dealId,list);
+      }
       for(const row of records)if(row.entry?.cost){
         const list=investments.get(row.dealId)??[];
         list.push({id:row.id,date:row.entry.date,cost:row.entry.cost});
@@ -295,6 +302,7 @@ export async function buyoutRoutes(app: FastifyInstance) {
         return {
           ...r.deal,
           purchasePrice: r.purchasePrice,
+          charges:charges.get(r.deal.id)??[],
           investments: investments.get(r.deal.id)??[],
           debtorCase: dc ? { id: dc.id, caseNumber: dc.caseNumber } : null,
           clientName: r.clientName,

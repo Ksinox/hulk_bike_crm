@@ -15,7 +15,7 @@ import { DealProgress } from "./Recovery";
 import { useApiScooters } from "@/lib/api/scooters";
 import { useApiScooterModels } from "@/lib/api/scooter-models";
 import { fileUrl } from "@/lib/files";
-import { toast, confirmDialog } from "@/lib/toast";
+import { toast, confirmDialog, promptDialog } from "@/lib/toast";
 import { PaymentDialog } from "./PaymentDialog";
 import { useMe } from "@/lib/api/auth";
 import {
@@ -43,7 +43,7 @@ export function BuyoutDealCard({
   onOpenScooter: (scooterId: number) => void;
 }) {
   const { data: me } = useMe();
-  const isDirector = me?.role === "director" || me?.role === "creator";
+  const isDirector = me?.role === "director";
   const detail = useBuyoutPayments(deal.id);
   const cancel = useCancelBuyoutDeal();
   const del = useDeleteBuyoutDeal();
@@ -91,7 +91,7 @@ export function BuyoutDealCard({
   const modelLabel = deal.scooterName || deal.modelName || "Скутер";
   const [failed,setFailed] = useState(false);
   const num = String(deal.id).padStart(4,"0");
-  const canCancel = active || unfinished;
+  const canCancel = (active && isDirector) || unfinished;
   const showActions = canCancel || isDirector || !!deal.clientId;
   useEffect(()=>{
     if (!more) return;
@@ -119,10 +119,10 @@ export function BuyoutDealCard({
         {showActions && <div ref={moreRef} className="relative">
           <button type="button" ref={owner} className="bo-tool" aria-expanded={more} aria-label="Действия по сделке" onClick={()=>setMore(!more)}><Ellipsis size={22}/></button>
           {more && <div className="bo-menu" onClick={()=>setMore(false)} onBlur={e=>{if(e.relatedTarget && !moreRef.current?.contains(e.relatedTarget as Node)) setMore(false)}}>
-            {active && isDirector && rows.length>0 && <button type="button" onClick={()=>setCorrecting(true)}><CalendarRange size={17}/>Исправить график</button>}
+            {!unfinished && isDirector && rows.length>0 && <button type="button" onClick={()=>setCorrecting(true)}><CalendarRange size={17}/>{active?"Изменения и ущерб":"История изменений"}</button>}
             {deal.clientId && <button type="button" onClick={()=>navigate({route:"clients",clientId:deal.clientId!})}><UserRound size={17}/>Карточка клиента</button>}
             {deal.clientPhone && <a href={"tel:"+deal.clientPhone.replace(/[^\d+]/g,"")}><Phone size={17}/>{deal.clientPhone}</a>}
-                    {deal.status !== "cancelled" && deal.status !== "closed" && (
+                    {canCancel && (
           <button
             type="button"
             onClick={async () => {
@@ -135,9 +135,12 @@ export function BuyoutDealCard({
                 danger: true,
               });
               if (!ok) return;
+              const reason=active?(await promptDialog({title:"Почему выкуп прерван?",placeholder:"Причина для журнала",confirmText:"Прервать выкуп"}))?.trim():undefined;
+              if(active&&!reason){toast.error("Без причины договор не изменён");return}
               try {
                 await cancel.mutateAsync({
                   id: deal.id,
+                  reason,
                   status: active ? "defaulted" : "cancelled",
                 });
                 toast.success(active ? "Аренда с выкупом прервана" : "Сделка отменена");
@@ -151,7 +154,7 @@ export function BuyoutDealCard({
             <Ban size={14} /> {active ? "Прервать сделку" : "Отменить"}
           </button>
         )}
-        {isDirector && (
+        {isDirector && unfinished && (
           <button
             type="button"
             onClick={async () => {
@@ -283,7 +286,9 @@ export function BuyoutDealCard({
                 <button onClick={()=>setContractOpen(true)} type="button"><Printer size={17}/>Печать</button>
                 <button onClick={()=>window.open(buyoutContractUrl(deal.id,"docx"),"_blank")} type="button"><FileText size={17}/>Word</button>
               </div>
+              {isDirector && !unfinished && rows.length>0 && <button className="bc-launch" onClick={()=>setCorrecting(true)} type="button"><CalendarRange size={17}/>{active?"Условия, вложения и ущерб":"История изменений"}</button>}
               <dl className="bo-info">
+                {deal.charges?.filter(c=>c.amount>0).map(c=><Field key={c.id} name={(c.kind==="fine"?"Штраф":"Ущерб · акт")+" №"+c.id+" · "+dayName(c.dueDate)} value={cash(c.amount)}/>)}
                 {deal.customTariff?<Field name="Тариф" value={"Произвольный · "+deal.termMonths+" мес."}/>:<>
                   <Field name="Цена техники" value={cash(deal.scooterPrice)}/>
                   <Field name={"Наценка за "+deal.termMonths+" мес."} value={cash(deal.markup)}/>
@@ -291,7 +296,7 @@ export function BuyoutDealCard({
                 <Field name="По договору" value={cash(deal.total)}/>
                 {settlement && <>
                   <Field name={settlement.agreement ? "Скидка по договорённости" : "Перерасчёт за "+settlement.elapsed+" дн."} value={"−"+cash(settlement.reduction)}/>
-                  {settlement.agreement && <Field name="Согласование" value={settlement.agreement.approval?.name ?? "Отключено в настройках"}/>}
+                  {settlement.agreement && <Field name="Согласование" value={settlement.agreement.approval?.name ?? "По договорённости"}/>}
                   <Field name="Итого выплачено" value={cash(settlement.finalTotal)}/>
                 </>}
                 <Field name="Первый взнос" value={cash(deal.downPayment)}/>
@@ -311,7 +316,7 @@ export function BuyoutDealCard({
           <button type="button" onClick={()=>setPayOpen("close")} disabled={!p.left}>Закрыть выкуп</button></>}
       </footer>}
       {contractOpen && <BuyoutContractPreview dealId={deal.id} onClose={()=>setContractOpen(false)}/>}
-      {correcting && <CorrectSchedule deal={deal} close={()=>{setCorrecting(false);owner.current?.focus()}}/>}
+      {correcting && <CorrectSchedule deal={deal} payments={payments} close={()=>{setCorrecting(false);owner.current?.focus()}}/>}
       {payOpen && (
         <PaymentDialog deal={deal} closeInitially={payOpen === "close"} onClose={() => setPayOpen(null)} />
       )}

@@ -7,8 +7,9 @@ const day=z.string().date().regex(/^[1-9]\d{3}-/);
 const sum=z.number().int().nonnegative().max(2147483647);
 const line=z.object({id:z.number().int().positive(),dueDate:day,amount:sum.positive()}).strict();
 const entry=z.object({
-  kind:z.enum(["investment","damage","fine"]),
+  kind:z.enum(["investment","damage","fine","credit"]),
   date:day, cost:sum, charge:sum, dueDate:day.optional(),
+  credit:z.object({basis:sum.positive(),amount:sum.positive(),dueDate:day}).strict().optional(),
   items:z.array(z.object({title:z.string().trim().min(2).max(120),amount:sum}).strict()).max(30),
 }).strict();
 export type Entry=z.infer<typeof entry>;
@@ -47,6 +48,15 @@ export function correctedBuyout(deal:Contract,before:Plan[],receipts:Receipt[],i
     if(changed||!sameTerms||dates.length||input.basis)fail("Оформите изменение условий отдельно.");
     if(e.date>moscowDay()||e.charge&&(!e.dueDate||e.dueDate<e.date)||!e.charge&&e.dueDate)
       fail("Проверьте дату операции и срок оплаты.");
+    if(e.kind==="credit"){
+      if(!e.credit||e.cost||e.charge||e.items.length)fail("Проверьте сумму снижения.");
+      const row=rows.find(r=>r.dueDate===e.credit!.dueDate);
+      if(!row||e.credit.amount>row.amount-before.find(r=>r.id===row.id)!.paidAmount)
+        fail("Снижение больше неоплаченного остатка взноса.");
+      row.amount-=e.credit.amount;
+      if(!row.amount)rows.splice(rows.indexOf(row),1);
+      if(!rows.length)fail("Для полного погашения выберите закрытие выкупа.");
+    }else if(e.credit)fail("Уточните основание снижения.");
     if(e.kind==="investment"&&(!e.cost||e.charge||e.items.length)||
       e.kind==="fine"&&(!e.charge||e.cost||e.items.length)||
       e.kind==="damage"&&(!e.items.length||e.items.reduce((s,r)=>s+r.amount,0)!==e.charge))
@@ -81,7 +91,8 @@ export function correctedBuyout(deal:Contract,before:Plan[],receipts:Receipt[],i
   if(total<=paid)fail("Итог должен превышать уже внесённое. Для завершения используйте закрытие выкупа.");
   if(total>2147483647)fail("Сумма графика слишком велика.");
   // Компенсация ущерба и штраф не являются наценкой, скидку при досрочном выкупе на них не даём.
-  const extraCharges=(deal.extraCharges??0)+(e?.charge??0);
+  const extraCharges=(deal.extraCharges??0)+(e?.charge??0)-(e?.credit?.amount??0);
+  if(extraCharges<0)fail("Снижение превышает сумму начислений.");
   const scooterPrice=deal.customTariff?total-extraCharges:(t?.scooterPrice??deal.scooterPrice);
   if(scooterPrice<0||total<scooterPrice+extraCharges)fail("Итог ниже стоимости техники. Проверьте сумму графика.");
   const schedule=rows.map((r,i)=>({...r,seq:i+1,paidAmount:0,paidAt:null as Date|null}));

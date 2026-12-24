@@ -151,8 +151,8 @@ export function PaymentDialog({ deal, closeInitially, onClose }: {
                     onBack={()=>{setVariant("contract");setError("")}}
                   />
                 ) : <>
-                <PayoffChoices q={q} balance={balance} reduce={reduce} choose={v=>{setVariant(v);setError("")}}/>
-                {q.reduction ? <details className="group">
+                {q.canReduce?<PayoffChoices q={q} balance={balance} reduce={reduce} choose={v=>{setVariant(v);setError("")}}/>:<p className="text-sm text-muted">К оплате весь остаток. Изменить сумму закрытия может директор.</p>}
+                {q.canReduce && (q.reduction ? <details className="group">
                   <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between text-[13px] font-semibold text-muted [&::-webkit-details-marker]:hidden">
                     <span>Итоговая стоимость</span>
                     <span className="flex items-center gap-1 font-bold text-ink">{money(q.originalTotal - discount)} <ChevronDown size={16} className="group-open:rotate-180"/></span>
@@ -160,7 +160,7 @@ export function PaymentDialog({ deal, closeInitially, onClose }: {
                   <p className="pb-2 text-[13px] leading-5 text-muted">
                     {ruDate(q.start!)} — {ruDate(q.end)}. При перерасчёте наценка за {q.span} дн. снижается с {money(q.markup)} до {money(q.markup-q.reduction)}. Цена техники сохраняется.
                   </p>
-                </details> : <p className="text-xs text-muted">{!q.markup ? "В договоре нет наценки за срок." : "Неиспользованных дней для перерасчёта нет."}</p>}
+                </details> : <p className="text-xs text-muted">{!q.markup ? "В договоре нет наценки за срок." : "Неиспользованных дней для перерасчёта нет."}</p>)}
                 </>}
               </div>}
             </> : <div>

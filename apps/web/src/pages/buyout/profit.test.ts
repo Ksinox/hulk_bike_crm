@@ -9,8 +9,8 @@ it("делит граничный платёж и относит превыше�
  expect(r.total).toBe(5000);
  expect(r.months.map(m=>[m.month,m.amount])).toEqual([["2026-12",3500],["2026-11",1500]]);
 });
-it("до закрытия и до окупаемости прибыль не признаётся",()=>{
- for(const status of ["active","defaulted","cancelled","contract","draft"] as const)
+it("до окупаемости и по несостоявшимся выкупам прибыли нет",()=>{
+ for(const status of ["defaulted","cancelled","contract","draft"] as const)
    expect(buyoutProfit([{...deal,status}],[down,second]).total).toBe(0);
  expect(buyoutProfit([deal],[down,{...second,amount:2000}]).total).toBe(0);
 });
@@ -18,4 +18,14 @@ it("не смешивает сделки и не считает неизвест
  const r=buyoutProfit([deal,{...deal,id:2,purchasePrice:null},{...deal,id:3}],
    [down,{...second,dealId:2},{...third,dealId:3}]);
  expect(r).toMatchObject({total:0,missing:1,known:2});
+});
+
+it("показывает первый рубль сразу, учитывает первоначальный взнос и расходы без двойного вычета",()=>{
+ const active={...deal,status:"active" as const};
+ expect(buyoutProfit([active],[down,{...second,amount:2001}]).total).toBe(1);
+ expect(buyoutProfit([active],[{...down,amount:10001}]).total).toBe(1);
+ const r=buyoutProfit([{...active,investments:[{id:1,cost:9000,date:"2026-12-01"}]}],
+   [down,second,third,{...third,id:4,amount:4500,paidAt:"2027-01-03T08:00:00Z"}]);
+ expect(r.total).toBe(500);
+ expect(r.months.map(m=>m.amount)).toEqual([500,-1500,1500]);
 });

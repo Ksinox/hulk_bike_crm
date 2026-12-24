@@ -72,3 +72,13 @@ describe("Основания и новые условия выкупа",()=>{
     expect(r.receipts).toHaveLength(receipts.length);
   });
 });
+
+it("уменьшение начисления сохраняет наценку и ранее полученные деньги",()=>{
+  const base={...deal,extraCharges:5000,total:160000,financed:125000};
+  const old=expected.map((r,i)=>i===8?{...r,amount:r.amount+5000}:r);
+  const entry={kind:"credit" as const,items:[],charge:0,cost:0,date:"2020-01-01",
+    credit:{amount:1500,basis:1,dueDate:old[8]!.dueDate}};
+  const r=correctedBuyout(base,old,receipts,{rows:old.map(({paidAmount,...r})=>r),expected:old,reason:"Согласована частичная компенсация",entry});
+  expect(r.terms).toMatchObject({total:158500,markup:45000,extraCharges:3500});
+  expect(r.progress.left).toBe(99740);
+});
