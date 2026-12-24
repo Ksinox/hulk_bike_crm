@@ -1,3 +1,4 @@
+import { parseWholeRubles } from "@/lib/wholeRubles";
 import { useState } from "react";
 import {
   Pencil,
@@ -398,8 +399,8 @@ function PriceGroupCard({
         ) : (
           <>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <div className="text-[14px] font-bold text-ink">{splitPriceGroup(group.name).sub}</div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="break-words text-[14px] font-bold text-ink">{splitPriceGroup(group.name).sub}</div>
                 {linkedModel && (
                   <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-700">
                     {linkedModel.name}
@@ -458,8 +459,8 @@ function PriceGroupCard({
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full text-[13px]">
-          <thead className="bg-surface-soft text-[11px] uppercase tracking-wider text-muted-2">
+        <table className="w-full text-[13px] max-sm:block max-sm:[&_tbody]:block">
+          <thead className="max-sm:sr-only bg-surface-soft text-[11px] uppercase tracking-wider text-muted-2">
             <tr>
               <th className="px-3 py-1.5 text-left font-semibold">Позиция</th>
               {withCost && (
@@ -482,6 +483,8 @@ function PriceGroupCard({
                 key={it.id}
                 item={it}
                 hasTwoPrices={group.hasTwoPrices}
+                labelA={group.kind === "part" ? "Цена клиенту" : group.priceALabel}
+                labelB={group.priceBLabel ?? "Цена 2"}
                 withCost={withCost}
                 moveTargets={moveTargets}
                 canEdit={canEdit}
@@ -545,12 +548,15 @@ function PriceGroupCard({
 /* =================== Строка позиции =================== */
 
 function PriceItemRow({
+  labelA, labelB,
   item,
   hasTwoPrices,
   withCost,
   moveTargets,
   canEdit,
 }: {
+  labelA: string;
+  labelB: string;
   item: ApiPriceItem;
   hasTwoPrices: boolean;
   withCost: boolean;
@@ -571,21 +577,17 @@ function PriceItemRow({
   const patch = usePatchPriceItem();
   const del = useDeletePriceItem();
 
+  const error = parseWholeRubles(a).error || (hasTwoPrices && parseWholeRubles(b).error) || (withCost && parseWholeRubles(c).error);
   const save = async () => {
-    const parseN = (v: string): number | null => {
-      const t = v.trim();
-      if (!t) return null;
-      const n = Number(t.replace(/\s/g, "").replace(",", "."));
-      return Number.isFinite(n) ? Math.round(n) : null;
-    };
+    if (error || patch.isPending) return;
     try {
       await patch.mutateAsync({
         id: item.id,
         patch: {
           name: name.trim() || item.name,
-          priceA: parseN(a),
-          priceB: hasTwoPrices ? parseN(b) : null,
-          ...(withCost ? { cost: parseN(c) } : {}),
+          priceA: parseWholeRubles(a).value,
+          priceB: hasTwoPrices ? parseWholeRubles(b).value : null,
+          ...(withCost ? { cost: parseWholeRubles(c).value } : {}),
           ...(groupId !== item.groupId ? { groupId } : {}),
         },
       });
@@ -595,9 +597,33 @@ function PriceItemRow({
     }
   };
 
+  const removeButton = (
+            <button
+              type="button"
+              onClick={async () => {
+                if (!confirm(`Удалить позицию «${item.name}»?`)) return;
+                try {
+                  await del.mutateAsync(item.id);
+                } catch (e) {
+                  toast.error(
+                    "Не удалось удалить",
+                    (e as Error).message ?? "",
+                  );
+                }
+              }}
+              disabled={del.isPending || patch.isPending}
+              className={cn("grid place-items-center rounded-lg p-1.5 text-muted hover:bg-red-soft hover:text-red-600", TOUCH_HIT, editing ? "mr-auto text-red-600 sm:hidden" : "max-sm:hidden")}
+              title="Удалить"
+            >
+              <Trash2 size={16} />
+            </button>
+  );
+
   if (editing) {
     return (
-      <tr className="border-t border-border bg-blue-50/30">
+      <>
+      <tr className="border-t border-border bg-blue-50/30 max-sm:grid max-sm:grid-cols-1 max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11 max-sm:[&_input]:min-h-11">
+
         <td className="px-3 py-1.5">
           <input
             value={name}
@@ -620,6 +646,7 @@ function PriceItemRow({
         </td>
         {withCost && (
           <td className="px-3 py-1.5 align-top">
+            <span className="mb-1 block text-xs text-muted sm:hidden">{"Закуп"}</span>
             <input
               value={c}
               onChange={(e) => setC(e.target.value)}
@@ -631,7 +658,8 @@ function PriceItemRow({
           </td>
         )}
         <td className="px-3 py-1.5 align-top">
-          <input
+          <span className="mb-1 block text-xs text-muted sm:hidden">{labelA}</span>
+            <input aria-label={labelA}
             value={a}
             onChange={(e) => setA(e.target.value)}
             inputMode="numeric"
@@ -641,7 +669,8 @@ function PriceItemRow({
         </td>
         {hasTwoPrices && (
           <td className="px-3 py-1.5">
-            <input
+            <span className="mb-1 block text-xs text-muted sm:hidden">{labelB}</span>
+            <input aria-label={labelB}
               value={b}
               onChange={(e) => setB(e.target.value)}
               inputMode="numeric"
@@ -652,10 +681,11 @@ function PriceItemRow({
         )}
         <td className="px-3 py-1.5">
           <div className="flex justify-end gap-1">
+            {removeButton}
             <button
               type="button"
               onClick={save}
-              disabled={patch.isPending}
+              disabled={patch.isPending || del.isPending || !!error}
               className="rounded-[8px] bg-ink p-1.5 text-white hover:bg-blue-600 disabled:opacity-50"
               title="Сохранить"
             >
@@ -679,52 +709,39 @@ function PriceItemRow({
           </div>
         </td>
       </tr>
+      {error && <tr className="max-sm:block"><td colSpan={3 + Number(hasTwoPrices) + Number(withCost)} role="alert" className="px-3 pb-2 text-[13px] text-red-600 max-sm:block">{error}</td></tr>}
+      </>
     );
   }
 
   return (
-    <tr className="border-t border-border hover:bg-surface-soft/40">
-      <td className="px-3 py-1.5 text-ink">{item.name}</td>
+    <tr className="border-t border-border hover:bg-surface-soft/40 max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:items-center max-sm:[&_td:not(:last-child)]:col-start-1 max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11 max-sm:py-2 max-sm:[&_td]:px-2 max-sm:[&_td]:py-0.5">
+      <td className={cn("px-3 py-1.5 text-ink max-sm:break-words max-sm:font-semibold", !canEdit && "max-sm:col-span-2")}>{item.name}</td>
       {withCost && (
-        <td className="px-3 py-1.5 text-right tabular-nums text-muted">{fmt(item.cost ?? null)}</td>
+        <td className="px-3 py-1.5 text-right tabular-nums text-muted max-sm:flex max-sm:justify-between max-sm:gap-1"><span className="sm:hidden">Закуп</span>{fmt(item.cost ?? null)}</td>
       )}
-      <td className="px-3 py-1.5 text-right font-semibold tabular-nums text-ink">
+      <td className="px-3 py-1.5 text-right font-semibold tabular-nums text-ink max-sm:flex max-sm:justify-between max-sm:gap-1">
+        <span className="text-left font-normal text-muted sm:hidden">{labelA}</span>
         {fmt(item.priceA)}
       </td>
       {hasTwoPrices && (
-        <td className="px-3 py-1.5 text-right font-semibold tabular-nums text-ink">
-          {fmt(item.priceB)}
+        <td className="px-3 py-1.5 text-right font-semibold tabular-nums text-ink max-sm:flex max-sm:justify-between max-sm:gap-1">
+        <span className="text-left font-normal text-muted sm:hidden">{labelB}</span>
+        {fmt(item.priceB)}
         </td>
       )}
       {canEdit && (
-        <td className="px-3 py-1.5">
+        <td className="px-3 py-1.5 max-sm:col-start-2 max-sm:row-start-1 max-sm:row-span-3">
           <div className="flex justify-end gap-1">
             <button
               type="button"
               onClick={() => setEditing(true)}
-              className={cn("rounded-[8px] p-1.5 text-muted-2", TOUCH_HIT, "hover:bg-surface-soft hover:text-ink")}
+              className={cn("rounded-[8px] p-1.5 text-muted max-sm:size-11 max-sm:grid max-sm:place-items-center max-sm:[&_svg]:size-4", TOUCH_HIT, "hover:bg-surface-soft hover:text-ink")}
               title="Изменить"
             >
               <Pencil size={12} />
             </button>
-            <button
-              type="button"
-              onClick={async () => {
-                if (!confirm(`Удалить позицию «${item.name}»?`)) return;
-                try {
-                  await del.mutateAsync(item.id);
-                } catch (e) {
-                  toast.error(
-                    "Не удалось удалить",
-                    (e as Error).message ?? "",
-                  );
-                }
-              }}
-              className={cn("rounded-[8px] p-1.5 text-muted-2", TOUCH_HIT, "hover:bg-red-soft hover:text-red-600")}
-              title="Удалить"
-            >
-              <Trash2 size={12} />
-            </button>
+            {removeButton}
           </div>
         </td>
       )}
@@ -761,21 +778,17 @@ function NewItemForm({
   const [a, setA] = useState("");
   const [b, setB] = useState("");
 
-  const parseN = (v: string): number | null => {
-    const t = v.trim();
-    if (!t) return null;
-    const n = Number(t.replace(/\s/g, "").replace(",", "."));
-    return Number.isFinite(n) ? Math.round(n) : null;
-  };
+  const error = parseWholeRubles(a).error || (hasTwoPrices && parseWholeRubles(b).error) || (withCost && parseWholeRubles(cost).error);
 
   return (
     <div className="flex flex-wrap items-center gap-2">
+      {error && <p role="alert" className="w-full text-[13px] text-red-600">{error}</p>}
       <input
         autoFocus
         value={name}
         onChange={(e) => setName(e.target.value)}
         placeholder="Название позиции"
-        className="min-w-[200px] flex-1 rounded-[8px] border border-border bg-white px-2 py-1 text-[13px]"
+        className="min-w-[160px] flex-1 rounded-[8px] border border-border bg-white px-2 py-1 text-[13px]"
       />
       {withCost && (
         <input
@@ -804,13 +817,13 @@ function NewItemForm({
       )}
       <button
         type="button"
-        disabled={busy || !name.trim()}
+        disabled={busy || !name.trim() || !!error}
         onClick={() =>
           onSave({
             name: name.trim(),
-            priceA: parseN(a),
-            priceB: hasTwoPrices ? parseN(b) : null,
-            ...(withCost ? { cost: parseN(cost) } : {}),
+            priceA: parseWholeRubles(a).value,
+            priceB: hasTwoPrices ? parseWholeRubles(b).value : null,
+            ...(withCost ? { cost: parseWholeRubles(cost).value } : {}),
           })
         }
         className="rounded-[8px] bg-ink px-3 py-1 text-[12px] font-bold text-white hover:bg-blue-600 disabled:opacity-50"
