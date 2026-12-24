@@ -32,7 +32,7 @@ COPY apps/web/package.json ./apps/web/package.json
 RUN pnpm install --frozen-lockfile --filter web
 
 COPY apps/web ./apps/web
-COPY apps/api/src/services/buyoutPlan.ts ./apps/api/src/services/buyoutPlan.ts
+COPY apps/api/src/services/buyoutPlan.ts apps/api/src/services/buyoutMath.ts apps/api/src/services/buyoutSettlement.ts ./apps/api/src/services/
 COPY apps/api/src/services/rentalIncome.ts ./apps/api/src/services/rentalIncome.ts
 RUN pnpm --filter web build
 
