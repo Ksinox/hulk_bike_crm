@@ -59,7 +59,7 @@ export function StaticDocPreview({
 
   return (
     <dialog ref={dialogRef} aria-label={title} onCancel={onClose}
-      className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none items-stretch justify-center bg-transparent p-0 open:flex backdrop:bg-ink/60 backdrop:backdrop-blur-sm sm:p-4">
+      className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none items-stretch justify-center bg-transparent p-0 open:flex focus:outline-none [&_button:focus-visible]:outline-none [&_button:focus-visible]:ring-2 [&_button:focus-visible]:ring-blue-500/60 [&_button:focus-visible]:ring-offset-2 backdrop:bg-ink/60 backdrop:backdrop-blur-sm sm:p-4">
       <div
         className="relative flex w-full max-w-[960px] flex-col overflow-hidden rounded-2xl bg-surface shadow-card-lg max-sm:rounded-none max-sm:pt-[env(safe-area-inset-top)]"
         onClick={(e) => e.stopPropagation()}
@@ -81,9 +81,9 @@ export function StaticDocPreview({
               type="button"
               onClick={onClose}
               title="Закрыть (Esc)"
-              aria-label="Закрыть" className="flex h-11 w-11 items-center justify-center rounded-full text-muted-2 hover:bg-white hover:text-ink"
+              aria-label="Закрыть" className="flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-white hover:text-ink"
             >
-              <X size={16} />
+              <X size={20} />
             </button>
           </div>
         </div>

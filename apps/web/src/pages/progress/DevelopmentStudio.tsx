@@ -31,7 +31,7 @@ export function DevelopmentStudio({ period, status }: { period: string; status: 
     onSuccess:()=>qc.invalidateQueries({queryKey}),
     onError:()=>toast.error("Отметка не сохранилась. Повторите попытку."),
   });
-  const control=(t:ProgressItem)=> <label className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center" title={verified(t)?"Снять отметку":"Отметить как проверенную"}>
+  const control=(t:ProgressItem)=> <label className="relative flex min-h-11 min-w-11 cursor-pointer items-center justify-center" title={verified(t)?"Снять отметку":"Отметить как проверенную"}>
     <input type="checkbox" className="peer sr-only" aria-label={"Проверено · "+t.title}
       disabled={!checks.data||check.isPending} checked={verified(t)} onChange={()=>check.mutate(t)}/>
     <span aria-hidden className="grid size-[22px] place-items-center rounded-[7px] border-[1.5px] border-slate-400 text-transparent transition-colors peer-checked:border-blue-600 peer-checked:bg-blue-600 peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-blue-400 peer-focus-visible:ring-offset-2">
