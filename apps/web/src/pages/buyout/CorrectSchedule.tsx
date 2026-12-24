@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
-import {CalendarRange,ArrowRight,ChevronLeft,ChevronRight,Clock3,ReceiptText,TriangleAlert,Wrench,X,Trash2,Undo2,Plus} from "lucide-react";
+import {CalendarRange,ArrowRight,ChevronLeft,ChevronRight,Clock3,ReceiptText,TriangleAlert,Check,CircleCheck,History,Wrench,X,Trash2,Undo2,Plus} from "lucide-react";
 import {api} from "@/lib/api";
 import {toast} from "@/lib/toast";
 import type {BuyoutDeal,BuyoutPaymentRecord,BuyoutProgress,BuyoutScheduleRow} from "@/lib/api/buyout";
@@ -13,11 +13,11 @@ import "./correction.css";
 type Result={version:string;progress:BuyoutProgress;old:BuyoutProgress;terms:BuyoutDeal;schedule:BuyoutScheduleRow[]};
 type Mode=keyof typeof labels;
 const actions=[
-  ["terms",CalendarRange,"Срок, первый взнос, суммы и даты по графику"],
-  ["dates",Clock3,"Когда деньги действительно поступили"],
-  ["investment",Wrench,"Увеличить себестоимость без долга клиента"],
-  ["damage",ReceiptText,"Зафиксировать повреждения и компенсацию"],
-  ["fine",TriangleAlert,"Указать основание, сумму и срок оплаты"],
+  ["terms",CalendarRange,"Первый взнос, сроки и суммы"],
+  ["dates",Clock3,"Изменить дату оплаты"],
+  ["investment",Wrench,"Расходы за счёт компании"],
+  ["damage",ReceiptText,"Повреждения и компенсация"],
+  ["fine",TriangleAlert,"Сумма и срок оплаты"],
 ] as const;
 const valid=(s:string)=>/^\d{1,10}$/.test(s)&&Number(s)<=2147483647;
 const numeric=(s:string)=>s.replace(/\s/g,"");
@@ -134,7 +134,39 @@ export function CorrectSchedule({deal:live,payments,close}:{deal:BuyoutDeal;paym
   const invested=(deal.investments??[]).reduce((s,r)=>s+r.cost,0);
   const totalCost=buyoutCost(deal);
   const net=totalCost===null?null:paid-totalCost;
-  return createPortal(<dialog ref={dialog} className="bo-correct" aria-labelledby="bc-title"
+  const delta=result?result.progress.left-result.old.left:invalid?0:
+    mode==="undo"&&historyItem?historyItem.before.total-historyItem.after.total:total-deal.total;
+  const percent=deal.total>0?Math.max(0,Math.min(deal.progress.left?99:100,Math.round(paid/deal.total*100))):0;
+  const entryCost=mode==="undo"?-(historyItem?.entry?.cost??0):entry?.cost??0;
+  const afterNet=net===null||!Number.isFinite(entryCost)?null:net-entryCost;
+  const displayNet=afterNet;
+  const signedDelta=(delta>0?"+":"−")+rub(Math.abs(delta));
+  const balance=<aside className="bc-ledger">
+    <div className="bc-progress">
+      <div><span>Осталось выплатить</span><strong>{rub(deal.progress.left)}</strong></div>
+      <svg viewBox="0 0 76 76" aria-label={"Внесено "+percent+"%"} role="img">
+        <circle cx="38" cy="38" r="32" fill="none" stroke="#ffffff42" strokeWidth="6"/>
+        <circle cx="38" cy="38" r="32" fill="none" stroke="#90eed5" strokeWidth="6" strokeLinecap="round" pathLength="100" strokeDasharray={percent+" 100"} transform="rotate(-90 38 38)"/>
+        <text x="38" y="44" textAnchor="middle" fill="white" fontSize="16" fontWeight="700">{percent}%</text>
+      </svg>
+      <div className="bc-received">Внесено {rub(paid)} из {rub(deal.total)}</div>
+    </div>
+    <dl>
+      <div><dt>Вложения</dt><dd>{rub(invested)}</dd></div>
+      <div><dt>{net===null?"Нет цены закупки":net<0?"До окупаемости":"Прибыль"}</dt>
+        <dd className={net!==null&&net>0?"bc-green":""}>{net===null?"—":rub(Math.abs(net))}</dd></div>
+    </dl>
+    {mode!=="home"&&<div className="bc-projection">
+      <h3>{result?"После сохранения":"После изменения"}</h3>
+      <dl>
+        <div><dt>По договору</dt><dd>{invalid?"—":rub(deal.total+delta)}</dd></div>
+        <div><dt>К выплате</dt><dd>{invalid?"—":rub(deal.progress.left+delta)}</dd></div>
+        {entryCost!==0&&<div><dt>Вложения</dt><dd>{invalid?"—":rub(invested+entryCost)}</dd></div>}
+        {displayNet!==null&&<div><dt>{displayNet<0?"До окупаемости":"Прибыль"}</dt><dd>{invalid?"—":rub(Math.abs(displayNet))}</dd></div>}
+      </dl>
+    </div>}
+  </aside>;
+  return createPortal(<dialog ref={dialog} data-mode={mode} className="bo-correct" aria-labelledby="bc-title"
     onKeyDown={e=>e.stopPropagation()} onCancel={e=>{e.preventDefault();if(!busy)back()}}>
     <header>
       {mode!=="home"&&<button type="button" aria-label="Назад" onClick={back} disabled={busy}><ChevronLeft size={19}/></button>}
@@ -142,23 +174,24 @@ export function CorrectSchedule({deal:live,payments,close}:{deal:BuyoutDeal;paym
       <h2 id="bc-title">{result?"Проверьте изменения":labels[mode]}</h2></div>
       <button type="button" aria-label="Закрыть" onClick={close} disabled={busy}><X size={19}/></button>
     </header>
+    <div className="bc-body">
+    {mode!=="home"&&balance}
     <div className="bc-scroll" ref={scroll}>
       {mode==="home"?<>
-        <div className="bc-ledger">
-          <div><small>Поступило</small><strong>{rub(paid)}</strong></div>
-          <div><small>Осталось</small><strong>{rub(deal.progress.left)}</strong></div>
-          <div><small>Вложения</small><strong>{rub(invested)}</strong></div>
-          <div><small>{net===null?"Нет цены закупки":net<0?"До окупаемости":"Прибыль"}</small><strong>{net===null?"—":rub(Math.abs(net))}</strong></div>
-        </div>
-        {deal.status==="active"&&actions.map(([key,Icon,hint])=><button type="button" className="bc-choice" key={key} onClick={()=>go(key)}>
-          <Icon size={20}/><span>{labels[key]}<small>{hint}</small></span><ChevronRight size={17}/>
-        </button>)}
+        <div className="bc-home">
+        {balance}
+          {deal.status==="active"&&<div className="bc-actions">{actions.map(([key,Icon,hint])=><button type="button" className="bc-choice" data-action={key} key={key} onClick={()=>go(key)}>
+            <i><Icon size={20}/></i><span>{labels[key]}<small>{hint}</small></span><ChevronRight size={17}/>
+          </button>)}</div>}
+        <section className="bc-history">
+        <h3><History size={18}/>История изменений</h3>
         {history.isError?<button onClick={()=>void history.refetch()}>Загрузить историю повторно</button>:
           history.isPending?<p>Загружаем историю…</p>:<Records records={records} deal={deal} credit={id=>{
             const c=deal.charges!.find(r=>r.id===id)!;
             const open=deal.schedule.filter(r=>r.amount>r.paidAmount);
             setCreditId(id);setCut("");setCutDay(open.find(r=>r.dueDate===c.dueDate)?.dueDate??open.at(-1)?.dueDate??"");go("credit");
           }} undo={id=>{setUndo(id);go("undo")}}/>}
+        </section></div>
       </>:!result?<fieldset disabled={busy} onChange={()=>setError("")}>
         {mode==="undo"&&historyItem&&<div className="bc-note"><Undo2 size={18}/><div>Отменяем изменение №{undo} · {historyItem.reason}. Запись об отмене останется в журнале.</div></div>}
         {editing&&<>
@@ -171,7 +204,7 @@ export function CorrectSchedule({deal:live,payments,close}:{deal:BuyoutDeal;paym
             <label>Взносы<select value={period} onChange={e=>setPeriod(e.target.value as BuyoutDeal["period"])}><option value="week">Раз в неделю</option><option value="month">Раз в месяц</option></select></label>
           </div>
           <button type="button" className="bc-generate" disabled={!!planError} onClick={generate}>Рассчитать график заново</button>
-          <p>Получено {rub(paid)}. Первый взнос выделяется из этих денег. Пересчёт заменит строки ниже.</p>
+          <p>Первый взнос входит в полученные {rub(paid)}. Пересчёт заменит график ниже.</p>
           <div className="bc-line bc-label"><span>Дата взноса</span><span>Сумма, ₽</span></div>
           {items.map((r,i)=><div className="bc-line" key={r.id}>
             {r.removed?<><del>{date(r.dueDate)}</del><del>{rub(Number(r.value))}</del></>:<>
@@ -185,7 +218,7 @@ export function CorrectSchedule({deal:live,payments,close}:{deal:BuyoutDeal;paym
             onClick={()=>changeItems([...items,{id:-items.length-1,dueDate:periodDate(items.at(-1)!.dueDate,period,1),value:items.at(-1)!.value,removed:false}])}><Plus size={16}/>Добавить взнос</button>
         </>}
         {mode==="dates"&&<>
-          <p>Меняется день фактического поступления в выкупе и отчётах. Суммы чеков и плановые даты сохранятся.</p>
+          <p>Выберите фактическую дату оплаты. Сумма чека и график сохранятся.</p>
           {!payments.length&&<p>Поступлений пока нет.</p>}
           {payments.map(p=><label key={p.id} className="bc-paid">
             <span>{rub(p.amount)}<small>{p.kind==="down_payment"?"Первый взнос":"Платёж"} №{p.id}</small></span>
@@ -209,21 +242,23 @@ export function CorrectSchedule({deal:live,payments,close}:{deal:BuyoutDeal;paym
             {mode==="fine"?<label>Сумма штрафа, ₽<input inputMode="numeric" placeholder="0" value={fine} onChange={e=>setFine(numeric(e.target.value))}/></label>:
               <label>Расход компании, ₽<input inputMode="numeric" placeholder="0" value={cost} onChange={e=>setCost(numeric(e.target.value))}/></label>}
           </div>
-          {mode!=="fine"&&<p>Вложение увеличит себестоимость выкупа. В кассе расход повторно не создаётся.</p>}
+          {mode!=="fine"&&<small className="bc-caption">Расход увеличит себестоимость. В кассе новой записи не будет.</small>}
           {mode==="damage"&&<>
-            <h3>Что компенсирует клиент</h3>
-            <div className="bc-part bc-label"><span>Повреждение</span><span>Сумма, ₽</span></div>
-            {parts.map((part,i)=><div key={i} className="bc-part">
+            <h3 className="bc-part-title">Компенсация клиента</h3>
+            <div className="bc-part bc-label" data-single={parts.length===1}><span>Повреждение</span><span>Сумма, ₽</span></div>
+            {parts.map((part,i)=><div key={i} className="bc-part" data-single={parts.length===1}>
               <input aria-label={"Повреждение "+(i+1)} value={part.title} maxLength={120} placeholder="Повреждение" onChange={e=>setParts(parts.map((p,j)=>j===i?{...p,title:e.target.value}:p))}/>
               <input inputMode="numeric" aria-label={"Компенсация "+(i+1)} placeholder="Сумма, ₽" value={part.amount} onChange={e=>setParts(parts.map((p,j)=>j===i?{...p,amount:numeric(e.target.value)}:p))}/>
-              <button type="button" aria-label="Убрать позицию" disabled={parts.length===1} onClick={()=>setParts(parts.filter((_,j)=>j!==i))}><Trash2 size={16}/></button>
+              {parts.length>1&&<button type="button" aria-label="Убрать позицию" onClick={()=>setParts(parts.filter((_,j)=>j!==i))}><Trash2 size={16}/></button>}
             </div>)}
             <button type="button" className="bc-generate" disabled={parts.length>=30} onClick={()=>setParts([...parts,{title:"",amount:""}])}><Plus size={16}/>Добавить позицию</button>
-            <p>Если только фиксируете повреждение, укажите 0 ₽. Акт сохранится в истории выкупа.</p>
+            {!charge&&<small className="bc-caption">Для акта без компенсации укажите 0 ₽.</small>}
           </>}
           {charge>0&&<label className="bc-reason">Оплатить до<input type="date" min={day} value={due} onChange={e=>setDue(e.target.value)}/></label>}
-          <div className="bc-note">{entry.charge>0?"В график добавится "+rub(charge)+" на "+(due?date(due):"выбранную дату")+".":"Сумма к выплате не изменится."}
-          {net!==null&&cost?" До окупаемости после расхода — "+rub(Math.max(0,Number(cost)-net))+".":""}</div>
+          {!invalid&&<div className="bc-effect" aria-live="polite">
+            <div><span>{charge?"К сумме договора":"Долг клиента"}</span><b>{charge?"+"+rub(charge):"Без изменений"}</b></div>
+            {afterNet!==null&&entryCost>0&&<div><span>{afterNet<0?"До окупаемости":"Прибыль"}</span><b>{rub(Math.abs(afterNet))}</b></div>}
+          </div>}
         </>}
         {acts.length>0&&(editing||mode==="dates")&&<label className="bc-reason">Основание
           <select value={basis??""} onChange={e=>setBasis(Number(e.target.value)||undefined)}><option value="">Другая причина</option>
@@ -235,6 +270,8 @@ export function CorrectSchedule({deal:live,payments,close}:{deal:BuyoutDeal;paym
         </label>
       </fieldset>:<>
         <div className="bc-summary">
+          <div className="bc-verdict"><span>Останется выплатить</span><strong>{rub(result.progress.left)}</strong>
+            <b data-up={delta>0}>{delta?signedDelta:"Без изменений"}</b></div>
           {([
             ["По договору",rub(deal.total),rub(result.terms.total)],
             ["Первый взнос",rub(deal.downPayment),rub(result.terms.downPayment)],
@@ -246,14 +283,14 @@ export function CorrectSchedule({deal:live,payments,close}:{deal:BuyoutDeal;paym
             ["Наценка",rub(deal.markup),rub(result.terms.markup)],
             ["Просрочено",rub(result.old.overdueAmount),rub(result.progress.overdueAmount)],
             ["Остаток",rub(result.old.left),rub(result.progress.left)],
-          ]).filter(([label,from,to])=>from!==to||label==="Остаток").map(([label,from,to])=><div key={label}><span>{label}</span><span>{from}</span><ArrowRight size={14}/><b>{to}</b></div>)}
+          ]).filter(([label,from,to])=>from!==to&&label!=="Остаток").map(([label,from,to])=><div key={label}><span>{label}</span><span>{from}</span><ArrowRight size={14}/><b>{to}</b></div>)}
         </div>
-        {entry&&<><small>Дата операции · {date(entry.date)}</small><EntryDetail entry={entry}/></>}
+        {entry&&<><h3 className="bc-act">{labels[entry.kind]}<small>{date(entry.date)}</small></h3><EntryDetail entry={entry}/></>}
         {mode==="undo"&&historyItem?.entry&&<p>Отменяем запись №{undo} · {labels[historyItem.entry.kind]}. {historyItem.entry.cost>0&&"Вложения уменьшатся на "+rub(historyItem.entry.cost)+"."}</p>}
         {dates?.map(p=><p key={p.id}>Платёж №{p.id} · {date(p.from)} → {date(p.to)}</p>)}
         {mode==="undo"&&historyItem?.dates.map(p=><p key={p.id}>Платёж №{p.id} · {received(p.to)} → {received(p.from)}</p>)}
-        <p className="bc-why">{basis?"Акт №"+basis+" · ":""}{reason}</p>
-        <div className="bc-note">Получено {rub(paid)}. Сумма поступлений не изменится.</div>
+        <p className="bc-why"><small>{mode==="damage"?"Обстоятельства":"Причина"}</small>{basis?"Акт №"+basis+" · ":""}{reason}</p>
+        <div className="bc-stable"><CircleCheck size={17}/> Поступления без изменений · {rub(paid)}</div>
         {(!entry||!!charge||!!entry.credit)&&<>
           <div className="bc-review bc-label"><span>По графику</span><span>Внесено</span><span>Остаток</span></div>
           {result.schedule.map(r=><div className="bc-review" key={r.id}>
@@ -263,13 +300,13 @@ export function CorrectSchedule({deal:live,payments,close}:{deal:BuyoutDeal;paym
           </div>)}
         </>}
       </>}
-    </div>
+    </div></div>
     {mode!=="home"&&<footer>
       {(invalid||error)&&<p role="alert">{invalid||error}</p>}
       <div>{result?<button type="button" disabled={busy} onClick={back}>Назад</button>:
-        <div><small>{mode==="undo"?"Сейчас к оплате":"Остаток после"}</small><strong>{invalid?"—":rub(total-paid)}</strong></div>}
+        <div><small>Останется выплатить</small><strong>{invalid?"—":rub(deal.progress.left+delta)}</strong></div>}
         <button type="button" className="bc-next" onClick={submit} disabled={busy||!ready}>
-          {busy?"Расчёт…":result?(mode==="undo"?"Откатить":"Сохранить"):"Проверить"}<ArrowRight size={17}/>
+          {busy?"Расчёт…":result?(mode==="undo"?"Откатить":"Сохранить") : "Проверить"}{result?<Check size={17}/>:<ArrowRight size={17}/>}
         </button>
       </div>
     </footer>}

@@ -1,5 +1,5 @@
 import {useState} from "react";
-import {ChevronDown, Printer, Undo2} from "lucide-react";
+import {ChevronDown, Printer, Undo2, ClipboardList, ReceiptText, CalendarRange, Wrench, TriangleAlert, MinusCircle} from "lucide-react";
 import type {BuyoutDeal} from "@/lib/api/buyout";
 import {localDay} from "./portfolio";
 
@@ -16,9 +16,9 @@ export const received=(v:string)=>date(localDay(v));
 export function EntryDetail({entry:e}:{entry:Entry}){
   if(e.credit)return <div className="bc-entry"><div><span>Снижение по записи №{e.credit.basis} · {date(e.credit.dueDate)}</span><b>−{rub(e.credit.amount)}</b></div></div>;
   return <div className="bc-entry">
-    {e.items.map((row,i)=><div key={i}><span>{row.title}</span><b>{rub(row.amount)}</b></div>)}
-    {e.kind!=="fine"&&<div><span>Вложение компании</span><b>{rub(e.cost)}</b></div>}
-    <div><span>{e.kind==="damage"?"Компенсация клиента":"К долгу клиента"}</span><b>{rub(e.charge)}</b></div>
+    {e.kind!=="fine"&&<div><span>Расход компании</span><b>{rub(e.cost)}</b></div>}
+    <div><span>{e.kind==="damage"?"Компенсация клиента":e.kind==="fine"?"Сумма штрафа":"К долгу клиента"}</span><b>{rub(e.charge)}</b></div>
+    {e.items.map((row,i)=><div className="bc-entry-item" key={i}><span>{row.title}</span>{e.items.length>1&&<b>{rub(row.amount)}</b>}</div>)}
     {e.dueDate&&<div><span>Срок оплаты</span><b>{date(e.dueDate)}</b></div>}
   </div>
 }
@@ -54,16 +54,19 @@ export function Records({records,deal,undo,credit}:{credit:(id:number)=>void;rec
   const [opened,setOpen]=useState<number>();
   const last=records.find(r=>!r.reversedAt);
   return <section className="bc-records">
-    <h3>История изменений</h3>
-    {!records.length&&<p>Изменений пока нет</p>}
+    {!records.length&&<div className="bc-empty"><ClipboardList size={28}/><b>Изменений пока нет</b><small>Здесь появятся акты, корректировки и отмены по договору.</small></div>}
     {records.map(r=>{
       const e=r.entry,open=opened===r.id;
-      return <div key={r.id}>
+      const Icon=r.reversedAt?Undo2:e?.kind==="damage"?ReceiptText:e?.kind==="fine"?TriangleAlert:e?.kind==="investment"?Wrench:e?.credit?MinusCircle:CalendarRange;
+      const diff=r.after.total-r.before.total;
+      return <div className="bc-event" data-reversed={!!r.reversedAt} key={r.id}>
         <button type="button" aria-expanded={open} onClick={()=>setOpen(open?undefined:r.id)}>
+          <i><Icon size={17}/></i>
           <span>{e?labels[e.kind]:r.dates.length?"Изменены даты оплаты":"Изменены условия"} №{r.id}
-            <small>{r.reversedAt?"Отменено · ":""}{received(r.createdAt)} · {r.author}</small>
+            <small>{received(r.createdAt)} · {r.author}</small>
           </span>
-          <ChevronDown size={18}/>
+          {r.reversedAt?<em>Отменено</em>:diff!==0?<b>{diff>0?"+":"−"}{rub(Math.abs(diff))}</b>:e?.cost?<b>{rub(e.cost)}</b>:null}
+          <ChevronDown size={16}/>
         </button>
         {open&&<div className="bc-record">
           <p>{r.reason}</p>
@@ -78,7 +81,7 @@ export function Records({records,deal,undo,credit}:{credit:(id:number)=>void;rec
           {r.reversedAt?<p>Отменено {received(r.reversedAt)} · {r.reversalReason}</p>:<>
             {e?.kind==="damage"&&<button type="button" onClick={()=>printAct(deal,r)}><Printer size={16}/>Печать акта</button>}
             {deal.status==="active"&&deal.charges?.some(c=>c.id===r.id&&c.amount>0)&&<button type="button" onClick={()=>credit(r.id)}>Уменьшить начисление</button>}
-            {last===r&&deal.status==="active"&&<button type="button" onClick={()=>undo(r.id)}><Undo2 size={16}/>Откатить изменение</button>}
+            {last===r&&deal.status==="active"&&<button type="button" className="bc-reverse" onClick={()=>undo(r.id)}><Undo2 size={16}/>Откатить изменение</button>}
           </>}
         </div>}
       </div>
