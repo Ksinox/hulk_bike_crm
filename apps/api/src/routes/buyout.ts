@@ -173,12 +173,13 @@ export async function buyoutRoutes(app: FastifyInstance) {
   const layout=z.object({
     priority:z.enum(["due","balance","history"]),
     compensation:z.enum(["separate","next"]),
+    scheduleOrder:z.enum(["nearest","chronological"]).default("nearest"),
   }).strict();
   app.get("/layout",async req=>{
     const key="buyout-layout:"+req.user.userId;
     const [row]=await db.select({value:appSettings.value}).from(appSettings).where(eq(appSettings.key,key));
     const stored=layout.safeParse(row?.value?JSON.parse(row.value):null);
-    return stored.success?stored.data:{priority:"due",compensation:"separate"};
+    return stored.success?stored.data:{priority:"due",compensation:"separate",scheduleOrder:"nearest"};
   });
   app.put("/layout",async(req,reply)=>{
     const parsed=layout.safeParse(req.body);
