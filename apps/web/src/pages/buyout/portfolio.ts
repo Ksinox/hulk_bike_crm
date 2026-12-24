@@ -9,6 +9,11 @@ export function localDay(iso?:string) {return localClock(iso).slice(0,10)}
 export const signed = (d:Pick<BuyoutDeal,"signedAt"|"status">) => !!d.signedAt || ["active","closed","defaulted"].includes(d.status);
 export const refNo = (id:number) => "№"+String(id).padStart(4,"0");
 
+export function buyoutCost(deal: Pick<BuyoutDeal, "purchasePrice" | "investments">) {
+  if (!deal.purchasePrice || deal.purchasePrice <= 0) return null;
+  return deal.purchasePrice + (deal.investments ?? []).reduce((sum, item) => sum + item.cost, 0);
+}
+
 // Порог определяем по поступлениям за всю жизнь договора. Ни начисления,
 // ни скидки не являются поступлением. Фильтр периода применяется к найденной дате.
 export function coverage<T extends Receipt>(cost:number|null|undefined, payments:T[]) {

@@ -56,7 +56,7 @@ import { BuyoutDealCard } from "./BuyoutDealCard";
 
 import {useSaleAccess,useSaleMasked} from "../sales/SalesAccess";
 import {revealSensitive} from "@/lib/sensitive";
-import { buyoutProfit,coverage,paymentScale,localDay,localClock,refNo,clientRating,signed } from "./portfolio";
+import { buyoutCost,buyoutProfit,coverage,paymentScale,localDay,localClock,refNo,clientRating } from "./portfolio";
 import {ScaleMark,useCostAccess} from "./Recovery";
 import "./buyout.css";
 
@@ -234,9 +234,9 @@ function DealRow({d,onOpen,task=false,showCost=false,selected=false}:{d:BuyoutDe
   const due=p.nextDue?.date;
   const label=late?p.overdueDays+" дн. просрочки":active&&due?due===today()?"Сегодня":"До "+date(due):BUYOUT_STATUS_LABEL[d.status];
   const sum=d.earlySettlement?.finalTotal??d.total;
-  const cost=showCost && active ? d.purchasePrice : null;
+  const cost=showCost && active ? buyoutCost(d) : null;
   const scale=paymentScale(p.paid+d.downPayment,sum,cost);
-  const threshold=cost && cost>0 ? "Закупка "+cash(cost)+(scale.covered?" покрыта":" не покрыта") : undefined;
+  const threshold=cost && cost>0 ? "Себестоимость "+cash(cost)+(scale.covered?" покрыта":" не покрыта") : undefined;
   const amount=late?p.overdueAmount:active?p.nextDue?.amount??p.left:sum;
   return <div className={"bx-row"+(late?" late":"")}>
     <button className="bx-person" aria-current={selected||undefined} onClick={()=>onOpen(d.id)}>
@@ -360,8 +360,8 @@ function Dynamics({deals,onOpen,paymentsQ}:WithPayments){
         grouped.get(row.dealId)!.push(row);
       }
       for(const d of deals){
-        if(!signed(d))continue;
-        const result=coverage(d.purchasePrice,grouped.get(d.id)??[]);
+        if(d.status!=="active" && d.status!=="closed")continue;
+        const result=coverage(buyoutCost(d),grouped.get(d.id)??[]);
         if(!result?.hit)continue;
         const at=new Date(localClock(result.hit.paidAt));
         if(!inWindow(at))continue;

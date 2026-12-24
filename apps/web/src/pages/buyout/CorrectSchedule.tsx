@@ -6,7 +6,7 @@ import {api} from "@/lib/api";
 import {toast} from "@/lib/toast";
 import type {BuyoutDeal,BuyoutPaymentRecord,BuyoutProgress,BuyoutScheduleRow} from "@/lib/api/buyout";
 import {installmentPlan,periodDate} from "../../../../api/src/services/buyoutPlan";
-import {localDay} from "./portfolio";
+import {buyoutCost,localDay} from "./portfolio";
 import {Records,EntryDetail,labels,date,rub,received,type Revision,type Entry} from "./BuyoutRecords";
 import "./correction.css";
 
@@ -132,7 +132,8 @@ export function CorrectSchedule({deal:live,payments,close}:{deal:BuyoutDeal;paym
   }
   const historyItem=records.find(r=>r.id===undo);
   const invested=(deal.investments??[]).reduce((s,r)=>s+r.cost,0);
-  const net=deal.purchasePrice?paid-deal.purchasePrice-invested:null;
+  const totalCost=buyoutCost(deal);
+  const net=totalCost===null?null:paid-totalCost;
   return createPortal(<dialog ref={dialog} className="bo-correct" aria-labelledby="bc-title"
     onKeyDown={e=>e.stopPropagation()} onCancel={e=>{e.preventDefault();if(!busy)back()}}>
     <header>
