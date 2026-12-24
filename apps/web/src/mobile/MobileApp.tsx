@@ -303,7 +303,7 @@ function MobileTopBar({ title, finance, route }: { title: string; finance: boole
       <div className={cn("mx-auto flex h-14 w-full items-center gap-3", tablet && "h-16 gap-4", finance && "gap-1.5", TABLET_COLUMN)}>
       <BrandLogo className={cn("h-9 w-9 rounded-[10px]", tablet && "h-11 w-11 rounded-xl")} />
       {finance ? <div id="finance-header" className="flex min-w-0 flex-1" /> : <h1 className={cn("min-w-0 truncate font-display text-[18px] font-bold tracking-tight text-ink", tablet && "text-[23px]")}>
-        {title}
+        {route === "rassrochki" && !tablet ? "Выкуп" : title}
       </h1>}
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {(route === "sales" || route === "rassrochki") && <DealJournalButton compact key={route} section={route === "sales" ? "sales" : "buyout"}/>}
