@@ -167,7 +167,7 @@ export function Applications({
           <button
             key={t.id}
             type="button"
-            onClick={() => setTab(t.id)}
+            onClick={() => sectionScroll.open(t.id)}
             className={cn(
               "rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition-colors",
               tab === t.id

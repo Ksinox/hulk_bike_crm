@@ -1,3 +1,4 @@
+import { useTabScroll } from "@/lib/useTabScroll";
 import { useState } from "react";
 import {
   Archive,
@@ -72,8 +73,9 @@ export function Garage() {
     }
   });
 
+  const sectionScroll = useTabScroll(tab,setTab);
   const changeTab = (t: GarageTab) => {
-    setTab(t);
+    sectionScroll.open(t);
     try {
       localStorage.setItem("hulk.garageTab", t);
     } catch {
@@ -85,7 +87,7 @@ export function Garage() {
     t === "rental" || t === "sale" || t === "buyout" || t === "unassigned";
 
   return (
-    <main className="flex min-w-0 flex-1 flex-col gap-4">
+    <main ref={sectionScroll.ref} className="flex min-w-0 flex-1 flex-col gap-4">
       <Topbar />
 
       <div className="flex items-center gap-3">

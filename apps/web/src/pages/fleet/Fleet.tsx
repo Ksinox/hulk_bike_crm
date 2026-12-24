@@ -1,3 +1,4 @@
+import { useTabScroll } from "@/lib/useTabScroll";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { consumePending, navigate, type BackTarget } from "@/app/navigationStore";
@@ -159,6 +160,7 @@ export function Fleet({
   const { data: apiClients } = useApiClients();
   const { data: apiModels = [] } = useApiScooterModels();
   const [tab, setTab] = useState<StatusTab>("all");
+  const sectionScroll = useTabScroll(tab,setTab,{scope:mode});
   /**
    * Набор id моделей из каталога для фильтра (мульти-выбор).
    * Пустой = фильтр выключен (все модели).
@@ -429,7 +431,7 @@ export function Fleet({
   const Root: React.ElementType = embedded ? "div" : "main";
 
   return (
-    <Root className="flex min-w-0 flex-1 flex-col gap-4">
+    <Root ref={sectionScroll.ref} className="flex min-w-0 flex-1 flex-col gap-4">
       {!embedded && <Topbar />}
       {!embedded && (
         <header className="flex items-center justify-between gap-3">
@@ -446,7 +448,7 @@ export function Fleet({
       <ParkOverview
         counters={counters}
         tab={tab}
-        onTab={setTab}
+        onTab={id=>sectionScroll.open(id)}
         mode={mode}
         compact={sel != null || compactScreen}
       />
