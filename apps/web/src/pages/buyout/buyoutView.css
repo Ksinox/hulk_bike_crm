@@ -121,3 +121,5 @@
  .bv-scroll{scroll-padding-bottom:16px}
  .bw-check{margin-block:0}
 }
+
+.bv-settings #bv-title:focus{outline:none;box-shadow:none}
