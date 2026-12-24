@@ -1,18 +1,15 @@
 import { useState } from "react";
-import { BottomTabs } from "@/mobile/BottomTabs";
 import {
   Download,
   FileSignature,
   FileText,
   Pencil,
   ScrollText,
-  Tags,
   Wallet,
   AlertTriangle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Topbar } from "@/pages/dashboard/Topbar";
-import { PriceListView } from "@/pages/rentals/PriceListView";
 import { DocumentPreviewModal } from "@/pages/rentals/DocumentPreviewModal";
 import { StaticDocPreview } from "@/components/StaticDocPreview";
 import { BuyoutContractPreview } from "@/pages/buyout/BuyoutContractPreview";
@@ -29,30 +26,9 @@ import {
   rentalAgreementHtmlDoc,
 } from "@/lib/rentalAgreement";
 
-type DocsTab = "templates" | "price";
-
-const TABS: { id: DocsTab; label: string; icon: typeof FileText }[] = [
-  { id: "templates", label: "Шаблоны документов", icon: FileSignature },
-  { id: "price", label: "Прейскурант", icon: Tags },
-];
-
-/**
- * Раздел «Документы» — глобальный (один на всю CRM).
- *
- * Содержит:
- *  - **Шаблоны документов** — каталог системных шаблонов (договор,
- *    акты, выписки). Каждый можно открыть в режиме «образец» —
- *    превью на данных первой аренды из БД, чтобы видеть как
- *    выглядит результат.
- *  - **Прейскурант** — справочник цен (детали / штрафы / повреждения /
- *    экипировка) с привязкой групп к моделям. Используется при
- *    фиксации ущерба.
- *  - **Редактор шаблонов** — пока заглушка, в следующих релизах будет
- *    WYSIWYG-редактор с drag-and-drop переменных.
- */
 /** `embedded` — раздел внутри мобильной оболочки: без шапки и заголовка. */
 export function Documents({ embedded = false }: { embedded?: boolean } = {}) {
-  const [tab, setTab] = useState<DocsTab>("templates");
+
 
   return (
     <main className="flex min-w-0 flex-1 flex-col gap-4">
@@ -63,39 +39,13 @@ export function Documents({ embedded = false }: { embedded?: boolean } = {}) {
             <h1 className="font-display text-[34px] font-extrabold leading-none text-ink">
               Документы
             </h1>
-            <span className="text-[13px] text-muted-2">справочники и шаблоны</span>
+            <span className="text-[13px] text-muted-2">шаблоны</span>
           </header>
         </>
       )}
 
-      <BottomTabs>
-        <div className="inline-flex w-fit rounded-2xl border border-slate-200/60 bg-white/70 p-1 shadow-sm backdrop-blur">
-          {TABS.map((t) => {
-            const Icon = t.icon;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTab(t.id)}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-[13px] font-semibold transition",
-                  TAP,
-                  tab === t.id
-                    ? "bg-gradient-to-br from-slate-900 to-slate-700 text-white shadow-sm"
-                    : "text-muted-2 hover:bg-slate-100 hover:text-ink",
-                )}
-              >
-                <Icon size={13} />
-                {t.label}
-              </button>
-            );
-          })}
-        </div>
-      </BottomTabs>
-
       <section className={cn("flex min-h-0 flex-1 flex-col rounded-2xl bg-surface shadow-card-sm", embedded ? "p-3" : "p-5")}>
-        {tab === "templates" && <TemplatesGallery />}
-        {tab === "price" && <PriceListView />}
+        <TemplatesGallery />
       </section>
     </main>
   );

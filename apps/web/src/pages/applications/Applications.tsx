@@ -1,3 +1,4 @@
+import { useTabScroll } from "@/lib/useTabScroll";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Inbox, Search } from "lucide-react";
 import { Topbar } from "@/pages/dashboard/Topbar";
@@ -53,6 +54,7 @@ export function Applications({
   embedded?: boolean;
 } = {}) {
   const [tab, setTab] = useState<Tab>("new");
+  const sectionScroll = useTabScroll(tab,setTab);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [openId, setOpenId] = useState<number | null>(null);
@@ -107,7 +109,7 @@ export function Applications({
   const isSale = purpose === "sale";
 
   return (
-    <main className="flex min-w-0 flex-1 flex-col gap-4">
+    <main ref={sectionScroll.ref} className="flex min-w-0 flex-1 flex-col gap-4">
       {!embedded && <Topbar />}
 
       <header className="flex flex-wrap items-end justify-between gap-3">
@@ -157,7 +159,7 @@ export function Applications({
         </div>
       </header>
 
-      {isSale&&<select aria-label="Статус заявки" className="h-12 w-full rounded-2xl border border-border bg-white px-3 font-semibold sm:hidden" value={tab} onChange={e=>setTab(e.target.value as Tab)}>
+      {isSale&&<select aria-label="Статус заявки" className="h-12 w-full rounded-2xl border border-border bg-white px-3 font-semibold sm:hidden" value={tab} onChange={e=>sectionScroll.open(e.target.value as Tab)}>
         {TABS.map(t=><option value={t.id} key={t.id}>{t.label}{t.id===tab?" · "+items.length:""}</option>)}
       </select>}
       <div className={cn("flex flex-wrap gap-1.5",isSale&&"hidden sm:flex")}>
@@ -165,7 +167,7 @@ export function Applications({
           <button
             key={t.id}
             type="button"
-            onClick={() => setTab(t.id)}
+            onClick={() => sectionScroll.open(t.id)}
             className={cn(
               "rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition-colors",
               tab === t.id

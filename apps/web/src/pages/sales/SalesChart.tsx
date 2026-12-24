@@ -377,7 +377,7 @@ export function SalesChart({
         </div>
         <span>{BUCKET_AXIS[bucket]}</span>
         {(onZoom || onPan) && (
-          <span className="hidden text-muted-2 [@media(pointer:fine)]:inline">
+          <span className="hidden text-muted-2 md:[@media(pointer:fine)]:inline">
             · колесо — масштаб, перетаскивание — сдвиг по времени
           </span>
         )}

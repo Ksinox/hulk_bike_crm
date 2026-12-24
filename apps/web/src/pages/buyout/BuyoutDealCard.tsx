@@ -1,5 +1,8 @@
+import { useTabScroll } from "@/lib/useTabScroll";
+import {ViewButton,useBuyoutView} from "./BuyoutView";
 import { CorrectSchedule } from "./CorrectSchedule";
 import { SectionLoader } from "@/components/SectionLoader";
+import { scheduleView } from "./scheduleView";
 import { useEffect, useRef, useState } from "react";
 import {
   Ban,
@@ -15,7 +18,7 @@ import { DealProgress } from "./Recovery";
 import { useApiScooters } from "@/lib/api/scooters";
 import { useApiScooterModels } from "@/lib/api/scooter-models";
 import { fileUrl } from "@/lib/files";
-import { toast, confirmDialog } from "@/lib/toast";
+import { toast, confirmDialog, promptDialog } from "@/lib/toast";
 import { PaymentDialog } from "./PaymentDialog";
 import { useMe } from "@/lib/api/auth";
 import {
@@ -43,7 +46,7 @@ export function BuyoutDealCard({
   onOpenScooter: (scooterId: number) => void;
 }) {
   const { data: me } = useMe();
-  const isDirector = me?.role === "director" || me?.role === "creator";
+  const isDirector = me?.role === "director";
   const detail = useBuyoutPayments(deal.id);
   const cancel = useCancelBuyoutDeal();
   const del = useDeleteBuyoutDeal();
@@ -62,6 +65,12 @@ export function BuyoutDealCard({
   const active = deal.status === "active";
 
   const [tab, setTab] = useState<"plan" | "receipts" | "contract">(unfinished ? "contract" : "plan");
+  const {layout}=useBuyoutView();
+  const priority=layout.priority;
+  const {ref:panelRef,open:openTab}=useTabScroll(tab,setTab,{mode:"sticky",scope:deal.id});
+  useEffect(()=>{
+    if(active)setTab(priority==="history"?"receipts":"plan");
+  },[priority,active]);
   const [more,setMore] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
   const owner = useRef<HTMLButtonElement>(null);
@@ -69,6 +78,8 @@ export function BuyoutDealCard({
   const finished = deal.status === "closed";
   const late = active && p.overdueAmount > 0;
   const rows = deal.schedule;
+  const nearest=layout.scheduleOrder!=="chronological";
+  const {plan,past}=scheduleView(rows,nearest);
   const future = rows.filter(r=>r.paidAmount < r.amount);
   const end = rows.at(-1)?.dueDate;
   const due = future[0]?.dueDate;
@@ -78,7 +89,7 @@ export function BuyoutDealCard({
   const label = unfinished ? "Стоимость по договору" : finished ? "Выкуп завершён" :
     !active ? BUYOUT_STATUS_LABEL[deal.status] : late ? "Просрочено · " + p.overdueDays + " дн." :
     due === today ? "К оплате сегодня" : due ? "Ближайший платёж" : "Остаток к оплате";
-  const payments = detail.data?.payments ?? [];
+  const payments = [...(detail.data?.payments ?? [])].sort((a,b)=>Date.parse(b.paidAt)-Date.parse(a.paidAt)||b.id-a.id);
   const discipline = detail.data?.discipline;
   const initial = payments.find(x=>x.kind === "down_payment");
   const tone = finished ? "done" : late || deal.status === "defaulted" ? "late" :
@@ -91,7 +102,7 @@ export function BuyoutDealCard({
   const modelLabel = deal.scooterName || deal.modelName || "Скутер";
   const [failed,setFailed] = useState(false);
   const num = String(deal.id).padStart(4,"0");
-  const canCancel = active || unfinished;
+  const canCancel = (active && isDirector) || unfinished;
   const showActions = canCancel || isDirector || !!deal.clientId;
   useEffect(()=>{
     if (!more) return;
@@ -100,6 +111,29 @@ export function BuyoutDealCard({
     return ()=>document.removeEventListener("pointerdown",outside);
   },[more]);
   const tabs = [["plan","График"],["receipts","Поступления"],["contract","Договор"]] as const;
+  const lastReceipt=payments[0];
+  const byHistory=active&&priority==="history"&&!!lastReceipt;
+  const byBalance=active&&priority==="balance";
+  const mainValue=byBalance?p.left:byHistory?lastReceipt!.amount:amount;
+  const first = deal.downPayment>0 && <Milestone state="paid" date={initial?.paidAt || deal.signedAt || deal.startDate}
+                  title="Первый взнос" note="Внесён" amount={deal.downPayment}/>;
+  function renderRow(r:typeof rows[number]){
+    const full=r.paidAmount>=r.amount;
+    const original=settlement?.changes.find(c=>c.id===r.id)?.original;
+    const missed=!full && r.dueDate<today;
+    const current=r.id===future[0]?.id;
+    const state=full?(r.amount?"paid":"waived"):missed?"late":current?"now":"later";
+    const title=full ? r.amount ? "Оплачено" : "Взнос снят" : missed ? "Просрочено" :
+      r.dueDate===today ? "Сегодня" : current ? "Ближайший взнос" : "По графику";
+    const charges=deal.charges?.filter(c=>c.amount>0&&c.dueDate===r.dueDate)
+      .map(c=>(c.kind==="fine"?"Штраф":"Ущерб")+" №"+c.id+" · "+cash(c.amount));
+    const note=original ? "Снижено на "+cash(original-r.amount) :
+      full ? (r.paidAt ? "Внесено "+shortDate(r.paidAt) : "Досрочно") :
+      r.paidAmount ? "Внесено "+fmt(r.paidAmount)+" из "+cash(r.amount) : "Взнос "+r.seq+" из "+rows.length;
+    return <Milestone key={r.id} state={state} date={r.dueDate} title={title} note={[note,...charges??[]].join(" · ")}
+      amount={full?r.amount:r.amount-r.paidAmount}
+      fraction={!full&&r.paidAmount ? r.paidAmount/r.amount : undefined} />;
+  }
   const when = finished ? deal.closedAt : active ? due : end;
 
   return (
@@ -114,15 +148,16 @@ export function BuyoutDealCard({
         <div className="bo-name"><small>Выкуп №{num}</small>
           <h2 title={deal.clientName ?? undefined}>{deal.clientName || "Клиент не указан"}</h2>
         </div>
+        <ViewButton compact/>
         {deal.clientPhone && <a className="bo-tool bo-phone" href={"tel:"+deal.clientPhone.replace(/[^\d+]/g,"")}
           aria-label={"Позвонить "+deal.clientPhone} title={deal.clientPhone}><Phone size={18}/></a>}
         {showActions && <div ref={moreRef} className="relative">
           <button type="button" ref={owner} className="bo-tool" aria-expanded={more} aria-label="Действия по сделке" onClick={()=>setMore(!more)}><Ellipsis size={22}/></button>
           {more && <div className="bo-menu" onClick={()=>setMore(false)} onBlur={e=>{if(e.relatedTarget && !moreRef.current?.contains(e.relatedTarget as Node)) setMore(false)}}>
-            {active && isDirector && rows.length>0 && <button type="button" onClick={()=>setCorrecting(true)}><CalendarRange size={17}/>Исправить график</button>}
+            {!unfinished && isDirector && rows.length>0 && <button type="button" onClick={()=>setCorrecting(true)}><CalendarRange size={17}/>{active?"Изменения и ущерб":"История изменений"}</button>}
             {deal.clientId && <button type="button" onClick={()=>navigate({route:"clients",clientId:deal.clientId!})}><UserRound size={17}/>Карточка клиента</button>}
             {deal.clientPhone && <a href={"tel:"+deal.clientPhone.replace(/[^\d+]/g,"")}><Phone size={17}/>{deal.clientPhone}</a>}
-                    {deal.status !== "cancelled" && deal.status !== "closed" && (
+                    {canCancel && (
           <button
             type="button"
             onClick={async () => {
@@ -135,9 +170,12 @@ export function BuyoutDealCard({
                 danger: true,
               });
               if (!ok) return;
+              const reason=active?(await promptDialog({title:"Почему выкуп прерван?",placeholder:"Причина для журнала",confirmText:"Прервать выкуп"}))?.trim():undefined;
+              if(active&&!reason){toast.error("Без причины договор не изменён");return}
               try {
                 await cancel.mutateAsync({
                   id: deal.id,
+                  reason,
                   status: active ? "defaulted" : "cancelled",
                 });
                 toast.success(active ? "Аренда с выкупом прервана" : "Сделка отменена");
@@ -151,7 +189,7 @@ export function BuyoutDealCard({
             <Ban size={14} /> {active ? "Прервать сделку" : "Отменить"}
           </button>
         )}
-        {isDirector && (
+        {isDirector && unfinished && (
           <button
             type="button"
             onClick={async () => {
@@ -183,26 +221,32 @@ export function BuyoutDealCard({
       </header>
       <div className="bo-scroll">
         <div className="bo-inner">
-          <section className="bo-hero" aria-label="Состояние выкупа">
+          <section className="bo-hero" data-balance={byBalance} aria-label="Состояние выкупа">
             <div className="bo-glint" aria-hidden="true"/>
             <button type="button" className="bo-bike" onClick={()=>deal.scooterId && onOpenScooter(deal.scooterId)}
               disabled={!deal.scooterId} aria-label={"Открыть технику · "+modelLabel}>
               {art && !failed ? <img src={art} alt="" onError={()=>setFailed(true)} /> : <Bike size={62} strokeWidth={1.2}/>}
             </button>
             <div className="bo-number">
-              <span>{label}</span>
-              <strong className={amount>999999 ? "long" : ""}>{cash(amount)}</strong>
-              <div>{when && !unfinished && <span>{late ? "Срок " : ""}{dayName(when)}</span>}
+              <span>{byBalance?"Осталось выплатить":byHistory?"Последний платёж":label}</span>
+              <strong className={mainValue>999999 ? "long" : ""}>{byHistory?"+":""}{cash(mainValue)}</strong>
+              <div>{byBalance?("Из "+cash(price)):byHistory?dayName(lastReceipt!.paidAt):when && !unfinished && <span>{late ? "Срок " : ""}{dayName(when)}</span>}
                 {unfinished && <span>{BUYOUT_STATUS_LABEL[deal.status]}</span>}
               </div>
             </div>
             {!unfinished && <DealProgress deal={deal} payments={detail.data?.payments}/>}
           </section>
+          {(byHistory||byBalance)&&<button type="button" className="bv-due" data-late={late} onClick={()=>openTab("plan",true)}>
+            <span>{label}{due&&!late?" · "+shortDate(due):""}</span><b>{cash(amount)}</b><ChevronRight size={16}/>
+          </button>}
           <button className="bo-model" type="button" disabled={!deal.scooterId} onClick={()=>deal.scooterId && onOpenScooter(deal.scooterId)}>
             <span>{modelLabel}</span>
             {end && <small>{finished ? "Закрыт" : "До "+shortDate(end)}</small>}
             {deal.scooterId && <ChevronRight size={16}/>}
           </button>
+          {isDirector&&active&&rows.length>0&&<button type="button" className="bv-manage" onClick={()=>setCorrecting(true)}>
+            <CalendarRange size={17}/>Условия, вложения и ущерб<ChevronRight size={16}/>
+          </button>}
           {deal.cancelReason && <p className="bo-message">{deal.cancelReason}</p>}
                   {deal.debtorCase ? (
           <button
@@ -229,34 +273,25 @@ export function BuyoutDealCard({
             e.preventDefault();
             const index=tabs.findIndex(([id])=>id===tab);
             const next=e.key==="Home"?0:e.key==="End"?2:(index+(e.key==="ArrowRight"?1:2))%3;
-            setTab(tabs[next]![0]); e.currentTarget.querySelectorAll("button")[next]!.focus();
+            openTab(tabs[next]![0]); e.currentTarget.querySelectorAll("button")[next]!.focus({preventScroll:true});
           }}>
             {tabs.map(([id,text])=><button type="button" key={id} role="tab" aria-selected={tab===id}
-              tabIndex={tab===id?0:-1} onClick={()=>setTab(id)}>{text}</button>)}
+              tabIndex={tab===id?0:-1} onClick={()=>openTab(id)}>{text}</button>)}
           </div>
-          <div className="bo-panel" key={tab} role="tabpanel" aria-label={tabs.find(([id])=>id===tab)?.[1]}>
+          <div className="bo-panel" ref={panelRef} role="tabpanel" aria-label={tabs.find(([id])=>id===tab)?.[1]}>
             {tab==="plan" && <>
               {unfinished && <p className="bo-empty">График появится после подписания договора.</p>}
-              {!unfinished && <ol className="bo-list">
-                {deal.downPayment>0 && <Milestone state="paid" date={initial?.paidAt || deal.signedAt || deal.startDate}
-                  title="Первый взнос" note="Внесён" amount={deal.downPayment}/>}
-                {rows.map(r=>{
-                  const full=r.paidAmount>=r.amount;
-                  const original=settlement?.changes.find(c=>c.id===r.id)?.original;
-                  const missed=!full && r.dueDate<today;
-                  const current=r.id===future[0]?.id;
-                  const state=full?(r.amount?"paid":"waived"):missed?"late":current?"now":"later";
-                  const title=full ? r.amount ? "Оплачено" : "Взнос снят" : missed ? "Просрочено" :
-                    r.dueDate===today ? "Сегодня" : current ? "Ближайший взнос" : "По графику";
-                  const note=original ? "Снижено на "+cash(original-r.amount) :
-                    full ? (r.paidAt ? "Внесено "+shortDate(r.paidAt) : "Досрочно") :
-                    r.paidAmount ? "Внесено "+fmt(r.paidAmount)+" из "+cash(r.amount) : "Взнос "+r.seq+" из "+rows.length;
-                  return <Milestone key={r.id} state={state} date={r.dueDate} title={title} note={note}
-                    amount={full?r.amount:r.amount-r.paidAmount}
-                    fraction={!full&&r.paidAmount ? r.paidAmount/r.amount : undefined} />;
-                })}
-              </ol>}
-              {!!payments.length && <button className="bo-last" type="button" onClick={()=>setTab("receipts")}>
+              {!unfinished && <>
+                {(plan.length>0 || (!nearest&&first)) && <ol className="bo-list">
+                  {!nearest&&first}
+                  {plan.map(renderRow)}
+                </ol>}
+                {nearest&&(past.length>0||first)&&<>
+                  <h3 className="bo-archive">Прошлые взносы</h3>
+                  <ol className="bo-list">{past.map(renderRow)}{first}</ol>
+                </>}
+              </>}
+              {!!payments.length && <button className="bo-last" type="button" onClick={()=>openTab("receipts",true)}>
                 <History size={17}/> Последний платёж <strong>+{cash(payments[0]!.amount)}</strong><ChevronRight size={16}/>
               </button>}
             </>}
@@ -283,7 +318,9 @@ export function BuyoutDealCard({
                 <button onClick={()=>setContractOpen(true)} type="button"><Printer size={17}/>Печать</button>
                 <button onClick={()=>window.open(buyoutContractUrl(deal.id,"docx"),"_blank")} type="button"><FileText size={17}/>Word</button>
               </div>
+              {isDirector && !unfinished && rows.length>0 && <button className="bc-launch" onClick={()=>setCorrecting(true)} type="button"><CalendarRange size={17}/>{active?"Условия, вложения и ущерб":"История изменений"}</button>}
               <dl className="bo-info">
+                {deal.charges?.filter(c=>c.amount>0).map(c=><Field key={c.id} name={(c.kind==="fine"?"Штраф":"Ущерб · акт")+" №"+c.id+" · "+dayName(c.dueDate)} value={cash(c.amount)}/>)}
                 {deal.customTariff?<Field name="Тариф" value={"Произвольный · "+deal.termMonths+" мес."}/>:<>
                   <Field name="Цена техники" value={cash(deal.scooterPrice)}/>
                   <Field name={"Наценка за "+deal.termMonths+" мес."} value={cash(deal.markup)}/>
@@ -291,7 +328,7 @@ export function BuyoutDealCard({
                 <Field name="По договору" value={cash(deal.total)}/>
                 {settlement && <>
                   <Field name={settlement.agreement ? "Скидка по договорённости" : "Перерасчёт за "+settlement.elapsed+" дн."} value={"−"+cash(settlement.reduction)}/>
-                  {settlement.agreement && <Field name="Согласование" value={settlement.agreement.approval?.name ?? "Отключено в настройках"}/>}
+                  {settlement.agreement && <Field name="Согласование" value={settlement.agreement.approval?.name ?? "По договорённости"}/>}
                   <Field name="Итого выплачено" value={cash(settlement.finalTotal)}/>
                 </>}
                 <Field name="Первый взнос" value={cash(deal.downPayment)}/>
@@ -311,20 +348,22 @@ export function BuyoutDealCard({
           <button type="button" onClick={()=>setPayOpen("close")} disabled={!p.left}>Закрыть выкуп</button></>}
       </footer>}
       {contractOpen && <BuyoutContractPreview dealId={deal.id} onClose={()=>setContractOpen(false)}/>}
-      {correcting && <CorrectSchedule deal={deal} close={()=>{setCorrecting(false);owner.current?.focus()}}/>}
+      {correcting && <CorrectSchedule deal={deal} payments={payments} close={()=>{setCorrecting(false);owner.current?.focus()}}/>}
       {payOpen && (
         <PaymentDialog deal={deal} closeInitially={payOpen === "close"} onClose={() => setPayOpen(null)} />
       )}
       {debtorsOpen && (
         <div className="fixed inset-0 z-[120] flex items-end justify-center bg-ink/45 p-0 sm:items-center sm:p-4">
           <div className="w-full max-w-[460px] rounded-t-2xl bg-surface p-5 shadow-card-lg sm:rounded-2xl">
-            <div className="text-[16px] font-bold text-ink">Передать в «Должники»</div>
+            <div className="text-[18px] font-bold text-ink">Передать в «Должники»</div>
+            <div className="bi-handover"><span>{deal.clientName} · №{num}</span><b>{cash(deal.status==="defaulted"?p.left:p.overdueAmount)}</b></div>
             <div className="mt-1 text-[13px] leading-snug text-muted">
               {deal.status === "defaulted"
-                ? `Сделка сорвана — к взысканию весь остаток ${fmt(p.left)} ₽.`
-                : `Просрочено ${p.overdueCount} плат. на ${fmt(p.overdueAmount)} ₽ (${p.overdueDays} дн). Платёж в «Должниках» погасит строки графика аренды с выкупом, догнал график — дело закроется само.`}
+                ? "В дело войдёт весь остаток сорванного договора."
+                : `В дело войдут просроченные взносы (${p.overdueCount}). После их погашения дело закроется автоматически.`}
             </div>
-            <textarea
+            <label htmlFor="bo-handover" className="block mt-4 font-semibold">Причина передачи</label>
+            <textarea id="bo-handover"
               autoFocus
               rows={3}
               value={debtorsComment}

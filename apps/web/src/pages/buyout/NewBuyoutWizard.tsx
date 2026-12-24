@@ -175,13 +175,13 @@ export function NewBuyoutWizard({
   // Автофокус поля шага + Enter «дальше» — как в мастере продажи.
   useEffect(() => {
     bodyRef.current?.scrollTo(0,0);
-    if(window.matchMedia("(pointer:coarse)").matches)return;
+    if(step===3||window.matchMedia("(pointer:coarse), (max-width:640px)").matches)return;
     const t = window.setTimeout(() => {
       const el = bodyRef.current?.querySelector<HTMLElement>(
         "input:not([type=file]):not([type=checkbox]):not([disabled])",
       );
       el?.focus({preventScroll:true});
-      if (el instanceof HTMLInputElement && el.value) el.select();
+
     }, 60);
     return () => window.clearTimeout(t);
   }, [step]);
@@ -378,7 +378,7 @@ export function NewBuyoutWizard({
                 {deal ? `Аренда с выкупом #${String(deal.id).padStart(4, "0")}` : "Аренда с выкупом"}
               </div>
               <div className="truncate text-[12px] text-muted">
-                Шаг {step + 1} из {STEPS.length} · {STEPS[step]}
+                Шаг {step + 1} из {STEPS.length} · {STEPS[step]}{step<STEPS.length-1?" → "+STEPS[step+1]:""}
               </div>
             </div>
             <button
@@ -396,7 +396,7 @@ export function NewBuyoutWizard({
                 type="button"
                 disabled={busy||i > step} aria-current={i===step?"step":undefined}
                 onClick={() => i < step && setStep(i)}
-                className="flex min-w-0 flex-1 flex-col gap-1"
+                className="bw-stage flex min-w-0 flex-1 flex-col gap-1"
               >
                 <span
                   className={cn(
@@ -420,9 +420,9 @@ export function NewBuyoutWizard({
         <div ref={bodyRef} onKeyDown={onKeyDown} className="bw-body">
           {step === 0 && (
             <div className="flex flex-col gap-3">
-              <h2>Кто оформляет договор?</h2>
-              <div className="flex flex-wrap gap-2">
-                <div className="relative min-w-[200px] flex-1">
+              <h2>Выберите клиента</h2>
+              <div className="bw-lookup">
+                <div className="relative min-w-0">
                   <Search
                     size={15}
                     className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-2"
@@ -451,7 +451,7 @@ export function NewBuyoutWizard({
               {client && !hasPassport && (
                 <Warn text="У клиента не заполнен паспорт — в договоре эти поля останутся пустыми." />
               )}
-              <div className="flex flex-col overflow-hidden rounded-2xl border border-border">
+              <div className="bw-people flex flex-col overflow-hidden rounded-2xl border border-border">
                 {clients
                   .filter((c) =>
                     clientQ.trim()
@@ -471,6 +471,7 @@ export function NewBuyoutWizard({
                         clientId === c.id ? "bg-blue-50" : "hover:bg-surface-soft/60",
                       )}
                     >
+                      <span className="bw-initials" aria-hidden="true">{c.name.trim().split(/\s+/).slice(0,2).map(part=>part.charAt(0)).join("").toUpperCase()}</span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[14px] font-semibold text-ink">
                           {c.name}
@@ -498,8 +499,15 @@ export function NewBuyoutWizard({
           {step === 1 && (
             <div className="flex flex-col gap-3">
               <h2>Проверьте клиента</h2>
+              <dl className="bw-check">
+                <div><dt>Клиент</dt><dd>{client?.name}</dd></div>
+                <div><dt>Телефон</dt><dd>{client?.phone}</dd></div>
+                <div><dt>Паспорт</dt><dd>{hasPassport?"Заполнен":"Нет данных"}</dd></div>
+                <div><dt>Чёрный список CRM</dt><dd>{client?.blacklisted?"Есть запись":"Нет записи"}</dd></div>
+              </dl>
+              {!hasPassport&&<Warn text="В договоре останутся пустые паспортные данные."/>}
               {client?.blacklisted && (
-                <Warn text="Клиент в чёрном списке CRM. Оформлять аренду с выкупом на него — плохая идея." />
+                <Warn text="Клиент в чёрном списке. Проверьте причину перед оформлением." />
               )}
               <button
                 type="button"
@@ -526,7 +534,7 @@ export function NewBuyoutWizard({
                     Клиент проверен по чёрным спискам
                   </span>
                   <span className="mt-0.5 block text-[12.5px] leading-relaxed text-muted">
-                    {client?.name} · {client?.phone}
+                    Подтверждаю проверку перед выдачей
                   </span>
                 </span>
                 <ShieldCheck
@@ -608,7 +616,7 @@ export function NewBuyoutWizard({
                             {s.rentalSlot != null && ` №${s.rentalSlot}`}
                           </span>
                           <span className="block truncate text-[12px] text-muted">
-                            {m?.name} · {s.mileage!=null?fmt(s.mileage)+" км":"Пробег не указан"}{s.vin&&" · VIN "+s.vin}
+                            {m?.name&&m.name!==s.name?m.name+" · ":""}{s.mileage!=null?fmt(s.mileage)+" км":"Пробег не указан"}{s.vin&&" · VIN "+s.vin}
                           </span>
                         </span>
                         <span className="shrink-0 text-right text-[13px] font-bold tabular-nums text-ink">
@@ -747,6 +755,9 @@ export function NewBuyoutWizard({
                 <Row label="Последний" value={ruDate(last)+" · "+fmt(rows.at(-1)?.amount??0)+" ₽"}/>
               </div>
               {summary}
+              <details className="bw-schedule"><summary>Все даты и суммы <b>{rows.length}</b><ChevronRight size={17}/></summary>
+                {rows.map((r,i)=><div className="bx-between" key={i}><span>{ruDate(r.dueDate)}</span><b>{fmt(r.amount)} ₽</b></div>)}
+              </details>
               <div className="text-sm text-muted">
                 {calc.downNum>0?<><h3 className="mb-2 font-semibold text-ink">Первый взнос · {fmt(calc.downNum)} ₽</h3>
                 <WalletMethods wallet={wallet} method={downMethod} cash={downCash} onMethod={setDownMethod} onCash={setDownCash} busy={busy}/></>:"Без первоначального взноса"}
@@ -804,7 +815,7 @@ export function NewBuyoutWizard({
                 tabletLayout && "h-14 min-w-[260px] justify-center text-[16px]",
               )}
             >
-              {busy?"Сохраняем…":step===3&&customTariff?"Продолжить":step===4?"К договору":"Далее"} <ChevronRight size={16} />
+              {busy?"Сохраняем…":["К проверке","К технике","К условиям","К метке","К договору"][step]} <ChevronRight size={16} />
             </button>
           ) : (
             <button

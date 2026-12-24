@@ -78,6 +78,7 @@ export const DEFAULT_BOARD: Board = {
     { metric: "rent.income_today", w: 1, h: 1, plan: null },
     { metric: "rent.active", w: 1, h: 1, plan: null },
     { metric: "rent.new_clients", w: 1, h: 1, plan: null, period: "week" },
+    { metric: "rent.new_rentals", w: 1, h: 1, plan: null, period: "week" },
     { metric: "rent.returns", w: 1, h: 1, plan: null, period: "week" },
     { metric: "sales.urgent", w: 1, h: 1, plan: null, period: "month" },
     { metric: "sales.urgent_profit", w: 1, h: 1, plan: null, period: "month" },

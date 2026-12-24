@@ -1,3 +1,4 @@
+import {PaymentImpact} from "./Impact";
 import { WalletMethods, useWallet, walletError } from "../rentals/DepositChoice";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -28,6 +29,7 @@ export function PaymentDialog({ deal, closeInitially, onClose }: {
   const agreed = closing && variant === "agreed";
   const reduce = closing && variant === "time";
   const [amount, setAmount] = useState(String(due || ""));
+  const [invalidAmount,setInvalidAmount]=useState(false);
   const [method, setMethod] = useState<PayMethod>("cash");
   const [cashPart, setCashPart] = useState(0);
   const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" });
@@ -43,12 +45,12 @@ export function PaymentDialog({ deal, closeInitially, onClose }: {
   const amountError = agreedValue < 1 ? "Введите сумму больше нуля" :
     agreedValue >= balance ? "Для оплаты без скидки выберите «По договору»" : "";
   const discount = agreed ? (amountError ? 0 : balance - agreedValue) : reduce ? q?.reduction ?? 0 : 0;
-  const sum = agreed ? (amountError ? 0 : agreedValue) : closing ? balance - discount : Number(amount);
+  const sum = agreed ? (amountError ? 0 : agreedValue) : closing ? balance - discount : invalidAmount?0:Number(amount);
   const needsKey = agreed && q?.agreementKey !== false;
   const wallet=useWallet(deal.clientId,sum,"buyout");
   const { cash, transfer } = splitByMethod(wallet.due, method, cashPart);
   const invalidSplit = walletError(wallet,method,cashPart);
-  const invalid = !dateValid || !date || date > today || !p.left || sum > p.left || (!sum && !discount) ||
+  const invalid = (!closing&&invalidAmount)||!dateValid || !date || date > today || !p.left || sum > p.left || (!sum && !discount) ||
     invalidSplit || (agreed && (!!amountError || !reason.trim())) || (closing && (!q || quote.isFetching || changed || tooEarly || (reduce && !discount)));
 
   const suggestions = new Map<number, string>();
@@ -57,6 +59,8 @@ export function PaymentDialog({ deal, closeInitially, onClose }: {
     if (row.kind !== "down_payment" && row.amount > 0 && row.amount < p.left &&
         !suggestions.has(row.amount) && suggestions.size < 3) suggestions.set(row.amount, "Ранее");
   }
+
+  if(p.left&&suggestions.size<3)suggestions.set(p.left,"Весь остаток");
 
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
@@ -102,7 +106,7 @@ export function PaymentDialog({ deal, closeInitially, onClose }: {
   return createPortal(
     <div className="fixed inset-0 z-[130] flex items-end justify-center bg-ink/45 sm:items-center sm:p-5 motion-safe:animate-backdrop-in">
       <div role="dialog" tabIndex={-1} aria-modal="true" aria-labelledby="buyout-title" ref={panel}
-        className="flex outline-none max-h-[96dvh] w-full max-w-[480px] flex-col overflow-hidden rounded-t-[24px] bg-surface shadow-card-lg sm:max-h-[92dvh] sm:rounded-[24px] motion-safe:animate-modal-in"
+        className="bp-dialog flex outline-none max-h-[96dvh] w-full max-w-[520px] flex-col overflow-hidden rounded-t-[24px] bg-surface shadow-card-lg sm:max-h-[92dvh] sm:rounded-[24px] motion-safe:animate-modal-in"
         onKeyDown={e => {
           if (e.defaultPrevented || pay.isPending || !panel.current?.contains(e.target as Node)) return;
           if (e.key === "Escape") { e.stopPropagation(); onClose(); }
@@ -151,8 +155,8 @@ export function PaymentDialog({ deal, closeInitially, onClose }: {
                     onBack={()=>{setVariant("contract");setError("")}}
                   />
                 ) : <>
-                <PayoffChoices q={q} balance={balance} reduce={reduce} choose={v=>{setVariant(v);setError("")}}/>
-                {q.reduction ? <details className="group">
+                {q.canReduce?<PayoffChoices q={q} balance={balance} reduce={reduce} choose={v=>{setVariant(v);setError("")}}/>:<p className="text-sm text-muted">К оплате весь остаток. Изменить сумму закрытия может директор.</p>}
+                {q.canReduce && (q.reduction ? <details className="group">
                   <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between text-[13px] font-semibold text-muted [&::-webkit-details-marker]:hidden">
                     <span>Итоговая стоимость</span>
                     <span className="flex items-center gap-1 font-bold text-ink">{money(q.originalTotal - discount)} <ChevronDown size={16} className="group-open:rotate-180"/></span>
@@ -160,7 +164,7 @@ export function PaymentDialog({ deal, closeInitially, onClose }: {
                   <p className="pb-2 text-[13px] leading-5 text-muted">
                     {ruDate(q.start!)} — {ruDate(q.end)}. При перерасчёте наценка за {q.span} дн. снижается с {money(q.markup)} до {money(q.markup-q.reduction)}. Цена техники сохраняется.
                   </p>
-                </details> : <p className="text-xs text-muted">{!q.markup ? "В договоре нет наценки за срок." : "Неиспользованных дней для перерасчёта нет."}</p>}
+                </details> : <p className="text-xs text-muted">{!q.markup ? "В договоре нет наценки за срок." : "Неиспользованных дней для перерасчёта нет."}</p>)}
                 </>}
               </div>}
             </> : <div>
@@ -168,25 +172,29 @@ export function PaymentDialog({ deal, closeInitially, onClose }: {
                 Сумма <span className="font-medium text-muted">Остаток {money(p.left)}</span>
               </label>
               <div className="relative">
-                <input id="buyout-part" inputMode="numeric" value={amount} maxLength={10}
-                  onChange={e=>{setAmount(e.target.value.replace(/\D/g,""));setError("");}}
+                <input id="buyout-part" inputMode="numeric" value={amount} aria-invalid={invalidAmount||sum>p.left}
+                  onChange={e=>{const v=e.target.value.replace(/\s/g,"");setInvalidAmount(!/^\d{0,10}$/.test(v));setAmount(v);setError("");}}
                   className="h-14 w-full rounded-2xl border border-border bg-surface px-4 pr-10 font-display text-2xl font-extrabold tabular-nums text-ink focus:border-blue-500" />
                 <span className="absolute right-4 top-4 text-lg font-bold text-muted">₽</span>
               </div>
-              {sum>p.left && <p className="mt-2 text-sm text-red-ink">Сумма превышает остаток</p>}
+              {(invalidAmount||sum>p.left||amount==="0")&&<p role="alert" className="mt-2 text-sm text-red-ink">Введите целую сумму от 1 ₽ до {money(p.left)}</p>}
               <div className="mt-2 flex flex-wrap gap-2">{[...suggestions].map(([v,label])=>
-                <button key={v} onClick={()=>setAmount(String(v))} type="button"
+                <button key={v} onClick={()=>{setInvalidAmount(false);setAmount(String(v));setError("")}} type="button"
                   className="min-h-10 rounded-xl bg-surface-soft px-3 text-[13px] font-semibold text-ink">
                   {label} · {money(v)}</button>)}</div>
             </div>}
-            {sum > 0 && !tooEarly && <div ref={paymentArea}>
+            {sum > 0 && sum<=p.left && !tooEarly && <div ref={paymentArea}>
               <WalletMethods wallet={wallet} method={method} onMethod={setMethod} cash={cashPart} onCash={setCashPart}/>
             </div>}
             {invalidSplit && !wallet.invalid && <p role="alert" className="text-sm text-red-ink">Укажите обе части платежа</p>}
+            {!closing&&sum>0&&sum<=p.left&&<PaymentImpact rows={deal.schedule} sum={sum}/>}
             {error && <p role="alert" className="text-sm text-red-ink">{error}</p>}
           </fieldset>
         </div>
-        <footer className="shrink-0 border-t border-border px-5 pt-4 sm:px-6" style={{paddingBottom:"max(18px, env(safe-area-inset-bottom))"}}>
+        <footer className="shrink-0 border-t border-border px-5 pt-3 sm:px-6" style={{paddingBottom:"max(14px, env(safe-area-inset-bottom))"}}>
+          <div className="bp-after" aria-live="polite"><span>Останется по договору</span>
+            <b>{sum>p.left||invalidAmount&&!closing||closing&&(!q||tooEarly||changed||agreed&&amountError)?"—":money(p.left-sum-discount)}</b>
+          </div>
           <button type="button" onClick={send} disabled={invalid || pay.isPending}
             className="flex min-h-[52px] w-full items-center justify-center rounded-2xl bg-blue-600 px-2 text-[15px] font-bold text-white transition-colors hover:bg-blue-700 disabled:bg-surface-soft disabled:text-muted">
             {needsKey && !pay.isPending && <KeyRound size={17} className="mr-2 inline-block" />}

@@ -49,6 +49,7 @@ type RentalEvent = Pick<ApiRental, "id" | "clientId" | "startAt" | "endActualAt"
 // Автоархив хранит старые договоры. Отменённые и удалённые вручную в расчёт не входят.
 export function rentalEvents(live: RentalEvent[], archive: RentalEvent[]) {
   const first = new Map<number, number>();
+  const started: number[] = [];
   const returned: number[] = [];
   const unique = new Map([...archive, ...live].map(r => [r.id, r]));
   const parents = new Set([...unique.values()].filter(r => !r.archivedBy && r.parentRentalId).map(r => r.parentRentalId));
@@ -56,13 +57,14 @@ export function rentalEvents(live: RentalEvent[], archive: RentalEvent[]) {
     if (r.archivedBy) continue;
     const time = Date.parse(r.startAt);
     if (!r.parentRentalId && Number.isFinite(time)) {
+      started.push(time);
       first.set(r.clientId, Math.min(time, first.get(r.clientId) ?? Infinity));
     }
     if (!parents.has(r.id) && r.status === "completed" && r.endActualAt) {
       returned.push(Date.parse(r.endActualAt));
     }
   }
-  return { first: [...first.values()], returned };
+  return { first: [...first.values()], started, returned };
 }
 
 type Receipt = { id: number; paidAt: string; amount: number; depositSpent?: number };

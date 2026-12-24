@@ -29,6 +29,8 @@ export const ACTION_META: Record<
   string,
   { title: string; generic: string; warn?: string }
 > = {
+  rental_balance_correction: { title:"Корректировка долга и штрафа", generic:"Изменится остаток по аренде." },
+  debt_adjust: { title: "Корректировка долга", generic: "Изменится сумма к оплате." },
   fine_forgive: { title: "Списание штрафа", generic: "Уменьшится штраф за просрочку." },
   debt_forgive: { title: "Списание долга", generic: "Изменятся долг и срок аренды." },
   finance_edit: { title: "Изменить операцию", generic: "Изменится запись в финансах." },
@@ -135,4 +137,4 @@ export async function acquireDirectorApproval(
 }
 
 export const detailedApproval = (action: string) => action.startsWith("parking_") ||
-  ["damage_settlement","equipment_cash","period_refund","rental_change_cash","early_cash","swap_cash","wallet_payout","fine_forgive", "debt_forgive", "finance_edit", "finance_delete", "urgent_investment_remove", "buyout_custom", "buyout_settle", "buyout_agreed"].includes(action);
+  ["rental_balance_correction","debt_adjust","damage_settlement","equipment_cash","period_refund","rental_change_cash","early_cash","swap_cash","wallet_payout","fine_forgive", "debt_forgive", "finance_edit", "finance_delete", "urgent_investment_remove", "buyout_custom", "buyout_settle", "buyout_agreed"].includes(action);

@@ -28,7 +28,7 @@ export function ReleaseViewsPanel({ compact = false }: { compact?: boolean }) {
   const done = rows.filter((r) => r.status === "completed").length;
 
   return (
-    <section className="rounded-2xl bg-surface p-4 shadow-card-sm sm:p-5">
+    <section className="min-w-0 rounded-2xl bg-surface p-4 shadow-card-sm sm:p-5">
       <div className="flex flex-wrap items-center gap-2">
         <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#6CAD2F]/15 text-[#4d8a1c]">
           <Sparkles size={16} />
@@ -37,14 +37,15 @@ export function ReleaseViewsPanel({ compact = false }: { compact?: boolean }) {
           Обновление {cfg.label}: кто посмотрел
         </h2>
         {releases.length > 1 && (
-          <div className="inline-flex rounded-full bg-surface-soft p-0.5">
+          <div className="inline-flex max-w-full flex-wrap gap-0.5 rounded-2xl bg-surface-soft p-0.5">
             {releases.map((r) => (
               <button
                 key={r.version}
                 type="button"
+                aria-pressed={r.version === cfg.version}
                 onClick={() => setVersion(r.version)}
                 className={cn(
-                  "min-h-8 rounded-full px-3 text-[12px] font-bold tabular-nums",
+                  "min-h-9 rounded-full px-3 text-[12px] font-bold tabular-nums",
                   r.version === cfg.version ? "bg-ink text-white" : "text-muted hover:text-ink",
                 )}
               >
@@ -57,7 +58,7 @@ export function ReleaseViewsPanel({ compact = false }: { compact?: boolean }) {
           {done} из {rows.length}
         </span>
       </div>
-      <div className={cn("mt-3 grid gap-2", !compact && "lg:grid-cols-2")}>
+      <div className={cn("mt-3 grid grid-cols-1 gap-2", !compact && "lg:grid-cols-2")}>
         {rows.map((r) => (
           <Row key={r.userId} row={r} cfg={cfg} />
         ))}
@@ -89,8 +90,8 @@ function Row({ row, cfg }: { row: ReleaseViewRow; cfg: ReleaseTourConfig }) {
             : { text: "Ещё не открывал", cls: "bg-surface-soft text-muted" };
   const when = row.completedAt ?? row.updatedAt;
   return (
-    <div className="flex items-center gap-3 rounded-xl bg-surface-soft/60 px-3 py-2.5">
-      <div className="min-w-0 flex-1">
+    <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl bg-surface-soft/60 px-3 py-2.5">
+      <div className="min-w-0 flex-[1_1_154px]">
         <div className="truncate text-[13.5px] font-bold text-ink">{row.name}</div>
         <div className="mt-1 flex items-center gap-2">
           <div className="h-1.5 w-20 overflow-hidden rounded-full bg-border">
@@ -104,7 +105,7 @@ function Row({ row, cfg }: { row: ReleaseViewRow; cfg: ReleaseTourConfig }) {
           </span>
         </div>
       </div>
-      <div className="flex flex-col items-end gap-1">
+      <div className="flex flex-wrap items-center gap-1 sm:flex-col sm:items-end">
         <span className={cn("whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold", chip.cls)}>
           {chip.text}
         </span>

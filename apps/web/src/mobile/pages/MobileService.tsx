@@ -1,3 +1,5 @@
+import { useTabScroll } from "@/lib/useTabScroll";
+import { PriceListView } from "@/pages/rentals/PriceListView";
 import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useRef, useState } from "react";
 import { BottomTabs } from "../BottomTabs";
@@ -33,7 +35,7 @@ import { ScooterName, scooterModelName } from "@/components/ScooterName";
 
 type Filter = "active" | "completed";
 /** Как и на десктопе: главная вкладка — сторонние ремонты (06.09). */
-type Scope = "outside" | "own";
+type Scope = "outside" | "own" | "price";
 
 
 function formatDate(iso: string | null): string {
@@ -52,6 +54,7 @@ function progressLabel(progress: ApiRepairProgress[]): string {
 
 export function MobileService() {
   const [scope, setScope] = useState<Scope>("outside");
+  const sectionScroll = useTabScroll(scope,setScope);
   const [filter, setFilter] = useState<Filter>("active");
   const [search, setSearch] = useState("");
   const [openId, setOpenId] = useReloadRestoredState<number | null>(
@@ -85,17 +88,27 @@ export function MobileService() {
   const openJob = source.find((j) => j.id === openId) ?? null;
 
   const scopeChips: ChipOption<Scope>[] = [
-    { id: "outside", label: "Сторонний ремонт", count: ordersQ.data?.length },
-    { id: "own", label: "Наша техника", count: activeQ.data?.length },
+    { id: "outside", label: "Сторонние", count: ordersQ.data?.length },
+    { id: "price", label: "Прейскурант" },
+    { id: "own", label: "Свой парк", count: activeQ.data?.length },
   ];
 
   return (
-    <div className="flex flex-col gap-3">
+    <div ref={sectionScroll.ref} className="flex flex-col gap-3">
       <BottomTabs>
-        <MobileChips options={scopeChips} value={scope} onChange={setScope} />
+        <div role="group" aria-label="Раздел ремонта" className="grid w-full grid-cols-[1fr_1.15fr_1fr] rounded-full bg-surface p-1 shadow-card-sm">
+          {scopeChips.map(({ id, label, count }) => (
+            <button type="button" key={id} aria-pressed={scope === id} onClick={() => sectionScroll.open(id)}
+              className="min-h-10 rounded-full text-[13px] font-semibold text-muted aria-pressed:bg-ink aria-pressed:text-white max-[359px]:text-[12px]">
+              {label}
+              {count != null && <span className="ml-1 text-[12px] tabular-nums max-[399px]:sr-only">{count}</span>}
+            </button>
+          ))}
+        </div>
       </BottomTabs>
 
       {scope === "outside" && <ServiceOrders />}
+      {scope === "price" && <section className="min-w-0 rounded-2xl bg-surface p-3 shadow-card-sm sm:p-5"><PriceListView /></section>}
 
       {scope === "own" && (
       <>

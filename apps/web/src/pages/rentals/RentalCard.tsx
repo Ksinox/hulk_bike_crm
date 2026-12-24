@@ -20,7 +20,6 @@ import {
   PhoneOff,
   Phone,
   PanelRightClose,
-  Plus,
   ShieldAlert,
   SquareParking,
   StickyNote,
@@ -95,9 +94,7 @@ import { SecurityTopupDialog } from "./SecurityTopupDialog";
 import { useChainDamageReports } from "@/lib/api/damage-reports";
 import {
   useRentalDebt,
-  useChargeManualDebt,
   useWithholdDeposit,
-  useForgiveOverdue,
   equipmentDebtPortion,
 } from "@/lib/api/debt";
 import { useRentalParking } from "@/lib/api/parking";
@@ -196,13 +193,6 @@ function statusActions(
       icon: Wrench,
       tone: "warn",
     },
-    // v0.3.8: ручное начисление долга — на любых живых статусах.
-    {
-      id: "charge-debt",
-      label: "Начислить долг",
-      icon: Plus,
-      tone: "warn",
-    },
     // Удержать из залога (списать залог в доход) с причиной → выручка + заметка.
     {
       id: "withhold-deposit",
@@ -216,14 +206,6 @@ function statusActions(
       label: "Поставить на паркинг",
       icon: SquareParking,
       tone: "primary",
-    },
-    // v0.3.8: списание просрочки — только если есть начисленная просрочка.
-    // Само действие проверит наличие на сервере и вернёт ошибку если нет.
-    {
-      id: "forgive-overdue",
-      label: "Сбросить просрочку",
-      icon: RotateCcw,
-      tone: "ghost",
     },
     {
       id: opts.isUnreachable ? "unmark-unreachable" : "mark-unreachable",
@@ -256,14 +238,7 @@ function statusActions(
         { id: "complete", label: "Завершить аренду", icon: ArrowRight, tone: "ghost" },
       ]);
     case "overdue":
-      // v0.4.68: убраны «Снять просрочку» и «Подать в полицию».
-      //  • «Снять просрочку» (revert-overdue) дублировал «Сбросить
-      //    просрочку» из withExtras (forgive-overdue) — оставляем
-      //    только последний (он уже добавляется через withExtras).
-      //  • «Подать в полицию» — исключение из обычного flow; если
-      //    реально нужно — оператор фиксирует ущерб (Зафиксировать
-      //    ущерб) и далее работает по акту, претензии и/или
-      //    отдельным процедурам, без отдельной кнопки в карточке.
+      // Изменить сумму долга или штрафа можно в разделе «Должники».
       return withExtras([
         { id: "complete", label: "Завершить аренду", icon: ArrowRight, tone: "primary" },
       ]);
@@ -779,9 +754,7 @@ export function RentalCard({
       )
     : 0;
 
-  const chargeManualMut = useChargeManualDebt();
   const withholdDepositMut = useWithholdDeposit();
-  const forgiveOverdueMut = useForgiveOverdue();
   const reportWithDebt = reports.find((r) => r.debt > 0) ?? null;
   // 23.10: дело списали/закрыли миром — в блоке акта не «Долг», а «Закрыто
   // без оплаты» (долг по акту при этом больше не висит).
@@ -1070,44 +1043,6 @@ export function RentalCard({
       }
       return;
     }
-    if (id === "charge-debt") {
-      // v0.3.8: ручное начисление долга. Минимум сумма + комментарий.
-      // Используем простую цепочку prompt() — отдельной модалки не делаем,
-      // действие редкое и хочется один клик-ответ.
-      const amountStr = await promptDialog({
-        title: "Сумма долга, ₽",
-        placeholder: "Например, 1500",
-      });
-      if (!amountStr) return;
-      const amount = Number(amountStr.replace(/\D/g, ""));
-      if (!Number.isFinite(amount) || amount <= 0) {
-        toast.error("Неверная сумма", "Введите положительное число.");
-        return;
-      }
-      const comment = await promptDialog({
-        title: "Комментарий — за что начисляем долг (видно всем):",
-        multiline: true,
-      });
-      if (comment == null || !comment.trim()) {
-        toast.error("Нужен комментарий", "Без него начисление недопустимо.");
-        return;
-      }
-      try {
-        await chargeManualMut.mutateAsync({
-          rentalId: rental.id,
-          amount,
-          comment: comment.trim(),
-        });
-        toastRentalDone(
-          rental,
-          "Долг начислен",
-          `+${amount.toLocaleString("ru-RU")} ₽ по аренде. Запись в Истории долгов.`,
-        );
-      } catch (e) {
-        toast.error("Не удалось начислить", (e as Error).message ?? "");
-      }
-      return;
-    }
     if (id === "withhold-deposit") {
       // Удержать из залога в доход (списать залог) с обязательной причиной.
       const available = rental.deposit ?? 0;
@@ -1153,138 +1088,6 @@ export function RentalCard({
         );
       } catch (e) {
         toast.error("Не удалось удержать", (e as Error).message ?? "");
-      }
-      return;
-    }
-    if (id === "forgive-overdue") {
-      // v0.4.3: списание просрочки с выбором — ВСЯ просрочка или только
-      // штраф 50%. Просрочка состоит из двух компонентов:
-      //   • неоплаченные дни (rate × дни)
-      //   • штраф 50% (rate × 0.5 × дни)
-      // Постоянному клиенту можно простить штраф, оставив дни как
-      // обычную аренду.
-      const days = debtSummary?.overdueDaysBalance ?? 0;
-      const fine = debtSummary?.overdueFineBalance ?? 0;
-      const total = days + fine;
-      if (total <= 0) {
-        toast.info("Нет просрочки", "Сбрасывать нечего.");
-        return;
-      }
-      // v0.4.55: четвёртый вариант — частичное прощение N дней.
-      // При выборе оператор вводит число дней; ENPlanned сдвинется
-      // на эти дни автоматически (бэк), статус нормализуется в active
-      // если новый endPlanned в будущем.
-      const overdueDaysCount = debtSummary?.overdueDays ?? 0;
-      // v0.4.73: при прощении дней автоматически списывается штраф за эти
-      // же дни (бэк делает это в одной транзакции). Считаем сколько именно
-      // дней покрывает текущий days-balance и сколько штрафа уйдёт вместе.
-      const dailyRateLocal =
-        rental.rateUnit === "week"
-          ? Math.round(rental.rate / 7)
-          : rental.rate;
-      const fineDailyLocal = Math.round(dailyRateLocal * 0.5);
-      const daysCovered =
-        dailyRateLocal > 0 ? Math.floor(days / dailyRateLocal) : 0;
-      const fineCoveredByDays = Math.min(fine, daysCovered * fineDailyLocal);
-      const totalIfDays = days + fineCoveredByDays;
-      const choice = await pickAction<
-        "days" | "days_partial" | "fine" | "all"
-      >({
-        title: "Что списываем?",
-        message: `Просрочка ${total.toLocaleString("ru-RU")} ₽ за ${overdueDaysCount} дн.`,
-        options: [
-          {
-            id: "days",
-            label: `Все неоплаченные дни (${daysCovered} дн)`,
-            hint: `${totalIfDays.toLocaleString("ru-RU")} ₽: дни ${days.toLocaleString("ru-RU")} ₽ + штраф за эти дни ${fineCoveredByDays.toLocaleString("ru-RU")} ₽. endPlanned +${daysCovered} дн.`,
-            disabled: days <= 0,
-          },
-          {
-            id: "days_partial",
-            label: "Только N дней (укажу сколько)",
-            hint: `Простит выбранные дни (включая штраф за эти же дни). Остальные останутся в долге.`,
-            disabled: days <= 0,
-          },
-          {
-            id: "fine",
-            label: "Только штраф (без дней)",
-            hint: `${fine.toLocaleString("ru-RU")} ₽ — штраф 50% × дни. Дни просрочки и endPlanned не меняются.`,
-            disabled: fine <= 0,
-          },
-          {
-            id: "all",
-            label: "Всю просрочку (дни + штраф)",
-            hint: `${total.toLocaleString("ru-RU")} ₽. endPlanned +${daysCovered} дн.`,
-            tone: "danger",
-          },
-        ],
-      });
-      if (choice == null) return;
-
-      // Если выбрано «частичное» — спрашиваем число дней
-      let daysCount: number | undefined;
-      if (choice === "days_partial") {
-        const raw = await promptDialog({
-          title: `Сколько дней простить? (доступно ${overdueDaysCount})`,
-          initial: String(overdueDaysCount),
-        });
-        if (raw == null) return;
-        const n = Math.max(1, Math.min(overdueDaysCount, Number(raw) || 0));
-        if (n <= 0) {
-          toast.error("Некорректное число дней");
-          return;
-        }
-        daysCount = n;
-      }
-
-      const target: "all" | "fine" | "days" =
-        choice === "days_partial" ? "days" : choice;
-      if (target === "fine" && fine <= 0) {
-        toast.info("Нет штрафа", "Штраф уже списан или оплачен.");
-        return;
-      }
-      const comment = await promptDialog({
-        title: "Причина списания (необязательно):",
-        multiline: true,
-      });
-      try {
-        const r = await forgiveOverdueMut.mutateAsync({
-          rentalId: rental.id,
-          comment: comment ?? undefined,
-          target,
-          daysCount,
-        });
-        const successTitle =
-          choice === "days_partial"
-            ? `Прощено ${daysCount} дн просрочки`
-            : target === "all"
-              ? "Просрочка сброшена полностью"
-              : target === "days"
-                ? "Долг по дням списан"
-                : "Штраф списан";
-        const shiftHint = r.daysShift
-          ? ` · endPlanned +${r.daysShift} дн${r.newStatus ? ", статус → active" : ""}`
-          : "";
-        toastRentalDone(
-          rental,
-          successTitle,
-          `Списано ${(r.amount ?? 0).toLocaleString("ru-RU")} ₽. Запись в Истории долгов.${shiftHint}`,
-        );
-      } catch (e) {
-        const msg = (e as { body?: { error?: string } }).body?.error;
-        if (msg === "no_overdue") {
-          toast.info(
-            "Нет начисленной просрочки",
-            "Сбрасывать нечего — клиент не в просрочке.",
-          );
-        } else if (msg === "already_zero") {
-          toast.info(
-            "Уже сброшена",
-            "Долг по просрочке уже 0 — повторно сбрасывать нечего.",
-          );
-        } else {
-          toast.error("Не удалось", (e as Error).message ?? "");
-        }
       }
       return;
     }

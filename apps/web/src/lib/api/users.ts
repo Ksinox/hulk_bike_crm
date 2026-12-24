@@ -20,6 +20,7 @@ export type ApiStaffUser = {
   position: string | null;
   staffKind: StaffKind | null;
   /** Итоговые права: у директора и создателя — всё. */
+  approvals?: Record<string, boolean>;
   permissions: Record<PermissionKey, boolean>;
 };
 
@@ -32,6 +33,7 @@ export type CreateUserInput = {
   password?: string;
   position?: string;
   staffKind?: StaffKind;
+  approvals?: Record<string, boolean|null>;
   permissions?: Partial<Record<PermissionKey, boolean>>;
 };
 
@@ -48,6 +50,7 @@ export type PatchUserInput = {
   avatarColor?: "blue" | "green" | "orange" | "pink" | "purple";
   position?: string | null;
   staffKind?: StaffKind;
+  approvals?: Record<string, boolean|null>;
   permissions?: Partial<Record<PermissionKey, boolean>>;
 };
 

@@ -1,3 +1,4 @@
+import { useTabScroll } from "@/lib/useTabScroll";
 import { ResidenceButton } from "@/pages/clients/ClientResidence";
 import { SectionLoader } from "@/components/SectionLoader";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -38,6 +39,7 @@ import {
 import { Balance, Operations } from "./Balance";
 import { AccountDialog, Basis, type Panel } from "./AccountDialog";
 import "./account.css";
+import {AdjustmentButton} from "./DebtAdjustment";
 import { morning, type View } from "./morning";
 import { MorningList } from "./MorningList";
 import { PaymentChart } from "./PaymentChart";
@@ -218,10 +220,13 @@ export function DebtorWorkspace({
             </button>
           );
         })}
+        <div className="ml-auto flex items-center gap-1">
+        <AdjustmentButton/>
         <button className="db-btn db-primary" aria-label="Новое дело" onClick={onNew}>
           <Plus size={18} />
           <span>Дело</span>
         </button>
+        </div>
       </nav>
       {q.isError && (
         <button className="db-red" onClick={() => q.refetch()}>
@@ -487,6 +492,7 @@ function Card({
   title: string;
 }) {
   const [tab, go] = useState(0);
+  const ledger = useTabScroll(tab, go, {mode:"card",scope:a.head.id});
   const [onlyPromises, filterPromises] = useState(false);
   const showPromises = () => {
     filterPromises(true);
@@ -604,7 +610,7 @@ function Card({
         </button>
       </header>
       <Balance a={a} dialog={dialog} showSources={() => go(1)} showPromises={showPromises} />
-      <section className="db-ledger">
+      <section ref={ledger.ref} className="db-ledger">
         <div className="db-tabs" role="group" aria-label="Разделы клиента">
           {["График", "Состав долга", "История"].map((t, i) => (
             <button
@@ -613,7 +619,7 @@ function Card({
               key={t}
               onClick={() => {
                 filterPromises(false);
-                go(i);
+                ledger.open(i);
               }}
             >
               {t}
@@ -630,7 +636,7 @@ function Card({
             }}
           />
         </div>
-        <div className="db-tab" key={tab} hidden={tab === 0}>
+        <div className="db-tab" hidden={tab === 0}>
           {tab === 1 && (
             <>
               {!!a.total && (

@@ -12,6 +12,7 @@ import { z } from "zod";
  * `byDefault` — что получает аккаунт, если директор это право не трогал.
  */
 export const PERMISSIONS = {
+  "fleet.purchaseEntry": { label: "Ввод закупочной цены", byDefault: false },
   "data.profit": {
     label: "Прибыль, закуп и маржа",
     byDefault: false,

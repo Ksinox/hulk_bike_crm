@@ -75,7 +75,8 @@ import { recommendNextAction } from "../services/debtorRecommend.js";
 import { syncRentalDebtorCases } from "../services/debtorSync.js";
 import { casePaymentHistory, reconcileCaseHistory, rentOutstanding } from "../services/debtorLedger.js";
 import { recordBuyoutPayment } from "./buyout.js";
-import { requireDirectorApproval } from "./approvals.js";
+import { adjustmentState, adjustmentPlan } from "../services/debtAdjustment.js";
+import { isDirectorSession, requireDirectorApproval } from "./approvals.js";
 import { computeProgress } from "../services/buyoutMath.js";
 import {
   addDaysYmd,
@@ -929,6 +930,76 @@ export async function debtorsRoutes(app: FastifyInstance) {
     })};
   });
 
+  // Одна операция на аренду. Деньги, чеки и залог при этом не меняются.
+  const adjustPath="/rentals/:id/adjustment";
+  app.get<{Params:{id:string}}>(adjustPath, async (req,reply)=>{
+    if(!["admin","director","creator"].includes(req.user.role))return reply.code(403).send({error:"forbidden"});
+    const rid=Number(req.params.id);
+    if(!Number.isSafeInteger(rid))return reply.code(400).send({error:"id"});
+    const [r]=await db.select().from(rentals).where(eq(rentals.id,rid));
+    if(!r || !["active","completed"].includes(r.status))return reply.code(409).send({error:"unavailable"});
+    const entries=await db.select().from(debtEntries).where(eq(debtEntries.rentalId,rid));
+    return adjustmentState(r,entries);
+  });
+  app.post<{Params:{id:string}}>(adjustPath,async(req,reply)=>{
+    const rid=Number(req.params.id);
+    const sum=z.number().int().min(0).max(100_000_000);
+    const parsed=z.object({rent:sum,fine:sum,reason:z.string().trim().min(3).max(300),
+      before:z.object({rent:sum,fine:sum,lastId:z.number().int(),end:z.string().date(),asOf:z.string().date()})}).strict().safeParse(req.body);
+    if(!parsed.success||!Number.isSafeInteger(rid))return reply.code(400).send({error:"validation"});
+    const {rent,fine,before,reason}=parsed.data;
+    if((before.rent===rent && before.fine===fine)||!before.rent&&!before.fine)
+      return reply.code(400).send({error:"no_change"});
+    const action="rental_balance_correction";
+    const summary="Аренда №"+rid+" · долг "+before.rent+" → "+rent+" ₽ · штраф "+before.fine+" → "+fine+" ₽";
+    if(!(await isDirectorSession(req))){
+      if(req.user.role!=="admin")return reply.code(403).send({error:"forbidden"});
+      if(!await requireDirectorApproval(app,req,reply,action,()=>({summary,facts:[
+        {label:"Причина",value:reason},{label:"Всего после",value:rent+fine+" ₽"}]})))return reply;
+    }
+    try{return await db.transaction(async tx=>{
+      const cases=await tx.select().from(debtors).where(and(eq(debtors.relatedRentalId,rid),eq(debtors.type,"rental_overdue"))).for("update");
+      const open=cases.filter(d=>!d.damageReportId&&!d.buyoutDealId&&!isClosed(d.stage as Stage));
+      const [r]=await tx.select().from(rentals).where(eq(rentals.id,rid)).for("update");
+      if(!r || !["active","completed"].includes(r.status)||open.length>1||open.some(d=>d.clientId!==r.clientId))
+        throw new AccountConflict("Сначала проверьте аренду и связанные дела.");
+      const events=await tx.select().from(debtEntries).where(eq(debtEntries.rentalId,rid)).for("update");
+      const state=adjustmentState(r,events);
+      if(Object.entries(before).some(([k,v])=>state[k as keyof typeof state]!==v))
+        throw new AccountConflict("Долг изменился. Откройте расчёт заново.");
+      const plan=adjustmentPlan(r,state,rent,fine);
+      const userId=req.user.userId;
+      if(plan.days)await tx.update(rentals).set({endPlannedAt:plan.end}).where(eq(rentals.id,rid));
+      const added=await tx.insert(debtEntries).values(plan.entries.map(e=>({...e,rentalId:rid,
+        comment:"Корректировка · "+reason,createdByUserId:userId}))).returning();
+      const after=adjustmentState({...r,endPlannedAt:plan.end},[...events,...added],state.asOf);
+      if(after.rent!==rent||after.fine!==fine)throw new AccountConflict("Проверка остатка не прошла. Изменения отменены.");
+      const note=summary+(plan.days?" · срок до "+after.end:"")+" · "+reason;
+      const audit={action:"debt_adjusted",summary:note,meta:{before:state,after,reason,entryIds:added.map(e=>e.id)}};
+      await logActivity(req,{entity:"rental",entityId:rid,...audit},tx);
+      for(const d of open){
+        const f=await caseFinance(d,tx);
+        // При полном списании сохраняется последняя сумма дела и фактическая оплата.
+        // Остаток закрытого дела равен нулю, в кассу деньги не поступали.
+        if(f.remaining>0)await tx.update(debtors).set({totalAmount:f.total,updatedAt:new Date()}).where(eq(debtors.id,d.id));
+        await tx.insert(debtorNotes).values({debtorId:d.id,text:note,userId});
+        await logActivity(req,{entity:"debtor",entityId:d.id,...audit},tx);
+        if(!f.remaining){
+          const at=new Date();
+          const closedReason="Списание остатка · "+reason;
+          await tx.update(debtors).set({stage:"closed_written_off",clientStatus:"closed",
+            stageEnteredAt:at,closedAt:at,updatedAt:at,closedReason}).where(eq(debtors.id,d.id));
+          await tx.insert(debtorStageEvents).values({debtorId:d.id,fromStage:d.stage,
+            toStage:"closed_written_off",reason:closedReason,userId});
+        }
+      }
+      return after;
+    })}catch(e){
+      if(!(e instanceof AccountConflict))throw e;
+      return reply.code(409).send({error:"changed",message:e.message});
+    }
+  });
+
   app.post("/assign",{preHandler:requireRole("director")},async(req,reply)=>{
     const parsed=z.object({ids:z.array(z.number().int().positive()).min(1),userId:z.number().int().positive()}).safeParse(req.body);
     if(!parsed.success)return reply.code(400).send({error:"validation"});
@@ -1278,6 +1349,12 @@ export async function debtorsRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: "validation", issues: parsed.error.issues });
     }
     const body = parsed.data;
+    if(body.addCharge&&!body.comment?.trim())return reply.code(400).send({message:"Укажите причину начисления."});
+    if (body.addCharge && !(await isDirectorSession(req)) &&
+        (req.user.role!=="admin" || !await requireDirectorApproval(app,req,reply,"rental_balance_correction",()=>({
+          summary:"Начислить долг по аренде №"+body.relatedRentalId,
+          facts:[{label:"Сумма",value:body.totalAmount+" ₽"},{label:"Причина",value:body.comment??""}]
+        })))) return reply.sent?reply:reply.code(403).send({error:"forbidden"});
     // Должен быть либо clientId, либо externalName+externalPhone
     if (!body.clientId && (!body.externalName || !body.externalPhone)) {
       return reply.code(400).send({
@@ -1472,6 +1549,10 @@ export async function debtorsRoutes(app: FastifyInstance) {
     }
     const before = await getDebtor(id);
     if (!before) return reply.code(404).send({ error: "not found" });
+    if (parsed.data.penaltyEnabled !== undefined && parsed.data.penaltyEnabled!==before.penaltyEnabled &&
+        !(await isDirectorSession(req)) && !await requireDirectorApproval(app,req,reply,"debt_adjust",()=>({
+          summary:(parsed.data.penaltyEnabled?"Включить":"Отключить")+" пеню · "+before.caseNumber, facts:[]
+        }))) return reply;
     const patch: Partial<typeof debtors.$inferInsert> = { ...parsed.data };
     if (parsed.data.penaltyEnabled === true && !before.penaltyFrom) {
       let from = before.paymentDueDate;

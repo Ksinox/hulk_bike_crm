@@ -1,3 +1,4 @@
+import { useTabScroll } from "@/lib/useTabScroll";
 import { MileageReview } from "@/pages/fleet/MileageReview";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EntityNotes } from "@/components/EntityNotes";
@@ -376,6 +377,13 @@ export function ScooterCard({
   const headerRef = useRef<HTMLElement | null>(null);
   const [headerH, setHeaderH] = useState(46);
   const switchedAt = useRef(0);
+  const wheelEdge = useRef<"start"|"end"|null>(null);
+  useLayoutEffect(()=>{
+    const el=scrollRef.current;
+    if (el && wheelEdge.current) el.scrollTop=wheelEdge.current==="end"?el.scrollHeight:0;
+    wheelEdge.current=null;
+  },[tab]);
+  const sections=useTabScroll(tab,setTab,{mode:drawerChrome?"pane":"page",container:drawerChrome?scrollRef:undefined,scope:scooter.id});
 
   useLayoutEffect(() => {
     const el = headerRef.current;
@@ -411,17 +419,12 @@ export function ScooterCard({
       const idx = visibleTabs.findIndex((t) => t.id === tab);
       if (e.deltaY > 0 && atBottom && idx < visibleTabs.length - 1) {
         switchedAt.current = now;
+        wheelEdge.current="start";
         setTab(visibleTabs[idx + 1]!.id);
-        el.scrollTop = 0;
       } else if (e.deltaY < 0 && atTop && idx > 0) {
         switchedAt.current = now;
+        wheelEdge.current="end";
         setTab(visibleTabs[idx - 1]!.id);
-        // Предыдущий раздел открываем с конца — как будто листаем назад.
-        window.setTimeout(() => {
-          if (scrollRef.current) {
-            scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-          }
-        }, 30);
       }
     };
     el.addEventListener("wheel", onWheel, { passive: true });
@@ -433,7 +436,7 @@ export function ScooterCard({
 
   return (
     <main
-      ref={scrollRef}
+      ref={drawerChrome?scrollRef:sections.ref}
       className={cn(
         drawerChrome
           ? // Дровер: своя прокрутка, компактные отступы, sticky-шапка ниже.
@@ -589,7 +592,7 @@ export function ScooterCard({
       {/* ======== РАЗДЕЛЫ КАРТОЧКИ ========
           Правка 31.08 (заказчик): вместо горизонтальных вкладок с нижним
           скроллом — боковая панель с иконками. Все разделы видны сразу,
-          ничего не «уезжает» за край, переход между ними анимирован. */}
+          ничего не «уезжает» за край. */}
       {/* Без flex-1/min-h-0: с ними обёртка занимала ровно высоту дровера,
           переполнение не попадало в область прокрутки, и карточка считала
           себя долистанной раньше времени — раздел переключался, хотя
@@ -614,7 +617,7 @@ export function ScooterCard({
                 <button
                   key={t.id}
                   type="button"
-                  onClick={() => setTab(t.id)}
+                  onClick={() => sections.open(t.id)}
                   title={t.label}
                   className={cn(
                     "relative flex flex-col items-center gap-0.5 rounded-[14px] px-1 py-2 transition-colors",
@@ -643,13 +646,11 @@ export function ScooterCard({
           </nav>
         )}
 
-        {/* Содержимое выбранного раздела. key — чтобы при переключении
-            секция появлялась с анимацией, а не подменялась рывком. */}
+        {/* Панель остаётся на месте при смене вкладки. */}
         <div
-          key={drawerChrome ? tab : "full"}
           className={cn(
             drawerChrome
-              ? "flex min-w-0 flex-1 flex-col gap-3 animate-slide-in-down [&>*]:shrink-0"
+              ? "flex min-w-0 flex-1 flex-col gap-3 [&>*]:shrink-0"
               : "flex min-w-0 flex-1 flex-col gap-4",
           )}
         >
@@ -1550,7 +1551,7 @@ export function ScooterCard({
             <button
               key={t.id}
               type="button"
-              onClick={() => setTab(t.id)}
+              onClick={() => sections.open(t.id)}
               className={cn(
                 "relative -mb-px inline-flex items-center gap-2 px-4 py-2.5 text-[13px] font-semibold transition-colors",
                 tab === t.id

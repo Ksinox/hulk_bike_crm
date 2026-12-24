@@ -13,7 +13,7 @@ import { TABLET_MASONRY_2 } from "../tablet";
 import { usePageFab } from "../fab";
 import { useTabletLayout } from "@/lib/useIsMobile";
 import { useMemo, useState } from "react";
-import { Plus } from "lucide-react";
+import { Plus, ChevronRight } from "lucide-react";
 import { useApiUsers, type ApiStaffUser } from "@/lib/api/users";
 import { useMe } from "@/lib/api/auth";
 import { PERMISSION_DEFS, isFullAccess } from "@/lib/permissions";
@@ -70,6 +70,7 @@ export function MobileStaff() {
     kind: "created" | "reset";
   } | null>(null);
 
+  const [updates, setUpdates] = useState(false);
   const sorted = useMemo(
     () =>
       [...users].sort((a, b) => {
@@ -91,27 +92,29 @@ export function MobileStaff() {
 
   return (
     <div className="flex flex-col gap-2">
-      {/* На планшете кнопка живёт в нижней панели справа (21.09), на
-          телефоне — полосой вверху раздела. */}
-      <div className={cn("flex", tabletLayout && "hidden")}>
-        <button
-          type="button"
-          onClick={() => setAddOpen(true)}
-          className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-ink text-[14px] font-bold text-white active:scale-[0.99]"
-        >
-          <Plus size={18} /> Новый сотрудник
-        </button>
+      <div role="group" aria-label="Сотрудники" className="grid grid-cols-2 rounded-xl bg-surface-soft p-1">
+        {["Команда", "Обновления"].map((text, i) => (
+          <button type="button" key={text} aria-pressed={updates === !!i} onClick={() => setUpdates(!!i)}
+            className="min-h-11 rounded-[10px] text-sm font-semibold text-muted aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-card-sm">
+            {text}
+          </button>
+        ))}
       </div>
-      {/* 15.09: кто посмотрел обновление. */}
-      <ReleaseViewsPanel compact />
-      {/* Планшет: карточки людей в две колонки кладкой — у кого-то список
-          ограничений длиннее, и соседняя карточка не должна ждать его. */}
-      <div className={cn("flex flex-col gap-2", TABLET_MASONRY_2)}>
+      {updates ? <ReleaseViewsPanel compact /> : <>
+      <div className="flex items-center justify-between pl-1">
+        <h2 className="text-[16px] font-bold text-ink">Сотрудники <span className="ml-1 text-sm font-medium text-muted">{sorted.length}</span></h2>
+        {!tabletLayout && <button type="button" onClick={() => setAddOpen(true)} aria-label="Новый сотрудник"
+          className="flex min-h-11 items-center gap-1 px-2 text-sm font-bold text-blue-700">
+          <Plus size={17} /> Добавить
+        </button>}
+      </div>
+      <div className={cn("flex flex-col divide-y divide-border overflow-hidden rounded-2xl bg-surface tab:gap-2 tab:divide-y-0", TABLET_MASONRY_2)}>
         {sorted.map((u) => (
           <StaffRow key={u.id} user={u} onOpen={() => setEditUser(u)} />
         ))}
       </div>
 
+      </>}
       {addOpen && (
         <StaffAccountDialog
           user={null}
@@ -161,7 +164,7 @@ function StaffRow({ user, onOpen }: { user: ApiStaffUser; onOpen: () => void }) 
       type="button"
       onClick={onOpen}
       className={cn(
-        "flex w-full items-center gap-3 rounded-2xl bg-surface p-3 text-left shadow-card-sm active:bg-surface-soft",
+        "flex w-full items-center gap-3 bg-surface px-3 py-3.5 text-left active:bg-surface-soft",
         !user.active && "opacity-60",
       )}
     >
@@ -186,20 +189,11 @@ function StaffRow({ user, onOpen }: { user: ApiStaffUser; onOpen: () => void }) 
           {user.position || ROLE_LABEL[user.role]} · @{user.login}
         </div>
         {!isFullAccess(user.role) && hidden.length > 0 && (
-          <div className="mt-1 flex flex-wrap gap-1">
-            {hidden.map((label) => (
-              <span key={label} className="rounded-full bg-surface-soft px-2 py-0.5 text-[10.5px] font-semibold text-ink-2">
-                не видит: {label.toLowerCase()}
-              </span>
-            ))}
-          </div>
+          <div className="mt-1 truncate text-xs text-muted" title={hidden.join(", ")}>Ограничений · {hidden.length}</div>
         )}
       </div>
-      {isFullAccess(user.role) && (
-        <div className="flex items-center gap-1.5 text-[12px] font-semibold text-muted">
-          <Icon size={14} /> {ROLE_LABEL[user.role]}
-        </div>
-      )}
+      {isFullAccess(user.role) && <Icon aria-label={ROLE_LABEL[user.role]} size={16} className="text-blue-600" />}
+      <ChevronRight className="text-muted" size={16} />
     </button>
   );
 }

@@ -41,7 +41,7 @@ const CreateScooterBody = z
       .optional(),
     baseStatus: ScooterBaseStatusEnum.optional(),
     purchaseDate: z.string().optional().nullable(),
-    purchasePrice: z.number().int().min(0).optional().nullable(),
+    purchasePrice: z.number().int().min(0).max(100_000_000).optional().nullable(),
     marketValue: z.number().int().min(0).optional().nullable(),
     /** Блок «Продажи» (31.08): цена продажи и партия закупа — редактируются
      *  в карточке техники, читаются и в «Скутерах», и в «Продажах». */
@@ -90,8 +90,8 @@ const BatchBody = z
     baseStatus: ScooterBaseStatusEnum,
     purchaseBatch: z.string().trim().max(120).optional().nullable(),
     purchaseDate: z.string().optional().nullable(),
-    /** Цена закупа ЗА ЕДИНИЦУ — только с правом на прибыль. */
-    purchasePrice: z.number().int().min(0).optional().nullable(),
+    /** Цена закупа ЗА ЕДИНИЦУ — отдельное право при приёмке. */
+    purchasePrice: z.number().int().min(0).max(100_000_000).optional().nullable(),
     isPartner: z.boolean().optional(),
     investorId: z.number().int().positive().optional().nullable(),
     /**
@@ -124,7 +124,7 @@ const BatchEditBody = z
       .regex(/^\d{4}-\d{2}-\d{2}$/)
       .nullable()
       .optional(),
-    /** Закуп за единицу — только с правом на прибыль. */
+    /** Закуп за единицу — отдельное право при приёмке. */
     purchasePrice: z.number().int().min(0).max(100_000_000).nullable().optional(),
     /**
      * Правки 7.0 (п.15): свой закуп по каждой модели партии. modelId=null —
@@ -550,6 +550,7 @@ export async function scootersRoutes(app: FastifyInstance) {
     if (!parsed0.success) {
       return reply.code(400).send({ error: "validation", issues: parsed0.error.issues });
     }
+    if (parsed0.data.purchasePrice != null && !req.perms?.["fleet.purchaseEntry"]) return reply.code(403).send({ error: "purchase_entry_disabled", message: "Директор не разрешил вводить цену закупа." });
     const latin = latinVinFields(parsed0.data);
     if (!latin.ok) return reply.code(400).send({ error: "vin_not_latin", message: latin.message });
     const parsed = { ...parsed0, data: latin.data };
@@ -664,7 +665,7 @@ export async function scootersRoutes(app: FastifyInstance) {
     }));
     const status = body.baseStatus;
     const role = req.user!.role as string;
-    const canProfit = !!req.perms?.["data.profit"];
+    if (body.purchasePrice != null && !req.perms?.["fleet.purchaseEntry"]) return reply.code(403).send({ error: "purchase_entry_disabled", message: "Директор не разрешил вводить цену закупа." });
 
     const [model] = await db
       .select()
@@ -774,7 +775,7 @@ export async function scootersRoutes(app: FastifyInstance) {
     const prefix = namePrefix(model.name);
     const legacy = legacyModelEnum(model.name);
     const purchasePrice =
-      canProfit && body.purchasePrice != null ? body.purchasePrice : null;
+      body.purchasePrice ?? null;
     const investorId = body.investorId ?? null;
     const isPartner = investorId ? true : (body.isPartner ?? false);
     // Правки 7.0 (п.5): ряд номеров — по модели.
@@ -1423,6 +1424,9 @@ export async function scootersRoutes(app: FastifyInstance) {
     const parsed = { ...parsed0, data: latin.data };
     const [before] = await db.select().from(scooters).where(eq(scooters.id, id));
     if (!before) return reply.code(404).send({ error: "not found" });
+
+    if (parsed.data.purchasePrice !== undefined && !req.perms?.["data.profit"])
+      return reply.code(403).send({error:"cost_edit_disabled",message:"Нет права изменять цену принятой техники."});
 
     // Правка 2.2 (26.08): смена номера РАМЫ (VIN) или ДВИГАТЕЛЯ у уже
     // существующего скутера — только с ключом директора. Идентификаторы

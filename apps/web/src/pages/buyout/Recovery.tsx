@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Check, ChevronDown, Eye, EyeOff, Flag } from "lucide-react";
 import { useSaleAccess, useSaleMasked, useAdminFlags } from "@/pages/sales/SalesAccess";
 import { hideSensitive, revealSensitive } from "@/lib/sensitive";
-import { coverage, localDay, paymentScale, signed } from "./portfolio";
+import { buyoutCost, coverage, localDay, paymentScale, signed } from "./portfolio";
 import type {BuyoutDeal, BuyoutPaymentRecord} from "@/lib/api/buyout";
 import {fmt} from "@/pages/sales/salesUtils";
 
@@ -11,7 +11,7 @@ export function useCostAccess(){
   const masked=useSaleMasked("showCost");
   const flags=useAdminFlags();
   return {allowed, visible:allowed&&!masked, control:allowed&&!flags?.showCost?
-    <button className="bx-eye" type="button" onClick={()=>masked?void revealSensitive():hideSensitive()} aria-label={masked?"Показать закупку":"Скрыть закупку"}>
+    <button className="bx-eye" type="button" onClick={()=>masked?void revealSensitive():hideSensitive()} aria-label={masked?"Показать себестоимость":"Скрыть себестоимость"}>
       {masked?<><Eye size={16}/>Показать</>:<EyeOff size={17}/>}
     </button>:null};
 }
@@ -29,7 +29,7 @@ export function DealProgress({deal,payments}:{deal:BuyoutDeal;payments?:BuyoutPa
   return <ProgressView deal={deal} payments={payments} access={access}/>;
 }
 
-type ProgressData = Pick<BuyoutDeal, "status" | "signedAt" | "purchasePrice" | "total" | "downPayment"> & {
+type ProgressData = Pick<BuyoutDeal, "status" | "signedAt" | "purchasePrice" | "investments" | "total" | "downPayment"> & {
   progress: Pick<BuyoutDeal["progress"], "paid" | "percent" | "left">;
   earlySettlement?: Pick<NonNullable<BuyoutDeal["earlySettlement"]>, "finalTotal" | "reduction"> | null;
 };
@@ -44,16 +44,16 @@ export function ProgressView({deal,payments,access}:{
   const price = deal.earlySettlement?.finalTotal ?? deal.total;
   const canReveal = signed(deal) && access.allowed;
   const visible = canReveal && access.visible;
-  const cost = visible && deal.purchasePrice && deal.purchasePrice > 0 ? deal.purchasePrice : null;
+  const cost = visible ? buyoutCost(deal) : null;
   const scale = paymentScale(paid, price, cost);
   const receipts = cost && payments ? coverage(cost,payments) : null;
   // Не смешиваем старую историю с обновившейся после оплаты сводкой.
   const hit = receipts?.received === paid ? receipts.hit : null;
   const when = hit && localDay(hit.paidAt).split("-").reverse().join(".");
   const status = !cost ? "" : scale.covered
-    ? paid>cost ? "Сверх закупки "+cash(paid-cost) : "Закупка покрыта"+(when ? " · "+when : "")
+    ? paid>cost ? "Сверх себестоимости "+cash(paid-cost) : "Затраты покрыты"+(when ? " · "+when : "")
     : (cost > price ? "Не покрыто " : "До окупаемости ")+cash(cost-paid);
-  const threshold = cost ? "Закупка "+cash(cost)+". "+status : "";
+  const threshold = cost ? "Себестоимость "+cash(cost)+". "+status : "";
   const toggle = () => setExpanded(open=>!open);
 
   return <div className="bo-progress">
@@ -78,9 +78,9 @@ export function ProgressView({deal,payments,access}:{
       {access.control}
     </div>}
     {cost && expanded && <div className="bo-explanation">
-      <div><span>Цена закупки</span><b>{cash(cost)}</b></div>
+      <div><span>Себестоимость</span><b>{cash(cost)}</b></div>
       {hit && <div><span>{hit.kind==="down_payment"?"Первый взнос":"Платёж"} {when}</span><b>{cash(hit.amount)}</b></div>}
-      {cost>price && <span>Закупка выше суммы договора на {cash(cost-price)}.</span>}
+      {cost>price && <span>Себестоимость выше суммы договора на {cash(cost-price)}.</span>}
     </div>}
   </div>;
 }

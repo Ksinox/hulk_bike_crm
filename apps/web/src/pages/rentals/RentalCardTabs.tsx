@@ -5,7 +5,6 @@ import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useState } from "react";
 import {
   useRentalDebt,
-  useDeleteDebtEntry,
   type DebtEntry,
   type DebtSummary,
 } from "@/lib/api/debt";
@@ -2506,7 +2505,6 @@ export function ActivityTimelineSection({
  */
 export function DebtHistoryTab({ rental }: { rental: Rental }) {
   const debtQ = useRentalDebt(rental.id);
-  const deleteEntry = useDeleteDebtEntry();
   const data = debtQ.data;
 
   if (debtQ.isLoading) {
@@ -2687,12 +2685,6 @@ export function DebtHistoryTab({ rental }: { rental: Rental }) {
                     <DebtEntryRow
                       key={`e-${m.entry.id}`}
                       entry={m.entry}
-                      onDelete={() =>
-                        deleteEntry.mutate({
-                          rentalId: rental.id,
-                          entryId: m.entry.id,
-                        })
-                      }
                     />
                   ) : (
                     <PaymentEventRow
@@ -2915,10 +2907,8 @@ const DEBT_KIND_META: Record<
 
 function DebtEntryRow({
   entry,
-  onDelete,
 }: {
   entry: DebtEntry;
-  onDelete: () => void;
 }) {
   const meta = DEBT_KIND_META[entry.kind] ?? {
     label: entry.kind,
@@ -2960,14 +2950,7 @@ function DebtEntryRow({
       >
         {meta.sign} {fmt(entry.amount)} ₽
       </span>
-      <button
-        type="button"
-        onClick={onDelete}
-        title="Удалить запись (только для директора)"
-        className="rounded-[8px] p-1 text-muted-2 hover:bg-red-soft hover:text-red-600"
-      >
-        <X size={12} />
-      </button>
+
     </div>
   );
 }

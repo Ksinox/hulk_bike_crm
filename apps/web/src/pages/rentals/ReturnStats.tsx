@@ -10,8 +10,8 @@ export function ReturnStats({rows,partner,names,today,error,pending}:{rows:Renta
   const [period,choose]=useState(30);
   const stats=returnSummary(rows,today,period,r=>names.has(r.scooter)===partner);
   return <>
-    <button type="button" className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full bg-blue-50 px-3 text-[13px] font-semibold text-blue-700 hover:bg-blue-100 focus-visible:ring-2" onClick={()=>setShow(true)}>
-      <ChartNoAxesColumn size={17}/>Причины возврата
+    <button type="button" aria-label="Причины возврата" className="inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full bg-blue-50 px-3 text-[13px] font-semibold text-blue-700 hover:bg-blue-100 focus-visible:ring-2" onClick={()=>setShow(true)}>
+      <ChartNoAxesColumn size={17}/><span className="max-[359px]:hidden">Причины возврата</span><span className="min-[360px]:hidden">Причины</span>
       <span className="rounded-full bg-white px-2 text-xs">{error?"!":pending?"…":stats.total}</span>
       <ChevronRight size={14}/>
     </button>

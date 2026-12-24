@@ -276,7 +276,7 @@ export async function parkingRoutes(app: FastifyInstance) {
         ...(d.payment ? [{ label: "Принять сразу", value: rub(d.payment.amount) + " " + paymentText(d.payment) }]
           : endDate && amount > 0 ? [{ label: "Оплата", value: "Позже, к оплате " + rub(amount) }] : []),
       ];
-      const key = d.payment && !await keyRequired("parking_set") ? "parking_paid" : "parking_set";
+      const key = d.payment && !await keyRequired("parking_set", req.user.userId) ? "parking_paid" : "parking_set";
       if (!await approve(app, req, reply, key, () => ({
         summary: `${title} · аренда #${r.id}`,
         facts: [...breakdown(r, { ...session, paidAmount: d.payment?.amount ?? 0 }, period.days), ...extra],

@@ -1,9 +1,9 @@
 import type { FastifyInstance } from "fastify";
 import bcrypt from "bcryptjs";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, like } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.js";
-import { users } from "../db/schema.js";
+import { appSettings, users } from "../db/schema.js";
 import { invalidateAuthUser, requireRole } from "../auth/plugin.js";
 import {
   PERMISSIONS,
@@ -21,6 +21,8 @@ import { logActivity, type DiffPayload } from "../services/activityLog.js";
  */
 const staffOnly = requireRole("director");
 
+import { mergeRules, overrides, rules } from "../auth/approvalPolicy.js";
+const PersonalRules = z.record(z.string().refine(key=>rules.some(([,id])=>id===key)), z.boolean().nullable()).optional();
 const RoleEnum = z.enum([
   "director",
   "admin",
@@ -68,10 +70,29 @@ function publicUser(u: typeof users.$inferSelect) {
     position: u.position,
     staffKind: u.staffKind,
     permissions: effectivePermissions(u.role, u.permissions),
+    approvals: overrides(u.permissions),
   };
 }
 
 export async function usersRoutes(app: FastifyInstance) {
+  // Отметка относится к конкретной версии задачи и учётной записи.
+  app.get("/me/checks", async req=>{
+    const prefix="progress-check:"+req.user.userId+":";
+    const rows=await db.select({key:appSettings.key,value:appSettings.value}).from(appSettings)
+      .where(like(appSettings.key,prefix+"%"));
+    return Object.fromEntries(rows.map(r=>[r.key.slice(prefix.length),r.value]));
+  });
+  app.put("/me/checks", async (req,reply)=>{
+    const input=z.object({id:z.string().min(1).max(180),version:z.string().min(1).max(80),checked:z.boolean()}).strict().safeParse(req.body);
+    if(!input.success)return reply.code(400).send({error:"invalid_check"});
+    const {id,version,checked}=input.data;
+    const key="progress-check:"+req.user.userId+":"+id;
+    const data={value:version,updatedAt:new Date(),updatedByUserId:req.user.userId};
+    if(checked)await db.insert(appSettings).values({key,...data}).onConflictDoUpdate({target:appSettings.key,set:data});
+    else await db.delete(appSettings).where(and(eq(appSettings.key,key),eq(appSettings.value,version)));
+    return {ok:true};
+  });
+
   /**
    * GET /api/users
    * Список сотрудников. Creator'ы (кроме самого запрашивающего — если creator)
@@ -105,6 +126,7 @@ export async function usersRoutes(app: FastifyInstance) {
         position: z.string().trim().max(100).optional(),
         staffKind: StaffKindEnum.optional(),
         permissions: PermissionsPatchSchema.optional(),
+          approvals: PersonalRules,
       })
       .strict();
     const parsed = Body.safeParse(req.body);
@@ -128,7 +150,8 @@ export async function usersRoutes(app: FastifyInstance) {
     const hash = await bcrypt.hash(plainPassword, 12);
     // Права сохраняем явно — выбор директора не должен меняться, если
     // позже поменяются умолчания.
-    const perms = { ...defaultPermissions(data.role), ...(data.permissions ?? {}) };
+    if (data.approvals && data.role !== "admin") return reply.code(400).send({error:"admin_only"});
+    const perms = mergeRules({ ...defaultPermissions(data.role), ...data.permissions }, data.approvals);
 
     const [row] = await db
       .insert(users)
@@ -158,7 +181,7 @@ export async function usersRoutes(app: FastifyInstance) {
         ` · логин ${row.login}` +
         (row.staffKind ? ` · ${STAFF_KIND_LABEL[row.staffKind as "existing" | "new"]}` : "") +
         ` · ${permsText(effectivePermissions(row.role, row.permissions))}`,
-      meta: { login: row.login, position: row.position, staffKind: row.staffKind },
+      meta: { approvals: overrides(perms), login: row.login, position: row.position, staffKind: row.staffKind },
     });
 
     return {
@@ -191,6 +214,7 @@ export async function usersRoutes(app: FastifyInstance) {
           position: z.string().trim().max(100).nullable().optional(),
           staffKind: StaffKindEnum.optional(),
           permissions: PermissionsPatchSchema.optional(),
+          approvals: PersonalRules,
         })
         .strict();
       const parsed = Body.safeParse(req.body);
@@ -213,12 +237,15 @@ export async function usersRoutes(app: FastifyInstance) {
         return reply.code(400).send({ error: "cannot deactivate self" });
       }
 
-      const { permissions: permsPatch, ...rest } = parsed.data;
+      const { permissions: permsPatch, approvals, ...rest } = parsed.data;
       const set: Partial<typeof users.$inferInsert> = { ...rest };
       if (rest.position !== undefined) set.position = rest.position || null;
       const beforePerms = effectivePermissions(target.role, target.permissions);
-      if (permsPatch) {
-        set.permissions = { ...beforePerms, ...permsPatch };
+      if (approvals && (target.role !== "admin" || (rest.role && rest.role !== "admin")))
+        return reply.code(400).send({error:"admin_only"});
+      if (permsPatch || approvals || rest.role && rest.role !== target.role) {
+        const keep = !rest.role || rest.role === target.role;
+        set.permissions = mergeRules({ ...(keep ? target.permissions : {}), ...permsPatch }, approvals);
       }
 
       const [updated] = await db
@@ -250,6 +277,12 @@ export async function usersRoutes(app: FastifyInstance) {
             kind: "text",
           };
         }
+      }
+      const mode = (v?:boolean) => v == null ? "общее правило" : v ? "с ключом" : "без ключа";
+      for (const [,k,label] of rules) {
+        const key = "approval."+k;
+        const from = mode(target.permissions[key]), to = mode(updated.permissions[key]);
+        if (from !== to) diff[key] = {label,from,to,kind:"text"};
       }
       if (Object.keys(diff).length) {
         await logActivity(req, {

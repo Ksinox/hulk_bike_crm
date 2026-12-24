@@ -245,7 +245,7 @@ export function Rentals({ railRef, railWidth }: {
   // v0.7.2: карточка теперь push-панель (сдвигает список), а не overlay.
   // panelOpen управляет видимостью панели независимо от selectedId:
   // оператор может скрыть панель (список растянется на всю ширину),
-  // при этом выбранная строка остаётся подсвеченной. По умолчанию открыта.
+  // при этом выбранная строка остаётся подсвеченной. Без выбора показываем список.
   const [panelOpen, setPanelOpen] = useState(true);
   // v0.7.3: Payment-панель поднята на уровень страницы — рендерится как
   // третья колонка справа от карточки (push, не overlay). paymentRentalId
@@ -428,15 +428,14 @@ export function Rentals({ railRef, railWidth }: {
   useEffect(() => {
     if (selectedId != null) return;
     // Если пришли через navigate({route:"rentals", rentalId}) — выберем
-    // именно эту аренду. Иначе первую активную.
+    // именно эту аренду. В общем списке карточка открывается по клику.
     const p = consumePending("rentals");
     if (p?.rentalId != null) {
       setSelectedId(p.rentalId);
       if (p.openTab) setPendingTab(p.openTab);
       return;
     }
-    const first = rentals.find((r) => r.status === "active");
-    setSelectedId(first?.id ?? rentals[0]?.id ?? null);
+
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

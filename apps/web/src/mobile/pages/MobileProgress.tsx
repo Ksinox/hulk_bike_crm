@@ -1,3 +1,4 @@
+import { useTabScroll } from "@/lib/useTabScroll";
 import {PaymentComparison} from "@/pages/progress/PaymentComparison";
 import { ProgressBoard } from "@/pages/progress/ProgressBoard";
 import { BottomTabs } from "../BottomTabs";
@@ -11,10 +12,11 @@ import { MobileWhatsNew } from "./MobileWhatsNew";
  */
 export function MobileProgress() {
   const [tab, setTab] = useDevTab();
+  const sectionScroll = useTabScroll(tab,setTab);
   return (
-    <div className="mobile-development flex flex-col gap-4 pb-6">
+    <div ref={sectionScroll.ref} className="mobile-development flex flex-col gap-4 pb-6">
       <BottomTabs>
-        <DevTabs tab={tab} onTab={setTab} touch />
+        <DevTabs tab={tab} onTab={sectionScroll.open} touch />
       </BottomTabs>
       {tab === "bugs" ? <PaymentComparison/> : tab === "now" ? <ProgressBoard /> : <MobileWhatsNew />}
     </div>

@@ -1,3 +1,4 @@
+import { useTabScroll } from "@/lib/useTabScroll";
 import {createPortal} from "react-dom";
 import {EventDetails} from "../dashboard/JournalDetail";
 import {journalLine} from "../dashboard/journalLine";
@@ -35,25 +36,12 @@ export function ClientSections({tab,select,client,rentals,details,now}:{
   tab:CardTab; select:(id:CardTab)=>void;
   client:Client; rentals:ReturnType<typeof useClientRentalHistory>["rows"]; details:ClientDetails; now:number;
 }) {
-  const panel=useRef<HTMLElement>(null);
+  const {ref:panel,open:switchTab}=useTabScroll(tab,select,{mode:"card",scope:client.id});
   const [visited,setVisited]=useState<CardTab[]>([tab]);
   useLayoutEffect(()=>{
     setVisited(ids=>ids.includes(tab)?ids:[...ids,tab]);
   },[tab]);
 
-  const switchTab=(next:CardTab)=>{
-    if(next===tab)return;
-    const node=panel.current;
-    if(node){
-      // Не даём короткой вкладке сократить страницу выше текущей позиции прокрутки.
-      const parent=node.closest(".cp-drawer,.cp-mobile");
-      const bottom=parent?.getBoundingClientRect().bottom??window.innerHeight;
-      const rect=node.getBoundingClientRect();
-      const scrolled=parent?.scrollTop??window.scrollY;
-      node.style.minHeight=scrolled>0?Math.max(0,Math.min(rect.height,bottom-rect.top))+"px":"";
-    }
-    select(next);
-  };
   const board=useClientBoard();
   const views:Record<CardTab,ReactNode>={
     rentals:<RentalsTab client={client} history={rentals} now={now}/>,

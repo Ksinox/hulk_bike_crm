@@ -55,13 +55,16 @@ export type PayoffQuote = {
 export function usePayoffQuote(id: number, date: string, enabled: boolean) {
   return useQuery({
     queryKey: ["buyout-payoff", id, date],
-    queryFn: () => api.get<PayoffQuote & { earliest: string; agreementKey:boolean }>(
+    queryFn: () => api.get<PayoffQuote & { earliest: string; agreementKey:boolean; canReduce:boolean }>(
       `/api/buyout/deals/${id}/payoff?date=${encodeURIComponent(date)}`),
     enabled: enabled && !!date, retry: false, gcTime: 0,
   });
 }
 
 export type BuyoutDeal = {
+  extraCharges?:number;
+  charges?:{id:number;kind:string;dueDate:string;amount:number}[];
+  investments?:{id:number;date:string;cost:number}[];
   earlySettlement?: (PayoffQuote & { changes: {id:number; original:number; amount:number}[] }) | null;
   purchasePrice?: number | null;
   customTariff?: boolean;

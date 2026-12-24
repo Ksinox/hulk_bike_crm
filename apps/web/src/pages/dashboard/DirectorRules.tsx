@@ -26,8 +26,7 @@ const approvalHelp: Record<string, string> = {
   parking_deleted: "Чтобы отменить сам паркинг, сотруднику потребуется ваше разрешение.",
   parking_rollback: "Для отката операции, затрагивающей паркинг, понадобится ваше подтверждение. Право на откат зависит от роли.",
   damage_settlement: "Если договорились с клиентом о меньшей сумме ущерба, вы подтверждаете снижение. Для удаления акта тоже нужен ключ.",
-  debt_forgive: "Вы подтверждаете списание долга за дни аренды вместе со штрафом за эти дни.",
-  fine_forgive: "Вы подтверждаете списание штрафа. Долг за дни аренды останется у клиента.",
+  debt_adjust: "Сотруднику нужно ваше согласие, чтобы указать компенсацию при возврате или изменить пеню.",
   debtor_close: "Если клиент заплатил только часть суммы, закрыть дело можно с вашего разрешения.",
   debtor_remove: "Перед удалением дела из списка должников сотрудник запросит ваше подтверждение.",
   sales_profit_reveal: "Чтобы увидеть скрытые показатели продаж, сотрудник запросит ваш ключ. Постоянный доступ задаётся в разделе «Доступ к продажам».",
@@ -38,8 +37,6 @@ const approvalHelp: Record<string, string> = {
   payment_edit: "Сотрудник запросит ваше разрешение на исправление уже принятого платежа.",
   rollback_late: "После истечения времени быстрой отмены для отката понадобится ваше подтверждение. Доступ к журналу зависит от роли.",
   buyout_markups: "Сотрудник сможет изменить наценки на аренду с выкупом только с вашего разрешения.",
-  buyout_settle: "Если клиент выкупает технику на других условиях, вы подтверждаете уменьшение наценки за срок.",
-  buyout_agreed: "Если согласовали с клиентом другую итоговую сумму, вы подтверждаете закрытие выкупа на этих условиях.",
   buyout_custom: "Чтобы назначить клиенту тариф вручную, сотрудник запросит ваше разрешение.",
   scooter_status_change: "Перед ручной сменой статуса скутера сотруднику потребуется ваше подтверждение.",
   scooter_remove: "Вы подтверждаете снятие скутера с учёта. Полное удаление настраивается отдельно.",
@@ -63,6 +60,7 @@ export function DirectorRules() {
   });
   const filtered=data.filter(rule=>(rule.group+" "+rule.label).toLowerCase().replaceAll("ё","е").includes(search.trim().toLowerCase().replaceAll("ё","е")));
   return <div>
+    <p className="mb-4 max-w-2xl text-sm text-muted">Общие правила действуют для всех администраторов. Исключения задаются в карточке сотрудника. Исправлять действующий выкуп может только директор. Для изменения остатка аренды и штрафа в «Должниках» всегда нужно подтверждение директора.</p>
     <div className="mb-4 flex flex-wrap items-center gap-3">
       <input type="search" aria-label="Найти операцию" placeholder="Например, паркинг или ущерб" className="min-h-11 w-full min-w-0 rounded-xl bg-surface-soft px-4 text-[15px] sm:max-w-sm" value={search} onChange={e=>{setSearch(e.target.value);setConfirm(undefined)}}/>
       {!!data.length&&<span className="text-sm font-semibold text-muted">С ключом · {data.filter(r=>r.required).length} из {data.length}</span>}
@@ -77,7 +75,7 @@ export function DirectorRules() {
           help={approvalHelp[rule.id] ?? "Для этой операции сотруднику потребуется подтверждение директора."}
           change={() => { change.reset(); if (rule.required) setConfirm(confirm === rule.id ? undefined : rule.id); else change.mutate(rule); }}/>
         {confirm === rule.id && <div className="pb-2 text-[13px]">
-          <p>Разрешить это действие без ключа всем сотрудникам с доступом?</p>
+          <p>Разрешить это действие без ключа сотрудникам, у которых нет личного правила?</p>
           <div className="flex items-center justify-between">
             <button type="button" className="min-h-11 font-semibold" onClick={() => setConfirm(undefined)}>Отмена</button>
             <button type="button" disabled={change.isPending} className="min-h-11 font-bold text-red-600" onClick={() => change.mutate(rule)}>Отключить ключ</button>

@@ -163,10 +163,10 @@ export function MobileApp({
           className="shrink-0 empty:hidden [&:not(:empty)]:border-t [&:not(:empty)]:border-border [&:not(:empty)]:bg-bg [&:not(:empty)]:px-4 [&:not(:empty)]:py-2"
         />
 
-        {route==="rassrochki" && fab && !tabletLayout && !overlayOpen && !moreOpen && (
+        {(route==="rassrochki" || route==="rentals") && fab && !tabletLayout && !overlayOpen && !moreOpen && (
           <div className="shrink-0 border-t border-border bg-surface px-4 py-2">
-            <button type="button" className="bx-primary w-full" data-tour="fab" onClick={fab.onClick}>
-              <Plus size={19}/>Новый договор
+            <button type="button" className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 text-[15px] font-bold text-white" data-tour="fab" onClick={fab.onClick}>
+              <Plus size={19}/>{route === "rentals" ? "Новая аренда" : "Новый договор"}
             </button>
           </div>
         )}
@@ -178,7 +178,7 @@ export function MobileApp({
           action={tabletLayout && !overlayOpen && !moreOpen ? fab : null}
         />
 
-        {route!=="rassrochki" && fab && !tabletLayout && !overlayOpen && !moreOpen && (
+        {route!=="rassrochki" && route!=="rentals" && fab && !tabletLayout && !overlayOpen && !moreOpen && (
           <button
             type="button"
             data-tour="fab"
@@ -303,7 +303,7 @@ function MobileTopBar({ title, finance, route }: { title: string; finance: boole
       <div className={cn("mx-auto flex h-14 w-full items-center gap-3", tablet && "h-16 gap-4", finance && "gap-1.5", TABLET_COLUMN)}>
       <BrandLogo className={cn("h-9 w-9 rounded-[10px]", tablet && "h-11 w-11 rounded-xl")} />
       {finance ? <div id="finance-header" className="flex min-w-0 flex-1" /> : <h1 className={cn("min-w-0 truncate font-display text-[18px] font-bold tracking-tight text-ink", tablet && "text-[23px]")}>
-        {title}
+        {route === "rassrochki" && !tablet ? "Выкуп" : title}
       </h1>}
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {(route === "sales" || route === "rassrochki") && <DealJournalButton compact key={route} section={route === "sales" ? "sales" : "buyout"}/>}

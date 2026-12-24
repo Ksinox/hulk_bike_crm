@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useCan } from "@/lib/permissions";
-import { useRole } from "@/lib/role";
+
 import { useIsMobile } from "@/lib/useIsMobile";
 import { usePersistedFormState } from "@/lib/usePersistedState";
 import { toast, confirmDialog } from "@/lib/toast";
@@ -73,6 +73,7 @@ import {
   type RowIssue,
   type UnitRow,
 } from "./addScooterDraft";
+import { parsePurchaseInput } from "./purchaseInput";
 import { PasteListDialog, UnitsEditor, applyGrid, columnsFor, type ColKey } from "./AddScooterUnits";
 import { DatePicker } from "@/components/ui/date-picker";
 
@@ -209,9 +210,8 @@ export function AddScooterModal({
 }) {
   const isMobile = useIsMobile();
   const touch = isMobile;
-  const role = useRole();
+  const showPurchase = useCan("fleet.purchaseEntry");
   const canProfit = useCan("data.profit");
-  const showPurchase = role === "director" && canProfit;
 
   const draftKey = addScooterDraftKey(partner, defaultInvestorId);
   const freshDraft = () => {
@@ -339,7 +339,7 @@ export function AddScooterModal({
   const slotsShort = holds ? Math.max(0, autoRows - autoPool) : 0;
   const leftAfter = holds ? Math.max(0, freeSlots.length - rows.length) : null;
 
-  const purchaseNum = draft.purchasePrice ? Number(draft.purchasePrice) : null;
+  const { value: purchaseNum, error: costError } = parsePurchaseInput(showPurchase ? draft.purchasePrice : "");
 
   // «+ Модель» у партии: номер и дата — из партии (один раз при открытии).
   useEffect(() => {
@@ -386,7 +386,7 @@ export function AddScooterModal({
   /* ── переходы ── */
   const stepValid = [
     !!category,
-    !!model &&
+    !costError && !!model &&
       (modelFits || otherModelOk) &&
       rows.length >= 1 &&
       slotsShort === 0 &&
@@ -397,7 +397,7 @@ export function AddScooterModal({
   ];
   const stepHint = [
     "Выберите, куда добавляем технику",
-    !model
+    costError ? "Проверьте цену закупа" : !model
       ? "Выберите модель"
       : !(modelFits || otherModelOk)
         ? "Выберите модель заново"
@@ -551,6 +551,7 @@ export function AddScooterModal({
   /* ── отправка ── */
   const submit = async () => {
     if (!model || !category) return;
+    if (costError) return goStep(1);
     setSubmitError(null);
     const body: BatchInput = {
       modelId: model.id,
@@ -781,16 +782,20 @@ export function AddScooterModal({
             {showPurchase && (
               <Block
                 title={`Цена закупа за 1 шт.${model ? ` · ${model.name}` : ""}, ₽`}
-                badge="только директору"
+                badge="за единицу"
                 touch={touch}
               >
                 <input
                   value={draft.purchasePrice}
-                  onChange={(e) => patch({ purchasePrice: e.target.value.replace(/\D/g, "").slice(0, 9) })}
+                  onChange={(e) => patch({ purchasePrice: e.target.value })}
+                  aria-label="Цена закупа за единицу, ₽"
+                  aria-invalid={!!costError}
+                  aria-describedby={costError ? "purchase-error" : undefined}
                   inputMode="numeric"
                   placeholder="85000"
                   className={cn(inputCls(touch), "tabular-nums")}
                 />
+                {costError && <p id="purchase-error" role="alert" className="mt-1.5 text-[13px] text-red-600">{costError}</p>}
                 {purchaseNum != null && rows.length > 1 && (
                   <div className="mt-1.5 text-[12px] text-muted">
                     {rows.length} × {fmtMoney(purchaseNum)} ={" "}
@@ -920,7 +925,7 @@ export function AddScooterModal({
           }
           batch={draft.batch.trim()}
           purchaseDate={draft.purchaseDate}
-          purchasePrice={showPurchase ? purchaseNum : null}
+          purchasePrice={showPurchase ? purchaseNum : null} showProfit={canProfit}
           rows={rows}
           resolved={resolved}
           slots={slotPlan}
@@ -1439,7 +1444,7 @@ function ReviewStep({
   statusLabel,
   batch,
   purchaseDate,
-  purchasePrice,
+  purchasePrice, showProfit,
   rows,
   resolved,
   slots,
@@ -1460,6 +1465,7 @@ function ReviewStep({
   batch: string;
   purchaseDate: string;
   purchasePrice: number | null;
+  showProfit: boolean;
   rows: UnitRow[];
   resolved: ReturnType<typeof resolveRow>[];
   slots: (number | null)[];
@@ -1524,7 +1530,7 @@ function ReviewStep({
     // Прибыль партии (продажа − закуп) — только директору (закуп видит
     // только он) и только когда известны обе цены у всех единиц: иначе
     // цифра была бы неправдой.
-    ...(category === "sale" && purchasePrice != null && pricedCount === n
+    ...(showProfit && category === "sale" && purchasePrice != null && pricedCount === n
       ? [
           {
             label: "Прибыль (продажа − закуп)",

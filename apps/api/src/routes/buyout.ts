@@ -1,3 +1,5 @@
+import sharp from "sharp";
+import {makeFileKey,putObject,removeObject} from "../storage/index.js";
 import { correctionInput, CorrectionConflict } from "../services/buyoutCorrection.js";
 import { applyBuyoutCorrection } from "../services/applyBuyoutCorrection.js";
 import { debit, walletSchema, walletPart, depositNote, type Wallet, conflict } from "../services/clientWallet.js";
@@ -10,6 +12,7 @@ import { activeRentalIds, activeRentalConflict } from "../services/rentalGuard.j
 import {
   appSettings,
   buyoutDeals,
+  buyoutRevisions,
   buyoutPayments,
   buyoutSchedule,
   clients,
@@ -22,7 +25,7 @@ import {
 } from "../db/schema.js";
 import { logActivity } from "../services/activityLog.js";
 import { requireRole } from "../auth/plugin.js";
-import { keyRequired, requireDirectorApproval } from "./approvals.js";
+import { requireDirectorApproval } from "./approvals.js";
 import { scooterLabel } from "./scooters.js";
 import {
   applyPayment,
@@ -50,7 +53,10 @@ import {
  */
 
 const MARKUPS_KEY = "buyout_markups";
-const directorOnly = requireRole("director");
+const directorOnly:ReturnType<typeof requireRole> = async(req,reply)=>{
+  await requireRole("director")(req,reply);
+  if(!reply.sent&&req.user.role!=="director")reply.code(403).send({error:"only_director"});
+};
 
 async function loadMarkups(): Promise<Record<number, number>> {
   const [row] = await db
@@ -164,17 +170,65 @@ async function checkTariff(app: FastifyInstance, req: Parameters<typeof requireD
 export async function buyoutRoutes(app: FastifyInstance) {
   /* ==================== СПРАВОЧНИК НАЦЕНОК ==================== */
 
-  app.post<{ Params: { id: string } }>("/deals/:id/correction", { preHandler: directorOnly }, async (req,reply)=>{
+  const layout=z.object({
+    priority:z.enum(["due","balance","history"]),
+    compensation:z.enum(["separate","next"]),
+    scheduleOrder:z.enum(["nearest","chronological"]).default("nearest"),
+  }).strict();
+  app.get("/layout",async req=>{
+    const key="buyout-layout:"+req.user.userId;
+    const [row]=await db.select({value:appSettings.value}).from(appSettings).where(eq(appSettings.key,key));
+    const stored=layout.safeParse(row?.value?JSON.parse(row.value):null);
+    return stored.success?stored.data:{priority:"due",compensation:"separate",scheduleOrder:"nearest"};
+  });
+  app.put("/layout",async(req,reply)=>{
+    const parsed=layout.safeParse(req.body);
+    if(!parsed.success)return reply.code(400).send({message:"Проверьте вид выкупа."});
+    const userId=req.user.userId;
+    const data={value:JSON.stringify(parsed.data),updatedByUserId:userId,updatedAt:new Date()};
+    await db.insert(appSettings).values({key:"buyout-layout:"+userId,...data}).onConflictDoUpdate({target:appSettings.key,set:data});
+    return parsed.data;
+  });
+
+  app.post<{ Params: { id: string } }>("/deals/:id/correction", { preHandler: directorOnly,bodyLimit:4*1024*1024 }, async (req,reply)=>{
     const id=Number(req.params.id);
     const data=correctionInput.safeParse(req.body);
     if(!Number.isSafeInteger(id) || id<1 || !data.success)
       return reply.code(400).send({message:"Проверьте даты, суммы взносов и причину исправления."});
+    const keys:string[]=[];
+    const photos=data.data.photos??[];
+    if(photos.length&&data.data.entry?.kind!=="damage")
+      return reply.code(400).send({message:"Фото можно добавить только к акту ущерба."});
     try {
-      return await db.transaction(tx=>applyBuyoutCorrection(tx,req,id,data.data));
+      if(data.data.confirm)for(const photo of photos){
+        const body=Buffer.from(photo.split(",")[1]!,"base64");
+        if(body[0]!==255||body[1]!==216)throw new CorrectionConflict("Повреждённое фото. Выберите другой файл.");
+        const image=await sharp(body,{limitInputPixels:8000000}).rotate().resize(1800,1800,{fit:"inside",withoutEnlargement:true})
+          .jpeg({quality:90}).toBuffer().catch(()=>{throw new CorrectionConflict("Не удалось прочитать фото. Выберите другой файл.")});
+        const key=makeFileKey("buyout-damage/"+id,"photo.jpg");
+        await putObject(key,image,"image/jpeg");
+        keys.push(key);
+      }
+      return await db.transaction(tx=>applyBuyoutCorrection(tx,req,id,data.data,keys));
     } catch (error) {
+      if(keys.length)await Promise.allSettled(keys.map(key=>removeObject(key)));
       if(error instanceof CorrectionConflict) return reply.code(409).send({message:error.message});
       throw error;
     }
+  });
+
+  app.get<{Params:{id:string}}>("/deals/:id/revisions",{preHandler:directorOnly},async(req,reply)=>{
+    const id=Number(req.params.id);
+    if(!Number.isSafeInteger(id)||id<1)return reply.code(400).send({error:"invalid_id"});
+    const revisions=await db.select({record:buyoutRevisions,author:users.name}).from(buyoutRevisions)
+      .leftJoin(users,eq(users.id,buyoutRevisions.userId)).where(eq(buyoutRevisions.dealId,id)).orderBy(desc(buyoutRevisions.id));
+    return {items:revisions.map(({record:r,author})=>({
+      id:r.id,author,createdAt:r.createdAt,entry:r.entry,reason:r.reason,reversedAt:r.reversedAt,reversalReason:r.reversalReason,
+      before:r.before.terms,after:r.after.terms,dates:r.after.receipts.flatMap(p=>{
+        const old=r.before.receipts.find(v=>v.id===p.id);
+        return old&&old.paidAt!==p.paidAt?[{id:p.id,from:old.paidAt,to:p.paidAt}]:[];
+      }),
+    }))};
   });
 
   app.get("/markups", async () => ({ markups: await loadMarkups() }));
@@ -241,6 +295,23 @@ export async function buyoutRoutes(app: FastifyInstance) {
           .where(inArray(buyoutSchedule.dealId, ids))
           .orderBy(asc(buyoutSchedule.seq))
       : [];
+    const charges=new Map<number,{id:number;kind:string;dueDate:string;amount:number}[]>();
+    const investments=new Map<number,{id:number;date:string;cost:number}[]>();
+    if(ids.length){
+      const records=await db.select({dealId:buyoutRevisions.dealId,id:buyoutRevisions.id,entry:buyoutRevisions.entry})
+        .from(buyoutRevisions).where(and(inArray(buyoutRevisions.dealId,ids),sql`${buyoutRevisions.reversedAt} IS NULL`));
+      for(const row of records)if(row.entry?.charge&&row.entry.dueDate){
+        const list=charges.get(row.dealId)??[];
+        const credit=records.reduce((s,v)=>s+(v.entry?.credit?.basis===row.id?v.entry.credit.amount:0),0);
+        list.push({id:row.id,kind:row.entry.kind,dueDate:row.entry.dueDate,amount:row.entry.charge-credit});
+        charges.set(row.dealId,list);
+      }
+      for(const row of records)if(row.entry?.cost){
+        const list=investments.get(row.dealId)??[];
+        list.push({id:row.id,date:row.entry.date,cost:row.entry.cost});
+        investments.set(row.dealId,list);
+      }
+    }
     const byDeal = new Map<number, typeof schedule>();
     for (const r of schedule) {
       const list = byDeal.get(r.dealId) ?? [];
@@ -267,6 +338,8 @@ export async function buyoutRoutes(app: FastifyInstance) {
         return {
           ...r.deal,
           purchasePrice: r.purchasePrice,
+          charges:charges.get(r.deal.id)??[],
+          investments: investments.get(r.deal.id)??[],
           debtorCase: dc ? { id: dc.id, caseNumber: dc.caseNumber } : null,
           clientName: r.clientName,
           clientPhone: r.clientPhone,
@@ -587,7 +660,7 @@ export async function buyoutRoutes(app: FastifyInstance) {
       const [last] = await db.select({at: buyoutPayments.paidAt}).from(buyoutPayments)
         .where(eq(buyoutPayments.dealId, id)).orderBy(desc(buyoutPayments.paidAt)).limit(1);
       const earliest = [payoffStart(deal) ?? "", last ? moscowDay(last.at) : ""].sort()[1]!;
-      return { ...payoffQuote(deal, rows, date), earliest, agreementKey: await keyRequired("buyout_agreed") };
+      return { ...payoffQuote(deal, rows, date), earliest, agreementKey:false, canReduce:req.user.role==="director" };
     },
   );
 
@@ -616,43 +689,16 @@ export async function buyoutRoutes(app: FastifyInstance) {
         return reply.code(400).send({ error: "bad request" });
       }
       const data = parsed.data;
+      if((data.reduction||data.agreement)&&req.user.role!=="director")
+        return reply.code(403).send({error:"only_director",message:"Снижать сумму выкупа может только директор."});
       if (data.agreement && (!data.reduction || !data.amount || !data.method)) {
         return reply.code(400).send({ error: "invalid_agreement" });
       }
       if (data.reduction && (!data.payoff || !data.paidAt || !validPaymentDate(data.paidAt))) {
         return reply.code(400).send({ error: "invalid_payoff" });
       }
-      const r = await db.transaction(tx => recordBuyoutPayment(req, id, data, tx, async (deal, quote) =>
-        requireDirectorApproval(app, req, reply, quote.agreement ? "buyout_agreed" : "buyout_settle", () => ({
-          summary: (quote.agreement ? "Выкуп по договорённости №" : "Досрочный выкуп №") + id + " · " + (deal.scooterName ?? "техника"),
-          facts: [
-            { label: "Клиент", value: "№" + deal.clientId },
-            { label: "Дата закрытия", value: quote.date.split("-").reverse().join(".") },
-            ...(quote.agreement ? [
-              { label: "Итоговая стоимость", from: fmtMoney(quote.originalTotal) + " ₽", to: fmtMoney(quote.finalTotal) + " ₽" },
-              { label: "Внесено ранее", value: fmtMoney(quote.paid) + " ₽" },
-              { label: "Остаток по договору", value: fmtMoney(quote.left) + " ₽" },
-              { label: "Скидка", value: fmtMoney(quote.reduction) + " ₽" },
-              ...(quote.finalTotal < deal.scooterPrice ? [
-                { label: "Ниже цены техники", value: fmtMoney(deal.scooterPrice - quote.finalTotal) + " ₽" },
-              ] : []),
-              { label: "Причина", value: quote.agreement.reason },
-            ] : [
-              { label: "Срок", value: quote.elapsed + " из " + quote.span + " дн." },
-              { label: "Цена по договору", value: fmtMoney(quote.originalTotal) + " ₽" },
-              { label: "Снижение наценки", value: fmtMoney(quote.reduction) + " ₽" },
-              { label: "Итоговая стоимость", value: fmtMoney(quote.finalTotal) + " ₽" },
-              { label: "Внесено ранее", value: fmtMoney(quote.paid) + " ₽" },
-            ]),
-            ...(data.wallet?[{label:"С депозита",value:fmtMoney(data.wallet.amount)+" ₽"}]:[]),
-            { label: "Принять", value: fmtMoney(quote.payable-(data.wallet?.amount??0)) + " ₽" },
-            ...(quote.payable>(data.wallet?.amount??0) ? [{label: "Способ",value: data.method === "mixed"
-              ? fmtMoney(data.cashAmount!) + " ₽ наличными и " + fmtMoney(data.transferAmount!) + " ₽ переводом"
-              : data.method === "transfer" ? "Переводом" : "Наличными"}] : []),
-          ],
-        }), decision => {
-          if (quote.agreement) quote.agreement.approval = decision;
-        })
+      const r = await db.transaction(tx => recordBuyoutPayment(req, id, data, tx, async () =>
+        req.user.role==="director"
       ));
       if (reply.sent) return reply;
       if (r.status !== 200) return reply.code(r.status).send(r.body);
@@ -753,6 +799,8 @@ export async function buyoutRoutes(app: FastifyInstance) {
         .from(buyoutDeals)
         .where(eq(buyoutDeals.id, id));
       if (!deal) return reply.code(404).send({ error: "not found" });
+      if(deal.status==="active"&&req.user.role!=="director")return reply.code(403).send({error:"only_director"});
+      if(deal.status==="active"&&(typeof req.body?.reason!=="string"||!req.body.reason.trim()))return reply.code(400).send({message:"Укажите причину завершения договора."});
       if (!["draft","contract","active"].includes(deal.status)) return reply.code(409).send({error:"already_finished"});
       const reason = (req.body?.reason ?? "").slice(0, 500) || null;
       const status = req.body?.status === "defaulted" ? "defaulted" : "cancelled";
@@ -794,6 +842,8 @@ export async function buyoutRoutes(app: FastifyInstance) {
       if (!deal) return reply.code(404).send({ error: "not found" });
       await db.transaction(async tx=>{
         await tx.select({id:buyoutDeals.id}).from(buyoutDeals).where(eq(buyoutDeals.id,id)).for("update");
+        const [revision]=await tx.select({id:buyoutRevisions.id}).from(buyoutRevisions).where(eq(buyoutRevisions.dealId,id)).limit(1);
+        if(revision)conflict("Выкуп с историей изменений нельзя удалить.");
         const [spent]=await tx.select({id:buyoutPayments.id}).from(buyoutPayments)
           .where(sql`${buyoutPayments.dealId}=${id} AND ${buyoutPayments.depositSpent}>0`).limit(1);
         if(spent)conflict("Выкуп с оплатой из депозита нельзя удалить вместе с историей расчётов.");

@@ -14,8 +14,6 @@ export function MobileSalesNav({tab,change,stock,sell,hidden}:NavProps) {
   const menu=useRef<HTMLDialogElement>(null);
   function open(t:Tab){
     menu.current?.close();change(t);
-    const container=menu.current?.closest("main")?.parentElement?.closest("main");
-    container?.scrollTo(0,0);
   }
   return <>
     <nav className="ms-nav" aria-label="Разделы продаж">

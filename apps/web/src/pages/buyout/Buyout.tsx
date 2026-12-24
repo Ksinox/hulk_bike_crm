@@ -1,3 +1,6 @@
+import { useTabScroll } from "@/lib/useTabScroll";
+import {ViewButton} from "./BuyoutView";
+import { CompactChoice } from "@/components/CompactChoice";
 import { DealJournalButton } from "@/pages/dashboard/DealJournalButton";
 import { SectionLoader } from "@/components/SectionLoader";
 import { bucketKey } from "@/pages/sales/salesUtils";
@@ -53,7 +56,9 @@ import {
 import { NewBuyoutWizard } from "./NewBuyoutWizard";
 import { BuyoutDealCard } from "./BuyoutDealCard";
 
-import { coverage,paymentScale,localDay,localClock,refNo,clientRating,signed } from "./portfolio";
+import {useSaleAccess,useSaleMasked} from "../sales/SalesAccess";
+import {revealSensitive} from "@/lib/sensitive";
+import { buyoutCost,buyoutProfit,coverage,paymentScale,localDay,localClock,refNo,clientRating } from "./portfolio";
 import {ScaleMark,useCostAccess} from "./Recovery";
 import "./buyout.css";
 
@@ -78,6 +83,7 @@ const TABS: { id: Tab; label: string; icon: typeof Users }[] = [
 
 export function Buyout() {
   const [tab, setTab] = useState<Tab>("overview");
+  const sectionScroll = useTabScroll(tab,setTab);
   const [openDealId, setOpenDealId] = useState<number | null>(null);
   const [openScooterId, setOpenScooterId] = useState<number | null>(null);
   const [wizard, setWizard] = useState<
@@ -145,16 +151,16 @@ export function Buyout() {
   const drawer = openDeal ? "deal" : openScooter ? "scooter" : null;
   const isMobile = useIsMobile();
 
-  const [filters,setFilters]=useState({q:"",status:"Все"});
+  const [filters,setFilters]=useState({q:"",status:"Выплаты"});
   return (
-    <main className="flex min-w-0 flex-1 flex-col gap-4">
+    <main ref={sectionScroll.ref} className="flex min-w-0 flex-1 flex-col gap-4">
       {/* На телефоне свой app-shell со своей шапкой — десктопная панель
           поверх него дублировала поиск и ломала строку (фидбэк 01.09). */}
       {!isMobile && <Topbar />}
       {!isMobile && <div className="bx-between">
         <h1 className="font-display text-[32px] font-extrabold leading-tight tracking-tight">Аренда с выкупом</h1>
         <div className="flex items-center gap-3">
-          <DealJournalButton section="buyout"/>
+          <ViewButton/><DealJournalButton section="buyout"/>
           <button className="bx-primary" onClick={()=>setWizard({open:true})}><Plus size={19}/>Новый договор</button>
         </div>
       </div>}
@@ -162,7 +168,7 @@ export function Buyout() {
         <div className="bx min-w-0 flex-1">
           <BottomTabs>
             <nav className="bx-nav" aria-label="Аренда с выкупом">
-              {TABS.map(t=><button key={t.id} type="button" aria-current={tab===t.id?"page":undefined} onClick={()=>{setOpenDealId(null);setOpenScooterId(null);setTab(t.id)}}>
+              {TABS.map(t=><button key={t.id} type="button" aria-current={tab===t.id?"page":undefined} onClick={()=>{setOpenDealId(null);setOpenScooterId(null);sectionScroll.open(t.id)}}>
                 <t.icon size={18}/>{t.label}
                 {t.id==="overdue"&&overdue.length>0&&<b>{overdue.length}</b>}
                 {t.id==="stock"&&stock.length>0&&<small>{stock.length}</small>}
@@ -207,7 +213,7 @@ export function Buyout() {
 
       {wizard.open && (
         <NewBuyoutWizard
-          onSigned={id=>{setFilters({q:"",status:"Все"});setTab("deals");setOpenDealId(id)}}
+          onSigned={id=>{setFilters({q:"",status:"Выплаты"});setTab("deals");setOpenDealId(id)}}
           dealId={wizard.dealId ?? null}
           presetClientId={wizard.clientId ?? null}
           presetScooterId={wizard.scooterId ?? null}
@@ -231,9 +237,9 @@ function DealRow({d,onOpen,task=false,showCost=false,selected=false}:{d:BuyoutDe
   const due=p.nextDue?.date;
   const label=late?p.overdueDays+" дн. просрочки":active&&due?due===today()?"Сегодня":"До "+date(due):BUYOUT_STATUS_LABEL[d.status];
   const sum=d.earlySettlement?.finalTotal??d.total;
-  const cost=showCost && active ? d.purchasePrice : null;
+  const cost=showCost && active ? buyoutCost(d) : null;
   const scale=paymentScale(p.paid+d.downPayment,sum,cost);
-  const threshold=cost && cost>0 ? "Закупка "+cash(cost)+(scale.covered?" покрыта":" не покрыта") : undefined;
+  const threshold=cost && cost>0 ? "Себестоимость "+cash(cost)+(scale.covered?" покрыта":" не покрыта") : undefined;
   const amount=late?p.overdueAmount:active?p.nextDue?.amount??p.left:sum;
   return <div className={"bx-row"+(late?" late":"")}>
     <button className="bx-person" aria-current={selected||undefined} onClick={()=>onOpen(d.id)}>
@@ -295,7 +301,41 @@ function Overview({deals,onOpen,show,paymentsQ}:WithPayments&{show:(status:strin
       </details>
     </section>
     <Dynamics paymentsQ={paymentsQ} deals={deals} onOpen={onOpen}/>
+    <ProfitByMonth deals={deals} paymentsQ={paymentsQ} onOpen={onOpen}/>
   </div>
+}
+
+function ProfitByMonth({deals,paymentsQ,onOpen}:WithPayments){
+  const access=useCostAccess();
+  const allowed=useSaleAccess("showProfit");
+  const masked=useSaleMasked("showProfit");
+  const visible=access.visible&&!masked;
+  const report=useMemo(()=>visible?buyoutProfit(deals,paymentsQ.data?.items??[]):null,[visible,deals,paymentsQ.data]);
+  const [detail,setDetail]=useState("");
+  if(!access.allowed||!allowed)return null;
+  const max=Math.max(1,...(report?.months??[]).map(m=>Math.abs(m.amount)));
+  return <section className="bx-panel col-span-full p-4 sm:p-5" data-buyout-profit>
+    <div className="bx-heading"><h2>Прибыль по месяцам</h2>
+      {!visible?<button onClick={()=>void revealSensitive()}>Показать</button>:access.control}
+    </div>
+    <p className="mt-1 text-[13px] text-muted">Первый взнос и платежи покрывают закупку и вложения. Всё сверх этой суммы — прибыль. Новые расходы могут её уменьшить.</p>
+    {report && (paymentsQ.isError?<button onClick={()=>void paymentsQ.refetch()}>Загрузить платежи повторно</button>:
+      !paymentsQ.data?<p>Загружаем платежи…</p>:<>
+      <div className="mt-3 flex flex-wrap items-baseline gap-2"><strong className="text-2xl tabular-nums">{report.known?cash(report.total):"—"}</strong>
+        <span className="text-sm text-muted">за всё время · договоров в расчёте {report.known}</span></div>
+      {report.missing>0&&<p className="mt-2 text-sm text-orange-ink">Без закупочной цены · {report.missing}. Эти договоры исключены.</p>}
+      {!report.months.length && <p className="mt-3 text-sm text-muted">Поступления пока не превысили закупку и вложения.</p>}
+      {report.months.map(m=><div key={m.month} className="mt-2 border-t border-border">
+        <button type="button" className="flex min-h-12 w-full items-center gap-2 text-sm font-semibold" aria-expanded={detail===m.month} onClick={()=>setDetail(detail===m.month?"":m.month)}>
+          <span className="w-28 shrink-0 text-left capitalize">{new Date(m.month+"-01T12:00:00").toLocaleString("ru-RU",{month:"long",year:"numeric"}).replace(" г.","")}</span>
+          <span className="h-2 flex-1 overflow-hidden rounded-full bg-surface-soft"><span className={"block h-full rounded-full "+(m.amount<0?"bg-red-500":"bg-emerald-500")} style={{width:100*Math.abs(m.amount)/max+"%"}}/></span>
+          <b className="tabular-nums">{cash(m.amount)}</b><ChevronRight size={16} className={detail===m.month?"rotate-90":""}/>
+        </button>
+        {detail===m.month&&[...m.items].map(([id,sum])=><button key={id} className="mb-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-xl bg-surface-soft px-3 text-left text-sm" onClick={()=>onOpen(id)}>
+          <span>{refNo(id)} · {deals.find(d=>d.id===id)?.clientName}</span><b className="whitespace-nowrap">{cash(sum)}</b></button>)}
+      </div>)}
+      </>)}
+  </section>;
 }
 
 function Dynamics({deals,onOpen,paymentsQ}:WithPayments){
@@ -323,8 +363,8 @@ function Dynamics({deals,onOpen,paymentsQ}:WithPayments){
         grouped.get(row.dealId)!.push(row);
       }
       for(const d of deals){
-        if(!signed(d))continue;
-        const result=coverage(d.purchasePrice,grouped.get(d.id)??[]);
+        if(d.status!=="active" && d.status!=="closed")continue;
+        const result=coverage(buyoutCost(d),grouped.get(d.id)??[]);
         if(!result?.hit)continue;
         const at=new Date(localClock(result.hit.paidAt));
         if(!inWindow(at))continue;
@@ -373,6 +413,8 @@ function Dynamics({deals,onOpen,paymentsQ}:WithPayments){
 type Filters={q:string;status:string};
 function DealsList({deals,onOpen,filters,setFilters,selected}:ListProps&{selected:number|null;filters:Filters;setFilters:(f:Filters)=>void}){
   const {q,status}=filters;
+  const statuses = ["Все","Выплаты","Сегодня","Просрочки","Оформление","Закрыты","Сорваны","Отменены"]
+    .map(id => ({ id, label: id === "Выплаты" ? "Активные" : id }));
   const access=useCostAccess();
   const list=deals.filter(d=>{
     if(!search([d.clientName,d.clientPhone,d.scooterName,d.modelName,d.engineNo,d.frameNumber,d.vin,refNo(d.id)].join(" "),q))return false;
@@ -388,9 +430,13 @@ function DealsList({deals,onOpen,filters,setFilters,selected}:ListProps&{selecte
     }
   });
   return <>
-    <Query placeholder="Клиент, телефон, договор, техника" q={q} onChange={q=>setFilters({q,status})}/>
-    <div className="bx-status">{["Все","Выплаты","Сегодня","Просрочки","Оформление","Закрыты","Сорваны","Отменены"].map(s=>
-      <button key={s} onClick={()=>setFilters({q,status:s})} aria-pressed={status===s}>{s}</button>)}</div>
+    <div className="bv-search"><Query placeholder="Клиент, телефон, договор, техника" q={q} onChange={q=>setFilters({q,status})}/><ViewButton compact/></div>
+    <div className="flex items-center gap-4 sm:hidden">
+      <CompactChoice label="Статус договора" value={status} onChange={next=>setFilters({q,status:next})} options={statuses}/>
+      <span className="pr-1 text-sm text-muted">Договоров <b className="ml-1 tabular-nums text-ink">{list.length}</b></span>
+    </div>
+    <div className="bx-status max-sm:!hidden">{statuses.map(s=>
+      <button key={s.id} onClick={()=>setFilters({q,status:s.id})} aria-pressed={status===s.id}>{s.label}</button>)}</div>
     <div className="bx-panel bx-deals">
       {access.allowed && list.some(d=>d.status==="active") && <div className="bx-scale-key">
         {access.visible && <span className="bx-point" aria-hidden="true"/>}

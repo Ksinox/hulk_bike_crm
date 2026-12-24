@@ -37,6 +37,8 @@ export async function filesRoutes(app: FastifyInstance) {
     };
   }>("/*", async (req, reply) => {
     const origKey = req.params["*"];
+    if(origKey?.startsWith("buyout-damage/") && req.user?.role!=="director")
+      return reply.code(403).send({error:"only_director"});
     if (!origKey) return reply.code(400).send({ error: "bad key" });
 
     // Если запросили variant — пробуем сначала derived-ключ, при отсутствии

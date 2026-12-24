@@ -1,3 +1,4 @@
+import { AdjustmentButton } from "./DebtAdjustment";
 import { FineDetail, PendingRentDetail } from "../rentals/FineDetail";
 import { useRentalDebt } from "@/lib/api/debt";
 import { DepositChoice, useWallet } from "../rentals/DepositChoice";
@@ -63,6 +64,8 @@ export function Basis({ d, open }: { d: RecordCase; open: (id: number) => void }
         </p>
       )}
       {!!d.penalty && <p>В том числе пеня {money(d.penalty)}</p>}
+      {rental && d.relatedRentalId && rental.overdueBalance+rental.manualBalance>0 &&
+        <AdjustmentButton rentalId={d.relatedRentalId}/>}
       <div className="db-links">
         {d.relatedRentalId && (
           <button onClick={() => openRental(d.relatedRentalId!)}>

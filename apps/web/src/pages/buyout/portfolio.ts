@@ -9,6 +9,11 @@ export function localDay(iso?:string) {return localClock(iso).slice(0,10)}
 export const signed = (d:Pick<BuyoutDeal,"signedAt"|"status">) => !!d.signedAt || ["active","closed","defaulted"].includes(d.status);
 export const refNo = (id:number) => "№"+String(id).padStart(4,"0");
 
+export function buyoutCost(deal: Pick<BuyoutDeal, "purchasePrice" | "investments">) {
+  if (!deal.purchasePrice || deal.purchasePrice <= 0) return null;
+  return deal.purchasePrice + (deal.investments ?? []).reduce((sum, item) => sum + item.cost, 0);
+}
+
 // Порог определяем по поступлениям за всю жизнь договора. Ни начисления,
 // ни скидки не являются поступлением. Фильтр периода применяется к найденной дате.
 export function coverage<T extends Receipt>(cost:number|null|undefined, payments:T[]) {
@@ -53,4 +58,40 @@ export function clientRating(deals:BuyoutDeal[],today=localDay()){
     const n=c.onTime+c.late;
     return {...c,score:n?Math.max(0,Math.round(c.onTime/n*100-Math.min(30,c.days/n*2))):null};
   }).sort((a,b)=>b.overdue-a.overdue||(b.score??-1)-(a.score??-1)||b.paid-a.paid);
+}
+
+// Разница накопленной прибыли за месяц. Поздний ремонт может уменьшить
+// прибыль текущего месяца, не меняя предыдущие отчёты и не создавая платёж.
+export function buyoutProfit(deals: Pick<BuyoutDeal,"id"|"status"|"purchasePrice"|"investments">[],
+  rows:(Receipt & {dealId:number})[]) {
+  const relevant=deals.filter(d=>d.status==="closed"||d.status==="active");
+  const monthly=new Map<string,Map<number,number>>();
+  const receipts=new Map<number,Map<string,number>>();
+  for(const p of new Map(rows.map(row=>[row.id,row])).values()){
+    const month=localDay(p.paidAt).slice(0,7);
+    const byMonth=receipts.get(p.dealId)??new Map<string,number>();
+    byMonth.set(month,(byMonth.get(month)??0)+p.amount);
+    receipts.set(p.dealId,byMonth);
+  }
+  let missing=0,total=0;
+  for(const d of relevant){
+    if(!d.purchasePrice||d.purchasePrice<0){missing++;continue}
+    const net=receipts.get(d.id)??new Map<string,number>();
+    for(const entry of d.investments??[]){
+      const month=entry.date.slice(0,7);
+      net.set(month,(net.get(month)??0)-entry.cost);
+    }
+    let balance=-d.purchasePrice;
+    for(const [month,amount] of [...net].sort(([x],[y])=>x.localeCompare(y))){
+      const delta=Math.max(0,balance+amount)-Math.max(0,balance);
+      balance+=amount;
+      if(!delta)continue;
+      total+=delta;
+      const items=monthly.get(month)??new Map<number,number>();
+      items.set(d.id,delta);
+      monthly.set(month,items);
+    }
+  }
+  return {total,missing,known:relevant.length-missing,months:[...monthly].sort(([x],[y])=>y.localeCompare(x))
+    .map(([month,items])=>({month,items,amount:[...items.values()].reduce((s,n)=>s+n,0)}))};
 }
