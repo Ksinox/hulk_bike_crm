@@ -154,6 +154,16 @@ export const METRICS: MetricDef[] = [
     format: count,
   },
   {
+    id: "rent.new_rentals",
+    group: "rent",
+    title: "Новые аренды",
+    about: "Все новые выдачи, включая повторные аренды прежних клиентов. Продления не учитываются.",
+    planable: true,
+    periodic: true,
+    defaultPeriod: "week",
+    format: count,
+  },
+  {
     id: "rent.returns",
     group: "rent",
     title: "Вернули аренду",
@@ -454,6 +464,7 @@ export function useMetricValues(periodOf: (metricId: string) => BoardPeriod) {
     if (live.isSuccess && archive.isSuccess) {
       const events = rentalEvents(live.data, archive.data);
       counts("rent.new_clients", events.first);
+      counts("rent.new_rentals", events.started);
       counts("rent.returns", events.returned);
     }
 

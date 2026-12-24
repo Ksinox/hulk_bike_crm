@@ -1,9 +1,9 @@
 import type { FastifyInstance } from "fastify";
 import bcrypt from "bcryptjs";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, like } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.js";
-import { users } from "../db/schema.js";
+import { appSettings, users } from "../db/schema.js";
 import { invalidateAuthUser, requireRole } from "../auth/plugin.js";
 import {
   PERMISSIONS,
@@ -72,6 +72,24 @@ function publicUser(u: typeof users.$inferSelect) {
 }
 
 export async function usersRoutes(app: FastifyInstance) {
+  // Отметка относится к конкретной версии задачи и учётной записи.
+  app.get("/me/checks", async req=>{
+    const prefix="progress-check:"+req.user.userId+":";
+    const rows=await db.select({key:appSettings.key,value:appSettings.value}).from(appSettings)
+      .where(like(appSettings.key,prefix+"%"));
+    return Object.fromEntries(rows.map(r=>[r.key.slice(prefix.length),r.value]));
+  });
+  app.put("/me/checks", async (req,reply)=>{
+    const input=z.object({id:z.string().min(1).max(180),version:z.string().min(1).max(80),checked:z.boolean()}).strict().safeParse(req.body);
+    if(!input.success)return reply.code(400).send({error:"invalid_check"});
+    const {id,version,checked}=input.data;
+    const key="progress-check:"+req.user.userId+":"+id;
+    const data={value:version,updatedAt:new Date(),updatedByUserId:req.user.userId};
+    if(checked)await db.insert(appSettings).values({key,...data}).onConflictDoUpdate({target:appSettings.key,set:data});
+    else await db.delete(appSettings).where(and(eq(appSettings.key,key),eq(appSettings.value,version)));
+    return {ok:true};
+  });
+
   /**
    * GET /api/users
    * Список сотрудников. Creator'ы (кроме самого запрашивающего — если creator)

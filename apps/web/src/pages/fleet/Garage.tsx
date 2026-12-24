@@ -13,7 +13,7 @@ import { Fleet } from "./Fleet";
 import { ModelsCatalog } from "./ModelsCatalog";
 import { ScooterArchive } from "./ScooterArchive";
 import { ScooterJournal } from "./ScooterJournal";
-import { StaticDocPreview } from "@/components/StaticDocPreview";
+import { InventoryPreview } from "@/pages/fleet/InventoryPreview";
 import { useInventorySheet } from "./useInventorySheet";
 import { BatchesPanel } from "./BatchesPanel";
 import { navigate } from "@/app/navigationStore";
@@ -139,24 +139,19 @@ export function Garage() {
 
         <button
           type="button"
-          onClick={() => setRevisionOpen(true)}
+          disabled={!revision.ready} onClick={() => setRevisionOpen(true)}
           title="Печатный лист для пересчёта техники: категории, VIN, клетки для галочек"
           className="ml-auto inline-flex h-9 items-center gap-1.5 rounded-full bg-surface px-3.5 text-[12.5px] font-semibold text-ink shadow-card-sm transition-colors hover:bg-surface-soft"
         >
           <Printer size={14} /> Ревизия парка
           <span className="rounded-full bg-surface-soft px-1.5 text-[11px] font-bold text-muted">
-            {revision.total}
+            {revision.ready?revision.total:revision.failed?"Ошибка загрузки":"…"}
           </span>
         </button>
       </div>
 
       {revisionOpen && (
-        <StaticDocPreview
-          title="Ревизия парка"
-          html={revision.html}
-          docFilename={`Ревизия_парка_${new Date().toISOString().slice(0, 10)}.doc`}
-          onClose={() => setRevisionOpen(false)}
-        />
+        <InventoryPreview groups={revision.groups} onClose={() => setRevisionOpen(false)} />
       )}
 
       {isMode(tab) && <Fleet embedded mode={tab} />}

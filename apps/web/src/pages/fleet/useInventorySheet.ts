@@ -1,11 +1,13 @@
+import {useSaleDeals} from "@/lib/api/sales";
+import {useApiScooters} from "@/lib/api/scooters";
 import { useMemo } from "react";
 import { useFleetScooters } from "./fleetStore";
-import { useRentals } from "@/pages/rentals/rentalsStore";
+import { useRentalList } from "@/pages/rentals/rentalsStore";
 import { useBuyoutDeals } from "@/lib/api/buyout";
 import { buyoutDealByScooter } from "@/lib/buyoutStock";
 import { scooterModelName } from "@/components/ScooterName";
 import { useApiClients } from "@/lib/api/clients";
-import { buildInventorySheetHtml, type InventoryGroup, type InventoryRow } from "./inventorySheet";
+import { type InventoryGroup, type InventoryRow } from "./inventorySheet";
 
 /**
  * Данные для «Ревизии парка» (06.09, п.2): те же категории, что во вкладках
@@ -13,11 +15,19 @@ import { buildInventorySheetHtml, type InventoryGroup, type InventoryRow } from 
  * разборка), Выкуп и Продажи — только то, что физически у нас (доступно),
  * Не распределены — заведены без подразделения.
  */
-export function useInventorySheet(): { groups: InventoryGroup[]; html: string; total: number } {
+export function useInventorySheet() {
   const FLEET = useFleetScooters();
-  const rentals = useRentals();
-  const { data: buyoutData } = useBuyoutDeals();
-  const { data: clients = [] } = useApiClients();
+  const rentalData=useRentalList();
+  const rentals=rentalData.items;
+  const stock=useApiScooters();
+  const sales=useSaleDeals();
+  const deals=useBuyoutDeals();
+  const customers=useApiClients();
+  const buyoutData=deals.data;
+  const clients=customers.data??[];
+  const queries=[stock,sales,deals,customers,rentalData.request];
+  const ready=queries.every(q=>!!q.data);
+  const failed=queries.some(q=>q.isError&&!q.data);
 
   return useMemo(() => {
     const clientName = new Map(clients.map((c) => [c.id, c.name] as const));
@@ -74,13 +84,17 @@ export function useInventorySheet(): { groups: InventoryGroup[]; html: string; t
           break;
       }
     }
+    const urgent=(sales.data?.items??[]).filter(d=>d.urgent && (d.status==="draft"||d.status==="contract"))
+      .map(d=>({name:(d.scooterName||d.modelName||"Техника")+" · №"+d.id,vin:d.vin||d.frameNumber||"",
+        state:d.status==="contract"?"к оплате":"в продаже"}));
     const groups: InventoryGroup[] = [
       { title: "Аренда", hint: "в аренде · готов · ремонт · ДТП · разборка", rows: rental.sort(bySlot) },
       { title: "Аренда с выкупом", hint: "доступны для аренды с выкупом, не у клиента", rows: buyout.sort(bySlot) },
       { title: "Продажи", hint: "доступны для продажи", rows: sale.sort(bySlot) },
+      { title:"Срочный выкуп", hint:"в продаже и к оплате", rows:urgent.sort(bySlot) },
       { title: "Не распределены", hint: "подразделение ещё не выбрано", rows: free.sort(bySlot) },
     ];
     const total = groups.reduce((n, g) => n + g.rows.length, 0);
-    return { groups, html: buildInventorySheetHtml(groups), total };
-  }, [FLEET, rentals, buyoutData, clients]);
+    return {groups, total, ready,failed};
+  }, [FLEET, rentals, buyoutData, clients,sales.data,ready,failed]);
 }

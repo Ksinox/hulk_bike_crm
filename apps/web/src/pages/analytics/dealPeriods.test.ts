@@ -36,5 +36,7 @@ it("считает выдачу один раз за всю историю и н
     [old,old]);
   expect(recentCounts(events.first, now)).toEqual([1,1,1]);
   expect(events.first).toHaveLength(2);
+  expect(events.started).toHaveLength(3);
+  expect(recentCounts(events.started,now)).toEqual([2,2,2]);
   expect(events.returned).toEqual([]);
 });

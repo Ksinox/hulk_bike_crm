@@ -1,3 +1,4 @@
+import { PriceListView } from "@/pages/rentals/PriceListView";
 import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useRef, useState } from "react";
 import { BottomTabs } from "../BottomTabs";
@@ -33,7 +34,7 @@ import { ScooterName, scooterModelName } from "@/components/ScooterName";
 
 type Filter = "active" | "completed";
 /** Как и на десктопе: главная вкладка — сторонние ремонты (06.09). */
-type Scope = "outside" | "own";
+type Scope = "outside" | "own" | "price";
 
 
 function formatDate(iso: string | null): string {
@@ -86,6 +87,7 @@ export function MobileService() {
 
   const scopeChips: ChipOption<Scope>[] = [
     { id: "outside", label: "Сторонний ремонт", count: ordersQ.data?.length },
+    { id: "price", label: "Прейскурант" },
     { id: "own", label: "Наша техника", count: activeQ.data?.length },
   ];
 
@@ -96,6 +98,7 @@ export function MobileService() {
       </BottomTabs>
 
       {scope === "outside" && <ServiceOrders />}
+      {scope === "price" && <section className="min-w-0 rounded-2xl bg-surface p-3 shadow-card-sm sm:p-5"><PriceListView /></section>}
 
       {scope === "own" && (
       <>

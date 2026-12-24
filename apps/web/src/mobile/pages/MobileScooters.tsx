@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useReloadRestoredState } from "@/lib/usePersistedState";
 import { Archive, Bike, Layers, Printer, ScrollText, ShoppingBag, Tag } from "lucide-react";
-import { StaticDocPreview } from "@/components/StaticDocPreview";
+import { InventoryPreview } from "@/pages/fleet/InventoryPreview";
 import { useInventorySheet } from "@/pages/fleet/useInventorySheet";
 import { ScooterJournal } from "@/pages/fleet/ScooterJournal";
 import { BatchesPanel } from "@/pages/fleet/BatchesPanel";
@@ -304,7 +304,7 @@ export function MobileScooters() {
         </button>
         <button
           type="button"
-          onClick={() => setRevisionOpen(true)}
+          disabled={!revision.ready} onClick={() => setRevisionOpen(true)}
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-surface text-ink shadow-card-sm"
           title="Ревизия парка — печатный лист"
           aria-label="Ревизия парка"
@@ -349,12 +349,7 @@ export function MobileScooters() {
       </MobileSheet>
 
       {revisionOpen && (
-        <StaticDocPreview
-          title="Ревизия парка"
-          html={revision.html}
-          docFilename={`Ревизия_парка_${new Date().toISOString().slice(0, 10)}.doc`}
-          onClose={() => setRevisionOpen(false)}
-        />
+        <InventoryPreview groups={revision.groups} onClose={() => setRevisionOpen(false)} />
       )}
 
       <MobileSheet open={journalOpen} onClose={() => setJournalOpen(false)} title="Журнал техники">

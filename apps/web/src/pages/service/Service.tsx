@@ -1,3 +1,4 @@
+import { PriceListView } from "@/pages/rentals/PriceListView";
 import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useRef, useState } from "react";
 import { ScooterName, scooterModelName } from "@/components/ScooterName";
@@ -49,7 +50,7 @@ type Tab = "active" | "completed";
  * сторонние ремонты (чужая техника, прайс работ, деньги), вторая — наша
  * техника (журнал ремонтов по акту повреждений, как было).
  */
-type Scope = "outside" | "own";
+type Scope = "outside" | "own" | "price";
 
 /**
  * Раздел «Ремонты» — журнал ремонтов скутеров с чек-листом и фото.
@@ -90,7 +91,7 @@ export function Service() {
             Ремонты
           </h1>
           <div className="text-[12px] text-muted-2">
-            {scope === "outside"
+            {scope === "price" ? "Стоимость работ, деталей и повреждений" : scope === "outside"
               ? "Чужая техника: заказ-наряды, работы из прайса, запчасти, выручка и прибыль."
               : "Наши скутеры в обслуживании: чек-лист по акту повреждений и журнал закрытых ремонтов."}
           </div>
@@ -112,10 +113,11 @@ export function Service() {
       </header>
 
       {/* Главная вкладка — сторонние ремонты; своя техника рядом. */}
-      <div className="flex w-fit gap-1 rounded-full bg-surface p-1 shadow-card-sm">
+      <div className="flex w-fit max-w-full flex-wrap gap-1 rounded-2xl bg-surface p-1 shadow-card-sm">
         {(
           [
             { id: "outside" as const, label: "Сторонний ремонт", n: ordersQ.data?.length ?? "—" },
+            { id: "price" as const, label: "Прейскурант", n: null },
             { id: "own" as const, label: "Наша техника", n: activeQ.data?.length ?? "—" },
           ]
         ).map((s) => (
@@ -137,6 +139,7 @@ export function Service() {
       </div>
 
       {scope === "outside" && <ServiceOrders />}
+      {scope === "price" && <section className="min-w-0 rounded-2xl bg-surface p-3 shadow-card-sm sm:p-5"><PriceListView /></section>}
 
 
       {scope === "own" && (

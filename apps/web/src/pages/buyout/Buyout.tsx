@@ -145,7 +145,7 @@ export function Buyout() {
   const drawer = openDeal ? "deal" : openScooter ? "scooter" : null;
   const isMobile = useIsMobile();
 
-  const [filters,setFilters]=useState({q:"",status:"Все"});
+  const [filters,setFilters]=useState({q:"",status:"Выплаты"});
   return (
     <main className="flex min-w-0 flex-1 flex-col gap-4">
       {/* На телефоне свой app-shell со своей шапкой — десктопная панель
@@ -207,7 +207,7 @@ export function Buyout() {
 
       {wizard.open && (
         <NewBuyoutWizard
-          onSigned={id=>{setFilters({q:"",status:"Все"});setTab("deals");setOpenDealId(id)}}
+          onSigned={id=>{setFilters({q:"",status:"Выплаты"});setTab("deals");setOpenDealId(id)}}
           dealId={wizard.dealId ?? null}
           presetClientId={wizard.clientId ?? null}
           presetScooterId={wizard.scooterId ?? null}
@@ -390,7 +390,7 @@ function DealsList({deals,onOpen,filters,setFilters,selected}:ListProps&{selecte
   return <>
     <Query placeholder="Клиент, телефон, договор, техника" q={q} onChange={q=>setFilters({q,status})}/>
     <div className="bx-status">{["Все","Выплаты","Сегодня","Просрочки","Оформление","Закрыты","Сорваны","Отменены"].map(s=>
-      <button key={s} onClick={()=>setFilters({q,status:s})} aria-pressed={status===s}>{s}</button>)}</div>
+      <button key={s} onClick={()=>setFilters({q,status:s})} aria-pressed={status===s}>{s==="Выплаты"?"Активные":s}</button>)}</div>
     <div className="bx-panel bx-deals">
       {access.allowed && list.some(d=>d.status==="active") && <div className="bx-scale-key">
         {access.visible && <span className="bx-point" aria-hidden="true"/>}

@@ -70,9 +70,9 @@ export function Overview(props: ReportProps & { openPlans: () => void; user: str
           {!park?.raw?.rentable && !park?.raw?.electricFleet && <span>Нет данных о загрузке парка</span>}
         </div>
         <table className="an-times">
-          <thead><tr><th>Клиенты</th><th>Сегодня</th><th>7 дней</th><th>30 дней</th></tr></thead>
-          <tbody>{["rent.new_clients","rent.returns"].map((id,i) =>
-            <tr key={id}><th scope="row">{i ? "Возвраты" : "Первая аренда"}</th>
+          <thead><tr><th>Аренда</th><th>Сегодня</th><th>7 дней</th><th>30 дней</th></tr></thead>
+          <tbody>{["rent.new_clients","rent.new_rentals","rent.returns"].map((id,i) =>
+            <tr key={id}><th scope="row">{["Новые клиенты","Новые аренды","Возвраты"][i]}</th>
               {[0,1,2].map(n => <td key={n}>{values[id]?.periods?.[n]?.value ?? "—"}</td>)}
             </tr>)}</tbody>
         </table>
@@ -119,7 +119,7 @@ export function Overview(props: ReportProps & { openPlans: () => void; user: str
         <details className="mt-auto pt-2">
           <summary className="an-link">Как считаем показатели <ChevronDown size={16}/></summary>
           <div className="an-notes">
-            {["rent.active","rent.income_today","rent.revenue","rent.new_clients","rent.returns","sales.urgent","sales.urgent_profit","buyout.new","buyout.collected","service.revenue","service.profit"].filter(allowed).map(id => {
+            {["rent.active","rent.income_today","rent.revenue","rent.new_clients","rent.new_rentals","rent.returns","sales.urgent","sales.urgent_profit","buyout.new","buyout.collected","service.revenue","service.profit"].filter(allowed).map(id => {
               const def = METRIC_BY_ID.get(id)!;
               return <p key={id}><b>{def.title}.</b> {def.about}</p>;
             })}
