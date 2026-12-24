@@ -54,3 +54,31 @@ export function clientRating(deals:BuyoutDeal[],today=localDay()){
     return {...c,score:n?Math.max(0,Math.round(c.onTime/n*100-Math.min(30,c.days/n*2))):null};
   }).sort((a,b)=>b.overdue-a.overdue||(b.score??-1)-(a.score??-1)||b.paid-a.paid);
 }
+
+// Сначала погашаем закупку по всей истории договора. Для завершённых
+// выкупов относим превышение к месяцу фактического поступления.
+export function buyoutProfit(deals: Pick<BuyoutDeal,"id"|"status"|"purchasePrice">[],
+  rows: (Receipt & {dealId:number})[]) {
+  const sold = new Map(deals.filter(d=>d.status==="closed").map(d=>[d.id,d.purchasePrice]));
+  const missing = [...sold.values()].filter(price=>!price || price<0).length;
+  const paid = new Map<number,number>();
+  const months = new Map<string,Map<number,number>>();
+  const unique = new Map(rows.map(row=>[row.id,row]));
+  let total=0;
+  for (const row of [...unique.values()].sort((a,b)=>Date.parse(a.paidAt)-Date.parse(b.paidAt)||a.id-b.id)) {
+    const cost=sold.get(row.dealId);
+    if(!cost || cost<0)continue;
+    const before=paid.get(row.dealId)??0;
+    const after=before+row.amount;
+    paid.set(row.dealId,after);
+    const profit=Math.max(0,after-cost)-Math.max(0,before-cost);
+    if(!profit)continue;
+    total+=profit;
+    const month=localDay(row.paidAt).slice(0,7);
+    const byDeal=months.get(month)??new Map<number,number>();
+    byDeal.set(row.dealId,(byDeal.get(row.dealId)??0)+profit);
+    months.set(month,byDeal);
+  }
+  return {total,missing,known:sold.size-missing,months:[...months].sort(([x],[y])=>y.localeCompare(x))
+    .map(([month,items])=>({month,items,amount:[...items.values()].reduce((s,n)=>s+n,0)}))};
+}

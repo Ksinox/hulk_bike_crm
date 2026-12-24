@@ -53,7 +53,9 @@ import {
 import { NewBuyoutWizard } from "./NewBuyoutWizard";
 import { BuyoutDealCard } from "./BuyoutDealCard";
 
-import { coverage,paymentScale,localDay,localClock,refNo,clientRating,signed } from "./portfolio";
+import {useSaleAccess,useSaleMasked} from "../sales/SalesAccess";
+import {revealSensitive} from "@/lib/sensitive";
+import { buyoutProfit,coverage,paymentScale,localDay,localClock,refNo,clientRating,signed } from "./portfolio";
 import {ScaleMark,useCostAccess} from "./Recovery";
 import "./buyout.css";
 
@@ -295,7 +297,41 @@ function Overview({deals,onOpen,show,paymentsQ}:WithPayments&{show:(status:strin
       </details>
     </section>
     <Dynamics paymentsQ={paymentsQ} deals={deals} onOpen={onOpen}/>
+    <ProfitByMonth deals={deals} paymentsQ={paymentsQ} onOpen={onOpen}/>
   </div>
+}
+
+function ProfitByMonth({deals,paymentsQ,onOpen}:WithPayments){
+  const access=useCostAccess();
+  const allowed=useSaleAccess("showProfit");
+  const masked=useSaleMasked("showProfit");
+  const visible=access.visible&&!masked;
+  const report=useMemo(()=>visible?buyoutProfit(deals,paymentsQ.data?.items??[]):null,[visible,deals,paymentsQ.data]);
+  const [detail,setDetail]=useState("");
+  if(!access.allowed||!allowed)return null;
+  const max=Math.max(1,...(report?.months??[]).map(m=>m.amount));
+  return <section className="bx-panel col-span-full p-4 sm:p-5" data-buyout-profit>
+    <div className="bx-heading"><h2>Прибыль по месяцам</h2>
+      {!visible?<button onClick={()=>void revealSensitive()}>Показать</button>:access.control}
+    </div>
+    <p className="mt-1 text-[13px] text-muted">Только завершённые выкупы. Учитываем часть каждого взноса сверх закупочной цены в месяце поступления.</p>
+    {report && (paymentsQ.isError?<button onClick={()=>void paymentsQ.refetch()}>Загрузить платежи повторно</button>:
+      !paymentsQ.data?<p>Загружаем платежи…</p>:<>
+      <div className="mt-3 flex flex-wrap items-baseline gap-2"><strong className="text-2xl tabular-nums">{report.known?cash(report.total):"—"}</strong>
+        <span className="text-sm text-muted">за всё время · договоров в расчёте {report.known}</span></div>
+      {report.missing>0&&<p className="mt-2 text-sm text-orange-ink">Без закупочной цены · {report.missing}. Эти договоры исключены.</p>}
+      {!report.months.length && <p className="mt-3 text-sm text-muted">Пока нет поступлений сверх закупочной цены по завершённым договорам с известной стоимостью.</p>}
+      {report.months.map(m=><div key={m.month} className="mt-2 border-t border-border">
+        <button type="button" className="flex min-h-12 w-full items-center gap-2 text-sm font-semibold" aria-expanded={detail===m.month} onClick={()=>setDetail(detail===m.month?"":m.month)}>
+          <span className="w-28 shrink-0 text-left capitalize">{new Date(m.month+"-01T12:00:00").toLocaleString("ru-RU",{month:"long",year:"numeric"}).replace(" г.","")}</span>
+          <span className="h-2 flex-1 overflow-hidden rounded-full bg-surface-soft"><span className="block h-full rounded-full bg-emerald-500" style={{width:100*m.amount/max+"%"}}/></span>
+          <b className="tabular-nums">{cash(m.amount)}</b><ChevronRight size={16} className={detail===m.month?"rotate-90":""}/>
+        </button>
+        {detail===m.month&&[...m.items].map(([id,sum])=><button key={id} className="mb-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-xl bg-surface-soft px-3 text-left text-sm" onClick={()=>onOpen(id)}>
+          <span>{refNo(id)} · {deals.find(d=>d.id===id)?.clientName}</span><b className="whitespace-nowrap">{cash(sum)}</b></button>)}
+      </div>)}
+      </>)}
+  </section>;
 }
 
 function Dynamics({deals,onOpen,paymentsQ}:WithPayments){
