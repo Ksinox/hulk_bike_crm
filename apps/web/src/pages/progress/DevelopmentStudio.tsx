@@ -3,7 +3,7 @@ import {useMe} from "@/lib/api/auth";
 import {api} from "@/lib/api";
 import {toast} from "@/lib/toast";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Play, RotateCcw, ArrowLeft, ChevronLeft, ChevronRight, CircleHelp, Search, X } from "lucide-react";
+import { Check, Play, RotateCcw, ArrowLeft, ChevronLeft, ChevronRight, CircleHelp, Search, X } from "lucide-react";
 import { currentProgressItems as items, type ProgressItem } from "@/data/progress";
 import { ViewedFilter } from "./ViewedFilter";
 import { useProgressSeen, type ViewFilter } from "./useProgressSeen";
@@ -32,8 +32,11 @@ export function DevelopmentStudio({ period, status }: { period: string; status: 
     onError:()=>toast.error("Отметка не сохранилась. Повторите попытку."),
   });
   const control=(t:ProgressItem)=> <label className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center" title={verified(t)?"Снять отметку":"Отметить как проверенную"}>
-    <input type="checkbox" className="size-5 cursor-pointer rounded-md accent-emerald-600" aria-label={"Проверено · "+t.title}
+    <input type="checkbox" className="peer sr-only" aria-label={"Проверено · "+t.title}
       disabled={!checks.data||check.isPending} checked={verified(t)} onChange={()=>check.mutate(t)}/>
+    <span aria-hidden className="grid size-[22px] place-items-center rounded-[7px] border-[1.5px] border-slate-400 text-transparent transition-colors peer-checked:border-blue-600 peer-checked:bg-blue-600 peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-blue-400 peer-focus-visible:ring-offset-2">
+      <Check size={16} strokeWidth={3}/>
+    </span>
   </label>;
   const { isFresh, markSeen,markMany } = useProgressSeen();
   const [filter,setFilter]=useState<ViewFilter>("all");
@@ -97,15 +100,15 @@ export function DevelopmentStudio({ period, status }: { period: string; status: 
       <section className="dev-browser" aria-label="Задачи текущего периода">
         <header>
           <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display font-bold text-lg">Задачи</h2>
-            <span className="text-sm text-muted tabular-nums">{results.length}{query && " из " + items.length}</span>
+            <h2 className="font-display font-bold text-lg">Задачи <span className="text-sm font-medium text-muted">{results.length}</span></h2>
+            <span className="text-[13px] font-semibold tabular-nums text-blue-700">Проверено {items.filter(verified).length} из {items.length}</span>
           </div>
-          <div className="mb-3 mt-1 text-[13px] text-muted">{period} · Проверено {items.filter(verified).length} из {items.length}</div>
+          <div className="mb-3 mt-1 text-[13px] text-muted">{period}</div>
           <ViewedFilter value={filter} fresh={fresh} total={items.length} change={changeFilter}
             all={()=>{markMany(items);changeFilter("seen")}}/>
           <div className="dev-search">
             <Search size={17} aria-hidden/>
-            <input ref={search} type="text" inputMode="search" aria-label="Поиск по задачам" placeholder="Название или номер задачи"
+            <input ref={search} type="text" inputMode="search" aria-label="Поиск по задачам" placeholder="Найти задачу"
               onChange={e => { setQuery(e.target.value); if (list.current) list.current.scrollTop = 0; }} value={query} />
             {query && <button aria-label="Очистить поиск" onClick={() => { setQuery(""); search.current?.focus(); }}><X size={16}/></button>}
           </div>
@@ -118,7 +121,7 @@ export function DevelopmentStudio({ period, status }: { period: string; status: 
           all[all.indexOf(e.target as HTMLButtonElement) + (e.key === "ArrowDown" ? 1 : -1)]?.focus();
         }}>
           {results.map(it => (
-            <li className="flex items-center" key={it.id} id={"progress-item-" + it.id}>
+            <li className="flex items-center border-b border-border last:border-0" key={it.id} id={"progress-item-" + it.id}>
               <button className="min-w-0 flex-1" onClick={() => pick(it)} aria-current={item === it && (!compact || current === it.id || visible) || undefined}>
                 <span>{it.num ?? it.id}</span>
                 <span>{it.title}</span>
