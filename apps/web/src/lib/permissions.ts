@@ -11,6 +11,7 @@ import { useMe, type AuthUser } from "@/lib/api/auth";
  * строка там (ключ и умолчание) и строка здесь (подписи для директора).
  */
 export type PermissionKey =
+  | "fleet.purchaseEntry"
   | "data.profit"
   | "data.repairProfit"
   | "data.partnerShares"
@@ -27,6 +28,12 @@ export type PermissionDef = {
 };
 
 export const PERMISSION_DEFS: PermissionDef[] = [
+  {
+    key: "fleet.purchaseEntry",
+    label: "Ввод закупочной цены",
+    where: "При добавлении техники в любую категорию. Просмотр закупок и прибыли настраивается отдельно.",
+    byDefault: false,
+  },
   {
     key: "data.profit",
     label: "Прибыль, закуп и маржа",

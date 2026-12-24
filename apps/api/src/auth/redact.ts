@@ -63,6 +63,7 @@ const DENY_RULES: { prefix: string; perm: PermissionKey }[] = [
 
 /** Ключи в meta журнала и фрагменты текста, которые выдают закрытые числа. */
 const JOURNAL_META_KEYS: Record<PermissionKey, string[]> = {
+  "fleet.purchaseEntry": [],
   "data.profit": ["purchasePrice", "profit", "marginPct", "commission", "commissionPct", "managerCommission", "managerCommissionPct"],
   "data.repairProfit": ["cost", "profit", "mechanicShare", "ourProfit", "mechanicPercent"],
   "data.partnerShares": ["partnerShare", "share", "accrued"],

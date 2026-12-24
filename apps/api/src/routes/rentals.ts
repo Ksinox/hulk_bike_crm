@@ -330,7 +330,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
     const receiptAmount = d.deposit + d.cash + d.transfer;
     let approvedBy: string | undefined;
     if (d.surplus && d.deposit) return reply.code(400).send({error:"surplus_wallet",message:"Уменьшите сумму списания с депозита."});
-    const cashChange = d.surplus?.destination === "cash" && await keyRequired("rental_change_cash");
+    const cashChange = d.surplus?.destination === "cash" && await keyRequired("rental_change_cash", req.user.userId);
     if ((parking || cashChange) && !await requireDirectorApproval(app, req, reply, cashChange ? "rental_change_cash" : "parking_paid", async () => {
       const sessions = await db.select().from(parkingSessions)
         .where(eq(parkingSessions.rentalId, id)).orderBy(parkingSessions.startDate, parkingSessions.id);
@@ -1800,7 +1800,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
       const move = sc && sc.baseStatus !== next && cur?.scooterId;
       if (d.earlyCredit && !d.earlyDestination) return reply.code(409).send({error:"choose_return",message:"Выберите способ возврата за неиспользованные дни."});
       let parkingApprover: string | undefined;
-      if (d.earlyCredit && d.earlyDestination==="cash" && await keyRequired("early_cash")) {
+      if (d.earlyCredit && d.earlyDestination==="cash" && await keyRequired("early_cash", req.user.userId)) {
         if (!await requireDirectorApproval(app,req,reply,"early_cash",async()=>({
           summary:"Досрочный возврат · " + await summaryForRental(id),
           facts:[{label:"Дата сдачи",value:parkingDate(d.dateActual)},
@@ -1808,7 +1808,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
             ...(d.parkingPayment?.amount ? [{label:"Принять за паркинг",value:parkingMoney(d.parkingPayment.amount)}] : []),
             ...(move ? (await briefRentalScooterStatus(id,move,next,"Закрытие аренды")).facts : [])],
         }), decision => { parkingApprover = decision.name; })) return reply;
-      } else if (d.parkingPayment?.amount && await keyRequired("parking_paid")) {
+      } else if (d.parkingPayment?.amount && await keyRequired("parking_paid", req.user.userId)) {
         const { amount, cash } = d.parkingPayment;
         if (!await requireDirectorApproval(app, req, reply, "parking_paid", async () => ({
           summary: `Закрыть аренду #${id} и принять за паркинг ${parkingMoney(amount)}`,
@@ -2871,7 +2871,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         const parkAmount = snap?.allocations?.reduce((sum, item) => sum + item.amount, 0) ?? 0;
         const hasParking = p0?.type === "parking" || parkAmount > 0;
         const late = p0 && Date.now() - p0.createdAt.getTime() > UNDO_FREE_MS;
-        const action = hasParking && await keyRequired("parking_rollback") ? "parking_rollback"
+        const action = hasParking && await keyRequired("parking_rollback", req.user.userId) ? "parking_rollback"
           : late ? "rollback_late" : null;
         if (p0 && p0.rentalId === id && action &&
             !await requireDirectorApproval(app, req, reply, action, () => {
@@ -3949,7 +3949,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         maintenance: "Плановое ТО",
         other: "Другое",
       };
-      const swapCash = d.refund?.to==="cash" && await keyRequired("swap_cash");
+      const swapCash = d.refund?.to==="cash" && await keyRequired("swap_cash", req.user.userId);
       if (swapCash && !await requireDirectorApproval(app,req,reply,"swap_cash",async()=>({
         summary:"Замена скутера · " + await summaryForRental(id),
         facts:[{label:"Новый скутер",value:"#"+d.newScooterId},{label:"Выдать наличными",value:parkingMoney(d.refund!.amount)},

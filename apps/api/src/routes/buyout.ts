@@ -587,7 +587,7 @@ export async function buyoutRoutes(app: FastifyInstance) {
       const [last] = await db.select({at: buyoutPayments.paidAt}).from(buyoutPayments)
         .where(eq(buyoutPayments.dealId, id)).orderBy(desc(buyoutPayments.paidAt)).limit(1);
       const earliest = [payoffStart(deal) ?? "", last ? moscowDay(last.at) : ""].sort()[1]!;
-      return { ...payoffQuote(deal, rows, date), earliest, agreementKey: await keyRequired("buyout_agreed") };
+      return { ...payoffQuote(deal, rows, date), earliest, agreementKey: await keyRequired("buyout_agreed", req.user.userId) };
     },
   );
 

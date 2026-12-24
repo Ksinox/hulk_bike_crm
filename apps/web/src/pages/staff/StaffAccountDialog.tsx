@@ -5,6 +5,7 @@ import { useTabletLayout } from "@/lib/useIsMobile";
 import { TABLET_DIALOG_PANEL } from "@/mobile/tablet";
 import { ApiError } from "@/lib/api";
 import { toast } from "@/lib/toast";
+import { StaffApprovals } from "./StaffApprovals";
 import { Switch } from "@/components/ui/switch";
 import { ChoiceCards } from "@/components/ui/choice-cards";
 import {
@@ -84,6 +85,8 @@ export function StaffAccountDialog({
   }));
   const [active, setActive] = useState(user?.active ?? true);
   const [err, setErr] = useState<string | null>(null);
+  const [changes, setChanges] = useState<Record<string,boolean|null>>({});
+  const approvals = Object.keys(changes).length ? changes : undefined;
   const [logoutAsk, setLogoutAsk] = useState(false);
 
   useEffect(() => {
@@ -111,9 +114,9 @@ export function StaffAccountDialog({
       color !== user.avatarColor ||
       kind !== user.staffKind ||
       active !== user.active ||
-      (!fullAccess && permsChanged)
+      (!fullAccess && (permsChanged || !!approvals))
     );
-  }, [creating, user, name, position, color, kind, active, perms, fullAccess]);
+  }, [creating, user, name, position, color, kind, active, perms, fullAccess, approvals]);
 
   const setPerm = (key: PermissionKey, on: boolean) =>
     setPerms((prev) => ({ ...prev, [key]: on }));
@@ -132,7 +135,7 @@ export function StaffAccountDialog({
           password: passMode === "manual" ? password : undefined,
           position: position.trim() || undefined,
           staffKind: kind ?? undefined,
-          permissions: perms,
+          permissions: perms, approvals,
         });
         onCreated?.(result);
         onClose();
@@ -146,7 +149,7 @@ export function StaffAccountDialog({
           ...(color !== user.avatarColor ? { avatarColor: color } : {}),
           ...(kind && kind !== user.staffKind ? { staffKind: kind } : {}),
           ...(active !== user.active ? { active } : {}),
-          ...(!fullAccess ? { permissions: perms } : {}),
+          ...(!fullAccess ? { permissions: perms, approvals } : {}),
         },
       });
       toast.success("Аккаунт сохранён", "Права вступят в силу у сотрудника в течение минуты");
@@ -366,9 +369,9 @@ export function StaffAccountDialog({
             )}
 
             {!fullAccess && (
-              <Card title="Что видит">
+              <Card title="Данные и приёмка техники">
                 <div className="flex flex-col">
-                  {PERMISSION_DEFS.map((d) => (
+                  {PERMISSION_DEFS.filter(d=>d.key !== "fleet.purchaseEntry" || creating || user.role === "admin").map((d) => (
                     <div
                       key={d.key}
                       className="flex items-center gap-3 border-t border-border py-3 first:border-t-0 first:pt-0"
@@ -385,10 +388,12 @@ export function StaffAccountDialog({
                     </div>
                   ))}
                 </div>
-                <p className="mt-2 text-[12px] leading-snug text-muted-2">
-                  Действия под ключом директора — удаление аренды, списание техники, смена VIN —
-                  работают как раньше.
-                </p>
+              </Card>
+            )}
+
+            {(creating || user.role === "admin") && (
+              <Card title="Подтверждение директора">
+                <StaffApprovals original={user?.approvals ?? {}} changes={changes} onChange={setChanges} />
               </Card>
             )}
 
