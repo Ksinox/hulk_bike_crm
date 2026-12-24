@@ -123,3 +123,14 @@
 }
 
 .bv-settings #bv-title:focus{outline:none;box-shadow:none}
+
+.bv-order,.bv-example{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+.bv-order{padding:4px;border-radius:15px;background:#eff3fa}
+.bv-order button,.bv-order button[aria-pressed=true]{padding:6px;border:0;text-align:center;font-weight:650;color:#50617b}
+.bv-order button[aria-pressed=true]{background:white;box-shadow:0 1px 5px #2047741a;color:#1852cd}
+.bv-example{grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin:13px 0}
+.bv-example div{display:grid;gap:2px;text-align:center;color:#556781;font-size:13px}
+.bv-example div+div{border-left:1px solid #dfe5f1}
+.bv-example b{font-size:15px}
+.bv-example [data-state="К оплате"]{color:#1852cd}
+.bv-example [data-state="Оплачено"]{color:#00734e}

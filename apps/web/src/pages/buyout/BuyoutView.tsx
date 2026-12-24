@@ -6,8 +6,8 @@ import {useMe} from "@/lib/api/auth";
 import {api} from "@/lib/api";
 import "./buyoutView.css";
 
-export type Layout={priority:"due"|"balance"|"history";compensation:"separate"|"next"};
-const defaults:Layout={priority:"due",compensation:"separate"};
+export type Layout={priority:"due"|"balance"|"history";compensation:"separate"|"next";scheduleOrder:"nearest"|"chronological"};
+const defaults:Layout={priority:"due",compensation:"separate",scheduleOrder:"nearest"};
 const route="/api/buyout/layout";
 export function useBuyoutView(){
   const {data:me}=useMe();
@@ -44,6 +44,21 @@ function Preferences({close}:{close:()=>void}){
           <strong><i><Check size={13}/></i>{title}</strong>
         </button>)}</div>
       <p>Просрочка видна при любом выборе.</p>
+      <h3 id="bv-order-title">Порядок в графике</h3>
+      <div className="bv-order" role="group" aria-labelledby="bv-order-title">
+        {(["nearest","chronological"] as const).map(order=>
+          <button type="button" key={order} aria-pressed={value.scheduleOrder===order}
+            onClick={()=>setDraft({...value,scheduleOrder:order})}>
+            {order==="nearest"?"С ближайшего":"С первого"}
+          </button>)}
+      </div>
+      <div className="bv-example" aria-live="polite">
+        {(value.scheduleOrder==="nearest"
+          ? [["12 ноя","К оплате"],["19 ноя","Далее"],["5 ноя","Оплачено"]]
+          : [["5 ноя","Оплачено"],["12 ноя","К оплате"],["19 ноя","Далее"]]
+        ).map(([day,status])=><div key={day} data-state={status}><b>{day}</b>{status}</div>)}
+      </div>
+      <p>{value.scheduleOrder==="nearest"?"Сначала просрочка и ближайшие взносы. Внизу — оплаченные, от новых к старым.":"Все взносы по датам, начиная с первоначального."}</p>
       {director&&<><h3>Как начислять ущерб</h3>
         <p>Пример с компенсацией 5 000 ₽. Дату можно изменить в каждом акте.</p>
         <div className="bv-options">{(["separate","next"] as const).map(id=>

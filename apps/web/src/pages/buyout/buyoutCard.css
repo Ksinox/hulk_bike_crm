@@ -12,7 +12,7 @@
 .bo-menu button:hover,.bo-menu a:hover{background:var(--soft)}
 .bo-menu button:last-child,.bo-debt,.bo-message{color:hsl(var(--red-ink))}
 .bo-debt,.bo-message{background:hsl(var(--red-soft)/.5);justify-content:center;margin-block:6px}
-.bo-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.bo-scroll{flex:1;container-type:size;overflow-anchor:none;scrollbar-gutter:stable;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .bo-inner{padding:3px 16px 18px}
 .bo-hero{position:relative;isolation:isolate;border-radius:24px;padding:22px 20px 17px;overflow:hidden;color:white;--h:221;--dark:24%;--lit:55%;background:radial-gradient(ellipse at 93% 3%,hsl(var(--h) 91% 80%/.95),transparent 43%),linear-gradient(124deg,hsl(var(--h) 76% var(--dark)),hsl(var(--h) 83% var(--lit)));box-shadow:0 9px 22px -12px hsl(var(--h) 80% 34%/.63)}
 .bo[data-tone=late] .bo-hero{--h:346;--lit:40%;--dark:21%}
@@ -52,7 +52,11 @@
 .bo-tabs button{font-weight:650;font-size:14px;color:var(--low);min-height:50px;position:relative}
 .bo-tabs button[aria-selected=true]{color:var(--acc)}
 .bo-tabs button[aria-selected=true]:after{content:"";position:absolute;bottom:0;left:0;right:0;height:3px;border-radius:6px 6px 0 0;background:currentColor;animation:bo-grow .23s ease}
-.bo-panel{animation:bo-panel .23s ease-out}
+/* Даже на короткой вкладке оставляем место для закреплённой строки вкладок. */
+.bo-panel{min-height:calc(100cqh - 50px - 18px)}
+.bo-archive{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:700;color:var(--low);padding:14px 0 2px}
+.bo-archive::after{content:"";flex:1;height:1px;background:var(--line)}
+.bo-scroll{scroll-padding-top:50px}
 .bo-list{padding-block:6px}
 .bo-step{position:relative;display:grid;align-items:center;grid-template-columns:34px 26px minmax(0,1fr) auto;column-gap:11px;min-height:76px;padding:12px 0}
 .bo-step time{display:grid;text-align:center;color:var(--low);font-size:12px;line-height:1.25}
@@ -94,5 +98,5 @@
 @container(max-width:365px){.bo-inner{padding-inline:12px}.bo-hero{padding-inline:15px}.bo-number{font-size:13px}.bo-cost{font-size:12px}.bo-threshold{gap:5px}.bo-tabs{gap:15px}.bo-tabs button,.bo-footer button{font-size:13px}.bo-step{column-gap:7px;grid-template-columns:29px 24px minmax(0,1fr) auto}.bo-step strong,.bo-in strong{font-size:14px}.bo-in{grid-template-columns:32px 1fr auto;gap:7px}.bo-last{gap:4px;font-size:12px}.bo-bike{height:108px;top:10px}}
 @container(min-width:480px){.bo-head{padding:15px 16px 15px 10px}.bo-name h2{font-size:19px}.bo-inner{padding-inline:24px}.bo-hero{padding:24px}.bo-number{min-height:122px;font-size:16px}.bo-bike{top:0;height:157px}.bo-total,.bo-balance,.bo-cost{font-size:14px}.bo-step{column-gap:17px;min-height:82px}.bo-tabs{gap:30px}.bo-tabs button,.bo-caption b{font-size:15px}.bo-step strong,.bo-in strong{font-size:17px}.bo-panel small{font-size:13px}.bo-footer{padding-inline:24px}}
 @keyframes bo-grow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
-@keyframes bo-panel{from{opacity:.5;transform:translateY(4px)}to{opacity:1;transform:none}}
+
 @media(prefers-reduced-motion:reduce){.bo *,.bo *::before,.bo *::after{transition:none!important;animation:none!important}}

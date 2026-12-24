@@ -1,7 +1,8 @@
 import {ViewButton,useBuyoutView} from "./BuyoutView";
 import { CorrectSchedule } from "./CorrectSchedule";
 import { SectionLoader } from "@/components/SectionLoader";
-import { useEffect, useRef, useState } from "react";
+import { scheduleView } from "./scheduleView";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Ban,
   Check,
@@ -65,6 +66,28 @@ export function BuyoutDealCard({
   const [tab, setTab] = useState<"plan" | "receipts" | "contract">(unfinished ? "contract" : "plan");
   const {layout}=useBuyoutView();
   const priority=layout.priority;
+  const scrollRef=useRef<HTMLDivElement>(null);
+  const panelRef=useRef<HTMLDivElement>(null);
+  const offsets=useRef({plan:0,receipts:0,contract:0});
+  const restore=useRef<number|null>(null);
+  function openTab(next:typeof tab, fromLink=false){
+    const scroller=scrollRef.current;
+    const panel=panelRef.current;
+    if(!scroller || !panel || (tab===next&&!fromLink))return;
+    const top=scroller.scrollTop;
+    // Координата, в которой вкладки закрепляются под шапкой карточки.
+    const pin=top+panel.getBoundingClientRect().top-scroller.getBoundingClientRect().top
+      -(panel.previousElementSibling?.clientHeight??0);
+    offsets.current[tab]=Math.max(0,top-pin);
+    const target=fromLink?pin:top<pin-1?top:pin+offsets.current[next];
+    if(next===tab){scroller.scrollTop=target;return}
+    restore.current=target;
+    setTab(next);
+  }
+  useLayoutEffect(()=>{
+    if(restore.current!==null&&scrollRef.current)scrollRef.current.scrollTop=restore.current;
+    restore.current=null;
+  },[tab]);
   useEffect(()=>{
     if(active)setTab(priority==="history"?"receipts":"plan");
   },[priority,active]);
@@ -75,6 +98,8 @@ export function BuyoutDealCard({
   const finished = deal.status === "closed";
   const late = active && p.overdueAmount > 0;
   const rows = deal.schedule;
+  const nearest=layout.scheduleOrder!=="chronological";
+  const {plan,past}=scheduleView(rows,nearest);
   const future = rows.filter(r=>r.paidAmount < r.amount);
   const end = rows.at(-1)?.dueDate;
   const due = future[0]?.dueDate;
@@ -84,7 +109,7 @@ export function BuyoutDealCard({
   const label = unfinished ? "Стоимость по договору" : finished ? "Выкуп завершён" :
     !active ? BUYOUT_STATUS_LABEL[deal.status] : late ? "Просрочено · " + p.overdueDays + " дн." :
     due === today ? "К оплате сегодня" : due ? "Ближайший платёж" : "Остаток к оплате";
-  const payments = detail.data?.payments ?? [];
+  const payments = [...(detail.data?.payments ?? [])].sort((a,b)=>Date.parse(b.paidAt)-Date.parse(a.paidAt)||b.id-a.id);
   const discipline = detail.data?.discipline;
   const initial = payments.find(x=>x.kind === "down_payment");
   const tone = finished ? "done" : late || deal.status === "defaulted" ? "late" :
@@ -110,6 +135,25 @@ export function BuyoutDealCard({
   const byHistory=active&&priority==="history"&&!!lastReceipt;
   const byBalance=active&&priority==="balance";
   const mainValue=byBalance?p.left:byHistory?lastReceipt!.amount:amount;
+  const first = deal.downPayment>0 && <Milestone state="paid" date={initial?.paidAt || deal.signedAt || deal.startDate}
+                  title="Первый взнос" note="Внесён" amount={deal.downPayment}/>;
+  function renderRow(r:typeof rows[number]){
+    const full=r.paidAmount>=r.amount;
+    const original=settlement?.changes.find(c=>c.id===r.id)?.original;
+    const missed=!full && r.dueDate<today;
+    const current=r.id===future[0]?.id;
+    const state=full?(r.amount?"paid":"waived"):missed?"late":current?"now":"later";
+    const title=full ? r.amount ? "Оплачено" : "Взнос снят" : missed ? "Просрочено" :
+      r.dueDate===today ? "Сегодня" : current ? "Ближайший взнос" : "По графику";
+    const charges=deal.charges?.filter(c=>c.amount>0&&c.dueDate===r.dueDate)
+      .map(c=>(c.kind==="fine"?"Штраф":"Ущерб")+" №"+c.id+" · "+cash(c.amount));
+    const note=original ? "Снижено на "+cash(original-r.amount) :
+      full ? (r.paidAt ? "Внесено "+shortDate(r.paidAt) : "Досрочно") :
+      r.paidAmount ? "Внесено "+fmt(r.paidAmount)+" из "+cash(r.amount) : "Взнос "+r.seq+" из "+rows.length;
+    return <Milestone key={r.id} state={state} date={r.dueDate} title={title} note={[note,...charges??[]].join(" · ")}
+      amount={full?r.amount:r.amount-r.paidAmount}
+      fraction={!full&&r.paidAmount ? r.paidAmount/r.amount : undefined} />;
+  }
   const when = finished ? deal.closedAt : active ? due : end;
 
   return (
@@ -195,7 +239,7 @@ export function BuyoutDealCard({
           </div>}
         </div>}
       </header>
-      <div className="bo-scroll">
+      <div className="bo-scroll" ref={scrollRef}>
         <div className="bo-inner">
           <section className="bo-hero" data-balance={byBalance} aria-label="Состояние выкупа">
             <div className="bo-glint" aria-hidden="true"/>
@@ -212,7 +256,7 @@ export function BuyoutDealCard({
             </div>
             {!unfinished && <DealProgress deal={deal} payments={detail.data?.payments}/>}
           </section>
-          {(byHistory||byBalance)&&<button type="button" className="bv-due" data-late={late} onClick={()=>setTab("plan")}>
+          {(byHistory||byBalance)&&<button type="button" className="bv-due" data-late={late} onClick={()=>openTab("plan",true)}>
             <span>{label}{due&&!late?" · "+shortDate(due):""}</span><b>{cash(amount)}</b><ChevronRight size={16}/>
           </button>}
           <button className="bo-model" type="button" disabled={!deal.scooterId} onClick={()=>deal.scooterId && onOpenScooter(deal.scooterId)}>
@@ -249,36 +293,25 @@ export function BuyoutDealCard({
             e.preventDefault();
             const index=tabs.findIndex(([id])=>id===tab);
             const next=e.key==="Home"?0:e.key==="End"?2:(index+(e.key==="ArrowRight"?1:2))%3;
-            setTab(tabs[next]![0]); e.currentTarget.querySelectorAll("button")[next]!.focus();
+            openTab(tabs[next]![0]); e.currentTarget.querySelectorAll("button")[next]!.focus({preventScroll:true});
           }}>
             {tabs.map(([id,text])=><button type="button" key={id} role="tab" aria-selected={tab===id}
-              tabIndex={tab===id?0:-1} onClick={()=>setTab(id)}>{text}</button>)}
+              tabIndex={tab===id?0:-1} onClick={()=>openTab(id)}>{text}</button>)}
           </div>
-          <div className="bo-panel" key={tab} role="tabpanel" aria-label={tabs.find(([id])=>id===tab)?.[1]}>
+          <div className="bo-panel" ref={panelRef} role="tabpanel" aria-label={tabs.find(([id])=>id===tab)?.[1]}>
             {tab==="plan" && <>
               {unfinished && <p className="bo-empty">График появится после подписания договора.</p>}
-              {!unfinished && <ol className="bo-list">
-                {deal.downPayment>0 && <Milestone state="paid" date={initial?.paidAt || deal.signedAt || deal.startDate}
-                  title="Первый взнос" note="Внесён" amount={deal.downPayment}/>}
-                {rows.map(r=>{
-                  const full=r.paidAmount>=r.amount;
-                  const original=settlement?.changes.find(c=>c.id===r.id)?.original;
-                  const missed=!full && r.dueDate<today;
-                  const current=r.id===future[0]?.id;
-                  const state=full?(r.amount?"paid":"waived"):missed?"late":current?"now":"later";
-                  const title=full ? r.amount ? "Оплачено" : "Взнос снят" : missed ? "Просрочено" :
-                    r.dueDate===today ? "Сегодня" : current ? "Ближайший взнос" : "По графику";
-                  const charges=deal.charges?.filter(c=>c.amount>0&&c.dueDate===r.dueDate)
-                    .map(c=>(c.kind==="fine"?"Штраф":"Ущерб")+" №"+c.id+" · "+cash(c.amount));
-                  const note=original ? "Снижено на "+cash(original-r.amount) :
-                    full ? (r.paidAt ? "Внесено "+shortDate(r.paidAt) : "Досрочно") :
-                    r.paidAmount ? "Внесено "+fmt(r.paidAmount)+" из "+cash(r.amount) : "Взнос "+r.seq+" из "+rows.length;
-                  return <Milestone key={r.id} state={state} date={r.dueDate} title={title} note={[note,...charges??[]].join(" · ")}
-                    amount={full?r.amount:r.amount-r.paidAmount}
-                    fraction={!full&&r.paidAmount ? r.paidAmount/r.amount : undefined} />;
-                })}
-              </ol>}
-              {!!payments.length && <button className="bo-last" type="button" onClick={()=>setTab("receipts")}>
+              {!unfinished && <>
+                {(plan.length>0 || (!nearest&&first)) && <ol className="bo-list">
+                  {!nearest&&first}
+                  {plan.map(renderRow)}
+                </ol>}
+                {nearest&&(past.length>0||first)&&<>
+                  <h3 className="bo-archive">Прошлые взносы</h3>
+                  <ol className="bo-list">{past.map(renderRow)}{first}</ol>
+                </>}
+              </>}
+              {!!payments.length && <button className="bo-last" type="button" onClick={()=>openTab("receipts",true)}>
                 <History size={17}/> Последний платёж <strong>+{cash(payments[0]!.amount)}</strong><ChevronRight size={16}/>
               </button>}
             </>}
