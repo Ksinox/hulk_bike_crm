@@ -69,6 +69,12 @@ export function PermissionPreview({
         </div>
       </div>
 
+      <Block icon={<Bike size={13}/>} title="Приёмка техники">
+        <p className="text-[13px] leading-snug text-ink-2">
+          {see("fleet.purchaseEntry")?"Можно указать закупочную цену при добавлении техники.":"При добавлении техники поля для закупочной цены нет."}
+        </p>
+      </Block>
+
       <Block icon={<Wallet size={13} />} title={`Продажи · ${monthLabel}`}>
         <Tiles>
           <Tile label="Продано" value={`${sales.units} ед.`} />
@@ -118,7 +124,7 @@ export function PermissionPreview({
 
       <p className="text-[12px] leading-snug text-muted">
         {as === "staff"
-          ? "Выключенного показателя у сотрудника нет вовсе: ни плашки, ни подписи «скрыто». Соседние плашки занимают его место."
+          ? "Здесь показаны личные права сотрудника. Общие правила продаж задаются в настройках директора."
           : "Так раздел выглядит у вас — с полным доступом."}
       </p>
     </div>

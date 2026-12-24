@@ -415,8 +415,8 @@ export function StaffAccountDialog({
           </div>
 
           {/* ---------------- предпросмотр ---------------- */}
-          <div className="min-w-0">
-            <div className="lg:sticky lg:top-4">
+          <div className="min-w-0 self-stretch">
+            <div className="lg:sticky lg:top-0 lg:max-h-[calc(100dvh-260px)] lg:overflow-y-auto lg:px-1 lg:pb-3">
               {fullAccess ? (
                 <Card title="Что видит">
                   <p className="text-[13px] leading-snug text-ink-2">

@@ -1308,52 +1308,6 @@ export function PaymentAcceptDialog({
           qc.invalidateQueries({queryKey: [key]});
         }
       }
-      // v0.6.11: новая модель Step 1 — единый forgiveChoice.
-      //   'clear'    — ничего не прощаем (только погашаем).
-      //   'days-all' — все неоплаченные дни (+ fine за эти дни авто).
-      //   'days-n'   — ровно N дней (бэкенд cap'ит по реальному остатку).
-      //   'fine'     — только штраф 50%.
-      //   'all'      — всё (дни + штраф).
-      if (hasOverdue && forgiveChoice !== "clear") {
-        if (forgiveChoice === "all") {
-          await api.post(`/api/rentals/${rental.id}/debt/forgive-overdue`, {
-            asOf,
-            target: "all",
-            comment:
-              "Прощение просрочки целиком при приёме оплаты",
-          });
-        } else if (forgiveChoice === "fine") {
-          await api.post(`/api/rentals/${rental.id}/debt/forgive-overdue`, {
-            asOf,
-            target: "fine",
-            comment: "Прощение штрафа просрочки при приёме оплаты",
-          });
-        } else if (forgiveChoice === "fine-n") {
-          // v0.6.13: частичное прощение штрафа за N дней. Бэкенд при
-          // target='fine' с daysCount списывает N × fineDailyRate.
-          await api.post(`/api/rentals/${rental.id}/debt/forgive-overdue`, {
-            asOf,
-            target: "fine",
-            daysCount: Math.max(1, Math.min(forgiveFineN, overdueDaysCount)),
-            comment: `Прощение штрафа за ${forgiveFineN} дн просрочки при приёме оплаты`,
-          });
-        } else if (forgiveChoice === "days-all") {
-          await api.post(`/api/rentals/${rental.id}/debt/forgive-overdue`, {
-            asOf,
-            target: "days",
-            daysCount: Math.max(1, overdueDaysCount),
-            comment: "Прощение всех неоплаченных дней при приёме оплаты",
-          });
-        } else if (forgiveChoice === "days-n") {
-          await api.post(`/api/rentals/${rental.id}/debt/forgive-overdue`, {
-            asOf,
-            target: "days",
-            daysCount: Math.max(1, Math.min(forgiveDaysN, overdueDaysCount)),
-            comment: `Прощение ${forgiveDaysN} дн просрочки при приёме оплаты`,
-          });
-        }
-        recorded.push("прощение");
-      }
       // Этап 2: завершение с ущербом — СНАЧАЛА создаём акт ущерба
       // (зачёт залога внутри), чтобы платёж «вносит сейчас» лёг на него
       // через distribute(). Скутер в ремонт отправляет /complete по
