@@ -1,3 +1,5 @@
+import sharp from "sharp";
+import {makeFileKey,putObject,removeObject} from "../storage/index.js";
 import { correctionInput, CorrectionConflict } from "../services/buyoutCorrection.js";
 import { applyBuyoutCorrection } from "../services/applyBuyoutCorrection.js";
 import { debit, walletSchema, walletPart, depositNote, type Wallet, conflict } from "../services/clientWallet.js";
@@ -168,14 +170,47 @@ async function checkTariff(app: FastifyInstance, req: Parameters<typeof requireD
 export async function buyoutRoutes(app: FastifyInstance) {
   /* ==================== СПРАВОЧНИК НАЦЕНОК ==================== */
 
-  app.post<{ Params: { id: string } }>("/deals/:id/correction", { preHandler: directorOnly }, async (req,reply)=>{
+  const layout=z.object({
+    priority:z.enum(["due","balance","history"]),
+    compensation:z.enum(["separate","next"]),
+  }).strict();
+  app.get("/layout",async req=>{
+    const key="buyout-layout:"+req.user.userId;
+    const [row]=await db.select({value:appSettings.value}).from(appSettings).where(eq(appSettings.key,key));
+    const stored=layout.safeParse(row?.value?JSON.parse(row.value):null);
+    return stored.success?stored.data:{priority:"due",compensation:"separate"};
+  });
+  app.put("/layout",async(req,reply)=>{
+    const parsed=layout.safeParse(req.body);
+    if(!parsed.success)return reply.code(400).send({message:"Проверьте вид выкупа."});
+    const userId=req.user.userId;
+    const data={value:JSON.stringify(parsed.data),updatedByUserId:userId,updatedAt:new Date()};
+    await db.insert(appSettings).values({key:"buyout-layout:"+userId,...data}).onConflictDoUpdate({target:appSettings.key,set:data});
+    return parsed.data;
+  });
+
+  app.post<{ Params: { id: string } }>("/deals/:id/correction", { preHandler: directorOnly,bodyLimit:4*1024*1024 }, async (req,reply)=>{
     const id=Number(req.params.id);
     const data=correctionInput.safeParse(req.body);
     if(!Number.isSafeInteger(id) || id<1 || !data.success)
       return reply.code(400).send({message:"Проверьте даты, суммы взносов и причину исправления."});
+    const keys:string[]=[];
+    const photos=data.data.photos??[];
+    if(photos.length&&data.data.entry?.kind!=="damage")
+      return reply.code(400).send({message:"Фото можно добавить только к акту ущерба."});
     try {
-      return await db.transaction(tx=>applyBuyoutCorrection(tx,req,id,data.data));
+      if(data.data.confirm)for(const photo of photos){
+        const body=Buffer.from(photo.split(",")[1]!,"base64");
+        if(body[0]!==255||body[1]!==216)throw new CorrectionConflict("Повреждённое фото. Выберите другой файл.");
+        const image=await sharp(body,{limitInputPixels:8000000}).rotate().resize(1800,1800,{fit:"inside",withoutEnlargement:true})
+          .jpeg({quality:90}).toBuffer().catch(()=>{throw new CorrectionConflict("Не удалось прочитать фото. Выберите другой файл.")});
+        const key=makeFileKey("buyout-damage/"+id,"photo.jpg");
+        await putObject(key,image,"image/jpeg");
+        keys.push(key);
+      }
+      return await db.transaction(tx=>applyBuyoutCorrection(tx,req,id,data.data,keys));
     } catch (error) {
+      if(keys.length)await Promise.allSettled(keys.map(key=>removeObject(key)));
       if(error instanceof CorrectionConflict) return reply.code(409).send({message:error.message});
       throw error;
     }

@@ -32,7 +32,7 @@ function snapshot(deal:Deal,rows:Row[],payments:Receipt[],cases:Case[]):Snapshot
 }
 const rub=(v:number)=>v.toLocaleString("ru-RU")+" ₽";
 const date=(v:string)=>v.split("-").reverse().join(".");
-export async function applyBuyoutCorrection(tx:Tx,req:FastifyRequest,id:number,input:z.infer<typeof correctionInput>) {
+export async function applyBuyoutCorrection(tx:Tx,req:FastifyRequest,id:number,input:z.infer<typeof correctionInput>,photos:string[]=[]) {
   const [deal]=await tx.select().from(buyoutDeals).where(eq(buyoutDeals.id,id)).for("update");
   if(!deal||deal.status!=="active"||deal.earlySettlement)fail("Изменить можно только действующий договор.");
   const cases=await tx.select().from(debtors).where(eq(debtors.buyoutDealId,id)).orderBy(debtors.id).for("update");
@@ -114,16 +114,17 @@ export async function applyBuyoutCorrection(tx:Tx,req:FastifyRequest,id:number,i
       await logActivity(req,{entity:"debtor",entityId:c.id,action:"debt_adjusted",summary,
         meta:{buyoutId:id,reason,before:old.overdueAmount,after:progress.overdueAmount}},tx);
   }
+  const savedEntry=entry&&photos.length?{...entry,photos}:entry;
   let revisionId=undo;
   if(undo){
     await tx.update(buyoutRevisions).set({reversedAt:now,reversedBy:userId,reversalReason:reason}).where(eq(buyoutRevisions.id,undo));
   }else{
-    const [rev]=await tx.insert(buyoutRevisions).values({dealId:id,userId,entry,reason,before:state,after:target}).returning({id:buyoutRevisions.id});
+    const [rev]=await tx.insert(buyoutRevisions).values({dealId:id,userId,entry:savedEntry,reason,before:state,after:target}).returning({id:buyoutRevisions.id});
     revisionId=rev!.id;
   }
   await logActivity(req,{entity:"buyout",entityId:id,action:undo?"correction_reversed":entry?.kind==="damage"?"damage_report":entry?.kind??"schedule_corrected",
     summary:summary+(undo?"":" · №"+revisionId),
-    meta:{clientId:deal.clientId,revisionId,reason,allocations,entry,basis:input.basis,dates:input.dates,
+    meta:{clientId:deal.clientId,revisionId,reason,allocations,entry:savedEntry,basis:input.basis,dates:input.dates,
       before:{...state.terms,progress:old,schedule:state.schedule},after:{...terms,progress,schedule:target.schedule}},
     diff:{total:{label:"Стоимость договора",kind:"money",from:deal.total,to:terms.total},
       count:{label:"Взносов",kind:"number",from:before.length,to:target.schedule.length},

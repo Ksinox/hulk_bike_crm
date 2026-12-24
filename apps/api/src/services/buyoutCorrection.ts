@@ -12,11 +12,12 @@ const entry=z.object({
   credit:z.object({basis:sum.positive(),amount:sum.positive(),dueDate:day}).strict().optional(),
   items:z.array(z.object({title:z.string().trim().min(2).max(120),amount:sum}).strict()).max(30),
 }).strict();
-export type Entry=z.infer<typeof entry>;
+export type Entry=z.infer<typeof entry>&{photos?:string[]};
 export const correctionInput=z.object({
   rows:z.array(line.extend({id:z.number().int().refine(n=>n!==0)})).min(1).max(120),
   expected:z.array(line.extend({paidAmount:sum})).min(1).max(120),
   reason:z.string().trim().min(5).max(500),
+  photos:z.array(z.string().max(800000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/)).max(4).optional(),
   confirm:z.string().length(64).optional(),
   dates:z.array(z.object({id:z.number().int().positive(),from:day,to:day}).strict()).optional(),
   terms:z.object({period:z.enum(["week","month"]),termMonths:sum.min(1).max(120),
