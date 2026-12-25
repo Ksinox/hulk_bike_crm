@@ -68,16 +68,24 @@ function CaseWorkspace({ d, back }: { d: DebtorDetail; back: () => void }) {
   const root = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const el = root.current!;
-    const scroller = el.parentElement?.closest("main.overflow-y-auto") ?? document.documentElement;
-    const measure = () =>
-      el.style.setProperty(
-        "--case-height",
-        scroller.clientHeight - (scroller === document.documentElement ? 24 : 36) + "px",
-      );
+    const scroller = el.parentElement?.closest(".overflow-y-auto");
+    const measure = () => {
+      // На планшете шапка расположена внутри страницы, на телефоне — вне области прокрутки.
+      const offset = el.getBoundingClientRect().top - (scroller?.getBoundingClientRect().top ?? 0)
+        + (scroller?.scrollTop ?? window.scrollY);
+      const height = (scroller?.clientHeight ?? window.innerHeight) - offset - (scroller ? 24 : 16);
+      el.style.setProperty("--case-height", height + "px");
+    };
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(scroller);
-    return () => observer.disconnect();
+    if (scroller) observer.observe(scroller);
+    const header = el.parentElement?.firstElementChild;
+    if (header && header !== el) observer.observe(header);
+    window.addEventListener("resize", measure);
+    return () => {
+      window.removeEventListener("resize", measure);
+      observer.disconnect();
+    };
   }, []);
   const tabs = useTabScroll(tab, select, { scope: d.id, mode: "pane", container: pane });
   const {

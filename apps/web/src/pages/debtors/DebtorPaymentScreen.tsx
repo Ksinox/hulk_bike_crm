@@ -30,9 +30,9 @@ export function DebtorPaymentScreen({
   const [requestId] = useState(() => crypto.randomUUID());
 
   // Целевой платёж: либо указанная строка графика, либо ближайший плановый.
-  const target =
-    paymentN != null ? q.data?.payments.find((p) => p.n === paymentN && p.paidAt == null) : undefined;
-  const nextPlanned = paymentN != null ? target : q.data ? casePlan(q.data).next : undefined;
+  const plan = q.data && casePlan(q.data);
+  const target = paymentN != null ? plan?.due.find((p) => p.n === paymentN) : undefined;
+  const nextPlanned = paymentN != null ? target : plan?.next;
   // 23.10: остаток считает сервер (у дела ущерба — по акту + пеня).
   const remaining = q.data ? (q.data.remaining ?? q.data.totalAmount - q.data.paid) : 0;
 
@@ -47,7 +47,7 @@ export function DebtorPaymentScreen({
   const wallet = useWallet(q.data?.clientId, numAmount, "debt");
   const invalid = changed
     ? "Остаток или график изменился. Откройте платёж заново."
-    : q.data && casePlan(q.data).closed
+    : plan?.closed
       ? "Дело уже закрыто"
       : paymentN != null && !target
         ? "Этот взнос уже оплачен или график изменился"

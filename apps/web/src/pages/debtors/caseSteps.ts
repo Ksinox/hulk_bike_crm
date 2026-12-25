@@ -165,14 +165,23 @@ NEXT_TRANSITIONS.buyout_overdue = NEXT_TRANSITIONS.rental_overdue;
 export function casePlan(d: DebtorDetail, today = day()) {
   const closed = isClosed(d.stage);
   const remaining = closed ? 0 : (d.remaining ?? Math.max(0, d.totalAmount - d.paid));
+  // Как в paymentsForTotals на сервере, после снижения суммы акта берём
+  // ближайшие взносы только в пределах актуального остатка.
+  let left = remaining;
   const due = d.payments
     .filter((p) => !p.paidAt && p.scheduledAmount > 0)
-    .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate) || a.n - b.n);
+    .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate) || a.n - b.n)
+    .flatMap((p) => {
+      const scheduledAmount = Math.min(left, p.scheduledAmount);
+      left -= scheduledAmount;
+      if (!scheduledAmount) return [];
+      return [scheduledAmount === p.scheduledAmount ? p : { ...p, scheduledAmount }];
+    });
   const receipts = d.payments.filter((p) => !!p.paidAt).sort((a, b) => b.paidAt!.localeCompare(a.paidAt!));
   const next = due[0],
     call = d.calls[0];
   const steps = closed ? [] : (NEXT_TRANSITIONS[d.type]?.[d.stage] ?? []);
-  const hasDeadline = !!d.paymentDueDate && due.reduce((sum, p) => sum + p.scheduledAmount, 0) < remaining;
+  const hasDeadline = !!d.paymentDueDate && left > 0;
   const canSchedule =
     remaining > 0 && (d.stage === "payment_schedule" || steps.some((t) => t.to === "payment_schedule"));
   const actions = steps.filter((t) => t.to !== "payment_schedule");

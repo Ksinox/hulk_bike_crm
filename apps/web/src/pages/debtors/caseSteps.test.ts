@@ -15,6 +15,13 @@ const fixture = {
 const plan = (fields: Partial<DebtorDetail> = {}) => casePlan({ ...fixture, ...fields }, today);
 const due = { scheduledAmount: 7000, scheduledDate: today, n: 1, paidAt: null } as DebtorPayment;
 describe("Рабочее место по делу", () => {
+  it("ограничивает ожидаемые взносы остатком после снижения ущерба", () => {
+    const payments = [1, 2, 3].map((n) => ({ ...due, n, scheduledAmount: 2500 }));
+    const result = plan({ remaining: 4100, payments, paymentDueDate: today });
+    expect(result.due.map((p) => p.scheduledAmount)).toEqual([2500, 1600]);
+    expect(result.hasDeadline).toBe(false);
+    expect(payments[1].scheduledAmount).toBe(2500);
+  });
   it("оставляет один вход в график и отделяет платежи", () => {
     expect(plan().canSchedule).toBe(true);
     expect(plan().actions.map((x) => x.to)).not.toContain("payment_schedule");

@@ -62,7 +62,7 @@ export function DebtorPaymentCheck({
   const invalidSplit = answer !== "no" && walletError(wallet,method,cashPart);
 
   const submit = async () => {
-    if (!answer || check.isPending || invalidSplit) return;
+    if (!answer || check.isPending || invalidSplit || (answer === "partial" && !partialOk)) return;
     try {
       await check.mutateAsync({
         id: d.id,
@@ -235,6 +235,7 @@ export function DebtorPaymentCheck({
                         <div className="flex items-center gap-2">
                           <input
                             aria-label="Сколько пришло" inputMode="numeric"
+                            aria-invalid={!!amountStr && !partialOk}
                             autoFocus
                             value={amountStr}
                             onChange={(e) =>
@@ -243,13 +244,22 @@ export function DebtorPaymentCheck({
                             placeholder="0"
                             className={cn(
                               H,
-                              "w-36 rounded-[10px] border border-border bg-white px-3 text-right font-display text-[17px] font-bold tabular-nums text-ink outline-none focus:border-ink",
+                              "min-w-0 w-36 rounded-[10px] border border-border bg-white px-3 text-right font-display text-[17px] font-bold tabular-nums text-ink outline-none focus:border-primary aria-invalid:border-red-600",
                             )}
                           />
                           <span className="text-[13px] text-muted">
                             ₽ из {formatRub(d.remaining)}
                           </span>
                         </div>
+                        {!!amountStr && !partialOk && (
+                          <p role="alert" className="mt-2 text-sm text-red-700">
+                            {amount === d.remaining
+                              ? "Для оплаты всего долга выберите «Да»."
+                              : amount > d.remaining
+                                ? "Сумма больше долга на " + formatRub(amount - d.remaining)
+                                : "Введите целую сумму в рублях от 1 ₽."}
+                          </p>
+                        )}
                       </div>
                     )}
                     {answer === "yes" && (
@@ -285,7 +295,6 @@ export function DebtorPaymentCheck({
                   </>
                 )}
                 {invalidSplit && <small role="alert">Укажите обе части смешанной оплаты</small>}
-                {answer==="partial"&&!!amountStr&&!partialOk&&<small role="alert">Введите целую сумму меньше остатка</small>}
                 <button
                   type="button"
                   onClick={submit}
