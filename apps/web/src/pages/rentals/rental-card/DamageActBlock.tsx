@@ -74,7 +74,7 @@ export function DamageActBlock({
    *  пишем, а не «Оплачен»; долг по акту при этом не показываем. */
   closedWithoutPay?: string | null;
 }) {
-  const allMedia = reports.flatMap((r) => r.media ?? []);
+
   const total = reports.reduce((s, r) => s + r.total, 0);
   const debt = reports.reduce((s, r) => s + r.debt, 0);
   // Состав покрытия ущерба: total = из залога + оплачено деньгами + остаток-долг.
@@ -92,22 +92,6 @@ export function DamageActBlock({
     ? (AGREEMENT[latest.clientAgreement] ?? AGREEMENT.pending)
     : null;
 
-  const lightboxItems: LightboxItem[] = allMedia.map((m) => ({
-    kind: m.kind,
-    url:
-      m.kind === "photo"
-        ? (fileUrl(m.fileKey, { variant: "view" }) ?? "")
-        : (fileUrl(m.fileKey) ?? ""),
-    poster:
-      m.kind === "video"
-        ? (fileUrl(m.posterKey, { variant: "view" }) ?? undefined)
-        : undefined,
-    processing: m.kind === "video" && m.status !== "ready",
-    downloadUrl: fileUrl(m.fileKey) ?? undefined,
-    durationSec: m.durationSec,
-    name: m.fileName,
-  }));
-  const [lightbox, setLightbox] = useState<number | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const setAgreement = useDamageAgreement();
   const [agreeOpen, setAgreeOpen] = useState(false);
@@ -278,57 +262,7 @@ export function DamageActBlock({
       {reports.map(report => <DamageSettlement key={report.id} report={report}
         multiple={reports.length > 1} closed={caseMode==="closed"||!!closedWithoutPay} />)}
 
-      {allMedia.length > 0 ? (
-        <div>
-          <div className="mb-1.5 text-[12px] font-semibold text-muted">
-            Медиа-материалы · {allMedia.length}
-          </div>
-          <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
-            {allMedia.map((m, i) => {
-              const processing = m.kind === "video" && m.status !== "ready";
-              const thumb =
-                m.kind === "photo"
-                  ? fileUrl(m.fileKey, { variant: "thumb" })
-                  : fileUrl(m.posterKey, { variant: "thumb" });
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setLightbox(i)}
-                  className="relative aspect-square overflow-hidden rounded-lg bg-ink/5 ring-1 ring-inset ring-border transition-transform active:scale-[0.97]"
-                >
-                  {thumb && !processing ? (
-                    <img
-                      src={thumb}
-                      className="h-full w-full object-cover"
-                      alt="повреждение"
-                    />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center bg-ink/80 text-white">
-                      {processing ? (
-                        <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
-                      ) : (
-                        <Play size={16} className="fill-white" />
-                      )}
-                    </div>
-                  )}
-                  {m.kind === "video" && !processing && thumb && (
-                    <span className="absolute inset-0 flex items-center justify-center">
-                      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-black/55">
-                        <Play size={13} className="fill-white text-white" />
-                      </span>
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      ) : (
-        <div className="rounded-xl border border-dashed border-border px-3 py-3 text-center text-[12px] text-muted-2">
-          К акту не приложено фото/видео.
-        </div>
-      )}
+      <DamageGallery reports={reports} />
 
       {latest && ((!latest.settlement && onEditReport) || onPrintReport) && (
         <div className="flex gap-2">
@@ -406,6 +340,82 @@ export function DamageActBlock({
         </div>
       )}
 
+    </div>
+  );
+}
+
+export function DamageGallery({reports}: {reports: ApiDamageReport[]}) {
+  const allMedia = reports.flatMap((r) => r.media ?? []);
+  const lightboxItems: LightboxItem[] = allMedia.map((m) => ({
+    kind: m.kind,
+    url:
+      m.kind === "photo"
+        ? (fileUrl(m.fileKey, { variant: "view" }) ?? "")
+        : (fileUrl(m.fileKey) ?? ""),
+    poster:
+      m.kind === "video"
+        ? (fileUrl(m.posterKey, { variant: "view" }) ?? undefined)
+        : undefined,
+    processing: m.kind === "video" && m.status !== "ready",
+    downloadUrl: fileUrl(m.fileKey) ?? undefined,
+    durationSec: m.durationSec,
+    name: m.fileName,
+  }));
+  const [lightbox, setLightbox] = useState<number | null>(null);
+  return (
+    <>
+      {allMedia.length > 0 ? (
+        <div>
+          <div className="mb-1.5 text-[12px] font-semibold text-muted">
+            Фото и видео · {allMedia.length}
+          </div>
+          <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
+            {allMedia.map((m, i) => {
+              const processing = m.kind === "video" && m.status !== "ready";
+              const thumb =
+                m.kind === "photo"
+                  ? fileUrl(m.fileKey, { variant: "thumb" })
+                  : fileUrl(m.posterKey, { variant: "thumb" });
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setLightbox(i)}
+                  className="relative aspect-square overflow-hidden rounded-lg bg-ink/5 ring-1 ring-inset ring-border transition-transform active:scale-[0.97]"
+                >
+                  {thumb && !processing ? (
+                    <img
+                      src={thumb}
+                      className="h-full w-full object-cover"
+                      alt="повреждение"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center bg-ink/80 text-white">
+                      {processing ? (
+                        <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+                      ) : (
+                        <Play size={16} className="fill-white" />
+                      )}
+                    </div>
+                  )}
+                  {m.kind === "video" && !processing && thumb && (
+                    <span className="absolute inset-0 flex items-center justify-center">
+                      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-black/55">
+                        <Play size={13} className="fill-white text-white" />
+                      </span>
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        <div className="rounded-xl border border-dashed border-border px-3 py-3 text-center text-[12px] text-muted-2">
+          К акту не приложено фото/видео.
+        </div>
+      )}
+
       {lightbox != null && (
         <MediaLightbox
           items={lightboxItems}
@@ -414,6 +424,6 @@ export function DamageActBlock({
           onClose={() => setLightbox(null)}
         />
       )}
-    </div>
+    </>
   );
 }

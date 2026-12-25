@@ -1,3 +1,4 @@
+import { ruDate } from "@/lib/debtors/types";
 import { useState } from "react";
 import { FileText } from "lucide-react";
 import { useDamageReports } from "@/lib/api/damage-reports";
@@ -45,6 +46,16 @@ export function DamageDebtorActSection({
           </button>
         )}
       </div>
+      <p className="mb-2">
+        Акт составлен {ruDate(report.createdAt)}
+        {report.payDueDate && " · Срок оплаты " + ruDate(report.payDueDate)}
+      </p>
+      {report.note && <p className="mb-3 whitespace-pre-line">{report.note}</p>}
+      {report.settlement && (
+        <p className="mb-3">
+          Сумму снизили {ruDate(report.settlement.agreedAt)} · {report.settlement.reason}
+        </p>
+      )}
       <DamageActBlock caseMode={closed ? "closed" : "open"} reports={[report]} />
       {claimOpen && !closed && (
         <ClaimDocumentPreview reportId={reportId} onClose={() => setClaimOpen(false)} />

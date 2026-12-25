@@ -108,6 +108,7 @@ export function ruDate(ymd: string | null | undefined): string {
 }
 
 export type DebtorPayment = {
+  paidByUserId?: number | null;
   depositSpent?: number;
   scheduleAllocations?: { planId:number|null; dueDate:string|null; amount:number; remainingAfter?:number }[] | null;
   id: number;
@@ -126,6 +127,7 @@ export type DebtorPayment = {
 };
 
 export type DebtorCall = {
+  userId?: number | null;
   promisedAmount?: number | null;
   id: number;
   debtorId: number;
@@ -136,6 +138,7 @@ export type DebtorCall = {
 };
 
 export type DebtorStageEvent = {
+  userId?: number | null;
   id: number;
   debtorId: number;
   fromStage: Stage | null;
@@ -145,6 +148,7 @@ export type DebtorStageEvent = {
 };
 
 export type DebtorNote = {
+  userId?: number | null;
   id: number;
   debtorId: number;
   text: string;

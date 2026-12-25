@@ -7,7 +7,6 @@ import {
   ChevronRight,
   Clock3,
   FileText,
-  History,
   NotebookPen,
   Phone,
   PhoneCall,
@@ -36,7 +35,12 @@ import { RentalDebtDocuments } from "./RentalDebtDocuments";
 import { DebtorPaymentCheck } from "./DebtorPaymentCheck";
 import { DebtorPaymentScreen } from "./DebtorPaymentScreen";
 import { ScheduleBuilderDialog } from "./ScheduleBuilderDialog";
-import { CaseActionDialog, type CaseAction } from "./CaseDialog";
+import { CaseBrief } from "./CaseOverview";
+import { nextStep, sections, type Section } from "./caseBrief";
+import { useDamageReports } from "@/lib/api/damage-reports";
+import { DamageGallery } from "@/pages/rentals/rental-card/DamageActBlock";
+import type { Staff, RecordCase } from "./account";
+import { CaseDialog, CaseActionDialog, type CaseAction } from "./CaseDialog";
 import { casePlan } from "./caseSteps";
 import { day, money } from "./account";
 import "./debtorCase.css";
@@ -63,7 +67,20 @@ function CaseWorkspace({ d, back }: { d: DebtorDetail; back: () => void }) {
   const [action, act] = useState<CaseAction>();
   const [schedule, setSchedule] = useState(false);
   const [payment, pay] = useState<{ n?: number }>();
-  const [tab, select] = useState(0);
+  const [tab, select] = useState<Section>("overview");
+  const [detailKey, showEntry] = useState<string>();
+  const { data: staff } = useQuery({
+    queryKey: ["debtors", "workspace"],
+    queryFn: () => api.get<{ items: RecordCase[]; staff?: Staff }>("/api/debtors?closed=1&workspace=1"),
+    select: (data) => data.staff,
+    staleTime: 60000,
+  });
+  const actor = (id?: number | null) => staff?.find((user) => user.id === id)?.name;
+  const reports = useDamageReports(
+    d.damageReportId ? (d.relatedRentalId ?? d.damageReport?.rentalId ?? null) : null,
+  );
+  const report = reports.data?.find((r) => r.id === d.damageReportId);
+  const step = nextStep(d);
   const pane = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -71,8 +88,10 @@ function CaseWorkspace({ d, back }: { d: DebtorDetail; back: () => void }) {
     const scroller = el.parentElement?.closest(".overflow-y-auto");
     const measure = () => {
       // На планшете шапка расположена внутри страницы, на телефоне — вне области прокрутки.
-      const offset = el.getBoundingClientRect().top - (scroller?.getBoundingClientRect().top ?? 0)
-        + (scroller?.scrollTop ?? window.scrollY);
+      const offset =
+        el.getBoundingClientRect().top -
+        (scroller?.getBoundingClientRect().top ?? 0) +
+        (scroller?.scrollTop ?? window.scrollY);
       const height = (scroller?.clientHeight ?? window.innerHeight) - offset - (scroller ? 24 : 16);
       el.style.setProperty("--case-height", height + "px");
     };
@@ -97,8 +116,7 @@ function CaseWorkspace({ d, back }: { d: DebtorDetail; back: () => void }) {
     closed,
     canSchedule,
     actions,
-    title,
-    detail,
+
     attention,
   } = casePlan(d);
   const hasPlan = due.length > 0;
@@ -110,22 +128,39 @@ function CaseWorkspace({ d, back }: { d: DebtorDetail; back: () => void }) {
       : d.relatedRentalId
         ? "Аренда №" + d.relatedRentalId
         : TYPE_LABEL[d.type];
-  const events = historyOf(d);
+  const events = historyOf(d, actor);
+  const current = events.find((e) => e.key === detailKey);
+  function open(section: Section) {
+    tabs.open(section, true);
+    pane.current?.focus({ preventScroll: true });
+  }
+  const go = () => {
+    const target = step.target;
+    if (target === "payments" || target === "history" || target === "basis" || target === "contacts")
+      open(target);
+    else act(target);
+  };
   const stage = actions.find((a) => a.primary);
   const activeStage = STAGE_LABEL[d.stage];
   const phone = d.displayPhone && /\d/.test(d.displayPhone);
-  const history = (short: boolean) => (
+  const history = (short: boolean, items = events) => (
     <ol className="dc-log">
-      {events.slice(0, short ? 3 : undefined).map((e) => (
+      {items.slice(0, short ? 3 : undefined).map((e) => (
         <li key={e.key}>
           <i className={e.tone} />
-          <div>
-            {e.text}
-            <small>{ruDateTime(e.at)}</small>
-          </div>
+          <button className="dc-record" onClick={() => showEntry(e.key)}>
+            <span>
+              {e.text}
+              <small>
+                {ruDateTime(e.at)}
+                {e.who && " · " + e.who}
+              </small>
+            </span>
+            <ChevronRight size={15} />
+          </button>
         </li>
       ))}
-      {!events.length && <li>В деле пока нет записей</li>}
+      {!items.length && <li>Записей пока нет</li>}
     </ol>
   );
   const links = (
@@ -154,19 +189,14 @@ function CaseWorkspace({ d, back }: { d: DebtorDetail; back: () => void }) {
   const nextBlock = (
     <div className={"dc-next" + (attention ? " dc-attention" : "")}>
       <div>
-        <h2>{title}</h2>
-        {detail && <p>{detail}</p>}
+        <span className="dc-hint">{closed ? "Итог дела" : "Следующий шаг"}</span>
+        <h2>{step.title}</h2>
+        {step.detail && <p>{step.detail}</p>}
       </div>
-      {stage && (
-        <button className="dc-link" onClick={() => act(stage.to)}>
-          {stage.label}
+      {tab !== step.target && (
+        <button className="dc-link" onClick={go}>
+          {step.label}
           <ChevronRight size={16} />
-        </button>
-      )}
-      {d.stage === "lawyer" && (
-        <button className="dc-link" onClick={() => act("update")}>
-          Ответ юриста
-          <Plus size={16} />
         </button>
       )}
     </div>
@@ -247,27 +277,94 @@ function CaseWorkspace({ d, back }: { d: DebtorDetail; back: () => void }) {
       <div className="dc-work">
         <div className="dc-primary">
           <nav className="dc-tabs" aria-label="Раздел дела">
-            {(
-              [
-                ["Платежи", Wallet],
-                [d.damageReportId ? "Акт ущерба" : "Основание", FileText],
-                ["История", History],
-              ] as const
-            ).map(([label, Icon], i) => (
-              <button key={i} aria-pressed={tab === i} onClick={() => tabs.open(i)}>
-                <Icon size={16} />
-                {label}
+            {(Object.keys(sections) as Section[]).map((key) => (
+              <button key={key} data-case-tab={key} aria-pressed={tab === key} onClick={() => tabs.open(key)}>
+                {sections[key]}
               </button>
             ))}
           </nav>
-          <div
-            ref={pane}
-            className="dc-pane"
-            tabIndex={0}
-            role="region"
-            aria-label={["Платежи", "Основание", "История"][tab]}
-          >
-            {tab === 0 ? (
+          <div ref={pane} className="dc-pane" tabIndex={0} role="region" aria-label={sections[tab]}>
+            {tab === "overview" ? (
+              <CaseBrief
+                d={d}
+                owner={actor(d.assignedUserId)}
+                report={report}
+                loading={reports.isLoading}
+                open={open}
+                step={nextBlock}
+                basis={basis}
+              />
+            ) : tab === "contacts" ? (
+              <>
+                <div className="dc-title">
+                  <h2>Связь с клиентом</h2>
+                  {!closed && (
+                    <button onClick={() => act("note")}>
+                      <Plus size={16} />
+                      Заметка
+                    </button>
+                  )}
+                </div>
+                <div className="dc-contact">
+                  {phone ? (
+                    <a href={"tel:" + d.displayPhone.replace(/[^+\d]/g, "")}>
+                      <Phone size={16} />
+                      {d.displayPhone}
+                    </a>
+                  ) : (
+                    <p>Телефон не указан</p>
+                  )}
+                  {links}
+                </div>
+                {d.lawyerName && <p>Юрист · {d.lawyerName}</p>}
+                {d.insuranceCompany && <p>Страховая · {d.insuranceCompany}</p>}
+                {!closed && canSchedule && !hasPlan && (
+                  <button className="dc-link" onClick={() => setSchedule(true)}>
+                    <CalendarRange size={16} />
+                    Создать график
+                  </button>
+                )}
+                <div className="dc-title">
+                  <h2>Звонки и заметки</h2>
+                </div>
+                {history(
+                  false,
+                  events.filter((e) => e.key.startsWith("c") || e.key.startsWith("n")),
+                )}
+              </>
+            ) : tab === "files" ? (
+              <div className="dc-files">
+                <h2>Материалы дела</h2>
+                <button className="dc-fact" onClick={() => open("basis")}>
+                  <FileText size={18} />
+                  <span>
+                    <b>{basis}</b>
+                    <small>
+                      {d.damageReportId && !closed
+                        ? "Открыть акт и печать претензии"
+                        : d.type === "rental_overdue" && !closed
+                          ? "Основание и доступные документы"
+                          : "Открыть основание"}
+                    </small>
+                  </span>
+                  <ChevronRight size={16} />
+                </button>
+                {report ? (
+                  <DamageGallery reports={[report]} />
+                ) : d.damageReportId ? (
+                  reports.isLoading ? (
+                    <p>Загружаем файлы…</p>
+                  ) : (
+                    <button className="dc-link" onClick={() => reports.refetch()}>
+                      Повторить загрузку акта
+                    </button>
+                  )
+                ) : (
+                  <p>Акт с фото или видео к делу не привязан.</p>
+                )}
+                <div className="dc-contact">{links}</div>
+              </div>
+            ) : tab === "payments" ? (
               <div className="dc-ledger">
                 {!hasDeadline &&
                   (!hasPlan || attention || stage || d.stage === "lawyer" || closed || promise) && (
@@ -348,7 +445,7 @@ function CaseWorkspace({ d, back }: { d: DebtorDetail; back: () => void }) {
                   </div>
                 ))}
               </div>
-            ) : tab === 1 ? (
+            ) : tab === "basis" ? (
               <>
                 <div className="dc-compact dc-contact">{links}</div>
                 <Basis d={d} />
@@ -370,8 +467,8 @@ function CaseWorkspace({ d, back }: { d: DebtorDetail; back: () => void }) {
           </div>
         </div>
         <aside className="dc-rail">
-          {!(tab === 0 && hasDeadline) && nextBlock}
-          {tab !== 2 && (
+          {!(tab === "payments" && hasDeadline) && !(closed && tab === "history") && nextBlock}
+          {tab !== "history" && (
             <div className="dc-recent">
               <div className="dc-title">
                 <h2>Последние события</h2>
@@ -387,7 +484,7 @@ function CaseWorkspace({ d, back }: { d: DebtorDetail; back: () => void }) {
                 <button
                   className="dc-link"
                   onClick={() => {
-                    tabs.open(2, true);
+                    tabs.open("history", true);
                     pane.current?.focus({ preventScroll: true });
                     pane.current?.parentElement?.scrollIntoView({ block: "nearest" });
                   }}
@@ -398,11 +495,11 @@ function CaseWorkspace({ d, back }: { d: DebtorDetail; back: () => void }) {
               )}
             </div>
           )}
-          {tab !== 1 && (
+          {tab !== "basis" && tab !== "overview" && tab !== "files" && (
             <button
               className="dc-source"
               onClick={() => {
-                tabs.open(1, true);
+                tabs.open("basis", true);
                 pane.current?.parentElement?.scrollIntoView({ block: "nearest" });
               }}
             >
@@ -413,6 +510,23 @@ function CaseWorkspace({ d, back }: { d: DebtorDetail; back: () => void }) {
           )}
         </aside>
       </div>
+      {current && (
+        <CaseDialog
+          title={current.label}
+          subtitle={d.caseNumber + " · " + d.displayName}
+          close={() => showEntry(undefined)}
+          busy={false}
+        >
+          <div className="dc-body dc-event">
+            <p>
+              {ruDateTime(current.at)}
+              {current.who && " · " + current.who}
+            </p>
+            <div>{current.text}</div>
+            {current.more}
+          </div>
+        </CaseDialog>
+      )}
       {schedule && canSchedule && (
         <ScheduleBuilderDialog
           debtorId={d.id}
@@ -435,7 +549,7 @@ function CaseWorkspace({ d, back }: { d: DebtorDetail; back: () => void }) {
           onClose={() => pay(undefined)}
           onHistory={() => {
             pay(undefined);
-            tabs.open(2, true);
+            tabs.open("history", true);
             requestAnimationFrame(() => pane.current?.focus({ preventScroll: true }));
           }}
         />
@@ -561,11 +675,32 @@ function Basis({ d }: { d: DebtorDetail }) {
   );
 }
 
-function historyOf(d: DebtorDetail) {
-  type Ev = { at: string; key: string; tone: string; text: React.ReactNode };
+function historyOf(d: DebtorDetail, actor: (id?: number | null) => string | undefined) {
+  type Ev = {
+    label: string;
+    who?: string;
+    more?: React.ReactNode;
+    at: string;
+    key: string;
+    tone: string;
+    text: React.ReactNode;
+  };
   const events: Ev[] = [
+    ...(!d.stageEvents.some((e) => !e.fromStage && e.toStage === "created")
+      ? [
+          {
+            key: "open",
+            at: d.createdAt,
+            tone: "bg-slate-400",
+            label: "Дело открыто",
+            text: TYPE_LABEL[d.type] + " · " + d.caseNumber,
+          },
+        ]
+      : []),
     ...d.stageEvents.map((e) => ({
       at: e.createdAt,
+      label: "Этап дела",
+      who: actor(e.userId),
       key: `s${e.id}`,
       tone: "bg-amber-400",
       text: (
@@ -578,6 +713,8 @@ function historyOf(d: DebtorDetail) {
     })),
     ...d.calls.map((c) => ({
       at: c.createdAt,
+      label: "Итог звонка",
+      who: actor(c.userId),
       key: `c${c.id}`,
       tone: "bg-blue-500",
       text: (
@@ -591,6 +728,8 @@ function historyOf(d: DebtorDetail) {
     })),
     ...d.notes.map((n) => ({
       at: n.createdAt,
+      label: "Заметка по делу",
+      who: actor(n.userId),
       key: `n${n.id}`,
       tone: "bg-slate-400",
       text: <>{n.text}</>,
@@ -599,6 +738,19 @@ function historyOf(d: DebtorDetail) {
       .filter((p) => p.paidAt)
       .map((p) => ({
         at: p.paidAt!,
+        label: "Платёж №" + p.id,
+        who: actor(p.paidByUserId),
+        more: (
+          <>
+            {p.scheduleAllocations?.map((row, i) => (
+              <p key={i}>
+                {row.dueDate ? "За " + ruDate(row.dueDate) : "В счёт долга"} · {money(row.amount)}
+                {row.remainingAfter ? " · остаток взноса " + money(row.remainingAfter) : ""}
+              </p>
+            ))}
+            {p.createdAt && <p>Запись создана {ruDateTime(p.createdAt)}</p>}
+          </>
+        ),
         key: `p${p.id}`,
         tone: "bg-emerald-500",
         text: (
@@ -628,6 +780,7 @@ function methodLabel(p: {
       .join(" · ");
   if (p.paidMethod === "mixed")
     return `смешанно: нал ${formatRub(p.cashAmount ?? 0)} + перевод ${formatRub(p.transferAmount ?? 0)}`;
+  if (!p.paidMethod) return "способ оплаты не указан";
   return p.paidMethod === "cash" ? "наличные" : "перевод";
 }
 
