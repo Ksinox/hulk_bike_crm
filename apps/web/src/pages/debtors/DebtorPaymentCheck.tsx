@@ -24,7 +24,7 @@ import {
   type DebtorDetail,
   type PaymentMethod,
 } from "@/lib/debtors/types";
-import { DatePicker } from "@/components/ui/date-picker";
+
 import { toast } from "@/lib/toast";
 import { isTouchPrimary } from "@/lib/useIsMobile";
 import { splitByMethod } from "@/components/PayMethodPicker";
@@ -99,7 +99,7 @@ export function DebtorPaymentCheck({
   };
 
   const saveDue = async () => {
-    if (!newDue) return;
+    if (!newDue||newDue<day()) return;
     try {
       await patch.mutateAsync({ id: d.id, patch: { paymentDueDate: newDue } });
       toast.success("Срок перенесён", `Ждём оплату до ${ruDate(newDue)}`);
@@ -143,8 +143,8 @@ export function DebtorPaymentCheck({
                 </div>
                 <div className="mt-1 text-[12.5px] leading-snug text-muted">
                   {due
-                    ? `Срок по акту — ${ruDate(d.paymentDueDate)}. К оплате ${formatRub(d.remaining)}.`
-                    : `Срок — до ${ruDate(d.paymentDueDate)}. Деньги пришли раньше — отметьте; нужен другой срок — поменяйте.`}
+                    ? `Срок по акту истёк ${ruDate(d.paymentDueDate)}`
+                    : `Срок оплаты до ${ruDate(d.paymentDueDate)}`}
                 </div>
               </div>
             </div>
@@ -159,7 +159,7 @@ export function DebtorPaymentCheck({
               <AnswerBtn
                 active={answer === "yes"}
                 tone="green"
-                onClick={() => setAnswer(answer === "yes" ? null : "yes")}
+                onClick={() => {setMoving(false);setAnswer(answer === "yes" ? null : "yes")}}
               >
                 {due ? "Да" : "Уже пришла"}
               </AnswerBtn>
@@ -202,12 +202,12 @@ export function DebtorPaymentCheck({
                   <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-2">
                     Ждём оплату до
                   </div>
-                  <DatePicker value={newDue} onChange={(v) => setNewDue(v)} />
+                  <input className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-border bg-white px-3 text-base" aria-label="Новый срок" type="date" min={day()} value={newDue??""} onChange={e=>setNewDue(e.target.value)}/>{newDue&&newDue<day()&&<small role="alert">Выберите сегодня или более позднюю дату</small>}
                 </div>
                 <button
                   type="button"
                   onClick={saveDue}
-                  disabled={!newDue || patch.isPending}
+                  disabled={!newDue || newDue<day() || patch.isPending}
                   className={cn(
                     H,
                     "inline-flex items-center gap-1.5 rounded-[10px] bg-ink px-4 text-[13px] font-semibold text-white disabled:opacity-40",
@@ -234,7 +234,7 @@ export function DebtorPaymentCheck({
                         </div>
                         <div className="flex items-center gap-2">
                           <input
-                            inputMode="numeric"
+                            aria-label="Сколько пришло" inputMode="numeric"
                             autoFocus
                             value={amountStr}
                             onChange={(e) =>

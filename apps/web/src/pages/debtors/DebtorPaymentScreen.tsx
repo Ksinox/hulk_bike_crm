@@ -7,7 +7,7 @@ import { useState } from "react";
 import { parseRubles, remainingLate } from "./paymentTimeline";
 import { money, pretty } from "./account";
 import { CaseDialog } from "./CaseDialog";
-import {casePlan} from "./caseSteps";
+import { casePlan } from "./caseSteps";
 import { useDebtor, useRecordPayment } from "@/lib/api/debtors";
 import type { PaymentMethod } from "@/lib/debtors/types";
 import { splitByMethod } from "@/components/PayMethodPicker";
@@ -24,6 +24,9 @@ export function DebtorPaymentScreen({
 }) {
   const q = useDebtor(id);
   const recordPay = useRecordPayment();
+  const [view] = useState(() => ({ schedule: q.data?.scheduleKey, remaining: q.data?.remaining }));
+  const changed =
+    view.remaining != null && (view.remaining !== q.data?.remaining || view.schedule !== q.data?.scheduleKey);
   const [requestId] = useState(() => crypto.randomUUID());
 
   // Целевой платёж: либо указанная строка графика, либо ближайший плановый.
@@ -41,21 +44,26 @@ export function DebtorPaymentScreen({
 
   const value = amount ?? String(nextPlanned?.scheduledAmount ?? remaining);
   const numAmount = parseRubles(value);
-  const wallet=useWallet(q.data?.clientId,numAmount,"debt");
-  const invalid =
-    q.data && casePlan(q.data).closed ? "Дело уже закрыто" : paymentN != null && !target
-      ? "Этот взнос уже оплачен или график изменился"
-      : !numAmount || numAmount > remaining
-        ? "Введите целую сумму от 1 ₽ до " + money(remaining)
-        : walletError(wallet,method,cashPart)
-          ? wallet.invalid?"Проверьте сумму с депозита":"Укажите обе части платежа"
-          : "";
+  const wallet = useWallet(q.data?.clientId, numAmount, "debt");
+  const invalid = changed
+    ? "Остаток или график изменился. Откройте платёж заново."
+    : q.data && casePlan(q.data).closed
+      ? "Дело уже закрыто"
+      : paymentN != null && !target
+        ? "Этот взнос уже оплачен или график изменился"
+        : !numAmount || numAmount > remaining
+          ? "Введите целую сумму от 1 ₽ до " + money(remaining)
+          : walletError(wallet, method, cashPart)
+            ? wallet.invalid
+              ? "Проверьте сумму с депозита"
+              : "Укажите обе части платежа"
+            : "";
   const lateAfter = remainingLate(
     q.data?.payments ?? [],
     remaining,
     numAmount,
     nextPlanned?.n,
-    numAmount===remaining?"term":allocate,
+    numAmount === remaining ? "term" : allocate,
     q.data?.paymentDueDate,
   );
   const willClose = numAmount === remaining;
@@ -69,7 +77,8 @@ export function DebtorPaymentScreen({
         expectedRemaining: remaining,
         expectedSchedule: q.data.scheduleKey,
         amount: numAmount,
-        wallet:wallet.payload,method:wallet.due?method:"cash",
+        wallet: wallet.payload,
+        method: wallet.due ? method : "cash",
         cashAmount: method === "mixed" ? splitByMethod(wallet.due, "mixed", cashPart).cash : undefined,
         paymentN: nextPlanned?.n,
         allocate: overpay ? allocate : undefined,
@@ -84,37 +93,100 @@ export function DebtorPaymentScreen({
     }
   };
 
-
-  if(q.isLoading)return <SectionLoader label="Открываем платёж…"/>;
-  if(!q.data)return <button onClick={onClose}>Дело недоступно · вернуться</button>;
-  return <CaseDialog title="Принять платёж" subtitle={q.data.caseNumber+" · "+q.data.displayName} close={onClose} busy={recordPay.isPending}>
-    <div className="dc-body">
-      <label>Получено, ₽
-        <input aria-label="Получено, ₽" className="dc-sum" inputMode="numeric" value={value}
-          onFocus={e=>e.target.select()} onChange={e=>setAmount(e.target.value)}/>
-      </label>
-      <div className="dc-shortcuts">
-        {nextPlanned&&nextPlanned.scheduledAmount<remaining&&<button onClick={()=>setAmount(String(nextPlanned.scheduledAmount))}>За {pretty(nextPlanned.scheduledDate)} · {money(nextPlanned.scheduledAmount)}</button>}
-        <button onClick={()=>setAmount(String(remaining))}>Весь остаток · {money(remaining)}</button>
-      </div>
-      <WalletMethods wallet={wallet} method={method} cash={cashPart} onMethod={setMethod} onCash={setCashPart} busy={recordPay.isPending}/>
-      {overpay&&numAmount<remaining&&<>
-        <p>Куда зачесть {money(numAmount-nextPlanned.scheduledAmount)} сверх взноса за {pretty(nextPlanned.scheduledDate)}?</p>
-        <div className="dc-options">
-          <button aria-pressed={allocate==="term"} onClick={()=>setAllocate("term")}>На ближайшие</button>
-          <button aria-pressed={allocate==="total"} onClick={()=>setAllocate("total")}>На последние</button>
+  if (q.isLoading) return <SectionLoader label="Открываем платёж…" />;
+  if (!q.data) return <button onClick={onClose}>Дело недоступно · вернуться</button>;
+  return (
+    <CaseDialog
+      title="Принять платёж"
+      subtitle={q.data.caseNumber + " · " + q.data.displayName}
+      close={onClose}
+      busy={recordPay.isPending}
+    >
+      <div className="dc-body">
+        <label>
+          Получено, ₽
+          <input
+            aria-label="Получено, ₽"
+            className="dc-sum"
+            inputMode="numeric"
+            value={value}
+            onFocus={(e) => e.target.select()}
+            onChange={(e) => setAmount(e.target.value)}
+          />
+        </label>
+        <div className="dc-shortcuts">
+          {nextPlanned && nextPlanned.scheduledAmount < remaining && (
+            <button onClick={() => setAmount(String(nextPlanned.scheduledAmount))}>
+              За {pretty(nextPlanned.scheduledDate)} · {money(nextPlanned.scheduledAmount)}
+            </button>
+          )}
+          <button onClick={() => setAmount(String(remaining))}>Весь остаток · {money(remaining)}</button>
         </div>
-      </>}
-      {invalid||recordPay.isError?<p role="alert">{recordPay.isError?"Проверьте историю платежей перед повторной оплатой.":invalid}</p>:
-        <dl className="dc-explain" aria-live="polite">
-          {nextPlanned&&<><dt>За {pretty(nextPlanned.scheduledDate)}</dt><dd>{money(Math.min(nextPlanned.scheduledAmount,numAmount))}</dd></>}
-          {nextPlanned&&numAmount<nextPlanned.scheduledAmount&&<><dt>Останется по взносу</dt><dd>{money(nextPlanned.scheduledAmount-numAmount)}</dd></>}
-          {(q.data.overdueDays>0||lateAfter>0)&&<><dt>Просрочка после оплаты</dt><dd>{money(lateAfter)}</dd></>}
-          <dt>Остаток по делу</dt><dd>{willClose?"0 ₽ · дело закроется":money(remaining-numAmount)}</dd>
-        </dl>}
-    </div>
-    <footer><button onClick={onClose} disabled={recordPay.isPending}>Отмена</button>
-      <button onClick={submit} className="dc-main" disabled={!!invalid||recordPay.isPending||recordPay.isError}>{recordPay.isPending?"Сохраняем…":invalid?"Принять платёж":"Принять "+money(numAmount)}</button>
-    </footer>
-  </CaseDialog>;
+        <WalletMethods
+          wallet={wallet}
+          method={method}
+          cash={cashPart}
+          onMethod={setMethod}
+          onCash={setCashPart}
+          busy={recordPay.isPending}
+        />
+        {overpay && numAmount < remaining && (
+          <>
+            <p>
+              Куда зачесть {money(numAmount - nextPlanned.scheduledAmount)} сверх взноса за{" "}
+              {pretty(nextPlanned.scheduledDate)}?
+            </p>
+            <div className="dc-options">
+              <button aria-pressed={allocate === "term"} onClick={() => setAllocate("term")}>
+                На ближайшие
+              </button>
+              <button aria-pressed={allocate === "total"} onClick={() => setAllocate("total")}>
+                На последние
+              </button>
+            </div>
+          </>
+        )}
+        {invalid || recordPay.isError ? (
+          <p role="alert">
+            {recordPay.isError ? "Проверьте историю платежей перед повторной оплатой." : invalid}
+          </p>
+        ) : (
+          <dl className="dc-explain" aria-live="polite">
+            {nextPlanned && (
+              <>
+                <dt>За {pretty(nextPlanned.scheduledDate)}</dt>
+                <dd>{money(Math.min(nextPlanned.scheduledAmount, numAmount))}</dd>
+              </>
+            )}
+            {nextPlanned && numAmount < nextPlanned.scheduledAmount && (
+              <>
+                <dt>Останется по взносу</dt>
+                <dd>{money(nextPlanned.scheduledAmount - numAmount)}</dd>
+              </>
+            )}
+            {(q.data.overdueDays > 0 || lateAfter > 0) && (
+              <>
+                <dt>Просрочка после оплаты</dt>
+                <dd>{money(lateAfter)}</dd>
+              </>
+            )}
+            <dt>Остаток по делу</dt>
+            <dd>{willClose ? "0 ₽ · дело закроется" : money(remaining - numAmount)}</dd>
+          </dl>
+        )}
+      </div>
+      <footer>
+        <button onClick={onClose} disabled={recordPay.isPending}>
+          Отмена
+        </button>
+        <button
+          onClick={submit}
+          className="dc-main"
+          disabled={!!invalid || recordPay.isPending || recordPay.isError}
+        >
+          {recordPay.isPending ? "Сохраняем…" : invalid ? "Принять платёж" : "Принять " + money(numAmount)}
+        </button>
+      </footer>
+    </CaseDialog>
+  );
 }

@@ -50,8 +50,10 @@ export function DamageActBlock({
   deposit,
   depositOriginal,
   onTopupDeposit,
+  caseMode,
   closedWithoutPay = null,
 }: {
+  caseMode?: "open"|"closed";
   reports: ApiDamageReport[];
   /** Открыть последний акт на правку (DamageReportDialog в режиме edit). */
   onEditReport?: (reportId: number) => void;
@@ -112,10 +114,10 @@ export function DamageActBlock({
 
   return (
     <div className="flex flex-col gap-3">
-      {agreement && latest && (
+      {caseMode!=="closed"&&agreement && latest && (
         <div className="flex items-center justify-between gap-2">
           <span className="text-[12px] text-muted">
-            {reports.length > 1
+            {caseMode?"Решение клиента":reports.length > 1
               ? `${reports.length} акта о повреждениях`
               : "Акт о повреждениях"}
           </span>
@@ -190,8 +192,13 @@ export function DamageActBlock({
         </div>
       )}
 
-      {/* Состав расчёта ущерба: сумма + статус-пилл + полоска «из чего сложилось»
-          (из залога / оплачено / долг). Понятнее, чем «Долг погашен 0 ₽». */}
+      {caseMode&&latest?<div className="dc-items">
+        {latest.items.map(item=><div key={item.id}><span>{item.name}{item.quantity>1?" × "+item.quantity:""}{item.comment&&<small>{item.comment}</small>}</span><b>{fmt(item.finalPrice*item.quantity)} ₽</b></div>)}
+        {(!latest.items.length||latest.items.length>1||latest.settlement)&&<div><span>Сумма по акту</span><b>{fmt(total)} ₽</b></div>}
+        {fromDeposit>0&&<div><span>Из залога</span><b>{fmt(fromDeposit)} ₽</b></div>}
+        {paid>0&&<div><span>Оплачено по акту</span><b>{fmt(paid)} ₽</b></div>}
+        {latest.note&&<p>{latest.note}</p>}
+      </div>:(
       <div className="rounded-xl bg-surface-soft px-3 py-2.5">
         <div className="flex items-start justify-between gap-2">
           <div>
@@ -267,8 +274,9 @@ export function DamageActBlock({
         )}
       </div>
 
+      )}
       {reports.map(report => <DamageSettlement key={report.id} report={report}
-        multiple={reports.length > 1} closed={!!closedWithoutPay} />)}
+        multiple={reports.length > 1} closed={caseMode==="closed"||!!closedWithoutPay} />)}
 
       {allMedia.length > 0 ? (
         <div>

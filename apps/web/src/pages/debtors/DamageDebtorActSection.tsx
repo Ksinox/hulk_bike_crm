@@ -10,37 +10,44 @@ import { ClaimDocumentPreview } from "@/pages/rentals/ClaimDocumentPreview";
  * печать досудебной претензии прямо из дела.
  */
 export function DamageDebtorActSection({
+  closed,
   rentalId,
   reportId,
 }: {
+  closed: boolean;
   rentalId: number | null;
   reportId: number;
 }) {
-  const { data,isLoading,isError,refetch } = useDamageReports(rentalId);
+  const { data, isLoading, isError, refetch } = useDamageReports(rentalId);
   const [claimOpen, setClaimOpen] = useState(false);
   const report = (data ?? []).find((r) => r.id === reportId);
-  if(isLoading)return <p role="status">Загружаем акт…</p>;
-  if(!report)return <div role="alert">{isError?"Не удалось загрузить акт":"Акт №"+reportId+" недоступен"} <button className="dc-link" onClick={()=>refetch()}>Повторить</button></div>;
+  if (isLoading) return <p role="status">Загружаем акт…</p>;
+  if (!report)
+    return (
+      <div role="alert">
+        {isError ? "Не удалось загрузить акт" : "Акт №" + reportId + " недоступен"}{" "}
+        <button className="dc-link" onClick={() => refetch()}>
+          Повторить
+        </button>
+      </div>
+    );
   return (
     <div className="rounded-2xl border border-border bg-surface p-5 shadow-card-sm">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <div className="text-[14px] font-semibold text-ink">
-          Акт №{reportId}
-        </div>
-        <button
-          type="button"
-          onClick={() => setClaimOpen(true)}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1.5 text-[12px] font-bold text-blue-700 transition-colors hover:bg-blue-100"
-        >
-          <FileText size={13} /> Печать претензии
-        </button>
+        <div className="text-[14px] font-semibold text-ink">Акт №{String(reportId).padStart(4, "0")}</div>
+        {!closed && (
+          <button
+            type="button"
+            onClick={() => setClaimOpen(true)}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1.5 text-[12px] font-bold text-blue-700 transition-colors hover:bg-blue-100"
+          >
+            <FileText size={13} /> Печать претензии
+          </button>
+        )}
       </div>
-      <DamageActBlock reports={[report]} />
-      {claimOpen && (
-        <ClaimDocumentPreview
-          reportId={reportId}
-          onClose={() => setClaimOpen(false)}
-        />
+      <DamageActBlock caseMode={closed ? "closed" : "open"} reports={[report]} />
+      {claimOpen && !closed && (
+        <ClaimDocumentPreview reportId={reportId} onClose={() => setClaimOpen(false)} />
       )}
     </div>
   );
