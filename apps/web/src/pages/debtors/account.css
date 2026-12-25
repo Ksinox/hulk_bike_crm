@@ -52,7 +52,7 @@
   & button:active:not(:disabled) {
     transform: translateY(1px);
   }
-  & button:hover:not(:disabled) {
+  & button:hover:not(:disabled):where(:not(.text-white)) {
     color: var(--accent);
   }
   & svg {

@@ -407,9 +407,9 @@ function AnswerBtn({
     ink: "border-border bg-white text-ink-2 hover:border-ink",
   }[tone];
   const act = {
-    green: "border-emerald-600 bg-emerald-600 text-white",
-    blue: "border-blue-600 bg-blue-600 text-white",
-    red: "border-red-600 bg-red-600 text-white",
+    green: "border-emerald-700 bg-emerald-700 text-white",
+    blue: "border-blue-700 bg-blue-700 text-white",
+    red: "border-red-700 bg-red-700 text-white",
     ink: "border-ink bg-ink text-white",
   }[tone];
   return (
