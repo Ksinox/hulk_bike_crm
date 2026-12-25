@@ -512,7 +512,7 @@ export function AccountCard({
   const [sheet, setSheet] = useState<{ p: Panel; a: Account }>();
   const [action, act] = useState<CaseAction>();
   const [paying, pay] = useState<{ n?: number }>();
-  const [choose, ask] = useState<"actions" | "call" | "note">(initialCall ? "call" : undefined);
+  const [choose, ask] = useState<"actions" | "call" | "note" | undefined>(initialCall ? "call" : undefined);
   const target = useRef<HTMLDivElement>(null);
   const [jump, setJump] = useState(0);
   useLayoutEffect(() => {
