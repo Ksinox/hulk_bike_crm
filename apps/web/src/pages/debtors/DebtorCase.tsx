@@ -243,7 +243,10 @@ function CaseWorkspace({ d, back }: { d: DebtorDetail; back: () => void }) {
             <h1>{d.displayName}</h1>
             <div className="dc-contact">
               {phone && (
-                <a href={"tel:" + d.displayPhone.replace(/[^+\d]/g, "")}>
+                <a
+                  aria-label={"Позвонить " + d.displayPhone}
+                  href={"tel:" + d.displayPhone.replace(/[^+\d]/g, "")}
+                >
                   <Phone size={15} />
                   {d.displayPhone}
                 </a>
@@ -307,7 +310,10 @@ function CaseWorkspace({ d, back }: { d: DebtorDetail; back: () => void }) {
                 </div>
                 <div className="dc-contact">
                   {phone ? (
-                    <a href={"tel:" + d.displayPhone.replace(/[^+\d]/g, "")}>
+                    <a
+                      aria-label={"Позвонить " + d.displayPhone}
+                      href={"tel:" + d.displayPhone.replace(/[^+\d]/g, "")}
+                    >
                       <Phone size={16} />
                       {d.displayPhone}
                     </a>

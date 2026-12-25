@@ -1153,14 +1153,78 @@ body:has(.dc) [role="dialog"][aria-label="Подтверждение дирек�
   }
 }
 @media (max-height: 760px) and (max-width: 840px) {
-  .dc-brief > .dc-compact {
-    grid-row: 3;
-  }
   .dc-brief .dc-next {
     padding-bottom: 10px;
     margin: 6px 0;
   }
   .dc-brief .dc-next .dc-hint {
     display: none;
+  }
+}
+
+@media (max-width: 840px) {
+  .dc-brief > .dc-byline {
+    order: 1;
+    margin: 10px 0 0;
+  }
+  .dc-brief > :is(.dc-math, .dc-more) {
+    order: 2;
+  }
+  .dc-brief .dc-next {
+    margin-top: 8px;
+    padding: 9px 0 0;
+    border-bottom: 0;
+  }
+  .dc-brief .dc-next .dc-link {
+    min-height: 44px;
+  }
+  .dc-brief .dc-summary-text {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .dc-brief .dc-summary-text + .dc-short-items {
+    display: none;
+  }
+  .dc-person {
+    position: relative;
+    padding-right: 60px;
+    padding-bottom: 6px;
+  }
+  .dc-person .dc-contact a {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: #e5f8ee;
+    color: #056146;
+    font-size: 0;
+    gap: 0;
+    padding: 0;
+  }
+  .dc-person .dc-contact svg {
+    width: 18px;
+    height: 18px;
+  }
+  .dc-person .dc-contact {
+    margin: 0;
+  }
+  .dc-balance {
+    padding-top: 4px;
+  }
+}
+@media (max-height: 700px) and (max-width: 840px) {
+  .dc-brief .dc-next {
+    display: grid;
+    grid-template-columns: 1fr;
+    margin: 5px 0 0;
+    gap: 4px;
+    padding-top: 5px;
+  }
+  .dc-brief .dc-summary-text {
+    -webkit-line-clamp: 2;
   }
 }

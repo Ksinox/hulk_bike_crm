@@ -54,7 +54,7 @@ export function CaseBrief({
         </span>
       </div>
       <h2>{reason}</h2>
-      {details && <p className="dc-story">{details}</p>}
+      {details && <p className="dc-story dc-summary-text">{details}</p>}
       {breakdown && <p className={"dc-story" + (exact ? " dc-short-items" : "")}>{breakdown}</p>}
       {loading && <p role="status">Загружаем описание из акта…</p>}
       {!loading && !details && !breakdown && (
@@ -76,6 +76,7 @@ export function CaseBrief({
         </p>
       )}
       {d.insuranceCompany && <p>Страховая компания · {d.insuranceCompany}</p>}
+      <div className="dc-compact">{step}</div>
       <button className="dc-fact" onClick={() => open("basis")}>
         <FileText size={19} />
         <span>
@@ -90,7 +91,6 @@ export function CaseBrief({
         </span>
         <ChevronRight size={17} />
       </button>
-      <div className="dc-compact">{step}</div>
       <div className="dc-math">
         <h2>{closed ? "Расчёт по делу" : "Как сложился долг"}</h2>
         {act ? (
