@@ -3,9 +3,9 @@ import { api } from "@/lib/api";
 import { navigate } from "@/app/navigationStore";
 import { ArrowUpRight, FileText, ChevronRight, CalendarDays, FolderOpen } from "lucide-react";
 import { SectionLoader } from "@/components/SectionLoader";
-import { STAGE_LABEL, TYPE_LABEL, ruDate, type DebtorDetail } from "@/lib/debtors/types";
+import { STAGE_LABEL, ruDate, type DebtorDetail } from "@/lib/debtors/types";
 import { casePlan } from "./caseSteps";
-import { caseBrief, nextStep } from "./caseBrief";
+import { nextStep } from "./caseBrief";
 import { AdjustmentButton } from "./DebtAdjustment";
 import { DamageDebtorActSection } from "./DamageDebtorActSection";
 import { RentalDebtDocuments } from "./RentalDebtDocuments";
@@ -30,11 +30,6 @@ export function CaseIntro({
 }) {
   const d = a.head;
   const single = a.all.length === 1;
-  const { data } = useDamageReports(
-    single && d.damageReportId ? (d.relatedRentalId ?? detail?.damageReport?.rentalId ?? null) : null,
-  );
-  const report = data?.find((r) => r.id === d.damageReportId);
-  const facts = detail && caseBrief(detail, report);
   const step = detail && nextStep(detail);
   const rows = single ? [] : a.active.length ? a.active : a.all;
   return (
@@ -60,9 +55,7 @@ export function CaseIntro({
           )}
         </div>
       )}
-      {single && detail?.damageReportId && facts?.details && facts.details !== report?.note && (
-        <p>{facts.details.replace(report?.note || "", "").trim()}</p>
-      )}
+
       {rows.map((r) => {
         const note = r.report?.note || r.comment;
         return (
@@ -147,6 +140,7 @@ export function CaseBasis({ d }: { d: DebtorDetail }) {
           closed={closed}
           rentalId={rentalId ?? d.damageReport?.rentalId ?? null}
           reportId={d.damageReportId}
+          detail={d}
         />
       )}
       {d.penalty > 0 && (
@@ -205,8 +199,6 @@ export function CaseBasis({ d }: { d: DebtorDetail }) {
       )}
       {!bd && !d.damageReportId && (
         <dl>
-          <dt>Причина</dt>
-          <dd>{TYPE_LABEL[d.type]}</dd>
           <dt>Дело открыто</dt>
           <dd>{ruDate(d.createdAt)}</dd>
           {d.lawyerName && (

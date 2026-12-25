@@ -271,7 +271,8 @@ export function AccountDialog({
               {(paying || calling || panel === "note") && a.active.length === 1 && (
                 <span className="block font-semibold text-ink">{caseTitle(a.active[0]!)}</span>
               )}
-              {!paying && panel !== "explain" && (calling ? " · общий долг " : " · ") + money(a.total)}
+              {calling && <span className="block">Остаток по делу {money(a.total)}</span>}
+              {panel === "details" && " · " + money(a.total)}
             </small>
           </div>
           <button aria-label="Закрыть" className="db-btn" disabled={pending} onClick={onClose}>
@@ -338,7 +339,7 @@ export function AccountDialog({
                 <div className="db-options db-method">
                   {["cash", "transfer", "mixed"].map((m, i) => (
                     <button key={m} aria-pressed={m === mode} onClick={() => setMode(m)}>
-                      {["Наличные", "Перевод", "Смешанно"][i]}
+                      {["Наличными", "Переводом", "Смешанно"][i]}
                     </button>
                   ))}
                 </div>

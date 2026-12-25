@@ -91,13 +91,19 @@ export function PaymentChart({
   const single = a.all.length === 1;
   const d = a.head;
   const rows = a.plan;
-  const planned = rows.some((p) => p.planId != null);
+  const count = rows.filter((p) => p.planId != null).length;
+  const planned = count > 0;
+  const form = new Intl.PluralRules("ru").select(count);
   const points = paymentChart(a, day());
   return (
     <>
       {canSchedule && single && !d.buyoutDealId && (
         <div className="db-graph-head">
-          <strong>{planned ? "По графику" : "Оплата частями"}</strong>
+          <strong>
+            {planned
+              ? "Ещё " + count + (form === "one" ? " взнос" : form === "few" ? " взноса" : " взносов")
+              : "Оплата частями"}
+          </strong>
           <button className="db-btn db-primary" onClick={() => edit(d)}>
             <CalendarPlus size={16} />
             {planned ? "Изменить график" : "Составить график"}
@@ -108,7 +114,7 @@ export function PaymentChart({
         <small>
           {d.buyoutDealId
             ? "Сроки платежей указаны в договоре выкупа."
-            : "График не согласован. Остаток " + money(d.remaining) + "."}
+            : "Выберите сумму взноса и дату первого платежа."}
         </small>
       ) : (
         <PaymentTimeline
@@ -260,8 +266,8 @@ export function PaymentTimeline({
             <SymbolMark point={p} />
             <b>{money(p.left || p.total)}</b>
             {p.left > 0 && p.lateDays > 0 ? (
-              <span className="db-days">
-                На {dayCount(p.lateDays)}
+              <span className="pc-delay">
+                <Clock3 size={13} /> {dayCount(p.lateDays)}
               </span>
             ) : (
               <span>{p.status === "future" ? "" : statusLabel(p)}</span>

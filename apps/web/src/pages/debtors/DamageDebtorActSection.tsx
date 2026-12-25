@@ -1,3 +1,5 @@
+import { caseBrief } from "./caseBrief";
+import type { DebtorDetail } from "@/lib/debtors/types";
 import { ruDate } from "@/lib/debtors/types";
 import { useState } from "react";
 import { FileText } from "lucide-react";
@@ -14,10 +16,12 @@ export function DamageDebtorActSection({
   closed,
   rentalId,
   reportId,
+  detail,
 }: {
   closed: boolean;
   rentalId: number | null;
   reportId: number;
+  detail?: DebtorDetail;
 }) {
   const { data, isLoading, isError, refetch } = useDamageReports(rentalId);
   const [claimOpen, setClaimOpen] = useState(false);
@@ -35,7 +39,9 @@ export function DamageDebtorActSection({
   return (
     <div className="py-3">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <div className="text-[14px] font-semibold text-ink">Ущерб · акт №{String(reportId).padStart(4, "0")}</div>
+        <div className="text-[14px] font-semibold text-ink">
+          Ущерб · акт №{String(reportId).padStart(4, "0")}
+        </div>
         {!closed && (
           <button
             type="button"
@@ -46,11 +52,13 @@ export function DamageDebtorActSection({
           </button>
         )}
       </div>
-      <p className="mb-2">
-        Акт составлен {ruDate(report.createdAt)}
-        {report.payDueDate && " · Срок оплаты " + ruDate(report.payDueDate)}
-      </p>
-      {report.note && <p className="mb-3 whitespace-pre-line">{report.note}</p>}
+      <div className="mb-3 flex flex-wrap gap-x-6 gap-y-2 text-sub">
+        <span>Акт от {ruDate(report.createdAt)}</span>
+        {report.payDueDate && <span>Срок оплаты {ruDate(report.payDueDate)}</span>}
+      </div>
+      {(report.note || detail?.comment) && (
+        <p className="mb-3 whitespace-pre-line">{detail ? caseBrief(detail, report).details : report.note}</p>
+      )}
       {report.settlement && (
         <p className="mb-3">
           Сумму снизили {ruDate(report.settlement.agreedAt)} · {report.settlement.reason}
