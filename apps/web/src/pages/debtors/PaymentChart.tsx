@@ -195,6 +195,9 @@ type TimelineProps = {
 export function PaymentTimeline({ points, initialPoint, onSelect, open, history, pay }: TimelineProps) {
   const { remaining, paid, overdue } = countPayments(points);
   const [picked, pick] = useState(initialPoint);
+  // При выборе взноса из общего списка сначала загружается дело. Над
+  // графиком ещё могут появиться проверка платежа и кнопка изменения плана.
+  const loadingTarget = !!initialPoint && !pay;
   const target = useRef<HTMLButtonElement>(null);
   const detail = useRef<HTMLDivElement>(null);
   const firstOpen = points.findIndex((p) => p.left > 0);
@@ -204,13 +207,13 @@ export function PaymentTimeline({ points, initialPoint, onSelect, open, history,
     !!initialPoint && points.slice(0, hiddenCount).some((p) => p.key === initialPoint),
   );
   useLayoutEffect(() => {
-    if (!picked) return;
+    if (!picked || loadingTarget) return;
     const frame = requestAnimationFrame(() => {
       if (picked === initialPoint) target.current?.focus({ preventScroll: true });
       detail.current?.parentElement?.scrollIntoView({ block: "nearest", behavior: "instant" });
     });
     return () => cancelAnimationFrame(frame);
-  }, [initialPoint, picked]);
+  }, [initialPoint, picked, loadingTarget]);
   return (
     <section className="pc" aria-label="График платежей">
       {points.length > 1 && (
