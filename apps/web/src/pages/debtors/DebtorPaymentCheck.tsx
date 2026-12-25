@@ -94,7 +94,9 @@ export function DebtorPaymentCheck({
       setAmountStr("");
       newId(crypto.randomUUID());
     } catch (e) {
-      toast.error("Не получилось", (e as Error).message);
+      setAnswer(null);
+      setAmountStr("");
+      toast.error("Проверьте поступления по делу", (e as Error).message);
     }
   };
 

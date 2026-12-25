@@ -16,10 +16,12 @@ import { toast } from "@/lib/toast";
 export function DebtorPaymentScreen({
   id,
   paymentN,
+  onHistory,
   onClose,
 }: {
   id: number;
   paymentN?: number;
+  onHistory: () => void;
   onClose: () => void;
 }) {
   const q = useDebtor(id);
@@ -148,7 +150,11 @@ export function DebtorPaymentScreen({
         )}
         {invalid || recordPay.isError ? (
           <p role="alert">
-            {recordPay.isError ? "Проверьте историю платежей перед повторной оплатой." : invalid}
+            {recordPay.isError
+              ? changed
+                ? "Данные дела изменились. Сверьте поступления перед повторной оплатой."
+                : "Проверьте историю платежей перед повторной оплатой."
+              : invalid}
           </p>
         ) : (
           <dl className="dc-explain" aria-live="polite">
@@ -179,13 +185,13 @@ export function DebtorPaymentScreen({
         <button onClick={onClose} disabled={recordPay.isPending}>
           Отмена
         </button>
-        <button
-          onClick={submit}
-          className="dc-main"
-          disabled={!!invalid || recordPay.isPending || recordPay.isError}
-        >
-          {recordPay.isPending ? "Сохраняем…" : invalid ? "Принять платёж" : "Принять " + money(numAmount)}
-        </button>
+        {recordPay.isError || (changed && !recordPay.isPending) ? (
+          <button className="dc-main" onClick={onHistory}>Открыть историю</button>
+        ) : (
+          <button onClick={submit} className="dc-main" disabled={!!invalid || recordPay.isPending}>
+            {recordPay.isPending ? "Сохраняем…" : invalid ? "Принять платёж" : "Принять " + money(numAmount)}
+          </button>
+        )}
       </footer>
     </CaseDialog>
   );

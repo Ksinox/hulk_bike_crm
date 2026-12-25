@@ -428,7 +428,18 @@ function CaseWorkspace({ d, back }: { d: DebtorDetail; back: () => void }) {
       {action && !closed && (
         <CaseActionDialog d={d} action={action} close={() => act(undefined)} back={back} />
       )}
-      {payment && <DebtorPaymentScreen id={d.id} paymentN={payment.n} onClose={() => pay(undefined)} />}
+      {payment && (
+        <DebtorPaymentScreen
+          id={d.id}
+          paymentN={payment.n}
+          onClose={() => pay(undefined)}
+          onHistory={() => {
+            pay(undefined);
+            tabs.open(2, true);
+            requestAnimationFrame(() => pane.current?.focus({ preventScroll: true }));
+          }}
+        />
+      )}
     </section>
   );
 }

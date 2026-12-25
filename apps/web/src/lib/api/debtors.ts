@@ -138,11 +138,8 @@ export function usePaymentCheck() {
           days: args.days,
         },
       ),
-    onSuccess: (_d, vars) => {
-      qc.invalidateQueries({ queryKey: keys.detail(vars.id) });
-      qc.invalidateQueries({ queryKey: keys.all });
-      invalidateLinked(qc);
-    },
+    // При параллельной оплате или потере ответа также нужна свежая история.
+    onSettled: () => invalidateLinked(qc),
   });
 }
 
@@ -305,11 +302,8 @@ export function useRecordPayment() {
         note: args.note,
         allocate: args.allocate,
       }),
-    onSuccess: (_d, vars) => {
-      qc.invalidateQueries({ queryKey: keys.detail(vars.id) });
-      qc.invalidateQueries({ queryKey: keys.all });
-      invalidateLinked(qc);
-    },
+    // При параллельной оплате или потере ответа также нужна свежая история.
+    onSettled: () => invalidateLinked(qc),
   });
 }
 
