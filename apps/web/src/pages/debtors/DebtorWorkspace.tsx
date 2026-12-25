@@ -508,7 +508,7 @@ export function AccountCard({
   const q = useDebtor(id);
   const d = q.data?.id === id ? q.data : undefined;
   const [tab, go] = useState(initialId ? 1 : 0);
-  const ledger = useTabScroll(tab, go, { mode: "card", scope: whole.key + ":" + id });
+  const ledger = useTabScroll(tab, go, { mode: "sticky-card", scope: whole.key + ":" + id });
   const [onlyPromises, filterPromises] = useState(false);
   const [sheet, setSheet] = useState<{ p: Panel; a: Account }>();
   const [action, act] = useState<CaseAction>();
