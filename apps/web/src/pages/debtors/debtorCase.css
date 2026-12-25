@@ -31,7 +31,8 @@
 }
 .dc :is(button, a):focus-visible,
 .dc-sheet :is(button, input, textarea):focus-visible,
-.dc-pane:focus-visible {
+.dc-pane:focus-visible,
+body:has(.dc) [role="dialog"][aria-label="Подтверждение директора"] button:focus-visible {
   outline: 3px solid #91b6ff;
   outline-offset: 1px;
 }
@@ -353,7 +354,7 @@
 .dc-attention p {
   color: #b52131;
 }
-.dc-recent {
+.dc-recent:not(:first-child) {
   border-top: 1px solid var(--dc-rule);
   padding-top: 10px;
 }
@@ -646,6 +647,13 @@
 .dc-ledger [data-payment-check] > div {
   padding: 0 0 16px;
   border: 0;
+}
+.dc-ledger [data-payment-check] [role="alert"] {
+  color: #b52131;
+}
+.dc-ledger [data-payment-check] input:focus-visible {
+  outline: 2px solid #91b6ff;
+  outline-offset: 1px;
 }
 .dc-ledger [data-payment-check] button {
   min-height: 44px;

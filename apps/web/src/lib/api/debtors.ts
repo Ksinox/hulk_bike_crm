@@ -29,7 +29,7 @@ const keys = {
  * прогрессом, лента событий). Любая мутация по делу должна обновлять и
  * клиентские данные, чтобы суммы/история подтягивались по всей системе.
  */
-function invalidateLinked(qc: ReturnType<typeof useQueryClient>) {
+function invalidateLinked(qc: ReturnType<typeof useQueryClient>, removedId?: number) {
   for (const key of ["finance","rentals","buyout","debt-sources","clients"]) qc.invalidateQueries({queryKey:[key]});
   qc.invalidateQueries({ queryKey: ["activity"] });
   // Партия 23.10: оплата по делу ущерба гасит акт в аренде — обновляем и её.
@@ -37,7 +37,12 @@ function invalidateLinked(qc: ReturnType<typeof useQueryClient>) {
   qc.invalidateQueries({ queryKey: ["debt-aggregate"] });
   qc.invalidateQueries({ queryKey: ["damage-reports"] });
   qc.invalidateQueries({ queryKey: ["payments"] });
-  return qc.invalidateQueries({queryKey:["debtors"]});
+  return qc.invalidateQueries({
+    queryKey: keys.all,
+    // До возврата в список карточка ещё смонтирована. Удалённое дело уже не существует.
+    predicate: removedId == null ? undefined : ({ queryKey }) =>
+      queryKey[1] !== "detail" || queryKey[2] !== removedId,
+  });
 }
 
 /**
@@ -370,9 +375,11 @@ export function useRemoveDebtor() {
       api.delete<{ ok: boolean; removed: boolean }>(`/api/debtors/${args.id}`, {
         reason: args.reason,
       }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: keys.all });
-      invalidateLinked(qc);
+    onSuccess: (result, { id }) => {
+      if (result.removed) {
+        void qc.invalidateQueries({ queryKey: keys.detail(id), refetchType: "none" });
+      }
+      void invalidateLinked(qc, result.removed ? id : undefined);
     },
   });
 }
