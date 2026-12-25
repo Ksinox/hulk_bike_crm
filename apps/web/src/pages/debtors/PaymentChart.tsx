@@ -12,7 +12,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { caseTitle, day, money, pretty, source, time, type Account, type RecordCase } from "./account";
-import { paymentChart, type ChartPoint } from "./paymentTimeline";
+import { dayCount, paymentChart, type ChartPoint } from "./paymentTimeline";
 import "./paymentChart.css";
 import { ScheduleBuilderDialog } from "./ScheduleBuilderDialog";
 
@@ -43,7 +43,11 @@ function dateLabel(date: string) {
     : pretty(date) + (date.slice(0, 4) !== day().slice(0, 4) ? " " + date.slice(0, 4) : "");
 }
 const statusLabel = (p: ChartPoint) =>
-  p.status === "paid" && p.latest && day(p.latest) < p.date ? "Досрочно" : caption[p.status];
+  p.left && p.lateDays
+    ? "Просрочка " + dayCount(p.lateDays)
+    : p.status === "paid" && p.latest && day(p.latest) < p.date
+      ? "Досрочно"
+      : caption[p.status];
 
 function SymbolMark({ point: p }: { point: ChartPoint }) {
   const Mark = icons[p.status];
@@ -91,25 +95,15 @@ export function PaymentChart({
   const points = paymentChart(a, day());
   return (
     <>
-      <div className="db-graph-head">
-        <strong>
-          {!a.total
-            ? "История платежей"
-            : !single
-              ? "По всем открытым делам"
-              : planned
-                ? "График платежей"
-                : d.buyoutDealId
-                  ? "Взносы по договору"
-                  : "Срок оплаты"}
-        </strong>
-        {canSchedule && single && !d.buyoutDealId && (
+      {canSchedule && single && !d.buyoutDealId && (
+        <div className="db-graph-head">
+          <strong>{planned ? "По графику" : "Оплата частями"}</strong>
           <button className="db-btn db-primary" onClick={() => edit(d)}>
             <CalendarPlus size={16} />
             {planned ? "Изменить график" : "Составить график"}
           </button>
-        )}
-      </div>
+        </div>
+      )}
       {single && !planned && !!rows.length && !points.some((p) => p.paid) && !d.paymentDueDate ? (
         <small>
           {d.buyoutDealId
@@ -213,14 +207,16 @@ export function PaymentTimeline({
       : !current.due
         ? "Срок не назначен"
         : current.lateDays
-          ? "Задержка " + current.lateDays + " дн."
+          ? current.open.length === 1
+            ? source(current.open[0]!.d)
+            : "По нескольким делам"
           : "К оплате " + dateLabel(current.date);
   const context = partial
     ? "Взнос за " + dateLabel(current.date)
     : current.lateDays && !current.left
       ? "Задержка " + current.lateDays + " дн."
       : current.left && current.due
-        ? "Взнос " + money(current.total)
+        ? "Взнос за " + dateLabel(current.date)
         : current.due
           ? "За " + dateLabel(current.date)
           : current.left
@@ -263,7 +259,13 @@ export function PaymentTimeline({
             <span>{dateLabel(p.date)}</span>
             <SymbolMark point={p} />
             <b>{money(p.left || p.total)}</b>
-            <span>{p.status === "future" ? "" : statusLabel(p)}</span>
+            {p.left > 0 && p.lateDays > 0 ? (
+              <span className="db-days">
+                На {dayCount(p.lateDays)}
+              </span>
+            ) : (
+              <span>{p.status === "future" ? "" : statusLabel(p)}</span>
+            )}
           </button>
         ))}
       </div>
@@ -299,7 +301,8 @@ export function PaymentTimeline({
             </button>
           )}
         </div>
-        {pay &&
+        {expanded &&
+          pay &&
           current.open.map((p) => {
             const row = p.d.plan.find((r) => r.id === p.planId);
             return (

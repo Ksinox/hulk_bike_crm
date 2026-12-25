@@ -33,9 +33,9 @@ export function DamageDebtorActSection({
       </div>
     );
   return (
-    <div className="rounded-2xl border border-border bg-surface p-5 shadow-card-sm">
+    <div className="py-3">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <div className="text-[14px] font-semibold text-ink">Акт №{String(reportId).padStart(4, "0")}</div>
+        <div className="text-[14px] font-semibold text-ink">Ущерб · акт №{String(reportId).padStart(4, "0")}</div>
         {!closed && (
           <button
             type="button"

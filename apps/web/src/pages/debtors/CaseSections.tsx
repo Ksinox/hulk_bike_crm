@@ -36,11 +36,35 @@ export function CaseIntro({
   const report = data?.find((r) => r.id === d.damageReportId);
   const facts = detail && caseBrief(detail, report);
   const step = detail && nextStep(detail);
-  const rows = single ? a.all : a.active.length ? a.active : a.all;
+  const rows = single ? [] : a.active.length ? a.active : a.all;
   return (
     <div className="db-brief">
+      {single && detail?.damageReportId != null && (
+        <div className="db-case-footer">
+          <span>Открыто {ruDate(d.createdAt)}</span>
+          {d.relatedRentalId && (
+            <button
+              className="dc-link"
+              onClick={() =>
+                navigate({
+                  route: "rentals",
+                  rentalId: d.relatedRentalId!,
+                  openTab: "debt",
+                  from: { route: "debtors" },
+                })
+              }
+            >
+              Аренда №{d.relatedRentalId}
+              <ArrowUpRight size={15} />
+            </button>
+          )}
+        </div>
+      )}
+      {single && detail?.damageReportId && facts?.details && facts.details !== report?.note && (
+        <p>{facts.details.replace(report?.note || "", "").trim()}</p>
+      )}
       {rows.map((r) => {
-        const note = single && facts ? facts.details || facts.breakdown : r.report?.note || r.comment;
+        const note = r.report?.note || r.comment;
         return (
           <button key={r.id} className="db-evidence" onClick={() => open(r.id)}>
             <FileText size={18} />
@@ -56,7 +80,7 @@ export function CaseIntro({
           </button>
         );
       })}
-      {step && !a.promise && !a.callback && a.total > 0 && (
+      {step && step.target !== "basis" && !a.promise && !a.callback && a.total > 0 && (
         <button className="db-next-step" onClick={() => onStep(step.target)}>
           <CalendarDays size={17} />
           <span>

@@ -697,9 +697,11 @@ export function AccountCard({
         {a.head.clientId && <ResidenceButton id={a.head.clientId} compact />}
         {nextBtn}
         <button
-          className="db-btn"
-          aria-label="Дела и документы"
-          onClick={() => setSheet({ p: "details", a: whole })}
+          className="db-btn db-flow"
+          title={a.total ? "Действия по делу" : "Дела и документы"}
+          aria-label={a.total ? "Действия по делу" : "Дела и документы"}
+          disabled={!!a.total && !ready}
+          onClick={a.total ? workflow : () => setSheet({ p: "details", a: whole })}
         >
           <Ellipsis size={18} />
         </button>
@@ -708,12 +710,29 @@ export function AccountCard({
         <div className="db-scopes" role="group" aria-label="Выберите дело">
           {available.length > 1 && (
             <button aria-pressed={!single} onClick={() => switchCase()}>
-              Все дела · {money(whole.total)}
+              Все дела <span>{available.length}</span>
             </button>
           )}
           {available.map((row) => (
-            <button key={row.id} aria-pressed={id === row.id} onClick={() => switchCase(row.id)}>
-              {source(row)} · {row.remaining ? money(row.remaining) : row.caseNumber}
+            <button
+              key={row.id}
+              aria-pressed={id === row.id}
+              onClick={(e) => {
+                switchCase(row.id);
+                e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+              }}
+            >
+              {available.filter((x) => x.type === row.type).length === 1 &&
+              (row.damageReportId || row.buyoutDealId || row.relatedRentalId)
+                ? row.damageReportId
+                  ? "Ущерб"
+                  : row.buyoutDealId
+                    ? "Выкуп"
+                    : "Аренда"
+                : source(row).replace(" · акт ", " ")}
+              {available.some((x) => x.id !== row.id && source(x) === source(row))
+                ? " · " + row.caseNumber
+                : ""}
             </button>
           ))}
           {hasArchive && !a.total && (
@@ -725,9 +744,8 @@ export function AccountCard({
       )}
       <Balance a={a} dialog={dialog} showSources={() => changeTab(1, true)} showPromises={showPromises} />
       <section ref={ledger.ref} className="db-ledger">
-        <CaseIntro a={a} detail={d} open={open} onStep={onStep} />
         <div ref={target} tabIndex={-1} className="db-tabs" role="group" aria-label="Разделы клиента">
-          {["График", "Основание", "История", "Материалы"].map((t, i) => (
+          {["График", single ? "Основание" : "Основания", "История", "Файлы"].map((t, i) => (
             <button
               type="button"
               key={t}
@@ -738,11 +756,6 @@ export function AccountCard({
               {t}
             </button>
           ))}
-          {!a.head.stage.startsWith("closed_") && (
-            <button className="db-flow" disabled={!ready} onClick={workflow}>
-              Ход дела <ChevronRight size={14} />
-            </button>
-          )}
         </div>
         <div className="db-section" key={id ?? "all"}>
           {single && q.isError && (
@@ -763,7 +776,11 @@ export function AccountCard({
           {tab === 1 && (
             <>
               <div className="db-tab-head">
-                <strong>{single ? a.head.caseNumber : "Общий долг · " + money(a.total)}</strong>
+                <strong>
+                  {single
+                    ? a.head.caseNumber + " · " + STAGE_LABEL[a.head.stage]
+                    : "Общий долг · " + money(a.total)}
+                </strong>
                 {!!a.total && (
                   <button onClick={() => dialog("explain")}>
                     <MessageSquareText size={16} />
@@ -771,14 +788,21 @@ export function AccountCard({
                   </button>
                 )}
               </div>
-              {(a.total ? a.active : a.all).map((r) => (
-                <Basis key={r.id} d={r} open={single ? undefined : open} />
-              ))}
-              {d ? (
-                <CaseBasis d={d} />
-              ) : single && q.isLoading ? (
-                <SectionLoader label="Открываем основание…" />
-              ) : null}
+              {!single ? (
+                <CaseIntro a={a} open={open} onStep={onStep} />
+              ) : (
+                <>
+                  {!a.head.damageReportId && <Basis d={a.head} />}
+                  {d ? (
+                    <>
+                      <CaseBasis d={d} />
+                      <CaseIntro a={a} detail={d} open={open} onStep={onStep} />
+                    </>
+                  ) : q.isLoading ? (
+                    <SectionLoader label="Открываем основание…" />
+                  ) : null}
+                </>
+              )}
             </>
           )}
           {tab === 3 &&

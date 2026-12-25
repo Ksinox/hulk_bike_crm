@@ -21,7 +21,7 @@ type Slot = {
 export function paymentChart(a: Account, today = day(), caseId?: number) {
   // История хранит все поступления. Для графика важна только часть чека
   // по выбранному делу, даже если несколько дел оплачены одной операцией.
-  const ids = new Set((a.active.length ? a.active : a.all).map(d => d.id));
+  const ids = new Set((a.active.length ? a.active : a.all).map((d) => d.id));
   const include = (id: number) => ids.has(id) && (caseId == null || id === caseId);
   // У нескольких оснований может быть общий срок. Факт на эту дату складываем
   // из распределений, а не из полной суммы каждой квитанции.
@@ -57,9 +57,7 @@ export function paymentChart(a: Account, today = day(), caseId?: number) {
     .sort((s, t) => (s.date || "9999").localeCompare(t.date || "9999") || Number(s.due) - Number(t.due))
     .map((s) => {
       const latest = s.credits.reduce((last, p) => (p.receipt.at > last ? p.receipt.at : last), "");
-      const lateDays = s.due
-        ? Math.max(0, (Date.parse(s.left ? today : day(latest)) - Date.parse(s.date)) / 86400000)
-        : 0;
+      const lateDays = s.due ? elapsedDays(s.date, s.left ? today : day(latest)) : 0;
       const amended = s.credits.some(
         (c) =>
           c.planId &&
@@ -152,6 +150,13 @@ export function remainingLate(
 }
 
 // Сумма ближайшего действия. Обещание при звонке не заменяет срок графика.
+export const elapsedDays = (start: string, end: string) =>
+  Math.max(0, (Date.parse(end) - Date.parse(start)) / 86400000);
+const plural = new Intl.PluralRules("ru");
+export function dayCount(n: number) {
+  const form = plural.select(n);
+  return n + " " + (form === "one" ? "день" : form === "few" ? "дня" : "дней");
+}
 export function paymentFocus(a: Account, today = day()) {
   const date = a.plan[0]?.date ?? "";
   if (!a.total) return { kind: "closed", amount: 0, date: "" } as const;

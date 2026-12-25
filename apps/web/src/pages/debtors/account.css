@@ -985,27 +985,6 @@
     & .db-balance {
       padding: 10px 16px;
     }
-    & .db-figures:not(:has(strong[data-long])) {
-      width: 100%;
-      grid-template-columns: minmax(0, 1fr) auto;
-      align-items: center;
-      & > span {
-        grid-column: 1/-1;
-        font-size: 13px;
-      }
-      & > strong {
-        margin: 0;
-        font-size: clamp(26px, 9cqi, 34px);
-      }
-      & > button {
-        max-width: 110px;
-        margin: 0;
-        text-align: right;
-        line-height: 1.28;
-        font-size: 13px;
-        justify-self: end;
-      }
-    }
     & .db-ledger {
       padding-bottom: 4px;
     }

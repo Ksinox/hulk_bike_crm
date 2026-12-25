@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import { accounts, accountScope, allocate, schedule, type RecordCase } from "./account";
 
 import {
+  dayCount,
+  elapsedDays,
   paymentFocus,
   paymentChart,
   paymentPreview,
@@ -36,6 +38,11 @@ const rent = make(1, {
 });
 const damage = make(2, { type: "damage", damageReportId: 1, remaining: 3500, paymentDueDate: "2026-12-18" });
 describe("Лицевой счёт должника", () => {
+  it("считает задержку по каждой дате и не включает будущие дни", () => {
+    expect(
+      ["17", "22", "24", "25", "26"].map((n) => dayCount(elapsedDays("2026-12-" + n, "2026-12-25"))),
+    ).toEqual(["8 дней", "3 дня", "1 день", "0 дней", "0 дней"]);
+  });
   it("выбор дела ограничивает график и распределение, возврат к общему счёту сохраняет суммы", () => {
     const all = accounts([rent, damage], today)[0]!;
     const one = accountScope(all, 2, today);
