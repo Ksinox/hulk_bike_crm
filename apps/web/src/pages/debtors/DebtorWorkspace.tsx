@@ -22,9 +22,10 @@ import { api } from "@/lib/api";
 import { useMe } from "@/lib/api/auth";
 import { navigate } from "@/app/navigationStore";
 import { toast } from "@/lib/toast";
-import { STAGE_LABEL } from "@/lib/debtors/types";
+import { STAGE_LABEL, ruDate } from "@/lib/debtors/types";
 import {
   accounts,
+  accountScope,
   day,
   money,
   pretty,
@@ -39,10 +40,16 @@ import {
 import { Balance, Operations } from "./Balance";
 import { AccountDialog, Basis, type Panel } from "./AccountDialog";
 import "./account.css";
-import {AdjustmentButton} from "./DebtAdjustment";
+import { AdjustmentButton } from "./DebtAdjustment";
 import { morning, type View } from "./morning";
 import { MorningList } from "./MorningList";
 import { PaymentChart } from "./PaymentChart";
+import { CaseIntro, CaseBasis, Materials } from "./CaseSections";
+import { useDebtor } from "@/lib/api/debtors";
+import { CaseDialog, CaseActionDialog, type CaseAction } from "./CaseDialog";
+import { DebtorPaymentScreen } from "./DebtorPaymentScreen";
+import { DebtorPaymentCheck } from "./DebtorPaymentCheck";
+import { casePlan } from "./caseSteps";
 
 const modes = ["Сегодня", "Календарь", "Контроль", "Все дела"] as const;
 const icons = [ListChecks, CalendarDays, ChartNoAxesCombined, FolderOpen];
@@ -53,12 +60,10 @@ const savedKey = () =>
 export function DebtorWorkspace({
   focus,
   onNew,
-  open,
   embedded,
 }: {
   focus: { id: number } | null;
   onNew: () => void;
-  open: (id: number) => void;
   embedded: boolean;
 }) {
   const me = useMe().data;
@@ -116,11 +121,13 @@ export function DebtorWorkspace({
     if (sourceMode === "Сегодня" && !show) returnTo.current = document.activeElement as HTMLElement;
     if (sourceMode === "Сегодня") sessionStorage.setItem(storageKey + ":queue", view);
     else sessionStorage.removeItem(storageKey + ":queue");
+    directTo(undefined);
     select(a.key);
     toggle(true);
     sessionStorage.setItem(storageKey, a.key);
     sessionStorage.setItem(storageKey + ":date", today);
   }
+  const [direct, directTo] = useState<{ key: string; id?: number; call?: boolean; revision: number }>();
   const lastFocus = useRef<typeof focus>(null);
   useEffect(() => {
     if (!focus || lastFocus.current === focus) return;
@@ -130,6 +137,7 @@ export function DebtorWorkspace({
     switchMode("Все дела");
     setFilter(target.total ? 0 : 1);
     showAccount(target, "Все дела");
+    directTo({ key: target.key, id: focus.id, revision: Date.now() });
   }, [focus, q.data]);
   const match = (a: Account) => {
     const text = [
@@ -197,10 +205,7 @@ export function DebtorWorkspace({
     if (mode === "Сегодня") select("");
     sessionStorage.removeItem(storageKey);
   };
-  if (q.isLoading)
-    return (
-      <SectionLoader label="Загружаю дела…"/>
-    );
+  if (q.isLoading) return <SectionLoader label="Загружаю дела…" />;
   if (q.isError && !q.data)
     return (
       <button className="p-6" onClick={() => q.refetch()}>
@@ -221,11 +226,11 @@ export function DebtorWorkspace({
           );
         })}
         <div className="ml-auto flex items-center gap-1">
-        <AdjustmentButton/>
-        <button className="db-btn db-primary" aria-label="Новое дело" onClick={onNew}>
-          <Plus size={18} />
-          <span>Дело</span>
-        </button>
+          <AdjustmentButton />
+          <button className="db-btn db-primary" aria-label="Новое дело" onClick={onNew}>
+            <Plus size={18} />
+            <span>Дело</span>
+          </button>
         </div>
       </nav>
       {q.isError && (
@@ -244,7 +249,12 @@ export function DebtorWorkspace({
             rows={tasks}
             select={showAccount}
             log={(a) => {
-              snap(a);
+              if (a.active.length > 1) {
+                showAccount(a);
+                directTo({ key: a.key, call: true, revision: Date.now() });
+                return;
+              }
+              snap(accountScope(a));
               set("call");
             }}
             all={() => switchMode("Все дела")}
@@ -410,19 +420,16 @@ export function DebtorWorkspace({
             ))}
           </aside>
           {current ? (
-            <Card
+            <AccountCard
               a={current}
-              key={current.key}
+              key={current.key + ":" + direct?.revision}
+              initialCall={direct?.key === current.key && direct.call}
+              initialId={direct?.key === current.key ? direct.id : undefined}
               staff={staff}
               director={director}
-              open={open}
               back={back}
               title={title}
               next={next ? () => showAccount(next) : undefined}
-              dialog={(p) => {
-                snap(current);
-                set(p);
-              }}
             />
           ) : (
             <article className="db-empty">
@@ -446,7 +453,8 @@ export function DebtorWorkspace({
           }}
           open={(id) => {
             set(null);
-            open(id);
+            showAccount(snapshot);
+            directTo({ key: snapshot.key, id, revision: Date.now() });
           }}
         />
       )}
@@ -472,32 +480,99 @@ function promiseOutcome(result: PromiseResult, amount?: number) {
   }
 }
 
-function Card({
-  a,
+export function AccountCard({
+  a: whole,
   staff,
   director,
-  open,
+  initialCall,
+  initialId,
   back,
   next,
-  dialog,
   title,
 }: {
   a: Account;
   staff: Staff;
   director: boolean;
-  open: (id: number) => void;
+  initialCall?: boolean;
+  initialId?: number;
   back: () => void;
   next?: () => void;
-  dialog: (p: Panel) => void;
+
   title: string;
 }) {
-  const [tab, go] = useState(0);
-  const ledger = useTabScroll(tab, go, {mode:"card",scope:a.head.id});
+  const [selected, select] = useState<number | undefined>(initialId);
+  const a = useMemo(() => accountScope(whole, selected), [whole, selected]);
+  const single = a.all.length === 1;
+  const id = single ? a.head.id : null;
+  const q = useDebtor(id);
+  const d = q.data?.id === id ? q.data : undefined;
+  const [tab, go] = useState(initialId ? 1 : 0);
+  const ledger = useTabScroll(tab, go, { mode: "card", scope: whole.key + ":" + id });
   const [onlyPromises, filterPromises] = useState(false);
-  const showPromises = () => {
-    filterPromises(true);
-    go(2);
+  const [sheet, setSheet] = useState<{ p: Panel; a: Account }>();
+  const [action, act] = useState<CaseAction>();
+  const [paying, pay] = useState<{ n?: number }>();
+  const [choose, ask] = useState<"actions" | "call" | "note">(initialCall ? "call" : undefined);
+  const target = useRef<HTMLDivElement>(null);
+  const [jump, setJump] = useState(0);
+  useLayoutEffect(() => {
+    if (!jump) return;
+    target.current?.focus({ preventScroll: true });
+    target.current?.scrollIntoView({ block: "nearest", behavior: "instant" });
+  }, [jump]);
+  function switchCase(value?: number, section = tab) {
+    filterPromises(false);
+    select(value);
+    go(section);
+  }
+  function changeTab(n: number, link = false) {
+    filterPromises(false);
+    ledger.open(n, link);
+    if (link) setJump((x) => x + 1);
+  }
+  const open = (value: number) => {
+    if (id === value) changeTab(1, true);
+    else {
+      switchCase(value, 1);
+      setJump((x) => x + 1);
+    }
   };
+  const showPromises = () => {
+    changeTab(2, true);
+    filterPromises(true);
+  };
+  const dialog = (p: Panel) => {
+    if (p === "call" || p === "note") {
+      if (!single) {
+        ask(p);
+        return;
+      }
+    }
+    if (p === "pay" && single) {
+      if (q.isError) {
+        void q.refetch();
+        toast.error("Обновляем сведения. Повторите после загрузки.");
+        return;
+      }
+      pay({});
+      return;
+    }
+    setSheet({ p, a });
+  };
+  const onStep = (target: CaseAction | "payments" | "basis" | "contacts" | "history") => {
+    if (target === "payments") changeTab(0, true);
+    else if (target === "basis") changeTab(1, true);
+    else if (target === "history") changeTab(2, true);
+    else if (target === "contacts") {
+      if (a.promise || a.callback) changeTab(2, true);
+      else dialog("call");
+    } else act(target);
+  };
+  const available = whole.active.length ? whole.active : whole.all;
+  const hasArchive = whole.all.length > available.length;
+  const [archive, showArchive] = useState(false);
+  const workflow = () => (single ? act("actions") : ask("actions"));
+  const ready = !single || !!d;
   const qc = useQueryClient();
   const assign = useMutation({
     mutationFn: (id: number) =>
@@ -518,26 +593,42 @@ function Card({
       result: a.promises.results.get(c),
       amount: c.promisedAmount,
       title:
-        { promised: "Обещал внести", no_answer: "Не ответил", answered: "Перезвонить", refused: "Отказался" }[
+        { promised: "Обещал внести", no_answer: "Не ответил", answered: "Ответил", refused: "Отказался" }[
           c.outcome
         ] +
         (c.promisedAmount ? " " + money(c.promisedAmount) : "") +
         (c.promisedDate ? " к " + pretty(c.promisedDate) : "") +
         (c.followUpAt ? " · " + pretty(c.followUpAt) + " в " + time(c.followUpAt) : ""),
-      text: [c.note, actor(c.userId)].filter(Boolean).join(" · "),
+      text: [c.d.caseNumber, c.note, actor(c.userId)].filter(Boolean).join(" · "),
     })),
     ...a.all.flatMap((d) => [
-      ...d.memo.map((m) => ({ date: m.createdAt, title: actor(m.userId) || "Заметка", text: m.text })),
+      ...d.memo.map((m) => ({
+        date: m.createdAt,
+        title: actor(m.userId) || "Заметка",
+        text: d.caseNumber + " · " + m.text,
+      })),
       ...d.events.map((e) => ({
         date: e.createdAt,
         title: STAGE_LABEL[e.toStage] + " · " + d.caseNumber,
-        text: e.reason,
+        text: [actor(e.userId), e.reason].filter(Boolean).join(" · "),
       })),
     ]),
     ...a.receipts.map((p) => ({
       date: p.at,
       title: "Принято " + money(p.amount),
-      text: p.method + "\n" + p.breakdown,
+      text: [
+        p.method,
+        p.breakdown,
+        ...p.lines.flatMap((line) => [
+          actor(line.paidByUserId),
+          line.note,
+          ...(line.scheduleAllocations ?? []).map((row) =>
+            row.dueDate ? "За " + ruDate(row.dueDate) + " · " + money(row.amount) : "",
+          ),
+        ]),
+      ]
+        .filter(Boolean)
+        .join("\n"),
     })),
   ].sort((a, b) => b.date.localeCompare(a.date));
   const nextBtn = next && (
@@ -603,56 +694,95 @@ function Card({
             <span>Позвонить</span>
           </a>
         )}
-        {a.head.clientId && <ResidenceButton id={a.head.clientId} compact/>}
+        {a.head.clientId && <ResidenceButton id={a.head.clientId} compact />}
         {nextBtn}
-        <button className="db-btn" aria-label="Дела и документы" onClick={() => dialog("details")}>
+        <button
+          className="db-btn"
+          aria-label="Дела и документы"
+          onClick={() => setSheet({ p: "details", a: whole })}
+        >
           <Ellipsis size={18} />
         </button>
       </header>
-      <Balance a={a} dialog={dialog} showSources={() => go(1)} showPromises={showPromises} />
+      {(available.length > 1 || (hasArchive && !a.total)) && (
+        <div className="db-scopes" role="group" aria-label="Выберите дело">
+          {available.length > 1 && (
+            <button aria-pressed={!single} onClick={() => switchCase()}>
+              Все дела · {money(whole.total)}
+            </button>
+          )}
+          {available.map((row) => (
+            <button key={row.id} aria-pressed={id === row.id} onClick={() => switchCase(row.id)}>
+              {source(row)} · {row.remaining ? money(row.remaining) : row.caseNumber}
+            </button>
+          ))}
+          {hasArchive && !a.total && (
+            <button aria-pressed="true" onClick={() => showArchive(true)}>
+              Закрыто · {a.head.caseNumber}
+            </button>
+          )}
+        </div>
+      )}
+      <Balance a={a} dialog={dialog} showSources={() => changeTab(1, true)} showPromises={showPromises} />
       <section ref={ledger.ref} className="db-ledger">
-        <div className="db-tabs" role="group" aria-label="Разделы клиента">
-          {["График", "Состав долга", "История"].map((t, i) => (
+        <CaseIntro a={a} detail={d} open={open} onStep={onStep} />
+        <div ref={target} tabIndex={-1} className="db-tabs" role="group" aria-label="Разделы клиента">
+          {["График", "Основание", "История", "Материалы"].map((t, i) => (
             <button
               type="button"
-              aria-pressed={i === tab}
               key={t}
-              onClick={() => {
-                filterPromises(false);
-                ledger.open(i);
-              }}
+              data-section={i}
+              aria-pressed={i === tab}
+              onClick={() => changeTab(i)}
             >
               {t}
             </button>
           ))}
+          {!a.head.stage.startsWith("closed_") && (
+            <button className="db-flow" disabled={!ready} onClick={workflow}>
+              Ход дела <ChevronRight size={14} />
+            </button>
+          )}
         </div>
-        <div className="db-tab" hidden={tab !== 0}>
-          <PaymentChart
-            a={a}
-            open={open}
-            history={() => {
-              filterPromises(false);
-              go(2);
-            }}
-          />
-        </div>
-        <div className="db-tab" hidden={tab === 0}>
+        <div className="db-section" key={id ?? "all"}>
+          {single && q.isError && (
+            <button className="db-btn" onClick={() => q.refetch()}>
+              Повторить загрузку дела
+            </button>
+          )}
+          <div className="db-tab" hidden={tab !== 0}>
+            {d && casePlan(d).hasDeadline && <DebtorPaymentCheck d={d} part="check" />}
+            <PaymentChart
+              a={a}
+              open={open}
+              history={() => changeTab(2, true)}
+              canSchedule={!!d && casePlan(d).canSchedule}
+              pay={d ? (n) => pay({ n }) : undefined}
+            />
+          </div>
           {tab === 1 && (
             <>
-              {!!a.total && (
-                <div className="db-tab-head">
-                  {a.active.length > 1 && <strong>Всего {money(a.total)}</strong>}
+              <div className="db-tab-head">
+                <strong>{single ? a.head.caseNumber : "Общий долг · " + money(a.total)}</strong>
+                {!!a.total && (
                   <button onClick={() => dialog("explain")}>
                     <MessageSquareText size={16} />
                     Как объяснить долг
                   </button>
-                </div>
-              )}
-              {(a.total ? a.active : a.all).map((d) => (
-                <Basis key={d.id} d={d} open={open} />
+                )}
+              </div>
+              {(a.total ? a.active : a.all).map((r) => (
+                <Basis key={r.id} d={r} open={single ? undefined : open} />
               ))}
+              {d ? (
+                <CaseBasis d={d} />
+              ) : single && q.isLoading ? (
+                <SectionLoader label="Открываем основание…" />
+              ) : null}
             </>
           )}
+          {tab === 3 &&
+            (a.total ? a.active : a.all).map((row) => <Materials key={row.id} record={row} open={open} />)}
           {tab === 2 && (
             <>
               <div className="db-tab-head">
@@ -668,16 +798,24 @@ function Card({
                 ) : (
                   <strong>События</strong>
                 )}
-                <button onClick={() => dialog("note")}>
-                  <Plus size={16} />
-                  Заметка
-                </button>
+                {!!a.total && (
+                  <button onClick={() => dialog("note")}>
+                    <Plus size={16} />
+                    Заметка
+                  </button>
+                )}
               </div>
+              {hasArchive && (
+                <button className="db-btn" onClick={() => showArchive(true)}>
+                  Закрытые дела · {whole.all.length - whole.active.length}
+                </button>
+              )}
+              {!history.length && <p className="db-empty">Событий пока нет</p>}
               {history.map((h, i) => {
                 const result = h.result;
                 if (onlyPromises && !result) return null;
                 return (
-                  <details className="db-event" key={i}>
+                  <details className="db-event" key={h.date + h.title + i}>
                     <summary>
                       <span>
                         <b>{h.title}</b>
@@ -704,6 +842,111 @@ function Card({
         <div className="db-dock">
           <Operations dialog={dialog} />
         </div>
+      )}
+      {sheet && (
+        <AccountDialog
+          panel={sheet.p}
+          a={sheet.a}
+          onClose={() => setSheet(undefined)}
+          open={(value) => {
+            setSheet(undefined);
+            open(value);
+          }}
+        />
+      )}
+      {choose && (
+        <CaseDialog
+          title={
+            choose === "call"
+              ? "По какому делу звонили?"
+              : choose === "note"
+                ? "К какому делу добавить заметку?"
+                : "Выберите дело"
+          }
+          subtitle={a.name}
+          close={() => ask(undefined)}
+          busy={false}
+        >
+          <div className="dc-body dc-choices">
+            {a.active.map((r) => (
+              <button
+                key={r.id}
+                onClick={() => {
+                  const p = choose;
+                  ask(undefined);
+                  switchCase(r.id);
+                  if (p === "actions") act("actions");
+                  else setSheet({ p, a: accountScope(a, r.id) });
+                }}
+              >
+                {source(r)} · {money(r.remaining)}
+                <ChevronRight size={16} />
+              </button>
+            ))}
+          </div>
+        </CaseDialog>
+      )}
+      {archive && (
+        <CaseDialog title="Закрытые дела" subtitle={whole.name} close={() => showArchive(false)} busy={false}>
+          <div className="dc-body dc-choices">
+            {whole.all
+              .filter((r) => !whole.active.includes(r))
+              .map((r) => (
+                <button
+                  key={r.id}
+                  onClick={() => {
+                    showArchive(false);
+                    switchCase(r.id, 1);
+                  }}
+                >
+                  {source(r)} · {r.caseNumber}
+                  <ChevronRight size={16} />
+                </button>
+              ))}
+          </div>
+        </CaseDialog>
+      )}
+      {action && d && (
+        <CaseActionDialog
+          key={d.id}
+          d={d}
+          action={action}
+          close={() => act(undefined)}
+          back={() => {
+            act(undefined);
+            back();
+          }}
+        />
+      )}
+      {(action || paying) && !d && single && (
+        <CaseDialog
+          title="Открываем дело"
+          subtitle={a.head.caseNumber}
+          busy={false}
+          close={() => {
+            act(undefined);
+            pay(undefined);
+          }}
+        >
+          {q.isError ? (
+            <button className="db-btn" onClick={() => q.refetch()}>
+              Повторить загрузку
+            </button>
+          ) : (
+            <SectionLoader label="Загружаем данные…" />
+          )}
+        </CaseDialog>
+      )}
+      {paying && d && (
+        <DebtorPaymentScreen
+          id={d.id}
+          paymentN={paying.n}
+          onClose={() => pay(undefined)}
+          onHistory={() => {
+            pay(undefined);
+            changeTab(2, true);
+          }}
+        />
       )}
     </article>
   );

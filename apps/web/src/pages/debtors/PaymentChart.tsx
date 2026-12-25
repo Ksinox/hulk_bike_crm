@@ -11,12 +11,10 @@ import {
   ReceiptText,
   AlertCircle,
 } from "lucide-react";
-import { accounts, caseTitle, day, money, pretty, source, time, type Account, type RecordCase } from "./account";
+import { caseTitle, day, money, pretty, source, time, type Account, type RecordCase } from "./account";
 import { paymentChart, type ChartPoint } from "./paymentTimeline";
 import "./paymentChart.css";
 import { ScheduleBuilderDialog } from "./ScheduleBuilderDialog";
-import { AccountDialog } from "./AccountDialog";
-
 
 const caption = {
   received: "Внесено",
@@ -76,60 +74,83 @@ export function PaymentChart({
   a,
   open,
   history,
+  canSchedule,
+  pay,
 }: {
   a: Account;
   open: (id: number) => void;
   history: () => void;
+  canSchedule: boolean;
+  pay?: (n: number) => void;
 }) {
-  const [picked, pick] = useState<number>();
   const [editing, edit] = useState<RecordCase>();
-  const [paying, pay] = useState<Account>();
-  const cases = a.active.length ? a.active : a.all;
-  const d = cases.find(c => c.id === picked) ?? a.plan[0]?.d ?? cases[0]!;
-  const rows = a.plan.filter(p => p.d.id === d.id);
-  const planned = rows.some(p => p.planId != null);
-  const points = paymentChart(a, day(), d.id);
+  const single = a.all.length === 1;
+  const d = a.head;
+  const rows = a.plan;
+  const planned = rows.some((p) => p.planId != null);
+  const points = paymentChart(a, day());
   return (
     <>
-      {cases.length > 1 && <div className="flex flex-wrap gap-2 pt-4" role="group" aria-label="Выберите дело">
-        {cases.map(c => <button key={c.id} aria-pressed={c.id===d.id}
-          className="rounded-xl bg-surface-soft px-3 py-2.5 text-sm font-medium aria-pressed:bg-blue-50 aria-pressed:text-blue-700"
-          onClick={()=>pick(c.id)}>{caseTitle(c)}</button>)}
-      </div>}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-5">
-        <div className="grid gap-1">
-          <strong className="text-[15px]">{caseTitle(d)}</strong>
-          <span className="text-sm text-muted">
-            {!rows.length ? "Дело закрыто" : planned
-              ? "Осталось " + money(d.remaining) + " · взносов " + rows.length
-              : money(d.remaining) + (d.paymentDueDate ? " до " + pretty(d.paymentDueDate) : " · без срока оплаты")}
-          </span>
-        </div>
-        {!!rows.length && !d.buyoutDealId && (
-          <button type="button" className="db-btn db-primary" onClick={()=>edit(d)}>
-            <CalendarPlus size={17}/>{planned ? "Изменить график" : "Составить график"}
+      <div className="db-graph-head">
+        <strong>
+          {!a.total
+            ? "История платежей"
+            : !single
+              ? "По всем открытым делам"
+              : planned
+                ? "График платежей"
+                : d.buyoutDealId
+                  ? "Взносы по договору"
+                  : "Срок оплаты"}
+        </strong>
+        {canSchedule && single && !d.buyoutDealId && (
+          <button className="db-btn db-primary" onClick={() => edit(d)}>
+            <CalendarPlus size={16} />
+            {planned ? "Изменить график" : "Составить график"}
           </button>
         )}
       </div>
-      {!planned && rows.length && !points.some(p=>p.paid) ? (
-        <p className="mt-4 rounded-xl bg-surface-soft p-3 text-sm text-muted">
-          {d.buyoutDealId ? "Сроки платежей указаны в договоре выкупа." :
-          "Рассрочка не согласована. Договоритесь с клиентом о первом платеже, сумме и периодичности взносов."}
-        </p>
-      ) : <PaymentTimeline key={d.id + ":" + d.scheduleKey} points={points} open={open} history={history}/>}
-      {a.active.length > 1 && <button className="db-btn mt-3" onClick={()=>pay(accounts([d])[0])}>
-        Принять платёж по делу {d.caseNumber}
-      </button>}
-      {paying && <AccountDialog a={paying} panel="pay" open={open} onClose={()=>pay(undefined)}/>}
-      {editing && <ScheduleBuilderDialog debtorId={editing.id} caseNumber={editing.caseNumber}
-        basis={caseTitle(editing)} editing={editing.plan.some(p=>!p.paidAt)} expectedSchedule={editing.scheduleKey}
-        remaining={editing.remaining} onClose={()=>edit(undefined)} onCreated={()=>{pick(editing.id);edit(undefined)}}/>}
+      {single && !planned && !!rows.length && !points.some((p) => p.paid) && !d.paymentDueDate ? (
+        <small>
+          {d.buyoutDealId
+            ? "Сроки платежей указаны в договоре выкупа."
+            : "График не согласован. Остаток " + money(d.remaining) + "."}
+        </small>
+      ) : (
+        <PaymentTimeline
+          key={a.all.map((r) => r.id + ":" + r.scheduleKey).join(",")}
+          points={points}
+          open={open}
+          history={history}
+          pay={pay}
+        />
+      )}
+      {editing && (
+        <ScheduleBuilderDialog
+          debtorId={editing.id}
+          caseNumber={editing.caseNumber}
+          basis={caseTitle(editing)}
+          editing={editing.plan.some((p) => !p.paidAt)}
+          expectedSchedule={editing.scheduleKey}
+          remaining={editing.remaining}
+          onClose={() => edit(undefined)}
+          onCreated={() => edit(undefined)}
+        />
+      )}
     </>
   );
 }
 
-export function PaymentTimeline({points,open,history}: {
-  points: ChartPoint[]; open: (id:number)=>void; history: ()=>void;
+export function PaymentTimeline({
+  points,
+  open,
+  history,
+  pay,
+}: {
+  points: ChartPoint[];
+  open: (id: number) => void;
+  history: () => void;
+  pay?: (n: number) => void;
 }) {
   const [picked, pick] = useState("");
   const [expanded, expand] = useState(false);
@@ -278,6 +299,22 @@ export function PaymentTimeline({points,open,history}: {
             </button>
           )}
         </div>
+        {pay &&
+          current.open.map((p) => {
+            const row = p.d.plan.find((r) => r.id === p.planId);
+            return (
+              row && (
+                <button
+                  key={row.id}
+                  type="button"
+                  className="db-btn db-instalment"
+                  onClick={() => pay(row.n)}
+                >
+                  Оплатить взнос · {money(p.amount)}
+                </button>
+              )
+            );
+          })}
         {expanded && (
           <div className="pc-more" ref={more} key={current.key}>
             {current.open.map((p, i) => (

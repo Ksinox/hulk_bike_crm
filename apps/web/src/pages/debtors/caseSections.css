@@ -1,0 +1,214 @@
+.db-ui .db-account {
+  --dc-rule: var(--line);
+  --dc-link: var(--accent);
+  --dc-quiet: var(--sub);
+}
+.db-ui .db-scopes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0;
+}
+.db-ui .db-scopes button {
+  min-height: 44px;
+  background: white;
+  border-radius: 14px;
+  padding: 8px 14px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--sub);
+  box-shadow: 0 1px 5px #1a33630a;
+}
+.db-ui .db-scopes button[aria-pressed="true"] {
+  background: var(--accent);
+  color: white;
+}
+.db-brief,
+.db-files {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.db-brief {
+  border-bottom: 1px solid var(--line);
+  padding-block: 7px;
+}
+.db-ui :is(.db-evidence, .db-next-step) {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  color: inherit;
+  padding: 10px 0;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+.db-ui .db-evidence > span,
+.db-ui .db-next-step > span {
+  flex: 1;
+}
+.db-ui .db-evidence svg,
+.db-ui .db-next-step svg {
+  color: var(--accent);
+  flex: none;
+}
+.db-ui .db-evidence small {
+  display: inline;
+  margin-left: 10px;
+}
+.db-ui .db-evidence > span > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--sub);
+  margin-top: 3px;
+}
+.db-ui .db-next-step {
+  color: var(--accent);
+  padding-block: 5px;
+}
+.db-ui .db-next-step small {
+  display: inline;
+  margin-left: 10px;
+}
+.db-ui .db-evidence + .db-evidence,
+.db-files + .db-files {
+  border-top: 1px solid var(--line);
+}
+.db-ui .db-files {
+  gap: 10px;
+  padding-block: 10px;
+}
+.db-ui .db-tabs {
+  gap: clamp(10px, 2.4cqi, 30px);
+  justify-content: flex-start;
+  scroll-margin: 72px;
+}
+.db-ui .db-tabs:focus {
+  outline: none;
+}
+.db-ui .db-tabs .db-flow {
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  gap: 4px;
+}
+.db-ui .db-section {
+  overflow-wrap: anywhere;
+}
+.db-section .dc-basis dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+}
+.db-section .dc-basis dl > div {
+  display: contents;
+}
+.db-section .dc-basis dt {
+  color: var(--sub);
+}
+.db-section .dc-basis dd {
+  text-align: right;
+  font-weight: 650;
+}
+.db-section .dc-basis h2 {
+  font-size: 17px;
+}
+.db-section .dc-link,
+.db-ui .db-instalment {
+  color: var(--accent);
+  min-height: 44px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.db-ui .db-graph-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 0 6px;
+}
+.db-ui .db-graph-head strong {
+  font-size: 15px;
+}
+.db-ui .db-graph-head .db-btn {
+  font-size: 13px;
+}
+.db-section [data-payment-check] {
+  margin-top: 14px;
+}
+.db-ui .db-instalment {
+  margin-top: 10px;
+}
+@media (hover: hover) {
+  .db-ui :is(.db-evidence, .db-next-step, .db-tabs button):hover {
+    color: var(--accent);
+  }
+  .db-ui .db-scopes button[aria-pressed="false"]:hover {
+    background: var(--soft);
+  }
+}
+@container (max-width:610px) {
+  .db-ui .db-tabs {
+    gap: 6px;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    padding: 0;
+  }
+  .db-ui .db-tabs button {
+    font-size: 13px;
+    min-height: 46px;
+  }
+  .db-ui .db-evidence small,
+  .db-ui .db-next-step small {
+    display: block;
+    margin-left: 0;
+  }
+  .db-ui .db-scopes button {
+    font-size: 13px;
+    padding: 6px 10px;
+  }
+}
+@container (max-width:475px) {
+  .db-ui .db-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, auto);
+    gap: 0;
+    justify-content: space-between;
+  }
+  .db-ui .db-tabs .db-flow {
+    grid-column: 1/-1;
+    width: 100%;
+    justify-content: center;
+    min-height: 44px;
+    border-top: 1px solid var(--line);
+  }
+  .db-ui .db-tabs button {
+    font-size: clamp(12px, 3.55cqi, 14px);
+  }
+  .db-ui .db-graph-head .db-btn {
+    padding-inline: 9px;
+  }
+  .db-ui .db-graph-head strong {
+    font-size: 14px;
+  }
+}
+@container (max-width:336px) {
+  .db-ui .db-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px;
+  }
+  .db-ui .db-tabs button[aria-pressed="true"]:after {
+    display: none;
+  }
+  .db-ui .db-tabs button[aria-pressed="true"] {
+    background: var(--soft);
+    border-radius: 11px;
+  }
+}

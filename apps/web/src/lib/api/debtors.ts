@@ -357,7 +357,7 @@ export function useLawyerUpdate() {
   return useMutation({
     mutationFn: (args: { id: number; note: string }) =>
       api.post<unknown>(`/api/debtors/${args.id}/lawyer-update`, { note: args.note }),
-    onSuccess: (_d, vars) => qc.invalidateQueries({ queryKey: keys.detail(vars.id) }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.all }),
   });
 }
 

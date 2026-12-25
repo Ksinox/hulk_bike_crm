@@ -2,11 +2,10 @@ import { DebtorWorkspace } from "./DebtorWorkspace";
 import { useEffect, useState } from "react";
 import { Topbar } from "@/pages/dashboard/Topbar";
 import { consumePending, onNavigate } from "@/app/navigationStore";
-import { DebtorCase } from "./DebtorCase";
 
 import { DebtorNewWizard } from "./DebtorNewWizard";
 
-type Sub = { kind: "landing" } | { kind: "new" } | { kind: "case"; id: number };
+type Sub = { kind: "landing" } | { kind: "new" };
 
 /** `embedded` — раздел внутри мобильной оболочки: без десктопной шапки. */
 export function Debtors({ embedded = false }: { embedded?: boolean } = {}) {
@@ -31,20 +30,13 @@ export function Debtors({ embedded = false }: { embedded?: boolean } = {}) {
   let body: React.ReactNode = null;
   if (sub.kind === "new") {
     body = <DebtorNewWizard onClose={() => setSub({ kind: "landing" })} onCreated={show} />;
-  } else if (sub.kind === "case") {
-    body = <DebtorCase id={sub.id} onBack={() => setSub({ kind: "landing" })} />;
   }
   return (
     <main className="flex min-w-0 flex-1 flex-col gap-4">
       {/* `embedded` — внутри мобильной оболочки: своя шапка уже есть. */}
       {!embedded && <Topbar />}
       <div hidden={sub.kind !== "landing"}>
-        <DebtorWorkspace
-          embedded={embedded}
-          focus={focus}
-          onNew={() => setSub({ kind: "new" })}
-          open={(id) => setSub({ kind: "case", id })}
-        />
+        <DebtorWorkspace embedded={embedded} focus={focus} onNew={() => setSub({ kind: "new" })} />
       </div>
       {body}
     </main>

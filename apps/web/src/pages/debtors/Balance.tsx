@@ -56,7 +56,8 @@ export function Balance({
   const closed = !a.total;
   const follow = a.action === "Перезвонить" || a.action === "Проверить обещание";
   const missed = a.promises.missed;
-  const needsAction = follow || a.action === "Обсудить с юристом" || a.action === "Согласовать срок";
+  const needsAction =
+    follow || (a.active.length > 1 && (a.action === "Обсудить с юристом" || a.action === "Согласовать срок"));
   const label = closed
     ? "Долг закрыт"
     : focus.kind === "overdue"

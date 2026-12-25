@@ -4,16 +4,6 @@ import type { ApiDamageReport } from "@/lib/api/damage-reports";
 import { day, money, num } from "./account";
 import { casePlan } from "./caseSteps";
 
-export const sections = {
-  overview: "Обзор дела",
-  basis: "Основание",
-  payments: "Платежи",
-  contacts: "Контакты",
-  files: "Материалы",
-  history: "История",
-};
-export type Section = keyof typeof sections;
-
 export function caseBrief(d: DebtorDetail, report?: ApiDamageReport) {
   const rental = d.relatedRentalId ?? d.damageReport?.rentalId;
   const deal = d.buyoutDeal;
