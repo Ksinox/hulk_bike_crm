@@ -501,6 +501,7 @@ export function AccountCard({
   title: string;
 }) {
   const [selected, select] = useState<number | undefined>(initialId);
+  const [initialDate, setInitialDate] = useState<string>();
   const a = useMemo(() => accountScope(whole, selected), [whole, selected]);
   const single = a.all.length === 1;
   const id = single ? a.head.id : null;
@@ -523,7 +524,8 @@ export function AccountCard({
       behavior: "instant",
     });
   }, [jump]);
-  function switchCase(value?: number, section = tab) {
+  function switchCase(value?: number, section = tab, date?: string) {
+    setInitialDate(date);
     filterPromises(false);
     select(value);
     go(section);
@@ -587,6 +589,7 @@ export function AccountCard({
   const history: {
     date: string;
     title: string;
+    paymentSource?: string;
     text?: string | null;
     result?: PromiseResult;
     amount?: number;
@@ -619,6 +622,7 @@ export function AccountCard({
     ...a.receipts.map((p) => ({
       date: p.at,
       title: "Принято " + money(p.amount),
+      paymentSource: [...new Set(p.lines.map((line) => source(line.d)))].join(", "),
       text: [
         p.method,
         p.breakdown,
@@ -770,6 +774,11 @@ export function AccountCard({
             {d && casePlan(d).hasDeadline && <DebtorPaymentCheck d={d} part="check" />}
             <PaymentChart
               a={a}
+              initialDate={initialDate}
+              showSchedule={(caseId, date) => {
+                switchCase(caseId, 0, date);
+                setJump((x) => x + 1);
+              }}
               open={open}
               history={() => changeTab(2, true)}
               canSchedule={!!d && casePlan(d).canSchedule}
@@ -851,7 +860,7 @@ export function AccountCard({
                           </span>
                         )}
                         <small>
-                          {pretty(h.date)} · {time(h.date)}
+                          {pretty(h.date)} · {time(h.date)}{h.paymentSource && " · " + h.paymentSource}
                         </small>
                       </span>
                       <ChevronRight size={16} />

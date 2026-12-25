@@ -5,6 +5,7 @@ import {
   dayCount,
   elapsedDays,
   paymentFocus,
+  outstandingGroups,
   paymentChart,
   paymentPreview,
   parseRubles,
@@ -37,6 +38,38 @@ const rent = make(1, {
   })) as RecordCase["plan"],
 });
 const damage = make(2, { type: "damage", damageReportId: 1, remaining: 3500, paymentDueDate: "2026-12-18" });
+describe("Общий график открытых дел", () => {
+  it("разделяет договоры, не ставит поступление между двумя просрочками", () => {
+    const buyout = make(3, { buyoutDealId: 8, remaining: 7920, paymentDueDate: "2026-12-17" });
+    const act = make(4, {
+      damageReportId: 48, remaining: 5500, paid: 1500,
+      plan: ["2026-12-18", "2026-12-22", "2026-12-29", "2027-01-05"].map((scheduledDate, i) => ({
+        id: i+1, n: i+1, scheduledDate, scheduledAmount: i < 2 ? 1500 : 2000,
+        paidAt: i === 0 ? "2026-12-18T12:00:00Z" : null, paidAmount: i === 0 ? 1500 : null,
+      })) as RecordCase["plan"],
+    });
+    const now = "2026-12-25";
+    const a = accounts([act, buyout], now)[0]!;
+    expect(outstandingGroups(a, now)).toMatchObject([
+      {key: "overdue", total: 9420, items: [
+        {d: {id: 3}, amount: 7920, date:"2026-12-17"},
+        {d: {id: 4}, amount: 1500, date:"2026-12-22"},
+      ]},
+      {key: "future", total: 4000, items: [{amount:2000},{amount:2000}]},
+    ]);
+    expect(a.receipts[0]?.amount).toBe(1500);
+    expect(a.total).toBe(13420);
+  });
+  it("сохраняет отдельные строки при одинаковой дате и отличает сумму без срока", () => {
+    const a = accounts([rent, damage, make(3, {remaining: 2200})], "2026-12-18")[0]!;
+    const groups = outstandingGroups(a, "2026-12-18");
+    expect(groups.map(g => [g.key, g.total, g.items.length])).toEqual([
+      ["overdue", 4000, 1], ["today", 7500, 2], ["future", 4000, 1], ["undated", 2200, 1]
+    ]);
+    expect(groups.reduce((sum,g) => sum + g.total,0)).toEqual(a.total);
+  });
+});
+
 describe("Лицевой счёт должника", () => {
   it("считает задержку по каждой дате и не включает будущие дни", () => {
     expect(

@@ -12,18 +12,18 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { caseTitle, day, money, pretty, source, time, type Account, type RecordCase } from "./account";
-import { dayCount, paymentChart, type ChartPoint } from "./paymentTimeline";
+import { dayCount, elapsedDays, outstandingGroups, paymentChart, type ChartPoint } from "./paymentTimeline";
 import "./paymentChart.css";
 import { ScheduleBuilderDialog } from "./ScheduleBuilderDialog";
 
 const caption = {
-  received: "Внесено",
-  paid: "В срок",
-  late: "С опозданием",
+  received: "Оплачено",
+  paid: "Оплачено",
+  late: "Оплачено",
   overdue: "Просрочено",
   today: "Сегодня",
   partial: "Частично",
-  future: "По плану",
+  future: "По графику",
   undated: "Без срока",
 };
 const icons = {
@@ -51,7 +51,7 @@ const statusLabel = (p: ChartPoint) =>
     : p.left && p.lateDays
       ? "Просрочка " + dayCount(p.lateDays)
       : p.status === "paid" && p.latest && day(p.latest) < p.date
-        ? "Досрочно"
+        ? "Оплачено досрочно"
         : caption[p.status];
 
 function SymbolMark({ point: p }: { point: ChartPoint }) {
@@ -79,30 +79,73 @@ function SymbolMark({ point: p }: { point: ChartPoint }) {
   );
 }
 
+type OpenSchedule = (id: number, date: string) => void;
+
+function OutstandingList({ a, show }: { a: Account; show: OpenSchedule }) {
+  const today = day();
+  const groups = outstandingGroups(a, today);
+  if (!groups.length) return <p className="db-empty">Все дела закрыты</p>;
+  return (
+    <div className="pc-outstanding">
+      {groups.map(({ key, title, total, items }) => (
+        <section key={key} aria-label={title} data-bucket={key}>
+          <h3>
+            {key === "overdue" ? <Clock3 size={17} /> : <CalendarDays size={17} />}
+            {title}
+            <b>{money(total)}</b>
+          </h3>
+          {items.map(({ d, amount, date, planId }) => (
+            <button type="button" key={d.id + ":" + planId} onClick={() => show(d.id, date)}>
+              <span>
+                {a.active.some((other) => other.id !== d.id && source(other) === source(d))
+                  ? caseTitle(d)
+                  : source(d)}
+              </span>
+              <span className="pc-term">
+                {date ? dateLabel(date) : d.buyoutDealId ? "По договору" : "Нет графика"}
+                {key === "overdue" && <span> · задержка {dayCount(elapsedDays(date, today))}</span>}
+              </span>
+              <b>{money(amount)}</b>
+              <ChevronRight size={16} aria-hidden />
+            </button>
+          ))}
+        </section>
+      ))}
+    </div>
+  );
+}
+
 export function PaymentChart({
   a,
+  showSchedule,
+  initialDate,
   open,
   history,
   canSchedule,
   pay,
 }: {
   a: Account;
+  showSchedule: OpenSchedule;
+  initialDate?: string;
   open: (id: number) => void;
   history: () => void;
   canSchedule: boolean;
   pay?: (n: number) => void;
 }) {
   const [editing, edit] = useState<RecordCase>();
-  const single = a.all.length === 1;
+  if (a.all.length > 1) return <OutstandingList a={a} show={showSchedule} />;
   const d = a.head;
   const rows = a.plan;
   const count = rows.filter((p) => p.planId != null).length;
   const planned = count > 0;
   const form = new Intl.PluralRules("ru").select(count);
-  const points = paymentChart(a, day());
+  const slots = paymentChart(a, day());
+  // Оплата без связи со взносом не доказывает, что в эту дату был срок.
+  const points = slots.filter((p) => p.due || p.left);
+  const receipts = slots.filter((p) => !p.due && !p.left);
   return (
     <>
-      {canSchedule && single && !d.buyoutDealId && (
+      {canSchedule && !d.buyoutDealId && (
         <div className="db-graph-head">
           <strong>
             {planned
@@ -115,20 +158,35 @@ export function PaymentChart({
           </button>
         </div>
       )}
-      {single && !planned && !!rows.length && !points.some((p) => p.paid) && !d.paymentDueDate ? (
+      {!planned && !!rows.length && !d.paymentDueDate ? (
         <small>
           {d.buyoutDealId
             ? "Сроки платежей указаны в договоре выкупа."
             : "Выберите сумму взноса и дату первого платежа."}
         </small>
       ) : (
-        <PaymentTimeline
-          key={a.all.map((r) => r.id + ":" + r.scheduleKey).join(",")}
-          points={points}
-          open={open}
-          history={history}
-          pay={pay}
-        />
+        points.length > 0 && (
+          <PaymentTimeline
+            initialDate={initialDate}
+            key={d.id + ":" + d.scheduleKey}
+            points={points}
+            open={open}
+            history={history}
+            pay={pay}
+          />
+        )
+      )}
+      {receipts.length > 0 && (
+        <button type="button" className="pc-receipts" onClick={history}>
+          <ReceiptText size={17} />
+          <span>
+            {receipts.length === 1
+              ? "Оплачено " + dateLabel(receipts[0]!.date)
+              : "Поступления без привязки к взносам"}
+          </span>
+          <b>{money(receipts.reduce((sum, p) => sum + p.paid, 0))}</b>
+          <ChevronRight size={16} />
+        </button>
       )}
       {editing && (
         <ScheduleBuilderDialog
@@ -147,17 +205,19 @@ export function PaymentChart({
 }
 
 export function PaymentTimeline({
+  initialDate,
   points,
   open,
   history,
   pay,
 }: {
+  initialDate?: string;
   points: ChartPoint[];
   open: (id: number) => void;
   history: () => void;
   pay?: (n: number) => void;
 }) {
-  const [picked, pick] = useState("");
+  const [picked, pick] = useState(() => initialDate && points.some((p) => p.date === initialDate && p.left) ? initialDate : "");
   const [expanded, expand] = useState(false);
   const [paged, setPaged] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -220,7 +280,7 @@ export function PaymentTimeline({
         : "По нескольким делам";
   const context = current.left
     ? current.due
-      ? "Взнос за " + dateLabel(current.date)
+      ? "Срок " + dateLabel(current.date) + (current.lateDays ? " · задержка " + dayCount(current.lateDays) : "")
       : (contractOnly(current) ? "По договору · " : "Без срока · ") + money(current.left)
     : current.lateDays
       ? "Задержка " + dayCount(current.lateDays)
@@ -262,13 +322,7 @@ export function PaymentTimeline({
             <span>{pointDate(p)}</span>
             <SymbolMark point={p} />
             <b>{money(p.left || p.total)}</b>
-            {p.left > 0 && p.lateDays > 0 ? (
-              <span className="pc-delay">
-                <Clock3 size={13} /> {dayCount(p.lateDays)}
-              </span>
-            ) : (
-              <span>{p.status === "future" ? "" : statusLabel(p)}</span>
-            )}
+            <span>{contractOnly(p) ? "По договору" : caption[p.status]}</span>
           </button>
         ))}
       </div>

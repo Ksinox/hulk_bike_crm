@@ -279,12 +279,6 @@
     font-size: 13px;
   }
 }
-.db-ui .pc-point .pc-delay {
-  display: inline-flex;
-  gap: 4px;
-  align-items: center;
-  font-weight: 600;
-}
 .db-ui .db-scopes span {
   background: #e8efff;
   border-radius: 20px;

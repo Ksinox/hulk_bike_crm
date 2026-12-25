@@ -142,11 +142,11 @@ export function DebtorPaymentCheck({
               </span>
               <div className="min-w-0 flex-1">
                 <div className="font-display text-[17px] font-bold leading-tight text-ink">
-                  {due ? "Пришла ли оплата?" : "Оплата по акту"}
+                  {due ? "Пришла ли оплата?" : d.damageReportId ? "Оплата по акту" : "Срок оплаты"}
                 </div>
                 <div className="mt-1 text-[12.5px] leading-snug text-muted">
                   {due
-                    ? `Срок по акту истёк ${ruDate(d.paymentDueDate)}`
+                    ? `Срок оплаты истёк ${ruDate(d.paymentDueDate)}`
                     : `Срок оплаты до ${ruDate(d.paymentDueDate)}`}
                 </div>
               </div>
@@ -268,7 +268,7 @@ export function DebtorPaymentCheck({
                     {answer === "yes" && (
                       <div className="text-[13px] text-ink-2">
                         Принимаем <b className="text-ink">{formatRub(d.remaining)}</b>{" "}
-                        — акт будет оплачен, дело закроется.
+                        — после оплаты дело закроется.
                       </div>
                     )}
                     <div>

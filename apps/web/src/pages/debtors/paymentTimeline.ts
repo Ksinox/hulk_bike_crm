@@ -18,6 +18,23 @@ type Slot = {
   credits: Credit[];
   open: Account["plan"];
 };
+// В общем списке показываем только остатки. Совпадение дат у двух дел
+// не делает их одним взносом. Поступления хранятся отдельно в истории.
+export function outstandingGroups(a: Account, today = day()) {
+  const groups = [
+    { key: "overdue", title: "Просрочено" },
+    { key: "today", title: "К оплате сегодня" },
+    { key: "future", title: "Предстоящие взносы" },
+    { key: "undated", title: "Без даты в графике" },
+  ].map((g) => ({ ...g, total: 0, items: [] as Account["plan"] }));
+  for (const p of a.plan) {
+    const group = groups[!p.date ? 3 : p.date < today ? 0 : p.date === today ? 1 : 2]!;
+    group.items.push(p);
+    group.total += p.amount;
+  }
+  return groups.filter((g) => g.items.length);
+}
+
 export function paymentChart(a: Account, today = day(), caseId?: number) {
   // История хранит все поступления. Для графика важна только часть чека
   // по выбранному делу, даже если несколько дел оплачены одной операцией.
