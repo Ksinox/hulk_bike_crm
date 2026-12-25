@@ -65,7 +65,9 @@ export function Balance({
           ? "Первая просрочка с "
           : "Просрочено с ") + pretty(focus.date)
       : focus.kind === "undated"
-        ? "Без срока оплаты"
+        ? a.all.length === 1 && a.head.buyoutDealId
+          ? "К взысканию по выкупу"
+          : "Без срока оплаты"
         : focus.kind === "today"
           ? "К оплате сегодня"
           : "Ближайший взнос · " + pretty(focus.date);

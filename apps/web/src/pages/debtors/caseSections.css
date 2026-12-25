@@ -314,7 +314,7 @@
 .db-ui .db-account .db-tabs button:focus-visible:after {
   display: none;
 }
-.db-ui .db-account :is(.db-section button, summary, .db-tabs button, .pc-more) {
+.db-ui .db-account :is(.db-section button, summary, .pc-more) {
   scroll-margin-block: 80px 110px;
 }
 .db-ui .db-brief .db-evidence small {
@@ -397,5 +397,43 @@
   .db-ui .db-account .db-brief .db-evidence > svg:last-child {
     grid-column: 4;
     grid-row: 1;
+  }
+}
+
+@media (max-width: 580px) and (max-height: 720px) {
+  .db-ui .db-account .db-balance {
+    padding: 10px 14px;
+  }
+  .db-ui .db-account .db-scopes {
+    margin-bottom: 8px;
+    padding: 2px;
+  }
+  .db-ui .db-account .db-value {
+    margin: 2px 0;
+  }
+  .db-ui .db-account .db-figures button {
+    margin-bottom: -6px;
+  }
+  .db-ui .db-account .pc-rail .pc-point:not(:only-child) {
+    gap: 1px;
+  }
+  .db-ui .db-account .pc-rail .pc-point:not(:only-child)::after {
+    top: 46px;
+  }
+  .db-ui .db-account .pc-rail .pc-point > b {
+    margin-top: 0;
+  }
+  .db-ui .db-account .pc {
+    padding-top: 5px;
+  }
+  .db-ui .db-account .db-name > button {
+    font-size: 16px;
+    line-height: 1.2;
+  }
+  .db-ui .db-account .db-graph-head {
+    padding-block: 5px 0;
+  }
+  .db-ui .db-account .db-graph-head strong {
+    font-size: 13px;
   }
 }

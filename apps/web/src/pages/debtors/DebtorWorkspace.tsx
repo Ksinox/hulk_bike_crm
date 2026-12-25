@@ -518,7 +518,10 @@ export function AccountCard({
   useLayoutEffect(() => {
     if (!jump) return;
     target.current?.focus({ preventScroll: true });
-    target.current?.scrollIntoView({ block: "nearest", behavior: "instant" });
+    target.current?.scrollIntoView({
+      block: window.innerWidth <= 920 ? "start" : "nearest",
+      behavior: "instant",
+    });
   }, [jump]);
   function switchCase(value?: number, section = tab) {
     filterPromises(false);
@@ -775,6 +778,7 @@ export function AccountCard({
           </div>
           {tab === 1 && (
             <>
+              {!single && <CaseIntro a={a} open={open} onStep={onStep} />}
               <div className="db-tab-head">
                 <strong>
                   {single
@@ -788,9 +792,7 @@ export function AccountCard({
                   </button>
                 )}
               </div>
-              {!single ? (
-                <CaseIntro a={a} open={open} onStep={onStep} />
-              ) : (
+              {single && (
                 <>
                   {!a.head.damageReportId && <Basis d={a.head} />}
                   {d ? (

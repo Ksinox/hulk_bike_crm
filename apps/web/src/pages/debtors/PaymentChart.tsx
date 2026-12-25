@@ -42,12 +42,17 @@ function dateLabel(date: string) {
     ? "Без даты"
     : pretty(date) + (date.slice(0, 4) !== day().slice(0, 4) ? " " + date.slice(0, 4) : "");
 }
+const contractOnly = (p: ChartPoint) =>
+  p.status === "undated" && p.open.length > 0 && p.open.every((x) => !!x.d.buyoutDealId);
+const pointDate = (p: ChartPoint) => (contractOnly(p) ? "Выкуп" : dateLabel(p.date));
 const statusLabel = (p: ChartPoint) =>
-  p.left && p.lateDays
-    ? "Просрочка " + dayCount(p.lateDays)
-    : p.status === "paid" && p.latest && day(p.latest) < p.date
-      ? "Досрочно"
-      : caption[p.status];
+  contractOnly(p)
+    ? "По договору"
+    : p.left && p.lateDays
+      ? "Просрочка " + dayCount(p.lateDays)
+      : p.status === "paid" && p.latest && day(p.latest) < p.date
+        ? "Досрочно"
+        : caption[p.status];
 
 function SymbolMark({ point: p }: { point: ChartPoint }) {
   const Mark = icons[p.status];
@@ -210,24 +215,16 @@ export function PaymentTimeline({
     ? "Внесено " + money(current.paid) + " из " + money(current.total)
     : !current.left
       ? "Оплачено " + fact
-      : !current.due
-        ? "Срок не назначен"
-        : current.lateDays
-          ? current.open.length === 1
-            ? source(current.open[0]!.d)
-            : "По нескольким делам"
-          : "К оплате " + dateLabel(current.date);
-  const context = partial
-    ? "Взнос за " + dateLabel(current.date)
-    : current.lateDays && !current.left
-      ? "Задержка " + current.lateDays + " дн."
-      : current.left && current.due
-        ? "Взнос за " + dateLabel(current.date)
-        : current.due
-          ? "За " + dateLabel(current.date)
-          : current.left
-            ? money(current.left)
-            : money(current.paid);
+      : current.open.length === 1
+        ? source(current.open[0]!.d)
+        : "По нескольким делам";
+  const context = current.left
+    ? current.due
+      ? "Взнос за " + dateLabel(current.date)
+      : (contractOnly(current) ? "По договору · " : "Без срока · ") + money(current.left)
+    : current.lateDays
+      ? "Задержка " + dayCount(current.lateDays)
+      : money(current.paid);
   return (
     <section className="pc" aria-label="График платежей">
       <div className="pc-rail" ref={ref} role="group" aria-label="Сроки и суммы">
@@ -241,7 +238,7 @@ export function PaymentTimeline({
             data-linked={(!p.left && i > 0 && !points[i - 1].left) || undefined}
             data-next={(!p.left && points[i + 1]?.left === 0) || undefined}
             aria-label={[
-              dateLabel(p.date),
+              pointDate(p),
               statusLabel(p),
               money(p.left || p.total),
               p.paid && p.left ? "Внесено " + money(p.paid) + " из " + money(p.total) : "",
@@ -262,7 +259,7 @@ export function PaymentTimeline({
               }
             }}
           >
-            <span>{dateLabel(p.date)}</span>
+            <span>{pointDate(p)}</span>
             <SymbolMark point={p} />
             <b>{money(p.left || p.total)}</b>
             {p.left > 0 && p.lateDays > 0 ? (
