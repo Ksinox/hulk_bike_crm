@@ -81,6 +81,16 @@ function SymbolMark({ point: p }: { point: ChartPoint }) {
 
 type OpenSchedule = (id: number, date: string) => void;
 
+const month = new Intl.DateTimeFormat("ru-RU", { month: "short", timeZone: "UTC" });
+
+function termLabel(date: string, today: string, buyout: boolean) {
+  if (!date) return buyout ? "По договору" : "Нет графика";
+  if (date < today) return "Задержка " + dayCount(elapsedDays(date, today));
+  if (date === today) return "Сегодня";
+  const days = elapsedDays(today, date);
+  return days === 1 ? "Завтра" : "Через " + dayCount(days);
+}
+
 function OutstandingList({ a, show }: { a: Account; show: OpenSchedule }) {
   const today = day();
   const groups = outstandingGroups(a, today);
@@ -90,25 +100,43 @@ function OutstandingList({ a, show }: { a: Account; show: OpenSchedule }) {
       {groups.map(({ key, title, total, items }) => (
         <section key={key} aria-label={title} data-bucket={key}>
           <h3>
-            {key === "overdue" ? <Clock3 size={17} /> : <CalendarDays size={17} />}
-            {title}
+            {key === "overdue" ? <Clock3 size={19} /> : <CalendarDays size={19} />}
+            <span>{title}</span>
             <b>{money(total)}</b>
           </h3>
-          {items.map(({ d, amount, date, planId }) => (
-            <button type="button" key={d.id + ":" + planId} onClick={() => show(d.id, date)}>
-              <span>
-                {a.active.some((other) => other.id !== d.id && source(other) === source(d))
-                  ? caseTitle(d)
-                  : source(d)}
-              </span>
-              <span className="pc-term">
-                {date ? dateLabel(date) : d.buyoutDealId ? "По договору" : "Нет графика"}
-                {key === "overdue" && <span> · задержка {dayCount(elapsedDays(date, today))}</span>}
-              </span>
-              <b>{money(amount)}</b>
-              <ChevronRight size={16} aria-hidden />
-            </button>
-          ))}
+          {items.map(({ d, amount, date, planId }) => {
+            const name = a.active.some((other) => other.id !== d.id && source(other) === source(d))
+              ? caseTitle(d)
+              : source(d);
+            const term = termLabel(date, today, !!d.buyoutDealId);
+            const otherYear = date && date.slice(0, 4) !== today.slice(0, 4);
+            return (
+              <button
+                type="button"
+                key={d.id + ":" + planId}
+                aria-label={[name, date && dateLabel(date), term, money(amount)].filter(Boolean).join(", ")}
+                onClick={() => show(d.id, date)}
+              >
+                {date ? (
+                  <time dateTime={date} title={dateLabel(date)}>
+                    <span>
+                      {month.format(new Date(date)).slice(0, 3)}
+                      {otherYear && " ’" + date.slice(2, 4)}
+                    </span>
+                    {Number(date.slice(-2))}
+                  </time>
+                ) : (
+                  <span className="pc-no-date"><CalendarPlus size={20} /></span>
+                )}
+                <span className="pc-subject">
+                  {name}
+                  <small>{term}</small>
+                </span>
+                <b>{money(amount)}</b>
+                <ChevronRight className="pc-go" size={17} aria-hidden />
+              </button>
+            );
+          })}
         </section>
       ))}
     </div>

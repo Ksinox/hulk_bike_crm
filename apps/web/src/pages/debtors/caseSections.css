@@ -394,6 +394,22 @@
   }
 }
 
+@media (max-width: 580px) and (min-height: 721px) {
+  .db-ui .db-account:has(.db-scopes) {
+    & > header {
+      margin-bottom: 10px;
+    }
+    & .db-balance {
+      padding-block: 12px;
+    }
+    & .db-value {
+      margin: 4px 0;
+    }
+    & .db-ledger {
+      margin-top: 12px;
+    }
+  }
+}
 @media (max-width: 580px) and (max-height: 720px) {
   .db-ui .db-account .db-balance {
     padding: 10px 14px;
