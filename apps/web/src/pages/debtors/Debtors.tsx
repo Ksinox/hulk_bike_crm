@@ -3,14 +3,13 @@ import { useEffect, useState } from "react";
 import { Topbar } from "@/pages/dashboard/Topbar";
 import { consumePending, onNavigate } from "@/app/navigationStore";
 import { DebtorCase } from "./DebtorCase";
-import { DebtorPaymentScreen } from "./DebtorPaymentScreen";
+
 import { DebtorNewWizard } from "./DebtorNewWizard";
 
 type Sub =
   | { kind: "landing" }
   | { kind: "new" }
-  | { kind: "case"; id: number }
-  | { kind: "payment"; id: number; paymentN?: number };
+  | { kind: "case"; id: number };
 
 /** `embedded` — раздел внутри мобильной оболочки: без десктопной шапки. */
 export function Debtors({ embedded = false }: { embedded?: boolean } = {}) {
@@ -46,17 +45,6 @@ export function Debtors({ embedded = false }: { embedded?: boolean } = {}) {
       <DebtorCase
         id={sub.id}
         onBack={() => setSub({ kind: "landing" })}
-        onOpenPayment={(paymentN) =>
-          setSub({ kind: "payment", id: sub.id, paymentN })
-        }
-      />
-    );
-  } else if (sub.kind === "payment") {
-    body = (
-      <DebtorPaymentScreen
-        id={sub.id}
-        paymentN={sub.paymentN}
-        onClose={() => setSub({ kind: "case", id: sub.id })}
       />
     );
   }

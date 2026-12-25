@@ -126,6 +126,7 @@ export type DebtorPayment = {
 };
 
 export type DebtorCall = {
+  promisedAmount?: number | null;
   id: number;
   debtorId: number;
   outcome: CallOutcome;

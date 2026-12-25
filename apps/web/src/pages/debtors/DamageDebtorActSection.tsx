@@ -16,15 +16,16 @@ export function DamageDebtorActSection({
   rentalId: number | null;
   reportId: number;
 }) {
-  const { data } = useDamageReports(rentalId);
+  const { data,isLoading,isError,refetch } = useDamageReports(rentalId);
   const [claimOpen, setClaimOpen] = useState(false);
   const report = (data ?? []).find((r) => r.id === reportId);
-  if (!report) return null;
+  if(isLoading)return <p role="status">Загружаем акт…</p>;
+  if(!report)return <div role="alert">{isError?"Не удалось загрузить акт":"Акт №"+reportId+" недоступен"} <button className="dc-link" onClick={()=>refetch()}>Повторить</button></div>;
   return (
     <div className="rounded-2xl border border-border bg-surface p-5 shadow-card-sm">
       <div className="mb-3 flex items-center justify-between gap-2">
         <div className="text-[14px] font-semibold text-ink">
-          Акт о повреждениях
+          Акт №{reportId}
         </div>
         <button
           type="button"

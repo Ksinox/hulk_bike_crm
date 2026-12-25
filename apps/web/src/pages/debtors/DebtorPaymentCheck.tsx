@@ -1,3 +1,4 @@
+import { day } from "./account";
 import { WalletMethods, useWallet, walletError } from "../rentals/DepositChoice";
 /**
  * Партия 23.10 — оплата ущерба по акту.
@@ -51,11 +52,11 @@ export function DebtorPaymentCheck({
   const [moving, setMoving] = useState(false);
   const [newDue, setNewDue] = useState<string | null>(d.paymentDueDate);
 
-  if (isClosed(d.stage)) return null;
+
   if (part === "penalty")
-    return d.type === "damage" && d.damageReport ? <PenaltyToggle d={d} /> : null;
-  const awaiting = isAwaitingPayment(d);
-  const due = needsPaymentCheck(d);
+    return !isClosed(d.stage) && d.type === "damage" && d.damageReport ? <PenaltyToggle d={d} /> : null;
+  const awaiting = isAwaitingPayment(d, day());
+  const due = needsPaymentCheck(d, day());
   const amount = parseRubles(amountStr);
   const wallet=useWallet(d.clientId,answer==="no"?0:answer==="partial"?amount:d.remaining,"debt");
   const invalidSplit = answer !== "no" && walletError(wallet,method,cashPart);
@@ -110,6 +111,7 @@ export function DebtorPaymentCheck({
 
   const partialOk = amount > 0 && amount < d.remaining;
 
+  if (isClosed(d.stage)) return null;
   return (
     <>
       {(awaiting || due) && (
