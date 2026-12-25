@@ -119,6 +119,7 @@ export function DebtorPaymentCheck({
       {(awaiting || due) && (
         <div
           data-payment-check={due ? "due" : "awaiting"}
+          data-editing={answer != null || moving || undefined}
           className={cn(
             "overflow-hidden rounded-2xl border bg-surface shadow-card-sm",
             due ? "border-red-200" : "border-blue-100",
@@ -415,6 +416,7 @@ function AnswerBtn({
     <button
       type="button"
       onClick={onClick}
+      aria-pressed={active}
       className={cn(
         H,
         "inline-flex items-center justify-center gap-1.5 rounded-[10px] border text-[13.5px] font-semibold transition-colors",

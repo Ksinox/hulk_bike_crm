@@ -437,3 +437,8 @@
     font-size: 13px;
   }
 }
+
+/* Внутри формы уже есть своё подтверждение платежа. */
+.db-ui .db-account:has(.db-tab:not([hidden]) [data-payment-check][data-editing]) > .db-dock {
+  display: none;
+}
