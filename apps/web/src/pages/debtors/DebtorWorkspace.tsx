@@ -501,7 +501,7 @@ export function AccountCard({
   title: string;
 }) {
   const [selected, select] = useState<number | undefined>(initialId);
-  const [initialDate, setInitialDate] = useState<string>();
+  const [initialPoint, setInitialPoint] = useState<string>();
   const a = useMemo(() => accountScope(whole, selected), [whole, selected]);
   const single = a.all.length === 1;
   const id = single ? a.head.id : null;
@@ -524,8 +524,8 @@ export function AccountCard({
       behavior: "instant",
     });
   }, [jump]);
-  function switchCase(value?: number, section = tab, date?: string) {
-    setInitialDate(date);
+  function switchCase(value?: number, section = tab, point?: string) {
+    setInitialPoint(point);
     filterPromises(false);
     select(value);
     go(section);
@@ -774,10 +774,10 @@ export function AccountCard({
             {d && casePlan(d).hasDeadline && <DebtorPaymentCheck d={d} part="check" />}
             <PaymentChart
               a={a}
-              initialDate={initialDate}
-              showSchedule={(caseId, date) => {
-                switchCase(caseId, 0, date);
-                setJump((x) => x + 1);
+              initialPoint={initialPoint}
+              showSchedule={(caseId, point) => {
+                switchCase(caseId, 0, point);
+                if (!point) setJump((x) => x + 1);
               }}
               open={open}
               history={() => changeTab(2, true)}

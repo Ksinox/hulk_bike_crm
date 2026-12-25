@@ -424,15 +424,6 @@
   .db-ui .db-account .db-figures button {
     margin-bottom: -6px;
   }
-  .db-ui .db-account .pc-rail .pc-point:not(:only-child) {
-    gap: 1px;
-  }
-  .db-ui .db-account .pc-rail .pc-point:not(:only-child)::after {
-    top: 46px;
-  }
-  .db-ui .db-account .pc-rail .pc-point > b {
-    margin-top: 0;
-  }
   .db-ui .db-account .pc {
     padding-top: 5px;
   }

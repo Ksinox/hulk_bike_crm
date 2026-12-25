@@ -5,7 +5,7 @@ import {
   dayCount,
   elapsedDays,
   paymentFocus,
-  outstandingGroups,
+  caseSchedule,
   paymentChart,
   paymentPreview,
   parseRubles,
@@ -45,28 +45,31 @@ describe("Общий график открытых дел", () => {
       damageReportId: 48, remaining: 5500, paid: 1500,
       plan: ["2026-12-18", "2026-12-22", "2026-12-29", "2027-01-05"].map((scheduledDate, i) => ({
         id: i+1, n: i+1, scheduledDate, scheduledAmount: i < 2 ? 1500 : 2000,
+        scheduleAllocations: i === 0 ? [{ planId: 1, dueDate: scheduledDate, amount: 1500 }] : null,
         paidAt: i === 0 ? "2026-12-18T12:00:00Z" : null, paidAmount: i === 0 ? 1500 : null,
       })) as RecordCase["plan"],
     });
     const now = "2026-12-25";
     const a = accounts([act, buyout], now)[0]!;
-    expect(outstandingGroups(a, now)).toMatchObject([
-      {key: "overdue", total: 9420, items: [
-        {d: {id: 3}, amount: 7920, date:"2026-12-17"},
-        {d: {id: 4}, amount: 1500, date:"2026-12-22"},
-      ]},
-      {key: "future", total: 4000, items: [{amount:2000},{amount:2000}]},
-    ]);
+    expect(a.overdue).toBe(9420);
+    expect(caseSchedule(a, buyout, now)).toMatchObject({
+      remaining: 1, overdue: 1, paid: 0, points: [{ left: 7920, date: "2026-12-17" }],
+    });
+    expect(caseSchedule(a, act, now)).toMatchObject({
+      paid: 1, remaining: 3, overdue: 1, points: [
+        { status: "paid", paid: 1500 }, { status: "overdue", left: 1500 },
+        { status: "future", left: 2000 }, { status: "future", left: 2000 },
+      ],
+    });
     expect(a.receipts[0]?.amount).toBe(1500);
     expect(a.total).toBe(13420);
   });
   it("сохраняет отдельные строки при одинаковой дате и отличает сумму без срока", () => {
     const a = accounts([rent, damage, make(3, {remaining: 2200})], "2026-12-18")[0]!;
-    const groups = outstandingGroups(a, "2026-12-18");
-    expect(groups.map(g => [g.key, g.total, g.items.length])).toEqual([
-      ["overdue", 4000, 1], ["today", 7500, 2], ["future", 4000, 1], ["undated", 2200, 1]
-    ]);
-    expect(groups.reduce((sum,g) => sum + g.total,0)).toEqual(a.total);
+    const schedules = a.active.map((d) => caseSchedule(a, d, "2026-12-18"));
+    expect(schedules.flatMap((s) => s.points).filter(p => p.status === "today")).toHaveLength(2);
+    expect(schedules.find(s => s.undated)?.undated?.left).toBe(2200);
+    expect(schedules.flatMap(s => s.points).reduce((sum, p) => sum + p.left, 0) + 2200).toBe(a.total);
   });
 });
 
@@ -221,6 +224,21 @@ describe("Взносы и квитанции", () => {
     })),
   });
   const a = accounts([customer], today)[0]!;
+  it("не считает частичную оплату отдельным или полностью закрытым взносом", () => {
+    expect(caseSchedule(a, customer, today)).toMatchObject({ remaining: 2, paid: 2, overdue: 1 });
+    const legacy = { ...customer, plan: customer.plan.map(p => ({ ...p, scheduleAllocations: null })) };
+    expect(caseSchedule(accounts([legacy], today)[0]!, legacy, today)).toMatchObject({
+      remaining: 2, paid: 0, overdue: 1, receipts: [{ paid: 4000 }, { paid: 5500 }],
+    });
+  });
+  it("отделяет оплаченный срок от нового взноса с той же датой", () => {
+    const d = { ...customer, plan: customer.plan.map(p =>
+      p.id === 4 ? { ...p, scheduledDate: "2026-11-27" } : p) };
+    const plan = caseSchedule(accounts([d], today)[0]!, d, today);
+    expect(plan.points).toHaveLength(4);
+    expect(plan.paid).toBe(2);
+    expect(plan.overdue).toBe(2);
+  });
   it("выносит в фокус всю просрочку и отдельно сумму ближайшей даты", () => {
     expect(paymentFocus(a, today)).toEqual({ kind: "overdue", amount: 2500, date: "2026-12-11" });
     const combined = accounts([rent, damage], "2026-12-19")[0]!;
