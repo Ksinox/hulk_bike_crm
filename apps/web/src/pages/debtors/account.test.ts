@@ -1,8 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { accounts, allocate, schedule, type RecordCase } from "./account";
+import { accounts, accountScope, allocate, schedule, type RecordCase } from "./account";
 
 import {
+  dayCount,
+  elapsedDays,
   paymentFocus,
+  caseSchedule,
   paymentChart,
   paymentPreview,
   parseRubles,
@@ -35,7 +38,61 @@ const rent = make(1, {
   })) as RecordCase["plan"],
 });
 const damage = make(2, { type: "damage", damageReportId: 1, remaining: 3500, paymentDueDate: "2026-12-18" });
+describe("Общий график открытых дел", () => {
+  it("разделяет договоры, не ставит поступление между двумя просрочками", () => {
+    const buyout = make(3, { buyoutDealId: 8, remaining: 7920, paymentDueDate: "2026-12-17" });
+    const act = make(4, {
+      damageReportId: 48, remaining: 5500, paid: 1500,
+      plan: ["2026-12-18", "2026-12-22", "2026-12-29", "2027-01-05"].map((scheduledDate, i) => ({
+        id: i+1, n: i+1, scheduledDate, scheduledAmount: i < 2 ? 1500 : 2000,
+        scheduleAllocations: i === 0 ? [{ planId: 1, dueDate: scheduledDate, amount: 1500 }] : null,
+        paidAt: i === 0 ? "2026-12-18T12:00:00Z" : null, paidAmount: i === 0 ? 1500 : null,
+      })) as RecordCase["plan"],
+    });
+    const now = "2026-12-25";
+    const a = accounts([act, buyout], now)[0]!;
+    expect(a.overdue).toBe(9420);
+    expect(caseSchedule(a, buyout, now)).toMatchObject({
+      remaining: 1, overdue: 1, paid: 0, points: [{ left: 7920, date: "2026-12-17" }],
+    });
+    expect(caseSchedule(a, act, now)).toMatchObject({
+      paid: 1, remaining: 3, overdue: 1, points: [
+        { status: "paid", paid: 1500 }, { status: "overdue", left: 1500 },
+        { status: "future", left: 2000 }, { status: "future", left: 2000 },
+      ],
+    });
+    expect(a.receipts[0]?.amount).toBe(1500);
+    expect(a.total).toBe(13420);
+  });
+  it("сохраняет отдельные строки при одинаковой дате и отличает сумму без срока", () => {
+    const a = accounts([rent, damage, make(3, {remaining: 2200})], "2026-12-18")[0]!;
+    const schedules = a.active.map((d) => caseSchedule(a, d, "2026-12-18"));
+    expect(schedules.flatMap((s) => s.points).filter(p => p.status === "today")).toHaveLength(2);
+    expect(schedules.find(s => s.undated)?.undated?.left).toBe(2200);
+    expect(schedules.flatMap(s => s.points).reduce((sum, p) => sum + p.left, 0) + 2200).toBe(a.total);
+  });
+});
+
 describe("Лицевой счёт должника", () => {
+  it("считает задержку по каждой дате и не включает будущие дни", () => {
+    expect(
+      ["17", "22", "24", "25", "26"].map((n) => dayCount(elapsedDays("2026-12-" + n, "2026-12-25"))),
+    ).toEqual(["8 дней", "3 дня", "1 день", "0 дней", "0 дней"]);
+  });
+  it("выбор дела ограничивает график и распределение, возврат к общему счёту сохраняет суммы", () => {
+    const all = accounts([rent, damage], today)[0]!;
+    const one = accountScope(all, 2, today);
+    expect(one).toMatchObject({ total: 3500, overdue: 0, head: { id: 2 } });
+    expect(allocate(one, 5000)).toEqual({ 2: 3500 });
+    expect(accountScope(all, 1, today).overdue).toBe(4000);
+    expect(accountScope(all, undefined, today)).toBe(all);
+    expect(all.total).toBe(15500);
+  });
+  it("закрытое дело доступно из истории, его сумма не входит в текущий платёж", () => {
+    const all = accounts([rent, make(4, { stage: "closed_written_off" })], today)[0]!;
+    expect(accountScope(all, undefined, today).all.map((r) => r.id)).toEqual([1]);
+    expect(accountScope(all, 4, today).total).toBe(0);
+  });
   it("собирает долг по id клиента и считает только просроченные взносы", () => {
     const [a] = accounts([rent, damage, make(3, { stage: "closed_written_off" })], today);
     expect(a).toMatchObject({ total: 15500, overdue: 4000, urgent: true });
@@ -167,6 +224,21 @@ describe("Взносы и квитанции", () => {
     })),
   });
   const a = accounts([customer], today)[0]!;
+  it("не считает частичную оплату отдельным или полностью закрытым взносом", () => {
+    expect(caseSchedule(a, customer, today)).toMatchObject({ remaining: 2, paid: 2, overdue: 1 });
+    const legacy = { ...customer, plan: customer.plan.map(p => ({ ...p, scheduleAllocations: null })) };
+    expect(caseSchedule(accounts([legacy], today)[0]!, legacy, today)).toMatchObject({
+      remaining: 2, paid: 0, overdue: 1, receipts: [{ paid: 4000 }, { paid: 5500 }],
+    });
+  });
+  it("отделяет оплаченный срок от нового взноса с той же датой", () => {
+    const d = { ...customer, plan: customer.plan.map(p =>
+      p.id === 4 ? { ...p, scheduledDate: "2026-11-27" } : p) };
+    const plan = caseSchedule(accounts([d], today)[0]!, d, today);
+    expect(plan.points).toHaveLength(4);
+    expect(plan.paid).toBe(2);
+    expect(plan.overdue).toBe(2);
+  });
   it("выносит в фокус всю просрочку и отдельно сумму ближайшей даты", () => {
     expect(paymentFocus(a, today)).toEqual({ kind: "overdue", amount: 2500, date: "2026-12-11" });
     const combined = accounts([rent, damage], "2026-12-19")[0]!;
@@ -205,14 +277,14 @@ describe("Взносы и квитанции", () => {
     expect(remainingLate(customer.plan, 6500, 3000, 3, "term", null, today)).toBe(0);
   });
   it("в графике акта нет прошлых закрытых дел, а история их сохраняет", () => {
-    const old = {...customer, stage:"closed_paid" as const, remaining:0};
-    const act = {...damage, remaining:7000};
+    const old = { ...customer, stage: "closed_paid" as const, remaining: 0 };
+    const act = { ...damage, remaining: 7000 };
     const account = accounts([old, act], today)[0]!;
     expect(account.receipts).toHaveLength(2);
-    expect(paymentChart(account,today)).toMatchObject([{left:7000,paid:0}]);
-    const both = accounts([customer,act],today)[0]!;
-    expect(paymentChart(both,today,act.id)).toMatchObject([{left:7000,paid:0}]);
-    expect(paymentChart(both,today,customer.id)).toEqual(paymentChart(a,today));
+    expect(paymentChart(account, today)).toMatchObject([{ left: 7000, paid: 0 }]);
+    const both = accounts([customer, act], today)[0]!;
+    expect(paymentChart(both, today, act.id)).toMatchObject([{ left: 7000, paid: 0 }]);
+    expect(paymentChart(both, today, customer.id)).toEqual(paymentChart(a, today));
   });
   it("не объявляет старые оплаты своевременными и не теряет взносы на одну дату", () => {
     const legacy = { ...customer, plan: customer.plan.map((p) => ({ ...p, scheduleAllocations: null })) };

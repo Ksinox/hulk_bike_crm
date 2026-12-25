@@ -1,4 +1,3 @@
-import { AdjustmentButton } from "./DebtAdjustment";
 import { FineDetail, PendingRentDetail } from "../rentals/FineDetail";
 import { useRentalDebt } from "@/lib/api/debt";
 import { DepositChoice, useWallet } from "../rentals/DepositChoice";
@@ -27,9 +26,12 @@ export type Panel = "pay" | "call" | "note" | "explain" | "details";
 export function openRental(rentalId: number) {
   navigate({ route: "rentals", rentalId, openTab: "debt", from: { route: "debtors" } });
 }
-export function Basis({ d, open }: { d: RecordCase; open: (id: number) => void }) {
-  const rental = useRentalDebt(d.type === "rental_overdue" && !d.stage.startsWith("closed_") &&
-    !d.damageReportId && !d.buyoutDealId ? d.relatedRentalId : null).data;
+export function Basis({ d, open }: { d: RecordCase; open?: (id: number) => void }) {
+  const rental = useRentalDebt(
+    d.type === "rental_overdue" && !d.stage.startsWith("closed_") && !d.damageReportId && !d.buyoutDealId
+      ? d.relatedRentalId
+      : null,
+  ).data;
   return (
     <section className="db-basis">
       <div className="db-basis-sum">
@@ -37,18 +39,26 @@ export function Basis({ d, open }: { d: RecordCase; open: (id: number) => void }
         <b>{d.stage.startsWith("closed_") ? "Закрыто" : money(d.remaining)}</b>
       </div>
       <small>
-        Начислено {money(d.remaining + d.paid)} · внесено {money(d.paid)}
+        Начислено {money(d.totalAmount)} · внесено {money(d.paid)}
       </small>
-      {rental && <>
-        <FineDetail bill={rental.fineDetail} />
-        {rental.events.filter(e => e.kind === "manual_charge" && e.comment?.startsWith("Остаток при возврате")).map(e =>
-          <small key={e.id}>{e.comment}</small>)}
-        <PendingRentDetail data={rental}/>
-        {(rental.parkingBalance ?? 0) > 0 && <small>Паркинг · {money(rental.parkingBalance!)}</small>}
-        {rental.manualBalance > 0 && <small>Остаток начислений · {money(rental.manualBalance)}</small>}
-      </>}
+      {rental && (
+        <>
+          <FineDetail bill={rental.fineDetail} />
+          {rental.events
+            .filter((e) => e.kind === "manual_charge" && e.comment?.startsWith("Остаток при возврате"))
+            .map((e) => (
+              <small key={e.id}>{e.comment}</small>
+            ))}
+          <PendingRentDetail data={rental} />
+          {(rental.parkingBalance ?? 0) > 0 && <small>Паркинг · {money(rental.parkingBalance!)}</small>}
+          {rental.manualBalance > 0 && <small>Остаток начислений · {money(rental.manualBalance)}</small>}
+        </>
+      )}
       {(d.comment || d.report?.note || d.damageReportId || d.relatedRentalId || d.buyoutDealId) && (
-        <p>{reason(d)}</p>
+        <>
+          <p>{reason(d)}</p>
+          {d.report?.note && d.comment && d.comment !== d.report.note && <p>{d.comment}</p>}
+        </>
       )}
       {d.rental && (
         <p>
@@ -63,18 +73,18 @@ export function Basis({ d, open }: { d: RecordCase; open: (id: number) => void }
           {d.report.deposit ? " · из залога " + money(d.report.deposit) : ""}
         </p>
       )}
-      {!!d.penalty && <p>В том числе пеня {money(d.penalty)}</p>}
-      {rental && d.relatedRentalId && rental.overdueBalance+rental.manualBalance>0 &&
-        <AdjustmentButton rentalId={d.relatedRentalId}/>}
+      {open && !!d.penalty && <p>В том числе пеня {money(d.penalty)}</p>}
       <div className="db-links">
         {d.relatedRentalId && (
           <button onClick={() => openRental(d.relatedRentalId!)}>
             Аренда {num(d.relatedRentalId)} <ArrowUpRight size={14} />
           </button>
         )}
-        <button onClick={() => open(d.id)}>
-          {d.damageReportId ? "Акт и дело" : "Дело"} {d.caseNumber} <ArrowUpRight size={14} />
-        </button>
+        {open && (
+          <button onClick={() => open(d.id)}>
+            Посмотреть основание · {d.caseNumber} <ArrowUpRight size={14} />
+          </button>
+        )}
       </div>
     </section>
   );
@@ -130,7 +140,7 @@ export function AccountDialog({
   const paying = panel === "pay",
     calling = panel === "call",
     promised = calling && outcome === "promised";
-  const wallet=useWallet(a.active[0]?.clientId,paying?amount:0,"debt");
+  const wallet = useWallet(a.active[0]?.clientId, paying ? amount : 0, "debt");
   const cash = mode === "cash" ? wallet.due : mode === "transfer" ? 0 : parseRubles(split);
   const sum = Object.values(shares).reduce((s, n) => s + n, 0);
   const invalid =
@@ -142,16 +152,18 @@ export function AccountDialog({
           ? "Доля превышает остаток по делу"
           : paying && sum !== amount
             ? (sum > amount ? "Лишние " : "Распределите ещё ") + money(Math.abs(sum - Number(amount)))
-            : paying&&wallet.invalid?"Проверьте депозит":paying && wallet.due>0 && mode === "mixed" && (cash <= 0 || cash >= wallet.due)
-              ? "Укажите наличную часть платежа"
-              : calling &&
-                  (!date ||
-                    date < day() ||
-                    (!promised && (!hour || Date.parse(date + "T" + hour + ":00+03:00") <= Date.now())))
-                ? "Проверьте дату и время"
-                : panel === "note" && !text.trim()
-                  ? "Напишите заметку"
-                  : "";
+            : paying && wallet.invalid
+              ? "Проверьте депозит"
+              : paying && wallet.due > 0 && mode === "mixed" && (cash <= 0 || cash >= wallet.due)
+                ? "Укажите наличную часть платежа"
+                : calling &&
+                    (!date ||
+                      date < day() ||
+                      (!promised && (!hour || Date.parse(date + "T" + hour + ":00+03:00") <= Date.now())))
+                  ? "Проверьте дату и время"
+                  : panel === "note" && !text.trim()
+                    ? "Напишите заметку"
+                    : "";
   useEffect(() => {
     const back = document.activeElement as HTMLElement;
     root.current
@@ -191,8 +203,9 @@ export function AccountDialog({
       if (paying) {
         await pay.mutateAsync({
           requestId,
-          wallet:wallet.payload,cash:wallet.due?cash:0,
-          transfer: wallet.due?wallet.due - cash:0,
+          wallet: wallet.payload,
+          cash: wallet.due ? cash : 0,
+          transfer: wallet.due ? wallet.due - cash : 0,
           parts: a.active
             .filter((d) => shares[d.id])
             .map((d) => ({
@@ -255,8 +268,11 @@ export function AccountDialog({
             </h2>
             <small>
               {a.name}
-              {paying && a.active.length === 1 && <span className="block font-semibold text-ink">{caseTitle(a.active[0]!)}</span>}
-              {!paying && panel !== "explain" && (calling ? " · общий долг " : " · ") + money(a.total)}
+              {(paying || calling || panel === "note") && a.active.length === 1 && (
+                <span className="block font-semibold text-ink">{caseTitle(a.active[0]!)}</span>
+              )}
+              {calling && <span className="block">Остаток по делу {money(a.total)}</span>}
+              {panel === "details" && " · " + money(a.total)}
             </small>
           </div>
           <button aria-label="Закрыть" className="db-btn" disabled={pending} onClick={onClose}>
@@ -317,16 +333,18 @@ export function AccountDialog({
                   ))}
                 </div>
               )}
-              <DepositChoice value={wallet} disabled={pending}/>
-              {wallet.enabled&&<p className="text-right font-semibold">Доплата {money(wallet.due)}</p>}
-              {wallet.due>0&&<div className="db-options db-method">
-                {["cash", "transfer", "mixed"].map((m, i) => (
-                  <button key={m} aria-pressed={m === mode} onClick={() => setMode(m)}>
-                    {["Наличные", "Перевод", "Смешанно"][i]}
-                  </button>
-                ))}
-              </div>}
-              {wallet.due>0&&mode === "mixed" && (
+              <DepositChoice value={wallet} disabled={pending} />
+              {wallet.enabled && <p className="text-right font-semibold">Доплата {money(wallet.due)}</p>}
+              {wallet.due > 0 && (
+                <div className="db-options db-method">
+                  {["cash", "transfer", "mixed"].map((m, i) => (
+                    <button key={m} aria-pressed={m === mode} onClick={() => setMode(m)}>
+                      {["Наличными", "Переводом", "Смешанно"][i]}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {wallet.due > 0 && mode === "mixed" && (
                 <label>
                   Наличными, ₽
                   <input inputMode="numeric" value={split} onChange={(e) => setSplit(e.target.value)} />

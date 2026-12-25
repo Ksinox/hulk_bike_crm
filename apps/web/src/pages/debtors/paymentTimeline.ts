@@ -21,18 +21,22 @@ type Slot = {
 export function paymentChart(a: Account, today = day(), caseId?: number) {
   // История хранит все поступления. Для графика важна только часть чека
   // по выбранному делу, даже если несколько дел оплачены одной операцией.
-  const ids = new Set((a.active.length ? a.active : a.all).map(d => d.id));
+  const ids = new Set((a.active.length ? a.active : a.all).map((d) => d.id));
   const include = (id: number) => ids.has(id) && (caseId == null || id === caseId);
   // У нескольких оснований может быть общий срок. Факт на эту дату складываем
   // из распределений, а не из полной суммы каждой квитанции.
   const groups = new Map<string, Slot>();
+  // После пересогласования даты могут повторяться. Внутри дела связываем
+  // взнос с его оплатой по id даже при двух взносах на один день.
+  const keyOf = (date: string, id: number | null) =>
+    id != null && (caseId != null || ids.size === 1) ? "plan-" + id : date || "open";
   function slot(date: string, due: boolean, key: string) {
     if (!groups.has(key)) groups.set(key, { key, date, due, paid: 0, left: 0, open: [], credits: [] });
     return groups.get(key)!;
   }
   for (const p of a.plan) {
     if (!include(p.d.id)) continue;
-    const s = slot(p.date, !!p.date, p.date || "open");
+    const s = slot(p.date, !!p.date, keyOf(p.date, p.planId));
     s.open.push(p);
     s.left += p.amount;
   }
@@ -46,7 +50,7 @@ export function paymentChart(a: Account, today = day(), caseId?: number) {
         if (!part.amount) continue;
         // Из даты приёма нельзя заключить, когда обещали заплатить.
         const s = part.dueDate
-          ? slot(part.dueDate, true, part.dueDate)
+          ? slot(part.dueDate, true, keyOf(part.dueDate, part.planId))
           : slot(day(receipt.at), false, "paid" + receipt.id);
         s.credits.push({ receipt, d: line.d, ...part });
         s.paid += part.amount;
@@ -57,9 +61,7 @@ export function paymentChart(a: Account, today = day(), caseId?: number) {
     .sort((s, t) => (s.date || "9999").localeCompare(t.date || "9999") || Number(s.due) - Number(t.due))
     .map((s) => {
       const latest = s.credits.reduce((last, p) => (p.receipt.at > last ? p.receipt.at : last), "");
-      const lateDays = s.due
-        ? Math.max(0, (Date.parse(s.left ? today : day(latest)) - Date.parse(s.date)) / 86400000)
-        : 0;
+      const lateDays = s.due ? elapsedDays(s.date, s.left ? today : day(latest)) : 0;
       const amended = s.credits.some(
         (c) =>
           c.planId &&
@@ -86,6 +88,22 @@ export function paymentChart(a: Account, today = day(), caseId?: number) {
     });
 }
 export type ChartPoint = ReturnType<typeof paymentChart>[number];
+
+export function caseSchedule(a: Account, d: RecordCase, today = day()) {
+  const slots = paymentChart(a, today, d.id);
+  // Сумма без срока и платёж без распределения не являются взносами.
+  // Остаток изменённого графика уже перенесён в новые сроки.
+  const points = slots.filter((p) => p.due && !p.amended);
+  const receipts = slots.filter((p) => p.amended || (!p.due && !p.left));
+  const undated = slots.find((p) => !p.due && p.left);
+  return { points, receipts, undated, ...countPayments(points) };
+}
+
+export function countPayments(points: ChartPoint[]) {
+  const remaining = points.filter((p) => p.left > 0).length;
+  const overdue = points.filter((p) => p.status === "overdue").length;
+  return { remaining, overdue, paid: points.length - remaining };
+}
 
 export function paymentPreview(a: Account, shares: Record<number, number>) {
   // Ручное распределение по основаниям, затем те же правила, что на сервере:
@@ -152,6 +170,13 @@ export function remainingLate(
 }
 
 // Сумма ближайшего действия. Обещание при звонке не заменяет срок графика.
+export const elapsedDays = (start: string, end: string) =>
+  Math.max(0, (Date.parse(end) - Date.parse(start)) / 86400000);
+const plural = new Intl.PluralRules("ru");
+export function dayCount(n: number) {
+  const form = plural.select(n);
+  return n + " " + (form === "one" ? "день" : form === "few" ? "дня" : "дней");
+}
 export function paymentFocus(a: Account, today = day()) {
   const date = a.plan[0]?.date ?? "";
   if (!a.total) return { kind: "closed", amount: 0, date: "" } as const;

@@ -43,7 +43,8 @@ export const source = (d: RecordCase) =>
         : TYPE_LABEL[d.type] + " · " + d.caseNumber;
 export const caseTitle = (d: RecordCase) =>
   [source(d), d.damageReportId || d.buyoutDealId || d.relatedRentalId ? d.caseNumber : null]
-    .filter(Boolean).join(" · ");
+    .filter(Boolean)
+    .join(" · ");
 export const reason = (d: RecordCase) => d.report?.note || d.comment || TYPE_LABEL[d.type];
 export function schedule(d: RecordCase) {
   let left = isClosed(d.stage) ? 0 : d.remaining;
@@ -148,16 +149,27 @@ export function accounts(items: RecordCase[], today = day()) {
       }
       const receipts = [...groupsByReceipt.values()].map((lines) => {
         const amount = lines.reduce((s, p) => s + (p.paidAmount ?? 0), 0);
+        const deposit = lines.reduce((n, p) => n + (p.depositSpent ?? 0), 0);
         const cash = lines.reduce(
-          (s, p) => s + (p.paidMethod === "cash" ? (p.paidAmount ?? 0) : (p.cashAmount ?? 0)),
+          (s, p) =>
+            s + (p.paidMethod === "cash" ? (p.paidAmount ?? 0) - (p.depositSpent ?? 0) : (p.cashAmount ?? 0)),
           0,
         );
+        const transfer = amount - cash - deposit;
         const method =
-          cash === 0
-            ? "Перевод"
+          deposit === amount
+            ? "С депозита"
             : cash === amount
               ? "Наличные"
-              : "Наличными " + money(cash) + " · переводом " + money(amount - cash);
+              : transfer === amount
+                ? "Перевод"
+                : [
+                    deposit ? "С депозита " + money(deposit) : "",
+                    cash ? "Наличными " + money(cash) : "",
+                    transfer ? "Переводом " + money(transfer) : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ");
         const breakdown = lines.map((p) => source(p.d) + " · " + money(p.paidAmount ?? 0)).join("\n");
         return { id: lines[0]!.id, at: lines[0]!.paidAt!, amount, method, breakdown, lines };
       });
@@ -251,6 +263,17 @@ export function accounts(items: RecordCase[], today = day()) {
     .sort((a, b) => Number(b.urgent) - Number(a.urgent) || a.due.localeCompare(b.due) || b.total - a.total);
 }
 export type Account = ReturnType<typeof accounts>[number];
+
+// Один и тот же срез питает сумму, график, историю, документы и формы операций.
+export function accountScope(account: Account, id?: number, today = day()) {
+  const target =
+    id != null
+      ? account.all.find((d) => d.id === id)
+      : account.active.length === 1
+        ? account.active[0]
+        : undefined;
+  return target ? accounts([target], today)[0]! : account;
+}
 export function allocate(a: Account, amount: number) {
   const shares: Record<number, number> = {};
   for (const p of a.plan) {

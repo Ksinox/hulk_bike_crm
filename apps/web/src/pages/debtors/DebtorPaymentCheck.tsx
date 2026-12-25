@@ -1,3 +1,4 @@
+import { day } from "./account";
 import { WalletMethods, useWallet, walletError } from "../rentals/DepositChoice";
 /**
  * Партия 23.10 — оплата ущерба по акту.
@@ -23,7 +24,7 @@ import {
   type DebtorDetail,
   type PaymentMethod,
 } from "@/lib/debtors/types";
-import { DatePicker } from "@/components/ui/date-picker";
+
 import { toast } from "@/lib/toast";
 import { isTouchPrimary } from "@/lib/useIsMobile";
 import { splitByMethod } from "@/components/PayMethodPicker";
@@ -51,17 +52,17 @@ export function DebtorPaymentCheck({
   const [moving, setMoving] = useState(false);
   const [newDue, setNewDue] = useState<string | null>(d.paymentDueDate);
 
-  if (isClosed(d.stage)) return null;
+
   if (part === "penalty")
-    return d.type === "damage" && d.damageReport ? <PenaltyToggle d={d} /> : null;
-  const awaiting = isAwaitingPayment(d);
-  const due = needsPaymentCheck(d);
+    return !isClosed(d.stage) && d.type === "damage" && d.damageReport ? <PenaltyToggle d={d} /> : null;
+  const awaiting = isAwaitingPayment(d, day());
+  const due = needsPaymentCheck(d, day());
   const amount = parseRubles(amountStr);
   const wallet=useWallet(d.clientId,answer==="no"?0:answer==="partial"?amount:d.remaining,"debt");
   const invalidSplit = answer !== "no" && walletError(wallet,method,cashPart);
 
   const submit = async () => {
-    if (!answer || check.isPending || invalidSplit) return;
+    if (!answer || check.isPending || invalidSplit || (answer === "partial" && !partialOk)) return;
     try {
       await check.mutateAsync({
         id: d.id,
@@ -93,12 +94,14 @@ export function DebtorPaymentCheck({
       setAmountStr("");
       newId(crypto.randomUUID());
     } catch (e) {
-      toast.error("Не получилось", (e as Error).message);
+      setAnswer(null);
+      setAmountStr("");
+      toast.error("Проверьте поступления по делу", (e as Error).message);
     }
   };
 
   const saveDue = async () => {
-    if (!newDue) return;
+    if (!newDue||newDue<day()) return;
     try {
       await patch.mutateAsync({ id: d.id, patch: { paymentDueDate: newDue } });
       toast.success("Срок перенесён", `Ждём оплату до ${ruDate(newDue)}`);
@@ -110,11 +113,13 @@ export function DebtorPaymentCheck({
 
   const partialOk = amount > 0 && amount < d.remaining;
 
+  if (isClosed(d.stage)) return null;
   return (
     <>
       {(awaiting || due) && (
         <div
           data-payment-check={due ? "due" : "awaiting"}
+          data-editing={answer != null || moving || undefined}
           className={cn(
             "overflow-hidden rounded-2xl border bg-surface shadow-card-sm",
             due ? "border-red-200" : "border-blue-100",
@@ -137,12 +142,12 @@ export function DebtorPaymentCheck({
               </span>
               <div className="min-w-0 flex-1">
                 <div className="font-display text-[17px] font-bold leading-tight text-ink">
-                  {due ? "Пришла ли оплата?" : "Оплата по акту"}
+                  {due ? "Пришла ли оплата?" : d.damageReportId ? "Оплата по акту" : "Срок оплаты"}
                 </div>
                 <div className="mt-1 text-[12.5px] leading-snug text-muted">
                   {due
-                    ? `Срок по акту — ${ruDate(d.paymentDueDate)}. К оплате ${formatRub(d.remaining)}.`
-                    : `Срок — до ${ruDate(d.paymentDueDate)}. Деньги пришли раньше — отметьте; нужен другой срок — поменяйте.`}
+                    ? `Срок оплаты истёк ${ruDate(d.paymentDueDate)}`
+                    : `Срок оплаты до ${ruDate(d.paymentDueDate)}`}
                 </div>
               </div>
             </div>
@@ -157,7 +162,7 @@ export function DebtorPaymentCheck({
               <AnswerBtn
                 active={answer === "yes"}
                 tone="green"
-                onClick={() => setAnswer(answer === "yes" ? null : "yes")}
+                onClick={() => {setMoving(false);setAnswer(answer === "yes" ? null : "yes")}}
               >
                 {due ? "Да" : "Уже пришла"}
               </AnswerBtn>
@@ -200,12 +205,12 @@ export function DebtorPaymentCheck({
                   <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-2">
                     Ждём оплату до
                   </div>
-                  <DatePicker value={newDue} onChange={(v) => setNewDue(v)} />
+                  <input className="mt-1 min-h-11 w-full min-w-0 rounded-xl border border-border bg-white px-3 text-base" aria-label="Новый срок" type="date" min={day()} value={newDue??""} onChange={e=>setNewDue(e.target.value)}/>{newDue&&newDue<day()&&<small role="alert">Выберите сегодня или более позднюю дату</small>}
                 </div>
                 <button
                   type="button"
                   onClick={saveDue}
-                  disabled={!newDue || patch.isPending}
+                  disabled={!newDue || newDue<day() || patch.isPending}
                   className={cn(
                     H,
                     "inline-flex items-center gap-1.5 rounded-[10px] bg-ink px-4 text-[13px] font-semibold text-white disabled:opacity-40",
@@ -232,7 +237,8 @@ export function DebtorPaymentCheck({
                         </div>
                         <div className="flex items-center gap-2">
                           <input
-                            inputMode="numeric"
+                            aria-label="Сколько пришло" inputMode="numeric"
+                            aria-invalid={!!amountStr && !partialOk}
                             autoFocus
                             value={amountStr}
                             onChange={(e) =>
@@ -241,19 +247,28 @@ export function DebtorPaymentCheck({
                             placeholder="0"
                             className={cn(
                               H,
-                              "w-36 rounded-[10px] border border-border bg-white px-3 text-right font-display text-[17px] font-bold tabular-nums text-ink outline-none focus:border-ink",
+                              "min-w-0 w-36 rounded-[10px] border border-border bg-white px-3 text-right font-display text-[17px] font-bold tabular-nums text-ink outline-none focus:border-primary aria-invalid:border-red-600",
                             )}
                           />
                           <span className="text-[13px] text-muted">
                             ₽ из {formatRub(d.remaining)}
                           </span>
                         </div>
+                        {!!amountStr && !partialOk && (
+                          <p role="alert" className="mt-2 text-sm text-red-700">
+                            {amount === d.remaining
+                              ? "Для оплаты всего долга выберите «Да»."
+                              : amount > d.remaining
+                                ? "Сумма больше долга на " + formatRub(amount - d.remaining)
+                                : "Введите целую сумму в рублях от 1 ₽."}
+                          </p>
+                        )}
                       </div>
                     )}
                     {answer === "yes" && (
                       <div className="text-[13px] text-ink-2">
                         Принимаем <b className="text-ink">{formatRub(d.remaining)}</b>{" "}
-                        — акт будет оплачен, дело закроется.
+                        — после оплаты дело закроется.
                       </div>
                     )}
                     <div>
@@ -283,7 +298,6 @@ export function DebtorPaymentCheck({
                   </>
                 )}
                 {invalidSplit && <small role="alert">Укажите обе части смешанной оплаты</small>}
-                {answer==="partial"&&!!amountStr&&!partialOk&&<small role="alert">Введите целую сумму меньше остатка</small>}
                 <button
                   type="button"
                   onClick={submit}
@@ -393,15 +407,16 @@ function AnswerBtn({
     ink: "border-border bg-white text-ink-2 hover:border-ink",
   }[tone];
   const act = {
-    green: "border-emerald-600 bg-emerald-600 text-white",
-    blue: "border-blue-600 bg-blue-600 text-white",
-    red: "border-red-600 bg-red-600 text-white",
+    green: "border-emerald-700 bg-emerald-700 text-white",
+    blue: "border-blue-700 bg-blue-700 text-white",
+    red: "border-red-700 bg-red-700 text-white",
     ink: "border-ink bg-ink text-white",
   }[tone];
   return (
     <button
       type="button"
       onClick={onClick}
+      aria-pressed={active}
       className={cn(
         H,
         "inline-flex items-center justify-center gap-1.5 rounded-[10px] border text-[13.5px] font-semibold transition-colors",

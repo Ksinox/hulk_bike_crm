@@ -1,8 +1,8 @@
 import { ChevronRight, Clock3, CircleCheck, CalendarDays, PhoneCall, Wallet } from "lucide-react";
-import { day, missedLabel, money, pretty, type Account } from "./account";
+import { day, source, missedLabel, money, pretty, type Account } from "./account";
 import type { Panel } from "./AccountDialog";
 import { PromiseStatus } from "./PromiseStatus";
-import { paymentFocus } from "./paymentTimeline";
+import { paymentFocus, dayCount, elapsedDays } from "./paymentTimeline";
 
 function Lines() {
   return (
@@ -56,13 +56,18 @@ export function Balance({
   const closed = !a.total;
   const follow = a.action === "Перезвонить" || a.action === "Проверить обещание";
   const missed = a.promises.missed;
-  const needsAction = follow || a.action === "Обсудить с юристом" || a.action === "Согласовать срок";
+  const needsAction =
+    follow || (a.active.length > 1 && (a.action === "Обсудить с юристом" || a.action === "Согласовать срок"));
   const label = closed
     ? "Долг закрыт"
     : focus.kind === "overdue"
-      ? "Просрочено с " + pretty(focus.date)
+      ? (a.plan.some((x) => x.date && x.date < today && x.date !== focus.date)
+          ? "Первая просрочка с "
+          : "Просрочено с ") + pretty(focus.date)
       : focus.kind === "undated"
-        ? "Без срока оплаты"
+        ? a.all.length === 1 && a.head.buyoutDealId
+          ? "К взысканию по выкупу"
+          : "Без срока оплаты"
         : focus.kind === "today"
           ? "К оплате сегодня"
           : "Ближайший взнос · " + pretty(focus.date);
@@ -76,13 +81,13 @@ export function Balance({
             <Icon size={17} />
             {label}
           </span>
-          <strong data-long={a.total >= 1000000 || undefined}>{money(focus.amount)}</strong>
+          <div className="db-value" data-long={focus.amount >= 1000000 || undefined}>
+            <strong>{money(focus.amount)}</strong>
+            {focus.kind === "overdue" && <span>{dayCount(elapsedDays(focus.date, today))}</span>}
+          </div>
           <button onClick={showSources}>
-            {closed
-              ? "Закрытые дела"
-              : a.total === focus.amount
-                ? "Из чего сложился долг"
-                : "Общий долг " + money(a.total)}
+            {a.all.length === 1 ? source(a.head) : closed ? "Закрытые дела" : "Состав долга"}
+            {!closed && a.total !== focus.amount && <span> · всего {money(a.total)}</span>}
             <ChevronRight size={17} />
           </button>
         </div>

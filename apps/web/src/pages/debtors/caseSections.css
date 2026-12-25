@@ -1,0 +1,453 @@
+.db-ui .db-account {
+  --dc-rule: var(--line);
+  --dc-link: var(--accent);
+  --dc-quiet: var(--sub);
+}
+
+.db-ui .db-account .db-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--paper);
+  box-shadow: 0 1px 0 var(--paper);
+}
+
+.db-ui .db-scopes {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 16px;
+  background: #e6ecf6;
+  margin: 0 0 16px;
+  max-width: 100%;
+  width: fit-content;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.db-ui .db-scopes button {
+  min-height: 40px;
+  flex: none;
+  padding: 6px 16px;
+  font-weight: 600;
+  color: var(--sub);
+  border-radius: 12px;
+}
+.db-ui .db-scopes span {
+  margin-left: 4px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.db-ui .db-scopes button[aria-pressed="true"] {
+  color: var(--accent);
+  background: white;
+  box-shadow: 0 2px 6px #19387214;
+}
+.db-ui .db-case-footer {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--sub);
+  flex-wrap: wrap;
+}
+.db-ui .db-value {
+  display: flex;
+  gap: clamp(12px, 2.4cqi, 26px);
+  align-items: center;
+  flex-wrap: wrap;
+  line-height: 1.16;
+  font-size: clamp(35px, 6.6cqi, 58px);
+  letter-spacing: -0.043em;
+  font-variant-numeric: tabular-nums;
+  margin: 8px 0;
+}
+.db-ui .db-value strong {
+  font-weight: 750;
+}
+.db-ui .db-value[data-long] {
+  font-size: clamp(24px, 5cqi, 44px);
+}
+.db-ui .db-value span {
+  border-left: 1px solid #ffffff50;
+  padding-left: clamp(12px, 2.4cqi, 26px);
+  letter-spacing: -0.025em;
+  font-size: 0.64em;
+  font-weight: 600;
+}
+.db-ui .db-balance .db-figures button {
+  flex-wrap: wrap;
+  color: white;
+}
+.db-ui .db-account .db-balance .db-figures {
+  grid-template-columns: 1fr;
+}
+.db-ui .db-balance .db-figures button span {
+  font-weight: 500;
+  opacity: 0.9;
+}
+.db-ui .db-graph-head .db-btn.db-primary {
+  background: var(--soft);
+  color: var(--accent);
+  box-shadow: none;
+}
+.db-ui .db-graph-head .db-btn.db-primary:hover {
+  background: #e2edff;
+}
+@container (max-width:475px) {
+  .db-ui .db-account .db-scopes {
+    width: 100%;
+    margin-bottom: 12px;
+  }
+  .db-ui .db-account .db-scopes button {
+    flex: 1 0 auto;
+    padding-inline: 8px;
+    min-height: 42px;
+  }
+  .db-ui .db-account .db-scopes span {
+    display: none;
+  }
+  .db-ui .db-value {
+    font-size: clamp(30px, 9cqi, 39px);
+  }
+  .db-ui .db-account .db-balance {
+    padding: 16px 18px;
+  }
+}
+.db-brief,
+.db-files {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.db-brief {
+  border-bottom: 1px solid var(--line);
+  padding-block: 7px;
+}
+.db-ui :is(.db-evidence, .db-next-step) {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  color: inherit;
+  padding: 10px 0;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+.db-ui .db-evidence > span,
+.db-ui .db-next-step > span {
+  flex: 1;
+}
+.db-ui .db-evidence svg,
+.db-ui .db-next-step svg {
+  color: var(--accent);
+  flex: none;
+}
+.db-ui .db-evidence small {
+  display: inline;
+  margin-left: 10px;
+}
+.db-ui .db-evidence > span > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--sub);
+  margin-top: 3px;
+}
+.db-ui .db-next-step {
+  color: var(--accent);
+  padding-block: 5px;
+}
+.db-ui .db-next-step small {
+  display: inline;
+  margin-left: 10px;
+}
+.db-ui .db-evidence + .db-evidence,
+.db-files + .db-files {
+  border-top: 1px solid var(--line);
+}
+.db-ui .db-files {
+  gap: 10px;
+  padding-block: 10px;
+}
+.db-ui .db-tabs {
+  gap: clamp(10px, 2.4cqi, 30px);
+  justify-content: flex-start;
+  scroll-margin: 72px;
+}
+.db-ui .db-tabs:focus {
+  outline: none;
+}
+
+.db-ui .db-section {
+  overflow-wrap: anywhere;
+}
+.db-section .dc-basis dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+}
+.db-section .dc-basis dl > div {
+  display: contents;
+}
+.db-section .dc-basis dt {
+  color: var(--sub);
+}
+.db-section .dc-basis dd {
+  text-align: right;
+  font-weight: 650;
+}
+.db-section .dc-basis h2 {
+  font-size: 17px;
+}
+.db-section .dc-link,
+.db-ui .db-instalment {
+  color: var(--accent);
+  min-height: 44px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.db-ui .db-graph-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 0 6px;
+}
+.db-ui .db-graph-head strong {
+  font-size: 15px;
+}
+.db-ui .db-graph-head .db-btn {
+  font-size: 13px;
+}
+.db-section [data-payment-check] {
+  margin-top: 14px;
+}
+.db-ui .db-instalment {
+  margin-top: 10px;
+}
+@media (hover: hover) {
+  .db-ui :is(.db-evidence, .db-next-step, .db-tabs button):hover {
+    color: var(--accent);
+  }
+  .db-ui .db-scopes button[aria-pressed="false"]:hover {
+    background: var(--soft);
+  }
+}
+@container (max-width:610px) {
+  .db-ui .db-tabs {
+    gap: 6px;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    padding: 0;
+  }
+  .db-ui .db-tabs button {
+    font-size: 13px;
+    min-height: 46px;
+  }
+  .db-ui .db-evidence small,
+  .db-ui .db-next-step small {
+    display: block;
+    margin-left: 0;
+  }
+  .db-ui .db-scopes button {
+    font-size: 13px;
+    padding: 6px 10px;
+  }
+}
+@container (max-width:475px) {
+  .db-ui .db-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, auto);
+    gap: 0;
+    justify-content: space-between;
+  }
+
+  .db-ui .db-tabs button {
+    font-size: clamp(12px, 3.55cqi, 14px);
+  }
+  .db-ui .db-graph-head .db-btn {
+    padding-inline: 9px;
+  }
+  .db-ui .db-graph-head strong {
+    font-size: 14px;
+  }
+}
+
+@container (max-width:350px) {
+  .db-ui .db-account .db-tabs button {
+    font-size: 12px;
+    padding: 0;
+  }
+  .db-ui .db-account .db-balance .db-figures button {
+    font-size: 13px;
+  }
+}
+.db-ui .db-scopes span {
+  background: #e8efff;
+  border-radius: 20px;
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  min-height: 22px;
+}
+@container (max-width:475px) {
+  .db-ui .db-account .db-scopes span {
+    display: none;
+  }
+}
+.db-ui .db-dock {
+  z-index: 4;
+}
+
+.db-ui .db-dialog :is(input, textarea):focus {
+  outline: 0;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px hsl(var(--blue) / 0.1);
+}
+.db-ui .db-account .db-tabs button:focus-visible {
+  outline-offset: -3px;
+  border-radius: 10px;
+}
+.db-ui .db-account .db-tabs button:focus-visible:after {
+  display: none;
+}
+.db-ui .db-account :is(.db-section button, summary, .pc-more) {
+  scroll-margin-block: 80px 110px;
+}
+.db-ui .db-brief .db-evidence small {
+  display: block;
+  margin-left: 0;
+}
+.db-ui .db-account .db-scopes button:focus-visible {
+  outline-offset: -3px;
+}
+.db-ui .db-account .db-scopes:has(> button:nth-child(4)) {
+  flex-wrap: wrap;
+}
+.db-ui .db-account .db-scopes button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  min-height: 44px;
+}
+.db-ui .db-account .db-graph-head strong {
+  line-height: 1.35;
+  flex: 1;
+  min-width: 76px;
+}
+.db-ui .db-account .db-dock {
+  padding-bottom: max(env(safe-area-inset-bottom), 9px);
+}
+.db-ui .db-account .db-balance .db-figures button {
+  line-height: 1.45;
+  text-align: left;
+}
+.db-ui .db-account .db-evidence > span {
+  min-width: 0;
+}
+.db-ui .db-account .db-evidence > b {
+  white-space: nowrap;
+}
+.db-ui .db-account .db-tab-head {
+  gap: 10px;
+}
+.db-ui .db-dialog .db-method button {
+  padding-inline: 6px;
+}
+.db-ui .db-account .db-brief:empty {
+  display: none;
+}
+.db-ui .db-account .db-evidence small {
+  font-size: 13px;
+}
+@container (max-width:475px) {
+  .db-ui .db-account .db-brief .db-evidence {
+    gap: 7px;
+    align-items: flex-start;
+  }
+  .db-ui .db-account .db-brief .db-evidence svg {
+    margin-top: 3px;
+  }
+  .db-ui .db-account .db-brief .db-evidence {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr) auto 15px;
+  }
+  .db-ui .db-account .db-brief .db-evidence > span {
+    display: contents;
+  }
+  .db-ui .db-account .db-brief .db-evidence > span > b {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .db-ui .db-account .db-brief .db-evidence > span > small {
+    grid-column: 2/-1;
+    grid-row: 2;
+  }
+  .db-ui .db-account .db-brief .db-evidence > span > span {
+    grid-column: 2/-1;
+    grid-row: 3;
+    margin-top: 0;
+  }
+  .db-ui .db-account .db-brief .db-evidence > b {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .db-ui .db-account .db-brief .db-evidence > svg:last-child {
+    grid-column: 4;
+    grid-row: 1;
+  }
+}
+
+@media (max-width: 580px) and (min-height: 721px) {
+  .db-ui .db-account:has(.db-scopes) {
+    & > header {
+      margin-bottom: 10px;
+    }
+    & .db-balance {
+      padding-block: 12px;
+    }
+    & .db-value {
+      margin: 4px 0;
+    }
+    & .db-ledger {
+      margin-top: 12px;
+    }
+  }
+}
+@media (max-width: 580px) and (max-height: 720px) {
+  .db-ui .db-account .db-balance {
+    padding: 10px 14px;
+  }
+  .db-ui .db-account .db-scopes {
+    margin-bottom: 8px;
+    padding: 2px;
+  }
+  .db-ui .db-account .db-value {
+    margin: 2px 0;
+  }
+  .db-ui .db-account .db-figures button {
+    margin-bottom: -6px;
+  }
+  .db-ui .db-account .pc {
+    padding-top: 5px;
+  }
+  .db-ui .db-account .db-name > button {
+    font-size: 16px;
+    line-height: 1.2;
+  }
+  .db-ui .db-account .db-graph-head {
+    padding-block: 5px 0;
+  }
+  .db-ui .db-account .db-graph-head strong {
+    font-size: 13px;
+  }
+}
+
+/* Внутри формы уже есть своё подтверждение платежа. */
+.db-ui .db-account:has(.db-tab:not([hidden]) [data-payment-check][data-editing]) > .db-dock {
+  display: none;
+}

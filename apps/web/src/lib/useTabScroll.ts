@@ -3,7 +3,7 @@ import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
 type Key = string | number;
 type Options = {
   /** Область со вкладками, собственная прокрутка, закреплённые вкладки или раздел CRM. */
-  mode?: "card" | "pane" | "sticky" | "page";
+  mode?: "card" | "sticky-card" | "pane" | "sticky" | "page";
   scope?: Key;
   container?: RefObject<HTMLElement | null>;
 };
@@ -30,7 +30,7 @@ export function useTabScroll<T extends Key>(
   useLayoutEffect(() => {
     positions.current.clear();
     pending.current = null;
-    if ((mode === "card" || mode === "page") && anchor.current) anchor.current.style.minHeight = "";
+    if ((mode === "card" || mode === "sticky-card" || mode === "page") && anchor.current) anchor.current.style.minHeight = "";
   }, [scope, mode]);
 
   useLayoutEffect(() => {
@@ -50,7 +50,17 @@ export function useTabScroll<T extends Key>(
     const viewport = box === document.scrollingElement ? 0 : box.getBoundingClientRect().top;
     const y = node ? node.getBoundingClientRect().top - viewport : 0;
     let target = top;
-    if (mode === "sticky" && node) {
+    if (mode === "sticky-card" && node) {
+      // ref на всей карточке с закреплёнными сверху вкладками. Храним
+      // смещение внутри раздела, чтобы изменения шапки не сдвигали взнос.
+      const pin = top + y;
+      positions.current.set(value, Math.max(0, -y));
+      if (fromLink || y <= 1) target = pin + (fromLink ? 0 : positions.current.get(next) ?? 0);
+      // Даже пустой раздел должен позволить оставить вкладки на прежней высоте.
+      node.style.minHeight = top > 0 || fromLink
+        ? Math.ceil(Math.max(0, box.clientHeight - (pin - Math.min(target, pin)))) + "px"
+        : "";
+    } else if (mode === "sticky" && node) {
       const pin = top + y - (node.previousElementSibling?.clientHeight ?? 0);
       positions.current.set(value, Math.max(0, top - pin));
       if (fromLink || top >= pin - 1) target = pin + (fromLink ? 0 : positions.current.get(next) ?? 0);
