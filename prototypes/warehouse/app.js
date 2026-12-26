@@ -493,6 +493,8 @@ const other = [
   ['stock', 'Склады', 'Warehouse'],
   ['equip', 'Экипировка', 'HardHat'],
   ['groups', 'Группы товаров', 'Folder'],
+  ['reorder', 'Нужно заказать', 'ShoppingBag'],
+  ['expiry', 'Истекает срок', 'CalendarDays'],
   ['orders', 'Заказы', 'ClipboardList'],
   ['people', 'Контрагенты', 'Users'],
   ['debt', 'Взаиморасчёты', 'HandCoins'],
@@ -628,16 +630,6 @@ function shell(body, d = '', light = false) {
 const search = (ph = 'Название, артикул или код') =>
   `<div class="search">${I('Search')}<input type="search" aria-label="Найти товар" id="search" placeholder="${ph}" value="${esc(query)}">${btn('mic', '', 'Mic', '', 'Голосовой поиск')}</div>`
 const goLink = (a, t) => btn(a, t, '', 'link')
-function mechanic() {
-  shell(
-    `${title('Взять со склада')}${pref.mode === 'Внешний сканер' ? box(empty('Сканер готов', 'Откройте поле ввода и считайте штрихкод.', primary('manual', 'Считать код', 'ScanBarcode'), 'Barcode')) : scanner(false)}
- ${btn('catalog', `<span class="grow" style="text-align:left">Найти деталь вручную</span>${I('ChevronRight', 17)}`, 'Search', 'btn white full')}
- ${db.cart.length ? basketSummary() : ''}
- <div class="group">${headline('Последние выдачи', goLink('history', 'Все выдачи'))}${card(myDocs().slice(0, 3).map(docRow).join('') || empty('Выдач пока нет'))}</div>`,
-    '',
-    true,
-  )
-}
 function scanner(open) {
   return `<section class="scanpiece"><div class="scene ${pref.framing === 'Широкая' ? 'wideframe' : pref.framing === 'Узкая' ? 'slimframe' : ''}">${scene()}<div class="reticle"><i></i><i></i><i></i><i></i><div class="beam"></div></div><div class="demo">${I('Barcode', 16)}Пример · свеча NGK</div>${open ? icon('torch', 'Flashlight', 'Фонарик') : ''}</div><div class="actions">${btn('example', 'Считать пример', 'ScanBarcode', 'btn primary')}${icon('camera', 'Camera', 'Открыть камеру')}${icon('manual', 'Keyboard', 'Ввести код')}</div></section>`
 }
@@ -885,32 +877,6 @@ const noMatch = () =>
     goLink('resetfilter', 'Сбросить фильтры'),
     'Search',
   )
-function overview() {
-  const ds = myDocs()
-  shell(
-    title(
-      'Склад',
-      '',
-      '<div class="flex">' +
-        icon('quick', 'LayoutGrid', 'Настроить главный экран') +
-        btn('operations', 'Операция', 'Plus', 'btn primary') +
-        '</div>',
-    ) +
-      boardHtml(board(), pref['wide' + role] || 8) +
-      '<div class="stockFlags">' +
-      row('reorder', 'Нужно заказать', '', 'ShoppingBag', num(low().length)) +
-      row('expiry', 'Истекает срок', '', 'CalendarDays', num(expires().length)) +
-      '</div>' +
-      `
- <div class="split">${block('Последние операции', ds.slice(0, 5).map(docRow).join('') || noRows(), goLink('docs', 'Все'))}<div class="stack">${block(
-   'Пополнить запас',
-   low()
-     .map((p) => partRow(p))
-     .join('') || empty('Всего хватает'),
-   goLink('reorder', 'Дозаказ'),
- )}${card(row('equip', 'Экипировка', 'Остатки и выдача в прокат', 'HardHat'))}</div></div>`,
-  )
-}
 let view = 'all',
   choosing = false,
   codeFor = '',
@@ -1957,7 +1923,7 @@ function render(y = 0) {
         `<div class="body narrow" style="padding-top:10vh"><img src="${logo}" width="62" style="border-radius:16px">${title('Вход в Халк Байк', 'Выберите учебный аккаунт')}${card(staff.map((n, i) => row('loginas:' + i, n, ['Механик', 'Администратор', 'Директор'][i], 'UserRound')).join(''))}</div>`
       break
     case 'home':
-      admin() ? overview() : mechanic()
+      overview()
       break
     case 'scan':
       scanPage()
@@ -2211,6 +2177,17 @@ function doAction(value) {
   )
     return runAction(a, s, n)
   switch (a) {
+    case 'drawer':
+      return warehouseMenu()
+    case 'suppliers':
+    case 'buyers':
+      if (!admin()) return deny()
+      go('people')
+      group = a==='suppliers'?'Поставщик':'Покупатель'
+      return refresh()
+    case 'support':
+    case 'guide':
+      return warehouseHelp(a)
     case 'calc':
       return calculator()
     case 'typeProduct':
@@ -2996,6 +2973,7 @@ document.addEventListener('change', async (e) => {
 })
 window.demo = (key, r = 0) => {
   if (key === 'comparison' && window.frameElement?.hasAttribute('data-comparison')) {
+    role = r
     // У сравнения собственный набор данных. Количество меняется штатными действиями.
     db = seed()
     pref = db.settings
@@ -3005,6 +2983,14 @@ window.demo = (key, r = 0) => {
     db.docs = [receipt]
     db.items[0].stock = [12, 0]
     db.items[0].alt = '2000000000015'
+    db.places[0] = 'Основной склад'
+    if (r === 2 || window.frameElement.dataset.comparison === 'home10')
+      db.items.slice(1).forEach(p => {p.hidden = true})
+    if (r === 2) {
+      newDoc('sale')
+      db.drafts = [{...doc, temp:1}]
+      doc = null
+    }
     return
   }
   if (key === 'reset') return doAction('reset')

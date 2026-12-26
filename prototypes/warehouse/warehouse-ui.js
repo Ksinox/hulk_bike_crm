@@ -1,5 +1,16 @@
 // Плитки разделов. Назначения сохраняются по учебной роли, недоступные действия убираются при каждом открытии.
 function shortcuts() {
+  if (!admin())
+    return new Map(
+      Object.entries({
+        catalog: { t: 'Товары', i: 'PackageOpen' },
+        history: { t: 'Мои выдачи', i: 'History' },
+        scan: { t: 'Сканировать', i: 'ScanBarcode' },
+        basket: { t: 'Набор деталей', i: 'ShoppingBasket' },
+        setup: { t: 'Настройки', i: 'Settings' },
+        guide: { t: 'Справка', i: 'CircleHelp' },
+      }),
+    )
   const list = [
     ['catalog', 'Товары', 'Boxes'],
     ['docs', 'Документы', 'FileText'],
@@ -13,45 +24,169 @@ function shortcuts() {
       types[k][1],
     ]),
   ]
+  list.push(
+    ['suppliers', 'Поставщики', 'Truck'],
+    ['buyers', 'Покупатели', 'UserRound'],
+    ['support', 'Нужна помощь?', 'CircleHelp'],
+    ['guide', 'Справка', 'CircleHelp'],
+  )
   return new Map(list.map(([k, t, i]) => [k, { t, i }]))
 }
+function initialBoard() {
+  const spare = ['stock', 'new:move', 'new:count', 'groups', 'orders', 'labels', 'people'].filter((k) =>
+    shortcuts().has(k),
+  )
+  return defaultTiles.map((k) => (shortcuts().has(k) ? k : spare.shift() || ''))
+}
 function board() {
+  if (!admin()) return mechanicTiles
   const choices = shortcuts()
-  const order = pref['layout' + role] || defaultTiles
+  const order = pref['layout' + role] || initialBoard()
   const values = order.map((k) => (choices.has(k) ? k : ''))
-  return values.some(Boolean) ? values : defaultTiles.map((k) => (choices.has(k) ? k : ''))
+  return values.some(Boolean) ? values : initialBoard()
+}
+// Геометрия пиктограмм рассчитана на квадрат 54 × 54 внутри крупных кнопок.
+function launchSymbol(k, fallback) {
+  const boxShape =
+    '<path d="M1 22 9 14 27 10 45 14 53 22 35 26 27 18 19 26ZM9 26 19.5 29 26 22V44L9 40ZM28 22 34.5 29 45 26V40L28 44Z"/>'
+  const person =
+    '<path d="M27 27c6 0 10-7 10-15Q37 1 27 1T17 12c0 8 4 15 10 15M2 49c2-10 9-14 21-16L24 25H30L31 29Q20 34 24 49Z"/>'
+  const art = {
+    catalog: boxShape,
+    docs: '<g stroke="currentColor" fill="none" stroke-width="3"><path d="M12 5H45V49H12Z M20 13H36V20H20Z"/><path d="M16 12H10a4 4 0 0 0 0 8M16 24H10a4 4 0 0 0 0 8M16 36H10a4 4 0 0 0 0 8"/></g>',
+    reports:
+      '<path d="M6 39H12V49H6ZM17 32H23V49H17ZM28 20H34V49H28ZM39 30H45V49H39Z"/><g stroke="currentColor" stroke-width="2" fill="none"><path d="M4 28 9 31 20 21 31 12 42 21 51 24"/><circle cx="9" cy="31" r="2"/><circle cx="20" cy="21" r="2"/><circle cx="31" cy="12" r="2"/><circle cx="42" cy="21" r="2"/></g>',
+    expenses:
+      '<path d="M14 7H8V52H46V7H40V11H42V48H12V11H14ZM17 12V6H23A4 4 0 1 1 31 6H37V12Z" fill-rule="evenodd"/><circle cx="27" cy="6" r="1.5" fill="var(--blue)"/><path d="M32 23C30 18 21 19 21 25C21 31 33 27 33 34C33 40 23 41 21 36M27 16V21M27 39V44" fill="none" stroke="currentColor" stroke-width="4"/>',
+    scan: '<path d="M0 2H5V50H0ZM9 2H12V37H9ZM9 41H15V48H9ZM16 2H22V24H16ZM25 2H29V22H25ZM33 2H38V25H33ZM41 2H45V37H41ZM49 2H54V50H49Z"/><g fill="none" stroke="currentColor" stroke-width="4"><circle cx="25" cy="36" r="9"/><path d="M32 43L43 53" stroke-width="6"/></g>',
+    support:
+      '<path fill-rule="evenodd" d="M4 9Q4 5 9 5H45Q50 5 50 10V36Q50 41 45 41H14L4 51ZM9 10V40L13 36H45V10ZM16 21H20V25H16ZM25 21H29V25H25ZM34 21H38V25H34Z"/>',
+    suppliers:
+      person +
+      '<path d="M29 36H52V54H29ZM27 30H54V34H27Z"/><path d="M35 41H46" stroke="var(--blue)" stroke-width="3"/>',
+    buyers:
+      person +
+      '<circle cx="40" cy="40" r="14"/><path d="M44 36C42 32 36 33 36 37S44 38 44 43C44 47 38 48 36 44M40 30V34M40 46V50" stroke="var(--blue)" stroke-width="3" fill="none"/>',
+  }
+  if (k === 'new:inc' || k === 'new:sale')
+    art[k] =
+      '<g transform="translate(2 0) scale(.9)">' +
+      boxShape +
+      '</g><circle cx="37" cy="40" r="11.5" stroke="var(--blue)" stroke-width="3"/><path d="M32 40H42' +
+      (k === 'new:inc' ? 'M37 35V45' : '') +
+      '" stroke="var(--blue)" stroke-linecap="round" stroke-width="3.5"/>'
+  return art[k]
+    ? '<svg aria-hidden="true" class="ico" viewBox="0 0 54 54" fill="currentColor">' + art[k] + '</svg>'
+    : I(fallback, 32)
 }
 function boardHtml(data, wide, editing = false) {
-  const choices = shortcuts(),
-    rows = myDocs()
+  const choices = shortcuts()
+  const items = active()
+  const units = new Set(items.map((p) => p.unit))
   const notes = {
-    catalog: active().length + ' позиций',
-    docs: rows.length + ' записей',
-    'new:sale': 'Продажа',
-    'new:inc': 'На склад',
+    catalog: units.size > 1 ? items.length + ' поз.' : num(sum(items, (p) => stock(p))),
+    docs:
+      myDocs().filter((d) => !order(d.k)).length +
+      (db.drafts || []).filter((d) => d.wh === db.wh && permit(d.k) && !order(d.k)).length,
+    basket: db.cart.length || '',
+    history: myDocs().length,
   }
   const cells = data.map((k, i) => {
     const entry = choices.get(k)
     if (!entry && !editing) return ''
-    const label = entry?.t || 'Назначить'
-    const tag = editing ? I('Pencil', 15) : notes[k] ? '<small>' + notes[k] + '</small>' : ''
+    const label = entry?.t || 'Назначить',
+      amount = editing ? '' : (notes[k] ?? '')
     return btn(
       editing ? 'slot:' + i : k,
-      I(entry?.i || 'Plus', editing ? 20 : 27) + '<span>' + label + '</span>' + tag,
+      launchSymbol(k, entry?.i || 'Plus') +
+        '<span>' +
+        label +
+        '</span>' +
+        (amount !== '' ? '<small>' + amount + '</small>' : '') +
+        (editing ? I('Pencil', 15) : ''),
       '',
-      'launch ' + (!entry ? 'vacant ' : k === 'new:inc' ? 'addStock' : k === 'new:sale' ? 'takeStock' : ''),
-      editing ? 'Плитка ' + (i + 1) + ' · ' + label : label,
+      'launch' + (!entry ? ' vacant' : ''),
+      editing ? 'Плитка ' + (i + 1) + ' · ' + label : label + (amount !== '' ? ' · ' + amount : ''),
     )
   })
+  const grid = (kind, parts) =>
+    parts.some(Boolean) ? '<div class="' + kind + '">' + parts.join('') + '</div>' : ''
   return (
-    '<div class="launchBoard ' +
-    (editing ? 'editing' : '') +
-    '"><div class="major">' +
-    cells.slice(0, wide).join('') +
-    '</div><div class="minor">' +
-    cells.slice(wide).join('') +
-    '</div></div>'
+    '<div class="launchBoard' +
+    (editing ? ' editing' : '') +
+    '">' +
+    grid('major', cells.slice(0, wide)) +
+    grid('minor', cells.slice(wide)) +
+    '</div>'
   )
+}
+function overview() {
+  const config = admin()
+    ? icon('quick', 'LayoutGrid', 'Настроить главный экран')
+    : icon('setup', 'Settings', 'Настройки сканера')
+  const head =
+    '<div class="launchHead">' +
+    icon('drawer', 'Menu', 'Меню') +
+    '<button data-a="locations" class="launchPlace"><strong>Халк Байк</strong><span><span>' +
+    esc(warehouse()) +
+    '</span>' +
+    I('ChevronDown', 12) +
+    '</span></button>' +
+    config +
+    '</div>'
+  $('main').innerHTML =
+    '<div class="launchHome body" data-route="home"><div class="launchWidth">' +
+    head +
+    (db.offline ? btn('online', 'Нет связи · Восстановить', 'WifiOff', 'offline') : '') +
+    boardHtml(board(), pref['wide' + role] || 8) +
+    '</div><div class="error" role="alert"></div></div>'
+}
+function warehouseMenu() {
+  const list = shortcuts()
+  const sections = admin()
+    ? [
+        ['catalog', 'docs', 'expenses', 'reports'],
+        ['suppliers', 'buyers', 'stock'],
+        ['setup', 'support', 'guide'],
+      ]
+    : [mechanicTiles, ['setup', 'guide']]
+  const rows = sections.map((keys) =>
+    keys
+      .filter((k) => list.has(k))
+      .map((k) => btn(k, launchSymbol(k, list.get(k).i) + list.get(k).t, '', 'drawerItem'))
+      .join(''),
+  )
+  sheet(
+    'Халк Байк',
+    '<div class="drawerBody">' +
+      rows.join('<hr>') +
+      (admin() ? btn('more', 'Все разделы', 'LayoutGrid', 'drawerItem') : '') +
+      '<hr>' +
+      btn('profile', esc(user()) + ' · ' + roleName(), 'UserRound', 'drawerItem') +
+      '</div>',
+    'drawer',
+  )
+}
+function warehouseHelp(a) {
+  const support = a === 'support'
+  const rows = support
+    ? [
+        ['manual', 'Не читается штрихкод', 'Ввести код вручную', 'Keyboard'],
+        ['catalog', 'Не могу найти товар', 'Поиск по артикулу или названию', 'Search'],
+        ['locations', 'Не тот склад', 'Сменить склад', 'Warehouse'],
+      ]
+    : admin()
+      ? [
+          ['operations', 'Создать документ', 'Приход, расход, пересчёт или возврат', 'FileText'],
+          ['quick', 'Изменить плитки', 'Выбрать размер и назначение', 'LayoutGrid'],
+          ['setup', 'Настроить склад', 'Поля, сканер и документы', 'Settings'],
+        ]
+      : [
+          ['scan', 'Считать штрихкод', 'Укажите количество и добавьте деталь в набор', 'ScanBarcode'],
+          ['basket', 'Забрать детали', 'Выберите ремонт и подтвердите выдачу', 'ShoppingBasket'],
+          ['history', 'Проверить выдачу', 'Откройте нужный документ', 'History'],
+        ]
+  sheet(support ? 'Нужна помощь?' : 'Справка', card(rows.map((r) => row(...r)).join('')))
 }
 let layoutDraft, wideDraft
 function layoutPanel(first = true) {
@@ -343,7 +478,7 @@ function runAction(a, s, n) {
     case 'keepBoard':
       return layoutPanel(false)
     case 'defaultBoard':
-      layoutDraft = defaultTiles.map((k) => (shortcuts().has(k) ? k : ''))
+      layoutDraft = initialBoard()
       wideDraft = 8
       return layoutPanel(false)
     case 'applyBoard':
@@ -421,12 +556,13 @@ const defaultTiles = [
   'new:inc',
   'new:sale',
   'scan',
-  'new:count',
-  'people',
-  'stock',
+  'support',
+  'suppliers',
+  'buyers',
   'setup',
-  'new:move',
+  'guide',
 ]
+const mechanicTiles = ['catalog', 'history', 'scan', 'basket']
 const optionalFields = {
   photo: 'Фотография',
   alt: 'Дополнительные коды',

@@ -75,15 +75,28 @@ function flip(m){
  $('#short span').textContent=pages[current][4+m]
  fit()
 }
+function describeRole(role){
+ const name=['механик','администратор','директор'][role]
+ $('#role').textContent='Макет · '+name
+ $('#hb').textContent='Халк Байк · '+name
+}
+window.addEventListener('message',e=>{
+ if(e.source===$('iframe').contentWindow&&[0,1,2].includes(e.data?.role))describeRole(e.data.role)
+})
 function run(){
  const [,scene,role]=pages[current]
  const frame=document.createElement('iframe')
- frame.dataset.comparison=''
+ frame.dataset.comparison=pages[current][0]
  frame.title='Интерактивный макет склада'
  frame.onload=()=>{
    const win=frame.contentWindow
    if(!win?.demo)return
-   if(current<11 || scene==='done')win.demo('comparison')
+    win.document.documentElement.classList.add('sideBySide')
+   if(current<11 || scene==='done'||pages[current][0]==='home10')win.demo('comparison',current===0?2:0)
+    if(pages[current][0]==='home10'){
+       win.demo('pick',0)
+       for(const a of ['plus','add','job','jobset:0','review','issue'])win.document.querySelector('[data-a="'+a+'"]').click()
+    }
    const press=a=>win.document.querySelector('[data-a="'+a+'"]').click()
    if(['two','cart','ready','done'].includes(scene)){
      win.demo('pick',0)
