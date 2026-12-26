@@ -3,7 +3,9 @@
 .bv-open{background:white;color:#243b60}
 .bv-search .bx-search{min-width:0;flex:1}
 .bv-search .bo-tool{background:white;color:#304872}
-@media(min-width:1024px){.bv-search .bo-tool{display:none}}
+/* Боковая карточка оставляет доступной кнопку «Вид» в шапке. */
+@media(min-width:64rem){[data-buyout-layout="deal"] .bo-head .bv-compact{display:none}}
+@media(width < 64rem){[data-buyout-layout="deal"] .bv-open{display:none}}
 .bv-due,.bv-manage{width:100%;margin-top:7px;color:var(--acc);background:var(--soft)}
 .bv-due b,.bv-manage svg:last-child{margin-left:auto}
 .bv-due[data-late=true]{color:#a41432;background:#fff0f3}

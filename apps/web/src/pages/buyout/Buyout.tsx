@@ -153,7 +153,7 @@ export function Buyout() {
 
   const [filters,setFilters]=useState({q:"",status:"Выплаты"});
   return (
-    <main ref={sectionScroll.ref} className="flex min-w-0 flex-1 flex-col gap-4">
+    <main ref={sectionScroll.ref} data-buyout-layout={isMobile?"mobile":openDeal?"deal":"desktop"} className="flex min-w-0 flex-1 flex-col gap-4">
       {/* На телефоне свой app-shell со своей шапкой — десктопная панель
           поверх него дублировала поиск и ломала строку (фидбэк 01.09). */}
       {!isMobile && <Topbar />}
@@ -412,6 +412,7 @@ function Dynamics({deals,onOpen,paymentsQ}:WithPayments){
 
 type Filters={q:string;status:string};
 function DealsList({deals,onOpen,filters,setFilters,selected}:ListProps&{selected:number|null;filters:Filters;setFilters:(f:Filters)=>void}){
+  const isMobile=useIsMobile();
   const {q,status}=filters;
   const statuses = ["Все","Выплаты","Сегодня","Просрочки","Оформление","Закрыты","Сорваны","Отменены"]
     .map(id => ({ id, label: id === "Выплаты" ? "Активные" : id }));
@@ -430,7 +431,7 @@ function DealsList({deals,onOpen,filters,setFilters,selected}:ListProps&{selecte
     }
   });
   return <>
-    <div className="bv-search"><Query placeholder="Клиент, телефон, договор, техника" q={q} onChange={q=>setFilters({q,status})}/><ViewButton compact/></div>
+    <div className="bv-search"><Query placeholder="Клиент, телефон, договор, техника" q={q} onChange={q=>setFilters({q,status})}/>{isMobile && !selected && <ViewButton compact/>}</div>
     <div className="flex items-center gap-4 sm:hidden">
       <CompactChoice label="Статус договора" value={status} onChange={next=>setFilters({q,status:next})} options={statuses}/>
       <span className="pr-1 text-sm text-muted">Договоров <b className="ml-1 tabular-nums text-ink">{list.length}</b></span>

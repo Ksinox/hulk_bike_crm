@@ -21,7 +21,7 @@ export function useBuyoutView(){
 
 export function ViewButton({compact=false}:{compact?:boolean}){
   const [open,setOpen]=useState(false);
-  return <><button type="button" className={compact?"bo-tool":"bv-open"} aria-label="Настройки вида" title="Настройки вида" onClick={()=>setOpen(true)}>
+  return <><button type="button" className={compact?"bo-tool bv-compact":"bv-open"} aria-label="Настройки вида" title="Настройки вида" onClick={()=>setOpen(true)}>
     <SlidersHorizontal size={18}/>{!compact&&<span>Вид</span>}
   </button>{open&&<Preferences close={()=>setOpen(false)}/>}</>;
 }
