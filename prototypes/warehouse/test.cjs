@@ -84,7 +84,7 @@ const out = path.resolve(process.argv[2])
               document.querySelector('dialog')?.clientWidth,
             document.body.innerText.trim().length,
           ])
-          if (desc[0] > desc[1] + 1 || desc[2] > 1 || desc[3] < 24) console.log('layout', r, k, ...desc)
+          if (desc[0] > desc[1] + 1 || desc[2] > 1 || desc[3] < 24) errors.push(['layout',width,r,k,...desc])
           count++
         }
       }

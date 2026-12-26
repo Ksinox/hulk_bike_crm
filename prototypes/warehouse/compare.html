@@ -78,10 +78,12 @@ function flip(m){
 function run(){
  const [,scene,role]=pages[current]
  const frame=document.createElement('iframe')
+ frame.dataset.comparison=''
  frame.title='Интерактивный макет склада'
  frame.onload=()=>{
    const win=frame.contentWindow
    if(!win?.demo)return
+   if(current<11 || scene==='done')win.demo('comparison')
    const press=a=>win.document.querySelector('[data-a="'+a+'"]').click()
    if(['two','cart','ready','done'].includes(scene)){
      win.demo('pick',0)
@@ -95,6 +97,11 @@ function run(){
      if(scene==='ready')return
      press('issue')
      win.demo('part',2)
+     if(pages[current][0]==='movement')press('movement:0')
+   }else if(scene==='swipe'){
+     win.demo('catalog',2)
+     const first=win.document.querySelector('.gesture .line')
+     for(const [name,x] of [['pointerdown',210],['pointerup',90]])first.dispatchEvent(new win.PointerEvent(name,{clientX:x,clientY:120,bubbles:true}))
    }else if(['ops','quick'].includes(scene)){
      win.demo(scene==='ops'?'docs':'home',2)
      press(scene==='ops'?'operations':'quick')

@@ -39,7 +39,7 @@ for (const name of read('icons.txt').trim().split(/\s+/)) {
 }
 const js = pkg('esbuild').buildSync({
   stdin: {
-    contents: read('app.js') + '\n' + read('extra.js') + '\nrender()',
+    contents: read('app.js') + '\n' + read('extra.js') + '\n' + read('warehouse-ui.js') + '\nrender()',
     resolveDir: __dirname,
     sourcefile: 'warehouse.js',
   },

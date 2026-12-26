@@ -1,47 +1,83 @@
-const p = require('puppeteer-core'),path=require('node:path'),url=require('node:url'),assert=require('node:assert/strict')
-const out=path.resolve(process.argv[2])
-;(async()=>{
- const b=await p.launch({executablePath:process.env.CHROME_BIN || 'C:/Users/Maxpi/AppData/Local/ms-playwright/chromium-1223/chrome-win64/chrome.exe',headless:true,args:['--disable-background-networking']})
- try{
- const errors=[]
- const page=await b.newPage()
- page.on('pageerror',e=>{errors.push(e.message);console.log(e.message)})
- await page.setViewport({width:1376,height:900})
- await page.goto(url.pathToFileURL(path.join(out,'Сравнение.html')).href)
- const wait=async()=>{await page.waitForFunction(()=>document.querySelector('#shot').naturalWidth===540 && document.querySelector('iframe').contentDocument?.querySelector('main')?.innerText.length>4,{timeout:7500})}
- const screen=name=>page.screenshot({path:path.join(out,'compare',name+'.png'),fullPage:true})
- await wait()
- await screen('wide')
- await page.keyboard.press('ArrowRight')
- await wait()
- assert.equal(await page.$eval('#pick',el=>el.value),'1')
- await page.keyboard.press('ArrowLeft')
- await wait()
- const n=await page.$$eval('#pick option',els=>els.length)
- for(const width of [1376,390]){
- if(width===390){await page.setViewport({width,height:844,hasTouch:true,isMobile:true});await page.tap('#right')}
- for(let i=0;i<n;i++){
- await page.select('#pick',String(i))
- await wait()
- const state=await page.evaluate(()=>{
- const f=document.querySelector('iframe').contentDocument
- return {text:(f.querySelector('dialog[open]')||f.querySelector('main')).innerText,overflow:Math.max(f.documentElement.scrollWidth-f.documentElement.clientWidth,document.documentElement.scrollWidth-document.documentElement.clientWidth)}
- })
- if(width===1376)console.log(i+1,state.text.replace(/\s+/g,' ').slice(0,66))
- if(state.overflow>1)errors.push('overflow '+width+' '+i)
- if(i===7 || i===10)await screen('page'+i+'-'+width)
- if(i===7 && !state.text.includes('2 шт'))errors.push('qty')
- if(i===10 && !state.text.includes('10 шт'))errors.push('balance '+state.text.slice(0,100))
- }
- }
- await page.setViewport({width:320,height:680,hasTouch:true,isMobile:true})
- await page.tap('#left')
- await page.tap('#next')
- await wait()
- await screen('small')
- assert.equal(await page.$eval('#pick',el=>el.value),'0')
- assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
- assert.deepEqual(errors,[])
- console.log('OK',n)
- }finally{await b.close()}
-})().catch(err=>{console.error(err);process.exitCode=1})
+const p = require('puppeteer-core'),
+  path = require('node:path'),
+  url = require('node:url'),
+  assert = require('node:assert/strict')
+const out = path.resolve(process.argv[2])
+;(async () => {
+  const b = await p.launch({
+    executablePath:
+      process.env.CHROME_BIN ||
+      'C:/Users/Maxpi/AppData/Local/ms-playwright/chromium-1223/chrome-win64/chrome.exe',
+    headless: true,
+    args: ['--disable-background-networking'],
+  })
+  try {
+    const errors = []
+    const page = await b.newPage()
+    page.on('pageerror', (e) => {
+      errors.push(e.message)
+      console.log(e.message)
+    })
+    await page.setViewport({ width: 1376, height: 900 })
+    await page.goto(url.pathToFileURL(path.join(out, 'Сравнение.html')).href)
+    const wait = async () => {
+      await page.waitForFunction(
+        () =>
+          document.querySelector('#shot').naturalWidth === 540 &&
+          document.querySelector('iframe').contentDocument?.querySelector('main')?.innerText.length > 4,
+        { timeout: 7500 },
+      )
+    }
+    const screen = (name) =>
+      page.screenshot({ path: path.join(out, 'compare', name + '.png'), fullPage: true })
+    await wait()
+    await screen('wide')
+    await page.keyboard.press('ArrowRight')
+    await wait()
+    assert.equal(await page.$eval('#pick', (el) => el.value), '1')
+    await page.keyboard.press('ArrowLeft')
+    await wait()
+    const n = await page.$$eval('#pick option', (els) => els.length)
+    for (const width of [1376, 390]) {
+      if (width === 390) {
+        await page.setViewport({ width, height: 844, hasTouch: true, isMobile: true })
+        await page.tap('#right')
+      }
+      for (let i = 0; i < n; i++) {
+        await page.select('#pick', String(i))
+        await wait()
+        const state = await page.evaluate(() => {
+          const f = document.querySelector('iframe').contentDocument
+          return {
+            text: (f.querySelector('dialog[open]') || f.querySelector('main')).innerText,
+            overflow: Math.max(
+              f.documentElement.scrollWidth - f.documentElement.clientWidth,
+              document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            ),
+          }
+        })
+        if (width === 1376) console.log(i + 1, state.text.replace(/\s+/g, ' ').slice(0, 66))
+        if (state.overflow > 1) errors.push('overflow ' + width + ' ' + i)
+        if (i === 7 || i === 10) await screen('page' + i + '-' + width)
+        if (i === 7 && !state.text.includes('2 шт')) errors.push('qty')
+        if (i === 10 && !state.text.includes('10 шт')) errors.push('balance ' + state.text.slice(0, 100))
+        if (i === 10 && (!/\+12 шт/.test(state.text) || !/-2 шт/.test(state.text)))
+          errors.push('movements ' + state.text)
+      }
+    }
+    await page.setViewport({ width: 320, height: 680, hasTouch: true, isMobile: true })
+    await page.tap('#left')
+    await page.tap('#next')
+    await wait()
+    await screen('small')
+    assert.equal(await page.$eval('#pick', (el) => el.value), '0')
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+    assert.deepEqual(errors, [])
+    console.log('OK', n)
+  } finally {
+    await b.close()
+  }
+})().catch((err) => {
+  console.error(err)
+  process.exitCode = 1
+})

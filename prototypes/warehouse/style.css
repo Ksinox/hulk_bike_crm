@@ -1658,3 +1658,358 @@ input[type='file']::file-selector-button {
     font-size: 16px;
   }
 }
+.launchBoard,
+.major,
+.minor,
+.stockFlags {
+  display: grid;
+  gap: 10px;
+}
+.major,
+.minor,
+.stockFlags {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.launch {
+  border: 0;
+  border-radius: 17px;
+  background: #fff;
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: 110px;
+  text-align: left;
+  padding: 14px 16px;
+  font-weight: 680;
+  position: relative;
+  box-shadow: 0 1px 3px #15325709;
+}
+.launch > svg {
+  color: var(--blue);
+}
+.launch small {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 550;
+  position: absolute;
+  right: 13px;
+  top: 17px;
+}
+.launch span {
+  line-height: 1.3;
+  font-size: 15px;
+  letter-spacing: -0.3px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.launch.addStock,
+.launch.takeStock {
+  background: var(--blue);
+  color: white;
+}
+.launch.takeStock {
+  background: #193e9b;
+}
+.launch.addStock svg,
+.launch.takeStock svg,
+.launch.takeStock small,
+.launch.addStock small {
+  color: white;
+}
+.minor .launch {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  background: #e4ecfc;
+  min-height: 57px;
+  gap: 8px;
+  padding: 8px 11px;
+  color: #1c418b;
+  border-radius: 13px;
+}
+.minor .launch svg {
+  color: #2455bf;
+  width: 20px;
+}
+.minor .launch span {
+  font-size: 13px;
+}
+.minor .launch small {
+  display: none;
+}
+.editing .launch {
+  min-height: 72px;
+  padding: 10px 12px;
+}
+.editing .launch span {
+  font-size: 13px;
+}
+.editing .launch svg:last-child {
+  position: absolute;
+  right: 10px;
+  top: 9px;
+  opacity: 0.72;
+}
+.editing .minor .launch {
+  min-height: 58px;
+  padding-right: 28px;
+}
+.editing .minor .launch svg:last-child {
+  top: calc(50% - 8px);
+  width: 15px;
+}
+.launch.vacant {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px #cdd9ee;
+  color: #496080;
+}
+.stockFlags > .line {
+  background: white;
+  border-radius: 14px;
+  padding: 10px;
+  gap: 6px;
+  min-height: 55px;
+}
+.stockFlags > .line .tile {
+  display: none;
+}
+.stockFlags > .line b {
+  font-size: 13px;
+}
+.stockFlags > .line + .line {
+  border-top: none;
+}
+.stockFlags > .line .end {
+  color: #2556bc;
+  font-size: 16px;
+  font-weight: 700;
+}
+.gesture {
+  overflow: hidden;
+  position: relative;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.gesture + .gesture,
+.reportPick + .reportPick {
+  border-top: 1px solid var(--line);
+}
+.behind,
+.face,
+.reportPick {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  background: #fff;
+}
+.face {
+  position: relative;
+  transition: transform 0.16s ease-out;
+  padding-right: 4px;
+}
+.face > .line,
+.reportPick > .line {
+  min-width: 0;
+  flex: 1;
+  padding-right: 4px;
+}
+.face > .line > .ico:last-child,
+.reportPick > .line > .ico:last-child {
+  display: none;
+}
+.face > .icbtn,
+.reportPick > .icbtn {
+  background: transparent;
+}
+.behind {
+  position: absolute;
+  right: 0;
+  inset-block: 0;
+  padding: 0 6px;
+  background: #e1ebff;
+}
+.behind .icbtn {
+  color: #1b52c5;
+}
+.gesture.open .face {
+  transform: translateX(var(--shift));
+}
+.reportPick .pinned svg {
+  fill: #ffcf55;
+  color: #a26708;
+}
+.docHeader {
+  align-self: start;
+}
+.docHeader .line {
+  font-weight: 680;
+}
+.docHeader small {
+  margin-top: 5px;
+  font-weight: 500;
+}
+.docHeader .stack {
+  padding-top: 2px;
+}
+[hidden] {
+  display: none !important;
+}
+@media (min-width: 730px) {
+  .launchBoard:not(.editing) > div {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .launchBoard:not(.editing) .launch {
+    min-height: 125px;
+    padding: 20px;
+    gap: 14px;
+  }
+  .launchBoard:not(.editing) .minor .launch {
+    min-height: 56px;
+    padding: 10px 14px;
+    gap: 8px;
+  }
+  .stockFlags > .line .tile {
+    display: grid;
+  }
+}
+@media (max-width: 370px) {
+  .launchBoard,
+  .major,
+  .minor,
+  .stockFlags {
+    gap: 7px;
+  }
+  .major .launch {
+    padding: 10px;
+    min-height: 91px;
+  }
+  .launch span {
+    font-size: 13px;
+  }
+  .launch small {
+    font-size: 11px;
+    right: 7px;
+  }
+  .minor .launch {
+    padding: 9px 7px;
+    gap: 4px;
+  }
+  .minor .launch span {
+    font-size: 12px;
+  }
+  .editing .minor .launch {
+    padding-right: 8px;
+  }
+  .editing .minor .launch svg:last-child {
+    display: none;
+  }
+  .face .line {
+    padding-left: 6px;
+    gap: 6px;
+  }
+  .face .line .art {
+    width: 32px;
+    height: 32px;
+  }
+  .face .line b {
+    font-size: 13px;
+  }
+}
+@media (hover: hover) {
+  .launch:hover {
+    box-shadow: inset 0 0 0 2px #8aaeff;
+    filter: brightness(0.98);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .face {
+    transition: none;
+  }
+}
+@media (max-width: 729px) {
+  .launchBoard:not(.editing) .major .launch {
+    min-height: clamp(84px, 12dvh, 102px);
+    padding-block: 10px;
+  }
+  .launchBoard:not(.editing) .minor .launch {
+    min-height: 51px;
+  }
+  .launchBoard:not(.editing) {
+    gap: 8px;
+  }
+  .stockFlags .line > .ico {
+    display: none;
+  }
+}
+@media (max-width: 410px) {
+  .launchBoard:not(.editing) .minor .launch span {
+    font-size: 12px;
+  }
+  .launchBoard:not(.editing) .minor .launch {
+    padding: 8px;
+    gap: 5px;
+  }
+}
+.gesture.open .face {
+  transform: none;
+  width: calc(100% + var(--shift));
+  min-height: 77px;
+}
+.gesture.open .face > .icbtn,
+.gesture.open .line .art,
+.gesture.open .line .end {
+  display: none;
+}
+.gesture.open .line {
+  padding-left: 12px;
+}
+.gesture.open .line small {
+  overflow-wrap: anywhere;
+}
+.gesture .face:focus-within .icbtn {
+  outline-offset: -3px;
+}
+.docHeader .line .grow {
+  overflow-wrap: anywhere;
+}
+.docHeader .line .grow small {
+  display: none;
+}
+.docHeader:has([hidden]) .line .grow small {
+  display: block;
+}
+@media (min-width: 730px) {
+  .launchBoard:not(.editing) .launch {
+    min-height: 108px;
+    padding: 15px 19px;
+    gap: 12px;
+  }
+  .launchBoard:not(.editing) .minor .launch {
+    min-height: 56px;
+  }
+}
+@media (min-width: 375px) and (max-width: 729px) {
+  .launchBoard:not(.editing) .major .launch {
+    min-height: clamp(78px, 11.35dvh, 102px);
+  }
+}
+.qtyTools,
+.packMath {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 46px;
+  align-items: center;
+  gap: 8px;
+}
+.packMath {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+.packMath svg {
+  margin-top: 22px;
+}
+.qtyTools .step input {
+  min-width: 0;
+}
