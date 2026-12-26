@@ -1,0 +1,69 @@
+const fs = require('node:fs'),
+  path = require('node:path')
+const out = path.resolve(process.argv[2] || 'Халк байк CRM/outputs/warehouse-lab')
+const nodeModules = path.join(out, 'node_modules')
+const pkg = (n) => require(require.resolve(n, { paths: [out] }))
+const base = (f) => fs.readFileSync(f).toString('base64')
+const read = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8')
+let font = ''
+for (let f of ['inter', 'manrope'])
+  for (let s of ['latin', 'cyrillic'])
+    font +=
+      '@font-face{font-family:' +
+      f +
+      ';font-weight:100 900;src:url(data:font/woff2;base64,' +
+      base(path.join(nodeModules, '@fontsource-variable', f, 'files', f + '-' + s + '-wght-normal.woff2')) +
+      ') format("woff2");unicode-range:' +
+      (s === 'latin'
+        ? 'U+0000-024F,U+2000-209F,U+20BD,U+20AC,U+2100-214F,U+2190-23FF'
+        : 'U+0400-052F,U+2116') +
+      '}'
+const logo = 'data:image/png;base64,' + base('apps/web/src/assets/hulk-logo.png')
+const lib = pkg('lucide')
+const icons = {}
+for (const name of read('icons.txt').trim().split(/\s+/)) {
+  const icon = lib[name]
+  if (!icon) throw Error(name)
+  icons[name] = icon[2]
+    .map(
+      ([el, a]) =>
+        '<' +
+        el +
+        ' ' +
+        Object.entries(a)
+          .map(([k, v]) => k + '="' + v + '"')
+          .join(' ') +
+        '/>',
+    )
+    .join('')
+}
+const js = pkg('esbuild').buildSync({
+  stdin: {
+    contents: read('app.js') + '\n' + read('extra.js') + '\nrender()',
+    resolveDir: __dirname,
+    sourcefile: 'warehouse.js',
+  },
+  bundle: true,
+  write: false,
+  platform: 'browser',
+  minify: true,
+  nodePaths: [nodeModules],
+  legalComments: 'inline',
+}).outputFiles[0].text
+const src =
+  '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>' +
+  font +
+  read('style.css') +
+  '</style><body><main></main><dialog></dialog><div id="toast" role="status"></div><script>window.logo=' +
+  JSON.stringify(logo) +
+  ';window.IC=' +
+  JSON.stringify(icons) +
+  ';' +
+  js.replaceAll('</script', '<\\/script') +
+  '</script></body></html>'
+const wrap = read('review.html')
+  .replace('/*FONTS*/', font)
+  .replace('LOGO_URL', logo)
+  .replace('APP64', Buffer.from(src).toString('base64'))
+fs.writeFileSync(path.join(out, 'Склад.html'), wrap)
+console.log('Готово', wrap.length)

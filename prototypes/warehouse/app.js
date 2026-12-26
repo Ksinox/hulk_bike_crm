@@ -1,0 +1,3035 @@
+const JsBarcode = require('jsbarcode')
+const readExcel = require('read-excel-file')
+const writeExcel = require('write-excel-file')
+const $ = (s) => document.querySelector(s),
+  $$ = (s) => [...document.querySelectorAll(s)]
+const esc = (s) =>
+  String(s ?? '').replace(
+    /[&<>"']/g,
+    (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[x],
+  )
+const I = (n, s = 19) =>
+  `<svg aria-hidden="true" class="ico" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${IC[n] || IC.Package}</svg>`
+const btn = (a, t = '', ic = '', cl = 'btn', label = '') =>
+  `<button type="button" class="${cl}" data-a="${esc(a)}"${label ? ' aria-label="' + esc(label) + '" title="' + esc(label) + '"' : ''}>${ic ? I(ic, cl.includes('quick') ? 24 : 19) : ''}${t}</button>`
+const icon = (a, ic, t) => btn(a, '', ic, 'icbtn', t)
+const primary = (a, t, ic) => btn(a, t, ic, 'btn primary full')
+const tile = (ic, color = '') => `<span class="tile ${color}">${I(ic, 22)}</span>`
+const row = (a, t, s = '', ic = '', right = '', c = '') =>
+  `<${a ? 'button type="button" data-a="' + esc(a) + '"' : 'div'} class="line">${ic.startsWith('<') ? ic : ic ? tile(ic, c) : ''}<div class="grow"><b>${t}</b>${s ? `<small>${s}</small>` : ''}</div>${right ? `<div class="end">${right}</div>` : ''}${a ? I('ChevronRight', 16) : ''}</${a ? 'button' : 'div'}>`
+const note = (s, c = '') =>
+  `<div class="note ${c}">${I(c === 'good' ? 'CircleCheck' : 'CircleAlert', 18)}<div>${s}</div></div>`
+const chip = (s, c = '') => `<span class="chip ${c}">${s}</span>`
+const card = (s) => `<div class="card">${s}</div>`
+const box = (s) => `<div class="card pad stack">${s}</div>`
+const headline = (s, r = '') => `<div class="between"><h3>${s}</h3>${r}</div>`
+const title = (t, sub = '', right = '') =>
+  `<div class="title"><div><h1>${t}</h1>${sub ? `<small>${sub}</small>` : ''}</div>${right}</div>`
+const money = (n) => Number(n).toLocaleString('ru-RU', { maximumFractionDigits: 2 }) + ' ₽'
+const num = (n) => (+n).toLocaleString('ru-RU', { maximumFractionDigits: 3 })
+const round = (n) => Math.round((n + Number.EPSILON) * 100) / 100
+const day = (delta = 0) => {
+  let d = new Date()
+  d.setDate(d.getDate() + delta)
+  return new Date(+d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+}
+const date = (t) =>
+  new Date(t + 'T12:00')
+    .toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' })
+    .replace(' г.', '')
+const time = () => new Date().toTimeString().slice(0, 5)
+const bill = (arr) =>
+  `<div class="bill">${arr
+    .filter(Boolean)
+    .map(([k, v, c]) => `<div class="between ${c || ''}"><span>${k}</span><b>${v}</b></div>`)
+    .join('')}</div>`
+const empty = (t, s = '', extra = '', ic = 'PackageOpen') =>
+  `<div class="blank">${tile(ic)}<h3>${t}</h3>${s ? `<p>${s}</p>` : ''}${extra}</div>`
+const inp = (k, l, v = '', ph = '', t = 'text', extra = '') =>
+  `<label>${l}<input name="${k}" type="${t}" value="${esc(v)}" placeholder="${esc(ph)}" ${t === 'number' ? 'inputmode="decimal" step="any" min="0"' : ''} ${extra}></label>`
+const sel = (k, l, arr, v) =>
+  `<label>${l}<select name="${k}">${arr
+    .map((x) => {
+      let [id, txt] = Array.isArray(x) ? x : [x, x]
+      return `<option value="${esc(id)}" ${String(id) === String(v) ? 'selected' : ''}>${esc(txt)}</option>`
+    })
+    .join('')}</select></label>`
+const filter = (arr, k, v) =>
+  `<div class="filter">${arr.map(([id, n]) => btn(k + ':' + id, esc(n), '', String(v) === String(id) ? 'on' : '')).join('')}</div>`
+const bar = (v, c = '') =>
+  `<div class="stat ${c}"><div style="width:${Math.max(0, Math.min(v, 100))}%"></div></div>`
+const art = (p) => {
+  if (p?.photo)
+    return `<span class="art"><img src="${esc(p.photo)}" style="width:100%;height:100%;border-radius:13px;object-fit:cover"></span>`
+  const g = 'paint' + ++serial,
+    m = `url(#${g})`,
+    rib = (y, n, w, x = 43) =>
+      Array.from(
+        { length: n },
+        (_, i) => `<rect x="${x}" y="${y + i * 4}" width="${w}" height="3" rx="1.5" fill="#546275"/>`,
+      ).join('')
+  const paths = [
+    `<g transform="rotate(39 50 50)"><rect x="44" y="1" width="12" height="90" rx="4" fill="${m}"/><rect x="40" y="15" width="20" height="42" rx="4" fill="#fafafa" stroke="#b3bfce" stroke-width="2"/>${rib(18, 5, 24, 38)}<rect x="40" y="42" width="20" height="6" fill="#e05237"/><path fill="${m}" d="M37 53H63L70 60L64 68H36L30 60Z"/><rect x="32" y="67" width="36" height="6" fill="#34485c"/><rect x="41" y="73" width="18" height="18" fill="${m}"/>${rib(74, 5, 20, 40)}<path d="M58 90V97H50" stroke="#424c5d" stroke-width="4" fill="none"/></g>`,
+    `<g transform="rotate(-32 50 50)">${[5, 43].map((x) => `<g transform="translate(${x} 3)"><path d="M8 16h31l6 19-4 42H5L0 29Z" fill="#252f3f"/><rect x="8" y="28" width="30" height="43" rx="7" fill="#9d7050" stroke="#cf9769" stroke-width="2"/><path stroke="#543d2f" stroke-width="3" d="M8 51h30"/><circle cx="23" cy="21" r="3" fill="#e6ebf2"/></g>`).join('')}</g>`,
+    `<g transform="rotate(35 50 50)"><ellipse cx="50" cy="51" rx="27" ry="48" stroke="#202a36" stroke-width="10" fill="none"/><ellipse cx="50" cy="51" rx="21" ry="42" stroke="#485669" stroke-width="6" stroke-dasharray="3 3" fill="none"/><ellipse cx="50" cy="48" rx="28" ry="46" stroke="#708092" stroke-width="2" fill="none"/></g>`,
+    `<path d="M33 8h29v13l14 18v48q0 7-7 7H29q-9 0-9-7V38l13-17" fill="#24364a"/><rect x="31" y="5" width="32" height="12" rx="3" fill="#d64c24"/><path fill="#f37129" d="M21 39h54v32H21z"/><path fill="#fff" d="M21 54h54v12H21z"/><text x="48" y="51" text-anchor="middle" fill="white" font-weight="900" font-size="12">4T</text><text x="48" y="63" text-anchor="middle" fill="#24364a" font-size="9">10W-40</text>`,
+    `<g transform="rotate(25 50 50)"><rect x="15" y="12" width="70" height="76" rx="16" fill="#30495a"/><rect x="22" y="19" width="56" height="62" rx="8" fill="#efa045"/>${rib(24, 14, 46, 27)}</g>`,
+    `<circle cx="50" cy="50" r="42" fill="${m}" stroke="#516479" stroke-width="2"/><circle cx="50" cy="50" r="33" fill="#203545"/><circle cx="50" cy="50" r="21" fill="${m}"/><circle cx="50" cy="50" r="14" fill="#f2f6fb"/>`,
+    `<path d="M8 57Q8 10 54 12Q94 14 92 62L81 84H26L9 73Z" fill="#26324a"/><path d="M38 43Q47 27 88 34L94 56 48 59Z" fill="#9fbadb"/><path d="M13 44Q30 18 62 19L45 25Q26 28 13 44Z" fill="#fce20d"/>`,
+    `<path d="M10 28L46 9L90 27V75L51 94L10 75Z" fill="#c59057"/><path d="M10 28L50 49L90 27L46 9Z" fill="#e7be89"/><path d="M10 28L50 49V94L10 75Z" fill="#d5aa74"/><path d="M30 18L70 38V58" stroke="#a06c32" stroke-width="9" fill="none"/>`,
+  ]
+  return `<span class="art"><svg viewBox="0 0 100 100"><defs><linearGradient id="${g}"><stop stop-color="#637182"/><stop offset=".35" stop-color="#fff"/><stop offset=".7" stop-color="#7d8c9a"/><stop offset="1" stop-color="#344357"/></linearGradient></defs>${paths[p?.img] || paths[7]}</svg></span>`
+}
+function barcode(code, format = 'CODE128') {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  try {
+    JsBarcode(svg, String(code), { format, width: 2, height: 58, margin: 6, fontSize: 18 })
+    return svg.outerHTML
+  } catch {
+    return `<b>${esc(code)}</b>`
+  }
+}
+function scene() {
+  const label = barcode('4627102211058')
+    .replace('<svg ', '<svg x="116" y="89" preserveAspectRatio="none" ')
+    .replace(/width="[^"]+"/, 'width="208"')
+    .replace(/height="[^"]+"/, 'height="69"')
+  return `<svg class="env" viewBox="0 0 440 230" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="kraft" x1="0" y1="0" x2="1" y2=".6"><stop stop-color="#ac7844"/><stop offset=".6" stop-color="#d0a474"/><stop offset="1" stop-color="#b48250"/></linearGradient><filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".67" numOctaves="3"/></filter></defs><rect width="440" height="230" fill="#283549"/><g transform="rotate(-7 200 95)"><path d="M-20 1H460V42H-20" fill="#6b7781"/><path d="M0 50h450v9H0" fill="#ed8138"/><path d="M10 64h58v140H10M370 60h100v141H370" fill="#a96c3a"/></g><g transform="rotate(-4 220 119)"><rect x="59" y="25" width="322" height="220" rx="7" fill="#101620" opacity=".6"/><path d="M62 35L89 -5H336L378 35" fill="#e5be91"/><rect x="60" y="34" width="320" height="204" rx="5" fill="url(#kraft)"/><path d="M185 0H229L235 36V238H178V36" fill="#916634" opacity=".32"/><path d="M62 36H378" stroke="#684933" stroke-width="3"/><rect width="440" height="250" filter="url(#grain)" opacity=".2"/><rect x="102" y="58" width="236" height="120" rx="6" fill="white"/><text x="116" y="80" fill="#1d2735" font-size="12" font-weight="800">HB  /  CR7HSA</text><text x="320" y="80" text-anchor="end" fill="#384458" font-size="11">A-03 · 2</text>${label}<path d="M116 162H324" stroke="#b5bdc8"/><path d="M78 204h24m-20-4v-14l-4 5m4-5l4 5m11 9v-14l-4 5m4-5l4 5" stroke="#53391d" stroke-width="2" fill="none"/></g></svg>`
+}
+
+let serial = 0,
+  role = 0,
+  route = 'home',
+  id = 0,
+  trail = [],
+  query = '',
+  group = 'Все',
+  sort = 'name',
+  filterBy = 'Все',
+  dt = 'all',
+  report = 'turn',
+  start = day(-29),
+  end = day(),
+  doc = null,
+  part = 0,
+  qty = 1,
+  stream = null,
+  scanToken = 0,
+  modal = '',
+  pending = 0,
+  toastId,
+  person = 0,
+  archive = false,
+  editor = null,
+  checked = new Set(),
+  locked = false,
+  backup = null,
+  previewFile = null,
+  imported = [],
+  batch = false,
+  searchKey = 'all',
+  scanMode = '',
+  template = 'Накладная'
+const user = () => ['Артём Соколов', 'Ирина Волкова', 'Руслан Орлов'][role]
+const roleName = () => ['Механик', 'Администратор', 'Директор'][role]
+const types = {
+  issue: ['Выдача механику', 'Wrench', -1],
+  inc: ['Приход', 'ArrowDownLeft', 1],
+  sale: ['Продажа', 'ShoppingCart', -1],
+  move: ['Перемещение', 'ArrowLeftRight', -1],
+  count: ['Инвентаризация', 'ClipboardCheck', 0],
+  back: ['Возврат покупателя', 'Undo2', 1],
+  vendor: ['Возврат поставщику', 'Truck', -1],
+  loss: ['Списание', 'CircleMinus', -1],
+  order: ['Заказ поставщику', 'ClipboardList', 0],
+  quote: ['Заказ покупателя', 'ShoppingBag', 0],
+}
+const jobs = [
+  'Yamaha Jog №46 · Ремонт №184',
+  'Yamaha Gear №18 · Ремонт №182',
+  'Honda Dio №13 · ТО №179',
+  'Расходники мастерской',
+]
+function seed() {
+  const parts = [
+    [
+      'Свеча зажигания NGK',
+      'CR7HSA',
+      '4627102211058',
+      0,
+      'Двигатель',
+      'А-03 · 2',
+      12,
+      4,
+      5,
+      220,
+      370,
+      'Yamaha Jog, Gear',
+    ],
+    [
+      'Колодки передние',
+      'FA054',
+      '4627102211065',
+      1,
+      'Тормоза',
+      'Б-02 · 1',
+      2,
+      3,
+      4,
+      540,
+      850,
+      'Yamaha Jog',
+    ],
+    [
+      'Ремень вариатора',
+      '3KJ-17641',
+      '4627102211072',
+      2,
+      'Трансмиссия',
+      'Б-04 · 3',
+      0,
+      2,
+      2,
+      890,
+      1450,
+      'Yamaha Jog',
+    ],
+    [
+      'Масло 4Т 10W-40',
+      'MOT-1040',
+      '4627102211089',
+      3,
+      'Расходники',
+      'В-01 · 1',
+      8,
+      6,
+      6,
+      720,
+      1050,
+      '4-тактные двигатели',
+    ],
+    [
+      'Фильтр воздушный',
+      'JOG-3KJ',
+      '4627102211096',
+      4,
+      'Расходники',
+      'А-01 · 1',
+      3,
+      1,
+      5,
+      180,
+      320,
+      'Yamaha Jog',
+    ],
+    [
+      'Подшипник колеса',
+      '6201-2RS',
+      '4627102211102',
+      5,
+      'Ходовая',
+      'Г-03 · 1',
+      16,
+      8,
+      6,
+      240,
+      390,
+      'Honda Dio, Yamaha Gear',
+    ],
+    [
+      'Шлем открытый · M',
+      'HB-M',
+      '4627102211119',
+      6,
+      'Экипировка',
+      'Стойка 1',
+      6,
+      1,
+      3,
+      1700,
+      2500,
+      'Прокат',
+    ],
+    [
+      'Свеча зажигания Denso',
+      'U22FS-U',
+      '4627102211126',
+      0,
+      'Двигатель',
+      'А-03 · 3',
+      5,
+      0,
+      3,
+      260,
+      440,
+      'Honda Dio',
+    ],
+  ]
+  const items = parts.map(([name, sku, code, img, cat, place, n, m, min, buy, sell, fit], i) => ({
+    id: i,
+    name,
+    sku,
+    code,
+    img,
+    cat,
+    place,
+    stock: [n, m],
+    min,
+    buy,
+    sell,
+    fit,
+    unit: i === 1 ? 'компл.' : i === 3 ? 'л' : 'шт.',
+    expiry: i === 3 ? day(27) : '',
+    note: '',
+    tags: '',
+    field: '',
+    equipment: i === 6,
+    issued: i === 6 ? 4 : 0,
+  }))
+  const mk = (n, k, d, t, rows, party = 0, paid = 0, who = 1, job = '') => {
+    const lines = rows.map(([p, q]) => ({
+      p,
+      q,
+      price: items[p][k === 'sale' ? 'sell' : 'buy'],
+      buy: items[p].buy,
+    }))
+    return {
+      id: n,
+      k,
+      date: day(d),
+      time: t,
+      lines,
+      wh: 0,
+      to: 1,
+      party,
+      paid,
+      who,
+      job,
+      note: '',
+      discount: 0,
+      total: lines.reduce((s, l) => s + l.q * l.price, 0),
+    }
+  }
+  return {
+    items,
+    groups: [...new Set(items.map((p) => p.cat))],
+    places: ['Основной склад', 'Мастерская'],
+    wh: 0,
+    docs: [
+      mk(
+        128,
+        'issue',
+        0,
+        '11:42',
+        [
+          [1, 1],
+          [0, 1],
+        ],
+        0,
+        0,
+        0,
+        jobs[0],
+      ),
+      mk(
+        127,
+        'inc',
+        0,
+        '09:18',
+        [
+          [0, 10],
+          [3, 4],
+        ],
+        0,
+        4000,
+      ),
+      mk(126, 'issue', -1, '17:25', [[5, 2]], 0, 0, 0, jobs[1]),
+      mk(
+        125,
+        'sale',
+        -1,
+        '13:48',
+        [
+          [3, 2],
+          [4, 1],
+        ],
+        1,
+        2000,
+      ),
+      mk(124, 'move', -2, '10:25', [[7, 1]]),
+      mk(
+        123,
+        'sale',
+        -5,
+        '12:40',
+        [
+          [0, 3],
+          [1, 1],
+        ],
+        1,
+        1960,
+      ),
+      mk(
+        122,
+        'inc',
+        -8,
+        '15:20',
+        [
+          [1, 2],
+          [4, 5],
+        ],
+        2,
+        1980,
+      ),
+      mk(121, 'order', -9, '14:00', [[2, 4]], 0),
+    ],
+    parties: [
+      { name: 'МотоПартс', kind: 'Поставщик', tel: '+7 900 000-00-01', discount: 0 },
+      { name: 'Сервис «Юг»', kind: 'Покупатель', tel: '+7 900 000-00-02', discount: 5 },
+      { name: 'Скутер Про', kind: 'Поставщик', tel: '+7 900 000-00-03', discount: 0 },
+    ],
+    expenses: [{ name: 'Доставка запчастей', cat: 'Логистика', amount: 450, date: day(-2), wh: 0 }],
+    settings: {
+      vibrate: true,
+      sound: false,
+      delay: 1,
+      above: true,
+      hideZero: false,
+      grid: false,
+      weighted: false,
+      auto: false,
+      price: true,
+      mayStock: true,
+      canCount: true,
+      cost: false,
+      canFiles: false,
+      company: 'Халк Байк',
+      tax: '',
+      field: 'Партия',
+      docField: 'Номер накладной',
+      theme: 'Стандартный',
+      showMin: true,
+      quick: ['inc', 'sale', 'move', 'count'],
+      stars: [],
+    },
+    log: [],
+    offline: false,
+    cart: [],
+    job: '',
+    memo: '',
+    next: 129,
+  }
+}
+const initial = () => {
+  try {
+    return JSON.parse(localStorage.getItem('hb-stock-model-v1')) || seed()
+  } catch {
+    return seed()
+  }
+}
+let db = initial(),
+  pref = db.settings
+const save = () => {
+  try {
+    localStorage.setItem('hb-stock-model-v1', JSON.stringify(db))
+  } catch {
+    toast('Данные сохранятся до закрытия страницы')
+  }
+}
+const admin = () => role > 0,
+  dir = () => role === 2,
+  canCost = () => dir() || (role === 1 && pref.cost),
+  canEdit = () => dir() || (role === 1 && pref.mayStock),
+  canFiles = () => dir() || (role === 1 && pref.canFiles)
+const product = (i) => db.items.find((p) => p.id === Number(i))
+const warehouse = () => db.places[db.wh]
+const stock = (p, w = db.wh) => p.stock[w] || 0
+const available = (p, w = db.wh) =>
+  stock(p, w) - db.cart.filter((l) => l.p === p.id && l.wh === w).reduce((s, l) => s + l.q, 0)
+const itemQty = (p, q = stock(p)) => `${num(q)} ${esc(p.unit)}`
+const active = () =>
+  db.items.filter((p) => !p.hidden && !p.equipment && (!p.only || p.only.includes(db.wh)))
+const low = () => active().filter((p) => stock(p) < p.min)
+const expires = () => active().filter((p) => p.expiry && p.expiry <= day(30) && stock(p) > 0)
+const myDocs = () =>
+  db.docs.filter(
+    (d) =>
+      (d.wh === db.wh || (d.k === 'move' && d.to === db.wh)) &&
+      (admin() || (d.k === 'issue' && d.who === 0)),
+  )
+const posted = (d) => !d.cancel && !['order', 'quote'].includes(d.k)
+const payable = (k) => ['inc', 'sale', 'back', 'vendor'].includes(k)
+const partnerType = (k) => (['inc', 'vendor', 'order'].includes(k) ? 'Поставщик' : 'Покупатель')
+const debt = (d) => (posted(d) && payable(d.k) ? Math.max(0, round(d.total - d.paid)) : 0)
+const sum = (list, fn) => round(list.reduce((s, l) => s + fn(l), 0))
+const volume = (d) => sum(d.lines, (l) => l.q)
+const cashVisible = (k) =>
+  ['sale', 'quote', 'back'].includes(k) ? (admin() && pref.price) || dir() : canCost()
+const permit = (k) =>
+  k === 'issue'
+    ? !role
+    : k === 'count'
+      ? dir() || (role === 1 && pref.canCount)
+      : admin() &&
+        (['sale', 'quote', 'back'].includes(k)
+          ? cashVisible(k)
+          : !['inc', 'vendor', 'order', 'loss'].includes(k) || canCost())
+const partRow = (p, a = 'part', right = null) =>
+  row(
+    a + ':' + p.id,
+    esc(p.name),
+    esc(p.sku) + ' · ' + esc(p.place),
+    art(p),
+    right ??
+      `<strong class="${!stock(p) ? 'bad' : p.min > stock(p) && pref.showMin ? 'warn' : ''}">${itemQty(p)}</strong>${p.equipment ? `<small>Выдано ${p.issued}</small>` : p.min > stock(p) && pref.showMin ? `<small>${stock(p) ? 'Мин. ' + num(p.min) : 'Нет в наличии'}</small>` : ''}`,
+  )
+const docRow = (d) =>
+  row(
+    'doc:' + d.id,
+    `${types[d.k][0]} №${d.id}`,
+    `${d.date === day() ? 'Сегодня' : date(d.date)} · ${d.time} · ${esc(d.k === 'issue' ? d.job : d.k === 'move' ? db.places[d.to] : payable(d.k) || !posted(d) ? db.parties[d.party]?.name || '' : d.note || 'Склад')}`,
+    types[d.k][1],
+    `<b>${(payable(d.k) || d.k === 'order' || d.k === 'quote') && cashVisible(d.k) ? money(d.total) : d.lines.length + ' поз.'}</b>${d.cancel ? chip('Отменено') : d.fulfilled ? chip('Выполнен', 'good') : debt(d) && cashVisible(d.k) ? `<small class="warn">Долг ${money(debt(d))}</small>` : !posted(d) ? chip('В работе') : ''}`,
+    d.k === 'inc' ? 'good' : '',
+  )
+const navM = [
+  ['home', 'Выдача', 'ScanBarcode'],
+  ['catalog', 'Детали', 'Boxes'],
+  ['basket', 'Набор', 'ShoppingBasket'],
+  ['history', 'История', 'History'],
+]
+const navA = [
+  ['home', 'Обзор', 'LayoutGrid'],
+  ['catalog', 'Товары', 'Boxes'],
+  ['docs', 'Документы', 'FileText'],
+  ['reports', 'Отчёты', 'ChartColumn'],
+  ['more', 'Ещё', 'Menu'],
+]
+const other = [
+  ['stock', 'Склады', 'Warehouse'],
+  ['equip', 'Экипировка', 'HardHat'],
+  ['groups', 'Группы товаров', 'Folder'],
+  ['orders', 'Заказы', 'ClipboardList'],
+  ['people', 'Контрагенты', 'Users'],
+  ['debt', 'Взаиморасчёты', 'HandCoins'],
+  ['expenses', 'Затраты', 'Wallet'],
+  ['prices', 'Прайс-лист', 'Tags'],
+  ['labels', 'Этикетки', 'Barcode'],
+  ['files', 'Импорт и экспорт', 'FileSpreadsheet'],
+  ['backup', 'Резервные копии', 'RotateCcw'],
+  ['audit', 'Журнал действий', 'History'],
+  ['setup', 'Настройки', 'Settings'],
+  ['rights', 'Права сотрудников', 'ShieldCheck'],
+]
+const menu = () =>
+  other.filter(
+    ([a]) =>
+      !(
+        (['backup', 'rights'].includes(a) && !dir()) ||
+        (['debt', 'expenses'].includes(a) && !canCost()) ||
+        (a === 'files' && !canFiles()) ||
+        (a === 'prices' && !cashVisible('sale'))
+      ),
+  )
+function toast(t) {
+  clearTimeout(toastId)
+  $('#toast').textContent = t
+  toastId = setTimeout(() => ($('#toast').textContent = ''), 2900)
+}
+function record(t) {
+  db.log.unshift({ who: user(), t, at: date(day()) + ' · ' + time() })
+  save()
+}
+function shut() {
+  if ($('dialog').open) $('dialog').close()
+  $('dialog').innerHTML = ''
+  modal = ''
+}
+function sheet(t, html, m = '') {
+  shut()
+  modal = m
+  $('dialog').innerHTML =
+    `<div class="top between"><h2>${t}</h2>${icon('shut', 'X', 'Закрыть')}</div><div class="pad stack">${html}<div role="alert" class="error"></div></div>`
+  $('dialog').showModal()
+  $('dialog').scrollTop = 0
+  let field = $('dialog input:not([type=checkbox])')
+  if (field && innerWidth > 700) field.focus()
+}
+function fail(t) {
+  let n = $('dialog[open] .error') || $('main .error')
+  if (!n) return toast(t)
+  n.textContent = t
+  n.scrollIntoView({ block: 'nearest' })
+}
+function stop() {
+  scanToken++
+  if (stream) stream.getTracks().forEach((t) => t.stop())
+  stream = null
+}
+function go(next, nextId = 0, replace = false) {
+  if (!replace && route !== next)
+    trail.push({ route, id, y: $('.body')?.scrollTop || 0, q: query, g: group })
+  route = next
+  id = nextId
+  query = ''
+  group = 'Все'
+  render()
+}
+function root(next = 'home') {
+  trail = []
+  selecting = false
+  filterBy = 'Все'
+  checked.clear()
+  doc = null
+  scanMode = ''
+  go(next, 0, true)
+}
+function back() {
+  if ($('dialog').open) return shut()
+  if (!trail.length) return root()
+  let item = trail.pop()
+  route = item.route
+  id = item.id
+  query = item.q
+  group = item.g
+  render(item.y)
+}
+function refresh() {
+  render($('.body')?.scrollTop || 0)
+}
+function dock(t) {
+  return `<div class="dock">${t}</div>`
+}
+function actionRow(t) {
+  return `<div class="actions">${t}</div>`
+}
+function shell(body, d = '', light = false) {
+  let nav = admin() ? navA : navM
+  const current = nav.some(([k]) => k === route)
+    ? route
+    : ['editor', 'doc'].includes(route)
+      ? admin()
+        ? 'docs'
+        : 'history'
+      : ['edit', 'part', 'choose'].includes(route)
+        ? 'catalog'
+        : admin()
+          ? 'more'
+          : 'home'
+  const navbutton = ([k, t, i]) =>
+    btn(
+      'root:' + k,
+      t + (k === 'basket' && db.cart.length ? ' · ' + db.cart.length : ''),
+      i,
+      current === k ? 'on' : '',
+    )
+  const brand = `<img src="${logo}" alt="Халк Байк">`
+  const extra = admin()
+    ? menu().filter(([k]) => ['orders', 'stock', 'people', 'expenses', 'setup'].includes(k))
+    : [['profile', 'Мой профиль', 'UserRound']]
+  const rail = `<aside class="workspace"><div class="brand">${brand}Халк Байк</div><div class="caption">${admin() ? 'Склад' : 'Терминал механика'}</div>${nav.map(navbutton).join('')}<div class="caption">Быстрый доступ</div>${extra.map(([a, t, i]) => btn(a, t, i, '')).join('')}<div class="sep"></div>${btn('login', 'Сменить роль', 'LogOut', '')}</aside>`
+  const head = `<header>${d || trail.length || !nav.some(([k]) => k === route) ? icon('back', 'ArrowLeft', 'Назад') : `<span class="mob">${brand}</span>`}<button class="grow" data-a="locations" style="text-align:left;justify-content:start"><div class="grow"><b>${esc(warehouse())} ${I('ChevronDown', 15)}</b><small>${roleName()} · ${user().split(' ')[0]}</small></div></button>${admin() ? icon('scan', 'ScanBarcode', 'Найти по коду') : icon('setup', 'SlidersHorizontal', 'Параметры сканера')}${btn(
+    'profile',
+    user()
+      .split(' ')
+      .map((x) => x[0])
+      .join(''),
+    '',
+    'avatar' + (db.offline ? ' off' : ''),
+    'Профиль и смена роли',
+  )}</header>`
+  $('main').innerHTML =
+    `<div class="page" data-route="${route}">${rail}${head}${db.offline ? btn('online', 'Нет связи · Восстановить', 'WifiOff', 'offline') : ''}<div class="body ${light ? 'narrow' : ''}">${body}<div class="error" role="alert"></div></div>${d ? dock(d) : `<nav class="nav">${nav.map(navbutton).join('')}</nav>`}</div>`
+}
+const search = (ph = 'Название, артикул или код') =>
+  `<div class="search">${I('Search')}<input type="search" aria-label="Найти товар" id="search" placeholder="${ph}" value="${esc(query)}">${btn('mic', '', 'Mic', '', 'Голосовой поиск')}</div>`
+const goLink = (a, t) => btn(a, t, '', 'link')
+function mechanic() {
+  shell(
+    `${title('Взять со склада')}${pref.mode === 'Внешний сканер' ? box(empty('Сканер готов', 'Откройте поле ввода и считайте штрихкод.', primary('manual', 'Считать код', 'ScanBarcode'), 'Barcode')) : scanner(false)}
+ ${btn('catalog', `<span class="grow" style="text-align:left">Найти деталь вручную</span>${I('ChevronRight', 17)}`, 'Search', 'btn white full')}
+ ${db.cart.length ? basketSummary() : ''}
+ <div class="group">${headline('Последние выдачи', goLink('history', 'Все выдачи'))}${card(myDocs().slice(0, 3).map(docRow).join('') || empty('Выдач пока нет'))}</div>`,
+    '',
+    true,
+  )
+}
+function scanner(open) {
+  return `<section class="scanpiece"><div class="scene ${pref.framing === 'Широкая' ? 'wideframe' : pref.framing === 'Узкая' ? 'slimframe' : ''}">${scene()}<div class="reticle"><i></i><i></i><i></i><i></i><div class="beam"></div></div><div class="demo">${I('Barcode', 16)}Пример · свеча NGK</div>${open ? icon('torch', 'Flashlight', 'Фонарик') : ''}</div><div class="actions">${btn('example', 'Считать пример', 'ScanBarcode', 'btn primary')}${icon('camera', 'Camera', 'Открыть камеру')}${icon('manual', 'Keyboard', 'Ввести код')}</div></section>`
+}
+function basketSummary() {
+  return `<button class="lead full between" data-a="basket"><div style="text-align:left"><b>Набор · ${db.cart.length} поз.</b><small>${esc(db.job || 'Проверить и забрать')}</small></div>${I('ArrowRight', 22)}</button>`
+}
+function scanPage() {
+  shell(
+    `${title(scanMode === 'doc' ? 'Добавить товар' : admin() ? 'Найти товар' : 'Сканирование')}${scanner(true)}
+ ${!admin() || scanMode === 'doc' ? btn('batch', batch ? 'Пакетный режим включён' : 'Пакетное сканирование', 'Layers', batch ? 'btn primary' : 'btn white') : ''}
+ ${!admin() && db.cart.length ? basketSummary() : ''}${headline('Проверить другой код')}${card([1, 2, 4].map((i) => partRow(product(i), 'sample')).join('') + row('unknown', 'Неизвестный штрихкод', '4600000000000', 'Barcode'))}`,
+    btn('manual', 'Ввести код', 'Keyboard', 'btn') +
+      primary(
+        scanMode === 'doc' ? 'back' : admin() ? 'catalog' : 'basket',
+        scanMode === 'doc'
+          ? 'К документу'
+          : admin()
+            ? 'Каталог'
+            : 'К набору' + (db.cart.length ? ' · ' + db.cart.length : ''),
+      ),
+    true,
+  )
+}
+const form = (a, html, caption = 'Сохранить') =>
+  `<form class="form" data-form="${a}">${html}<button class="btn primary full" type="submit">${caption}</button></form>`
+function pick(i, q = 1) {
+  const p = product(i)
+  if (!p) return unknown(i)
+  if (scanMode === 'doc' && doc) return addLine(p.id)
+  if (admin()) return go('part', i)
+  part = p.id
+  qty = q
+  const max = available(p)
+  if (q > max && max > 0 && p.unit !== 'шт.' && p.unit !== 'компл.') q = qty = max
+  if (max <= 0) {
+    sheet(
+      stock(p) ? 'Уже в наборе' : 'Нет на складе',
+      `${row('', esc(p.name), esc(p.sku), art(p))}${stock(p) ? note('Весь доступный остаток уже в вашем наборе.') + primary('basket', 'Проверить набор') : note('Забрать эту деталь здесь нельзя.', 'warn') + bill(db.places.map((n, j) => [esc(n), itemQty(p, stock(p, j))])) + primary('catalog', 'Найти другую деталь')}`,
+    )
+    return
+  }
+  const existing = db.cart.find((l) => l.p === i)
+  sheet(
+    existing ? 'Деталь уже в наборе' : 'Добавить в набор',
+    `${row('', esc(p.name), esc(p.sku) + ' · ' + esc(p.fit), art(p))}
+ ${bill([['Ячейка', esc(p.place)], ['В наличии', itemQty(p)], existing && ['В наборе', itemQty(p, existing.q)]])}
+ ${existing ? note('Повторный код. Укажите, сколько добавить ещё.', 'warn') : ''}
+ ${step(q)}<div id="after" class="between"><span>Останется на складе</span><b>${itemQty(p, max - q)}</b></div>${primary('add', 'Добавить ' + itemQty(p, q), 'Plus')}`,
+    'qty',
+  )
+}
+function step(n) {
+  return `<div class="step">${icon('minus', 'Minus', 'Уменьшить')}<input aria-label="Количество" id="qty" inputmode="decimal" value="${n}">${icon('plus', 'Plus', 'Увеличить')}</div>`
+}
+function checkQty() {
+  const p = product(part),
+    max = modal === 'qty' ? available(p) : modal === 'editqty' ? stock(p) : Infinity
+  const v = Number($('#qty').value.replace(',', '.'))
+  const good = validQty(p, v) && v <= max
+  qty = v
+  let b = $('dialog .primary')
+  b.disabled = !good
+  const m = $('dialog .error')
+  m.textContent = !good
+    ? v > max
+      ? 'Можно взять только ' + itemQty(p, max)
+      : 'Укажите ' +
+        (p.unit === 'шт.' || p.unit === 'компл.' ? 'целое количество от 1' : 'количество больше нуля')
+    : ''
+  if ($('#after')) $('#after b').textContent = good ? itemQty(p, max - v) : '—'
+  if (modal === 'qty') b.innerHTML = I('Plus') + ' Добавить' + (good ? ' ' + itemQty(p, v) : '')
+}
+function validQty(p, v) {
+  return (
+    Number.isFinite(v) &&
+    v > 0 &&
+    v <= 999999 &&
+    (p.unit === 'шт.' || p.unit === 'компл.'
+      ? Number.isInteger(v)
+      : Math.abs(v * 1000 - Math.round(v * 1000)) < 0.00001)
+  )
+}
+function putCart(p, q) {
+  let l = db.cart.find((l) => l.p === p.id)
+  if (l) l.q = roundQty(l.q + q)
+  else db.cart.push({ p: p.id, q, wh: db.wh })
+  save()
+}
+const roundQty = (n) => Math.round(n * 1000) / 1000
+function basket(review = false) {
+  const ok = db.cart.every((l) => l.q <= stock(product(l.p)) && l.wh === db.wh)
+  const items = db.cart.map((l) => {
+    let p = product(l.p),
+      v = stock(p) - l.q
+    return row(
+      review ? '' : 'editqty:' + l.p,
+      esc(p.name),
+      v < 0 ? 'Доступно только ' + itemQty(p) : `Остаток ${num(stock(p))} → ${itemQty(p, roundQty(v))}`,
+      art(p),
+      `<b class="${v < 0 ? 'bad' : ''}">${itemQty(p, l.q)}</b>`,
+    )
+  })
+  shell(
+    title(review ? 'Проверить выдачу' : 'Мой набор', db.cart.length ? 'Позиций · ' + db.cart.length : '') +
+      (!items.length
+        ? card(
+            empty(
+              'Набор пуст',
+              'Добавьте детали по штрихкоду или из каталога.',
+              primary('scan', 'Сканировать', 'ScanBarcode'),
+            ),
+          )
+        : (ok ? '' : note('Остаток изменился. Уменьшите количество или удалите позицию.', 'bad')) +
+          card(items.join('')) +
+          (review
+            ? box(
+                bill([
+                  ['Получатель', user()],
+                  ['Склад', esc(warehouse())],
+                  ['Для чего', esc(db.job)],
+                  db.memo && ['Примечание', esc(db.memo)],
+                ]),
+              ) + note('После подтверждения остатки уменьшатся. Выдача сохранится в истории.')
+            : card(
+                row('job', db.job ? esc(db.job) : 'Для какого ремонта?', 'Основание выдачи', 'Wrench') +
+                  row('memo', db.memo ? esc(db.memo) : 'Добавить комментарий', '', 'Pencil'),
+              ) +
+              actionRow(
+                btn('scan', 'Ещё деталь', 'ScanBarcode', 'btn white grow') + goLink('clear', 'Очистить'),
+              ))),
+    items.length
+      ? review
+        ? primary('issue', db.offline ? 'Сохранить черновик' : 'Подтвердить выдачу', 'Check')
+        : primary(ok ? 'review' : 'resolve', ok ? 'Проверить выдачу' : 'Исправить количество', 'ArrowRight')
+      : '',
+    true,
+  )
+}
+function unknown(code = '4600000000000') {
+  sheet(
+    'Код не найден',
+    `${empty(esc(code), 'Проверьте код или найдите товар по названию.', '', 'Barcode')}${primary('catalog', 'Найти в каталоге', 'Search')}${canEdit() ? btn('register:' + code, 'Создать товар', 'Plus') : ''}${goLink('scan', 'Сканировать ещё раз')}`,
+  )
+}
+function chooseJob() {
+  sheet(
+    'Основание выдачи',
+    card(
+      jobs
+        .map((j, i) =>
+          row(
+            'jobset:' + i,
+            j,
+            i === 3 ? 'Без привязки к скутеру' : 'Открытый заказ-наряд',
+            i === 3 ? 'Warehouse' : 'Bike',
+            j === db.job ? I('Check') : '',
+          ),
+        )
+        .join(''),
+    ),
+  )
+}
+function confirmIssue() {
+  if (role || locked || !db.cart.length) return
+  if (!db.job) return chooseJob()
+  if (db.offline) {
+    save()
+    sheet(
+      'Набор сохранён',
+      note('Выдача не проведена. После подключения проверьте остаток и подтвердите выдачу.', 'warn') +
+        primary('online', 'Восстановить связь') +
+        goLink('shut', 'Вернуться'),
+    )
+    return
+  }
+  if (db.cart.some((l) => l.wh !== db.wh || l.q > stock(product(l.p)) || !validQty(product(l.p), l.q)))
+    return go('basket', 0, true)
+  locked = true
+  const d = {
+    id: db.next++,
+    k: 'issue',
+    date: day(),
+    time: time(),
+    who: 0,
+    wh: db.wh,
+    job: db.job,
+    note: db.memo,
+    lines: db.cart.map((l) => ({ ...l, buy: product(l.p).buy, price: 0 })),
+    total: 0,
+    paid: 0,
+  }
+  for (const l of d.lines) product(l.p).stock[d.wh] = roundQty(stock(product(l.p)) - l.q)
+  db.docs.unshift(d)
+  db.cart = []
+  db.job = ''
+  db.memo = ''
+  record('Получены детали · №' + d.id)
+  locked = false
+  trail = []
+  go('success', d.id, true)
+}
+
+const block = (h, html, a = '') => `<div class="group">${headline(h, a)}${card(html)}</div>`
+const metric = (a, n, t, h, c = '') =>
+  btn(a, `<b>${t}</b><span class="display ${c}">${n}</span><small>${h}</small>`, '', 'card metric')
+const ops = () => Object.keys(types).filter(permit)
+const selectOp = () =>
+  sheet(
+    'Новая операция',
+    card(
+      ops()
+        .map((k) => row('new:' + k, types[k][0], '', types[k][1]))
+        .join(''),
+    ),
+  )
+const restricted = () =>
+  shell(
+    box(
+      empty(
+        'Доступ ограничен',
+        'Права на эту операцию задаёт директор.',
+        primary('root:home', 'К началу'),
+        'Lock',
+      ),
+    ),
+    '',
+    true,
+  )
+const deny = () => toast('Нужны права директора')
+const noRows = () => empty('Здесь пока пусто', 'Измените фильтр или добавьте запись.')
+const noMatch = () =>
+  empty(
+    'Ничего не найдено',
+    'Проверьте запрос или фильтры.',
+    goLink('resetfilter', 'Сбросить фильтры'),
+    'Search',
+  )
+function overview() {
+  let list = active(),
+    ds = myDocs(),
+    quick = [...new Set([...pref.quick, ...ops()])].filter(permit).slice(0, Math.min(4, pref.quick.length))
+  shell(
+    title('Склад', 'Обзор · ' + date(day()), btn('operations', 'Операция', 'Plus', 'btn primary')) +
+      `<div class="overviewStats">${metric('catalog', list.length, 'Товары', 'Наименований')}${metric('reorder', low().length, 'Нужно заказать', 'Ниже минимума', 'warn')}${metric('expiry', expires().length, 'Срок годности', 'До 30 дней', 'blue')}${metric('docs', ds.filter((d) => posted(d) && d.date === day()).length, 'Сегодня', 'Операций')}</div>` +
+      headline('Быстрые действия', icon('quick', 'SlidersHorizontal', 'Выбрать быстрые действия')) +
+      `<div class="quickbar">${quick.map((k) => btn('new:' + k, types[k][0], types[k][1], 'quick')).join('')}</div>
+ <div class="split">${block('Последние операции', ds.slice(0, 5).map(docRow).join('') || noRows(), goLink('docs', 'Все'))}<div class="stack">${block(
+   'Пополнить запас',
+   low()
+     .map((p) => partRow(p))
+     .join('') || empty('Всего хватает'),
+   goLink('reorder', 'Дозаказ'),
+ )}${card(row('equip', 'Экипировка', 'Остатки и выдача в прокат', 'HardHat'))}</div></div>`,
+  )
+}
+let view = 'all',
+  choosing = false,
+  codeFor = '',
+  labels = [],
+  printBody = '',
+  lastScan = '',
+  tempPhoto = '',
+  period = '30',
+  selecting = false,
+  linked = null
+function filtered() {
+  const key = query.toLowerCase().trim()
+  return (route === 'equip' ? db.items.filter((p) => p.equipment) : active())
+    .filter(
+      (p) =>
+        (group === 'Все' || p.cat === group) &&
+        (!pref.hideZero || stock(p) > 0) &&
+        (view === 'all' ||
+          (view === 'fav' && pref.stars.includes(p.id)) ||
+          (view === 'low' && stock(p) < p.min) ||
+          (view === 'empty' && !stock(p)) ||
+          (view === 'expiry' && expires().includes(p))) &&
+        [p.name, p.sku, p.place, p.code, p.alt, p.fit, p.tags, p.field]
+          .join(' ')
+          .toLowerCase()
+          .includes(key),
+    )
+    .sort((a, b) =>
+      sort === 'qty'
+        ? stock(a) - stock(b)
+        : sort === 'new'
+          ? b.id - a.id
+          : a.name.localeCompare(b.name, 'ru'),
+    )
+}
+function results() {
+  const products = filtered()
+  return products.length
+    ? `<div class="catalog ${pref.grid && route === 'catalog' ? 'gridmode' : 'card'}">${products.map((p) => partRow(p, selecting ? 'mark' : choosing ? 'line' : 'part', selecting ? I(checked.has(p.id) ? 'CircleCheck' : 'CirclePlus', 23) : null)).join('')}</div>`
+    : box(noMatch())
+}
+function catalog() {
+  let equip = route === 'equip'
+  shell(
+    title(
+      equip ? 'Экипировка' : choosing ? 'Добавить товары' : admin() ? 'Товары' : 'Детали',
+      '',
+      `<div class="flex">${!equip ? icon('grid', pref.grid ? 'List' : 'LayoutGrid', 'Вид каталога') : ''}${canEdit() && !choosing && !equip ? icon('edit', 'Plus', 'Создать товар') : ''}</div>`,
+    ) +
+      `<div class="flex"><div class="grow">${search()}</div>${icon('filters', 'ListFilter', 'Фильтры и сортировка')}</div>` +
+      (!equip
+        ? filter(
+            [['Все', 'Все'], ...db.groups.filter((c) => c !== 'Экипировка').map((c) => [c, c])],
+            'group',
+            group,
+          )
+        : '') +
+      (view !== 'all' ? btn('resetfilter', 'Сбросить отбор', 'X', 'link') : '') +
+      `<div id="results">${results()}</div>`,
+    choosing
+      ? primary('editor', 'В документ · ' + doc.lines.length, 'Check')
+      : selecting
+        ? btn('multi', 'Отмена') + primary('bulk', 'Выбрано · ' + checked.size, 'Check')
+        : canEdit() && !equip
+          ? btn('multi', 'Выбрать', 'CheckCheck', 'btn grow') +
+            primary('scan', 'Сканировать', 'ScanBarcode')
+          : !admin() && db.cart.length
+            ? primary('basket', 'В набор · ' + db.cart.length, 'ShoppingBasket')
+            : '',
+  )
+}
+const codeList = (p) => [p.code, ...(p.alt || '').split(/[,\s]+/)].filter(Boolean)
+function detail(p) {
+  const ds = myDocs().filter((d) => d.lines.some((l) => l.p === p.id))
+  const star = pref.stars.includes(p.id)
+  const info = bill([
+    ['Артикул', esc(p.sku)],
+    ['Группа', esc(p.cat)],
+    ['Ячейка', esc(p.place)],
+    ['Совместимость', esc(p.fit)],
+    ['Минимум', itemQty(p, p.min)],
+    canCost() && ['Закупка', money(p.buy)],
+    cashVisible('sale') && ['Продажа', money(p.sell)],
+    p.expiry && ['Годен до', date(p.expiry)],
+    p.tags && ['Метки', esc(p.tags)],
+    p.field && [esc(pref.field), esc(p.field)],
+    p.note && ['Описание', esc(p.note)],
+  ])
+  shell(
+    title(
+      esc(p.name),
+      esc(p.sku),
+      `<div class="flex">${icon('star', 'Star', star ? 'Убрать из избранного' : 'В избранное')}${canEdit() ? icon('edit:' + p.id, 'Pencil', 'Изменить') : ''}</div>`,
+    ) +
+      `<div class="split"><div class="stack">${box(`<div class="bigpart">${art(p)}</div>` + headline('На складе', chip(itemQty(p), stock(p) < p.min ? 'warn' : 'good')) + bar((100 * stock(p)) / Math.max(1, p.min), stock(p) < p.min ? 'warn' : 'good') + bill(db.places.map((n, w) => [esc(n), itemQty(p, stock(p, w))]).concat(p.equipment ? [['В прокате', p.issued]] : [])))}${box(info)}</div><div class="stack">${box(
+        headline('Штрихкоды', goLink('label:' + p.id, 'Этикетка')) +
+          codeList(p)
+            .map((c) => `<div class="ticket">${barcode(c)}</div>`)
+            .join(''),
+      )}${block('Движение', ds.map(docRow).join('') || empty('Нет движения'))}</div></div>`,
+    p.equipment
+      ? primary('equip', 'В раздел экипировки', 'HardHat')
+      : btn('label:' + p.id, 'Печать', 'Printer') + primary('partop', 'Операция', 'Plus'),
+  )
+}
+const required = 'required maxlength="90"'
+const number = (k, l, v = '', min = 0, max = 99999999) =>
+  inp(k, l, v, '', 'number', `required max="${max}" ${min ? 'data-min="' + min + '"' : ''}`)
+function editProduct() {
+  const p = product(id) || {
+    sku: '',
+    code: codeFor || '',
+    unit: 'шт.',
+    min: 1,
+    buy: 0,
+    sell: 0,
+    cat: group === 'Все' ? db.groups[0] : group,
+  }
+  tempPhoto = p.photo || ''
+  shell(
+    title(p.name ? 'Изменить товар' : 'Новый товар') +
+      form(
+        'product',
+        box(
+          inp('name', 'Название', p.name, 'Например, ремень вариатора', 'text', required) +
+            inp('sku', 'Артикул', p.sku, 'Код производителя', 'text', required) +
+            sel(
+              'cat',
+              'Группа',
+              db.groups.filter((c) => (p.equipment ? c === 'Экипировка' : c !== 'Экипировка')),
+              p.cat,
+            ) +
+            `<div id="photo">${p.name ? art(p) : ''}</div><label>Фото товара<input type="file" id="image" accept="image/*"></label>`,
+        ) +
+          box(
+            headline('Идентификация') +
+              `<div class="flex"><div class="grow">${inp('code', 'Штрихкод', p.code, 'Сканер или клавиатура', 'text', required)}</div>${icon('gen', 'Barcode', 'Сформировать код')}</div>` +
+              inp('alt', 'Дополнительные коды', p.alt, 'Через запятую') +
+              inp('place', 'Ячейка', p.place, 'Стеллаж · полка') +
+              inp('fit', 'Подходит для', p.fit) +
+              inp('tags', 'Метки', p.tags) +
+              inp('field', esc(pref.field), p.field) +
+              inp('note', 'Описание', p.note),
+          ) +
+          box(
+            headline('Учёт') +
+              `<div class="two">${sel('unit', 'Единица', ['шт.', 'компл.', 'л', 'кг', 'м'], p.unit)}${number('min', 'Мин. остаток', p.min)}</div>` +
+              inp('expiry', 'Годен до', p.expiry, '', 'date') +
+              (canCost() ? number('buy', 'Закупка, ₽', p.buy) : '') +
+              (cashVisible('sale') ? number('sell', 'Продажа, ₽', p.sell) : '') +
+              (!p.name
+                ? note('Новый товар появится с нулевым остатком. Количество внесите через приход.')
+                : ''),
+          ),
+        p.name ? 'Сохранить изменения' : 'Создать товар',
+      ),
+    '',
+    true,
+  )
+}
+function storeProduct(f) {
+  const old = product(id)
+  if (!canEdit()) return deny()
+  let p = {
+    ...(old || { id: db.items.length, img: 5, stock: db.places.map(() => 0), sell: 0, buy: 0 }),
+    ...f,
+    photo: tempPhoto,
+  }
+  for (let k of ['min', 'buy', 'sell']) p[k] = Number(p[k])
+  const codes = codeList(p)
+  if (!p.name || !p.code || !p.sku || codes.some((c) => !/^[\x20-\x7E]{1,48}$/.test(c)))
+    return fail('Проверьте название, артикул и штрихкод. Для кода нужны цифры или латиница.')
+  if (
+    new Set(codes).size !== codes.length ||
+    db.items.some(
+      (x) =>
+        x.id !== p.id &&
+        (x.sku.toLowerCase() === p.sku.toLowerCase() || codeList(x).some((c) => codes.includes(c))),
+    )
+  )
+    return fail('Такой код или артикул уже есть в каталоге.')
+  if (p.min && !validQty(p, p.min)) return fail('Проверьте минимальный остаток и единицу измерения.')
+  if (
+    old &&
+    old.unit !== p.unit &&
+    (old.stock.some(Boolean) || db.docs.some((d) => d.lines.some((l) => l.p === id)))
+  )
+    return fail('Единицу нельзя изменить после начала учёта.')
+  db.items[p.id] = p
+  codeFor = ''
+  record((old ? 'Изменён' : 'Создан') + ' товар · ' + p.name)
+  go('part', p.id, true)
+}
+
+const findDoc = (i) => db.docs.find((d) => d.id === Number(i))
+const order = (k) => k === 'order' || k === 'quote'
+const priced = (k) => payable(k) || order(k)
+const total = (d) => round(sum(d.lines, (l) => l.q * l.price) * (1 - d.discount / 100))
+const partnerOptions = (k) => db.parties.flatMap((p, i) => (p.kind === partnerType(k) ? [[i, p.name]] : []))
+const options = (arr) => arr.map((t, i) => [i, t])
+const staff = ['Артём Соколов', 'Ирина Волкова', 'Руслан Орлов']
+function newDoc(k, p = null) {
+  if (!permit(k)) return deny()
+  let party = partnerOptions(k)[0][0]
+  doc = {
+    k,
+    date: day(),
+    wh: db.wh,
+    to: db.wh === 0 ? 1 : 0,
+    party,
+    discount: priced(k) && partnerType(k) === 'Покупатель' ? db.parties[party].discount : 0,
+    note: '',
+    ref: '',
+    paid: 0,
+    lines: [],
+    who: role,
+  }
+  go('editor')
+  if (p != null) addLine(p)
+}
+function addLine(i) {
+  if (!doc) return
+  const p = product(i),
+    k = doc.k,
+    old = doc.lines.find((l) => l.p === i)
+  const issue = types[k][2] === -1
+  const prev = stock(p, doc.wh)
+  if (issue && !prev)
+    return sheet(
+      'Недостаточно товара',
+      row('', esc(p.name), 'Нет на этом складе', art(p)) + primary('shut', 'Выбрать другой товар'),
+    )
+  part = i
+  const q = old?.q ?? (k === 'count' ? prev : Math.min(issue ? prev : 1, 1))
+  sheet(
+    esc(p.name),
+    row('', esc(p.sku), esc(p.place), art(p), `<b>${itemQty(p, prev)}</b>`) +
+      form(
+        'line',
+        number(
+          'q',
+          (k === 'count' ? 'По факту' : 'Количество') + ', ' + esc(p.unit),
+          q,
+          0,
+          issue ? prev : 999999,
+        ) +
+          (priced(k) && cashVisible(k)
+            ? number(
+                'price',
+                'Цена за единицу, ₽',
+                old?.price ?? (partnerType(k) === 'Поставщик' ? p.buy : sell(p, doc.tariff || 0)),
+              )
+            : '') +
+          `<div id="calc"></div>`,
+        old ? 'Сохранить' : 'Добавить в документ',
+      ) +
+      (old ? goLink('delline', 'Удалить позицию') : ''),
+    'line',
+  )
+  calcLine()
+}
+function calcLine() {
+  const f = $('[data-form="line"]'),
+    v = +f.elements.q.value,
+    p = product(part),
+    k = doc.k
+  let after = k === 'count' ? v : roundQty(stock(p) + types[k][2] * v)
+  const ok = f.elements.q.value !== '' && ((k === 'count' && v === 0) || validQty(p, v)) && after >= 0
+  f.querySelector('button').disabled = !ok
+  $('#calc').innerHTML = ok
+    ? bill([
+        !order(k) && ['Останется', itemQty(p, after)],
+        f.elements.price && ['Сумма', money(v * f.elements.price.value)],
+      ])
+    : note(after < 0 ? 'Доступно только ' + itemQty(p) : 'Проверьте количество и единицу измерения.', 'bad')
+}
+function lineRows(d, edit = false) {
+  return d.lines
+    .map((l) => {
+      let p = product(l.p)
+      return row(
+        edit ? 'line:' + p.id : '',
+        esc(p.name),
+        d.k === 'count'
+          ? `По учёту ${itemQty(p, l.before)} · факт ${itemQty(p, l.q)}`
+          : esc(p.sku) +
+              (priced(d.k) && cashVisible(d.k) ? ' · ' + itemQty(p, l.q) + ' × ' + money(l.price) : ''),
+        art(p),
+        `<b>${priced(d.k) && cashVisible(d.k) ? money(l.q * l.price) : d.k === 'count' ? itemQty(p, l.q - l.before) : itemQty(p, l.q)}</b>`,
+      )
+    })
+    .join('')
+}
+function editorPage() {
+  choosing = false
+  scanMode = ''
+  const d = doc,
+    k = d.k,
+    kind = types[k][0]
+  shell(
+    title(kind, esc(db.places[d.wh]), goLink('draft', 'В черновики')) +
+      '<div class="split editLayout">' +
+      box(
+        headline('Реквизиты') +
+          inp('date', 'Дата документа', d.date, '', 'date', `max="${day()}" required`) +
+          (priced(k) ? sel('party', partnerType(k), partnerOptions(k), d.party) : '') +
+          (k === 'move'
+            ? sel(
+                'to',
+                'Куда',
+                options(db.places).filter(([w]) => w !== db.wh),
+                d.to,
+              )
+            : '') +
+          (k === 'sale' && cashVisible(k)
+            ? sel('tariff', 'Прайс-лист', options(tariffs()), d.tariff || 0)
+            : '') +
+          inp('ref', esc(pref.docField), d.ref) +
+          inp('note', k === 'loss' ? 'Причина списания' : 'Комментарий', d.note) +
+          (d.photo
+            ? row('photo', 'Фото прикреплено', '', 'Images') + goLink('unphoto', 'Убрать фото')
+            : '<label>Фото документа<input type="file" id="attachment" accept="image/*"></label>'),
+      ) +
+      '<div class="stack">' +
+      headline('Товары · ' + d.lines.length, icon('docscan', 'ScanBarcode', 'Сканировать в документ')) +
+      (k === 'count'
+        ? note('Укажите реальное количество. Остальные позиции не изменятся.') +
+          goLink('countall', 'Добавить весь склад')
+        : '') +
+      (d.lines.length ? card(lineRows(d, true)) : '') +
+      btn('additems', 'Добавить товары', 'Plus', 'btn white') +
+      (priced(k) && cashVisible(k)
+        ? box(
+            number('discount', 'Скидка, %', d.discount, 0, 100) +
+              (payable(k)
+                ? number('paid', 'Уже оплачено, ₽', d.paid) + goLink('payall', 'Оплатить полностью')
+                : '') +
+              `<div id="docsum"></div>`,
+          )
+        : '') +
+      '</div></div>',
+    btn('discard', 'Отменить') +
+      primary('verify', order(k) ? 'Проверить заказ' : 'Проверить', 'ArrowRight'),
+  )
+  syncDoc()
+}
+function syncDoc() {
+  for (let n of ['date', 'party', 'ref', 'note', 'to', 'paid', 'discount']) {
+    let el = $('main [name="' + n + '"]')
+    if (el) doc[n] = ['party', 'to', 'paid', 'discount'].includes(n) ? Number(el.value) : el.value.trim()
+  }
+  doc.total = total(doc)
+  if ($('#docsum'))
+    $('#docsum').innerHTML = bill([
+      ['Итого', money(doc.total)],
+      payable(doc.k) && ['Останется оплатить', money(doc.total - doc.paid)],
+    ])
+}
+function validate(d) {
+  if (d.k === 'move' && d.to === d.wh) return 'Укажите склад назначения.'
+  if (!d.lines.length) return 'Добавьте хотя бы один товар.'
+  if (!permit(d.k)) return 'Нет доступа к операции.'
+  if (d.wh !== db.wh || (d.k === 'move' && d.to === d.wh)) return 'Проверьте выбранный склад.'
+  if (!d.date || d.date > day()) return 'Укажите дату не позднее сегодняшней.'
+  if (pref.closed && d.date <= pref.closed) return 'Этот период уже закрыт директором.'
+  if (d.source && findDoc(d.source)?.fulfilled) return 'Этот заказ уже выполнен.'
+  if (d.origin) {
+    const base = findDoc(d.origin)
+    if (!base || base.cancel || base.party !== d.party || base.date > d.date)
+      return 'Проверьте дату и контрагента исходного документа.'
+    for (let l of d.lines) {
+      const src = base.lines.find((b) => b.p === l.p)
+      if (!src || remaining(base, src) < l.q)
+        return 'Нельзя вернуть больше, чем осталось по документу №' + base.id
+    }
+  }
+  if (d.k === 'loss' && !d.note) return 'Укажите причину списания.'
+  if (d.discount < 0 || d.discount > 100 || d.paid < 0 || d.paid > d.total)
+    return 'Проверьте скидку и оплату. Оплата не может превышать сумму документа.'
+  for (let l of d.lines) {
+    const p = product(l.p)
+    if (d.k === 'count' && l.before !== stock(p))
+      return 'Остаток изменился. Уточните факт по позиции «' + p.name + '».'
+    if (!((d.k === 'count' && l.q === 0) || validQty(p, l.q)) || (types[d.k][2] < 0 && l.q > stock(p)))
+      return 'Проверьте количество · ' + p.name
+  }
+}
+function verify() {
+  syncDoc()
+  const e = validate(doc)
+  if (e) return fail(e)
+  const d = doc
+  sheet(
+    types[d.k][0],
+    bill([
+      ['Дата', date(d.date)],
+      ['Склад', esc(warehouse())],
+      d.k === 'move' && ['Куда', esc(db.places[d.to])],
+      priced(d.k) && [partnerType(d.k), esc(db.parties[d.party].name)],
+      priced(d.k) && cashVisible(d.k) && ['Сумма', money(d.total)],
+      payable(d.k) && cashVisible(d.k) && ['К оплате', money(debt(d))],
+    ]) +
+      (order(d.k)
+        ? note('Заказ не меняет остатки до отгрузки или приёмки.')
+        : headline('Остатки после операции')) +
+      card(
+        d.lines
+          .map((l) => {
+            const p = product(l.p)
+            return row(
+              '',
+              esc(p.name),
+              order(d.k) ? esc(p.sku) : 'Сейчас ' + itemQty(p),
+              art(p),
+              `<b>${itemQty(p, order(d.k) || d.k === 'count' ? l.q : stock(p) + types[d.k][2] * l.q)}</b>`,
+            )
+          })
+          .join(''),
+      ) +
+      primary('post', order(d.k) ? 'Оформить заказ' : 'Провести документ', 'Check') +
+      goLink('shut', 'К редактированию'),
+  )
+}
+function apply(d, sign = 1) {
+  const delta = (l) => (d.k === 'count' ? l.q - l.before : types[d.k][2] * l.q)
+  for (const l of d.lines) {
+    const p = product(l.p)
+    if (
+      stock(p, d.wh) + sign * delta(l) < -1e-6 ||
+      (d.k === 'move' && stock(p, d.to) - sign * delta(l) < -1e-6)
+    )
+      return false
+  }
+  for (const l of d.lines) {
+    const p = product(l.p)
+    p.stock[d.wh] = roundQty(stock(p, d.wh) + sign * delta(l))
+    if (d.k === 'move') p.stock[d.to] = roundQty(stock(p, d.to) - sign * delta(l))
+  }
+  return true
+}
+function post() {
+  if (!doc || locked) return
+  if (db.offline) return fail('Нет связи. Вернитесь к документу и сохраните черновик.')
+  let e = validate(doc)
+  if (e) return fail(e)
+  if (!apply(doc)) return fail('Проверьте доступный остаток.')
+  locked = true
+  const d = { ...doc, id: db.next++, time: time(), who: role }
+  db.docs.unshift(d)
+  if (d.source) findDoc(d.source).fulfilled = d.id
+  if (d.temp) db.drafts = db.drafts.filter((x) => x.temp !== d.temp)
+  record(types[d.k][0] + ' №' + d.id)
+  root(order(d.k) ? 'orders' : 'docs')
+  go('doc', d.id)
+  locked = false
+  toast(order(d.k) ? 'Заказ сохранён' : 'Остатки обновлены')
+}
+function journal() {
+  const hist = route === 'history',
+    orders = route === 'orders'
+  const ds = myDocs().filter(
+    (d) =>
+      order(d.k) === orders &&
+      (!query ||
+        [d.id, d.job, d.note, d.ref, staff[d.who], types[d.k][0], ...d.lines.map((l) => product(l.p).name)]
+          .join(' ')
+          .toLowerCase()
+          .includes(query.toLowerCase())) &&
+      (group === 'Все' || group === d.k),
+  )
+  const drafts = (db.drafts || []).filter((d) => d.wh === db.wh && permit(d.k))
+  shell(
+    title(
+      hist ? 'Мои выдачи' : orders ? 'Заказы' : 'Документы',
+      '',
+      admin() ? icon(orders ? 'neworder' : 'operations', 'Plus', 'Новый документ') : '',
+    ) +
+      search('Номер, деталь или комментарий') +
+      (hist
+        ? ''
+        : filter(
+            [
+              ['Все', 'Все'],
+              ...Object.keys(types)
+                .filter((k) => order(k) === orders)
+                .map((k) => [k, types[k][0]]),
+            ],
+            'group',
+            group,
+          )) +
+      (admin() && drafts.length
+        ? block(
+            'Черновики',
+            drafts
+              .map((d) =>
+                row(
+                  'resume:' + d.temp,
+                  types[d.k][0],
+                  date(d.date) + ' · ' + d.lines.length + ' поз.',
+                  'Pencil',
+                ),
+              )
+              .join(''),
+          )
+        : '') +
+      card(ds.map(docRow).join('') || noRows()),
+  )
+}
+function documentPage(d) {
+  if (!d || (!admin() && (d.who !== 0 || d.k !== 'issue'))) return restricted()
+  const k = d.k,
+    cash = priced(k) && cashVisible(k)
+  const body =
+    box(
+      headline(
+        types[k][0] + ' №' + d.id,
+        chip(
+          d.cancel ? 'Отменён' : d.fulfilled ? 'Выполнен' : order(k) ? 'В работе' : 'Проведён',
+          d.cancel ? '' : 'good',
+        ),
+      ) +
+        bill([
+          ['Дата', date(d.date) + ' · ' + d.time],
+          ['Склад', esc(db.places[d.wh])],
+          ['Сотрудник', staff[d.who]],
+          d.job && ['Назначение', esc(d.job)],
+          k === 'move' && ['Куда', esc(db.places[d.to])],
+          priced(k) && [partnerType(k), esc(db.parties[d.party].name)],
+          d.ref && [esc(pref.docField), esc(d.ref)],
+          d.note && ['Комментарий', esc(d.note)],
+          d.cancel && ['Отмена', esc(d.cancel)],
+        ]),
+    ) +
+    block('Товары', lineRows(d)) +
+    (d.photo ? card(row('photo', 'Посмотреть вложение', '', 'Images')) : '') +
+    (cash
+      ? box(
+          bill([
+            d.discount && ['Скидка', num(d.discount) + '%'],
+            ['Итого', money(d.total)],
+            payable(k) && ['Оплачено', money(d.paid)],
+            debt(d) > 0 && ['Осталось', money(debt(d)), 'warn'],
+          ]) +
+            (d.payments || []).map((x) => row('', date(x.date), x.method, 'Wallet', money(x.v))).join(''),
+        )
+      : '')
+  shell(
+    title('Документ', '', icon('print', 'Printer', 'Распечатать')) +
+      `<div id="paper" class="stack">${body}</div>` +
+      (d.fulfilled
+        ? card(row('doc:' + d.fulfilled, 'Открыть документ №' + d.fulfilled, '', 'FileText'))
+        : '') +
+      (!d.cancel && dir() && !d.fulfilled ? goLink('undo', 'Отменить документ') : '') +
+      (d.cancel
+        ? ''
+        : payable(k) && cash
+          ? ['sale', 'inc'].includes(k)
+            ? btn('return', 'Оформить возврат', 'Undo2', 'btn white')
+            : ''
+          : ''),
+    d.cancel
+      ? ''
+      : order(k) && !d.fulfilled && permit(k)
+        ? primary('convert', k === 'quote' ? 'Отгрузить' : 'Принять на склад', 'PackageCheck')
+        : cash && debt(d)
+          ? primary('payment', 'Внести оплату', 'Wallet')
+          : btn('share', 'Поделиться', 'Share2', 'btn full'),
+    true,
+  )
+}
+
+const toggle = (k, t, s = '', v = pref[k]) =>
+  `<label class="line"><div class="grow"><b>${t}</b>${s ? `<small>${s}</small>` : ''}</div><input aria-label="${t}" data-tog="${k}" type="checkbox" class="option" ${v ? 'checked' : ''}></label>`
+const addButton = (a) => icon(a, 'Plus', 'Добавить')
+function secondary() {
+  let body = '',
+    footer = ''
+  const add = addButton('create:' + route)
+  switch (route) {
+    case 'more':
+      body =
+        title('Ещё') +
+        `<div class="tiles">${menu()
+          .map(([a, t, i]) => card(row(a, t, '', i)))
+          .join('')}</div>`
+      break
+    case 'groups':
+      body =
+        title('Группы товаров', '', canEdit() ? add : '') +
+        card(
+          db.groups
+            .map((c, i) =>
+              row('cat:' + i, esc(c), '', 'Folder', db.items.filter((p) => p.cat === c).length),
+            )
+            .join(''),
+        )
+      break
+    case 'stock':
+      body =
+        title('Склады', '', dir() ? add : '') +
+        card(
+          db.places
+            .map((n, w) =>
+              row(
+                'wh:' + w,
+                esc(n),
+                db.items.filter((p) => stock(p, w) > 0 && !p.equipment).length + ' позиций в наличии',
+                'Warehouse',
+                w === db.wh ? chip('Выбран', 'good') : '',
+              ),
+            )
+            .join(''),
+        )
+      footer = primary('new:move', 'Переместить товары', 'ArrowLeftRight')
+      break
+    case 'people':
+      body =
+        title('Контрагенты', '', add) +
+        filter(
+          ['Все', 'Поставщик', 'Покупатель'].map((t) => [t, t]),
+          'group',
+          group,
+        ) +
+        card(
+          db.parties
+            .map((p, i) =>
+              group === 'Все' || group === p.kind
+                ? row(
+                    'who:' + i,
+                    esc(p.name),
+                    p.kind + ' · ' + esc(p.tel),
+                    'Contact',
+                    p.discount ? chip('−' + p.discount + '%') : '',
+                  )
+                : '',
+            )
+            .join('') || noRows(),
+        )
+      break
+    case 'who': {
+      let p = db.parties[id]
+      body =
+        title(esc(p.name), p.kind, icon('editwho', 'Pencil', 'Изменить')) +
+        box(
+          bill([
+            ['Телефон', esc(p.tel)],
+            ['Скидка', p.discount + '%'],
+            p.note && ['Комментарий', esc(p.note)],
+          ]),
+        ) +
+        block(
+          'Документы',
+          myDocs()
+            .filter((d) => priced(d.k) && d.party === id)
+            .map(docRow)
+            .join('') || noRows(),
+        )
+      break
+    }
+    case 'debt': {
+      let ds = myDocs().filter((d) => debt(d) > 0 && cashVisible(d.k))
+      body =
+        title('Взаиморасчёты') +
+        [
+          ['Нам должны', ['sale', 'vendor']],
+          ['Мы должны', ['inc', 'back']],
+        ]
+          .map(([n, k]) => {
+            let a = ds.filter((d) => k.includes(d.k))
+            return block(
+              n,
+              a.map(docRow).join('') || empty('Нет задолженности'),
+              `<h3>${money(sum(a, debt))}</h3>`,
+            )
+          })
+          .join('')
+      break
+    }
+    case 'expenses': {
+      let xs = db.expenses.filter((x) => x.wh === db.wh)
+      body =
+        title('Затраты', money(sum(xs, (x) => x.amount)), add) +
+        card(
+          xs
+            .map((x) => row('', esc(x.name), esc(x.cat) + ' · ' + date(x.date), 'Wallet', money(x.amount)))
+            .join('') || noRows(),
+        )
+      break
+    }
+    case 'audit':
+      body =
+        title('Журнал действий') +
+        card(
+          db.log.map((l) => row('', esc(l.t), esc(l.who) + ' · ' + l.at, 'History')).join('') +
+            myDocs()
+              .filter((d) => d.id < 129)
+              .map(docRow)
+              .join('') || noRows(),
+        )
+      break
+    case 'expiry':
+      body =
+        title('Срок годности', 'Истекает в ближайшие 30 дней') +
+        card(
+          expires()
+            .map((p) => partRow(p, 'part', chip(date(p.expiry), 'warn')))
+            .join('') || noRows(),
+        )
+      break
+    case 'prices':
+      body = priceList()
+      footer = primary('export:price', 'Скачать Excel', 'Download')
+      break
+    case 'labels':
+      body =
+        title('Этикетки') +
+        box(
+          sel('format', 'Шаблон', ['Штрихкод', 'Ценник'], 'Штрихкод') +
+            number('copies', 'Копий на позицию', 1, 1, 30),
+        ) +
+        card(
+          active()
+            .map((p) => toggle('label' + p.id, esc(p.name), esc(p.sku), labels.includes(p.id)))
+            .join(''),
+        )
+      footer = primary('previewlabels', 'Посмотреть перед печатью', 'Printer')
+      break
+    case 'reorder':
+      body =
+        title('Дозаказ', 'Пополнить до минимума') +
+        card(
+          low()
+            .map((p) =>
+              partRow(
+                p,
+                'part',
+                `<strong class="warn">+${itemQty(p, p.min - stock(p))}</strong><small>${num(stock(p))} из ${num(p.min)}</small>`,
+              ),
+            )
+            .join('') || empty('Запасы в норме'),
+        )
+      if (low().length && permit('order'))
+        footer = primary('restock', 'Заказать недостающее', 'ShoppingBag')
+      break
+    case 'rights':
+      body =
+        title('Права сотрудников') +
+        block(
+          'Администратор',
+          toggle('mayStock', 'Изменять каталог', 'Товары, фото и группы') +
+            toggle(
+              'cost',
+              'Закупки и себестоимость',
+              'Включает приёмку, списание и расчёты с поставщиками',
+            ) +
+            toggle('price', 'Цены продажи', 'Цены, скидки и расчёты с клиентами') +
+            toggle('canCount', 'Проводить инвентаризацию') +
+            toggle('canFiles', 'Переносить данные', 'Excel в пределах доступных прав'),
+        ) +
+        block(
+          'Механик',
+          row(
+            '',
+            'Получение деталей',
+            'Каталог, свой набор и личная история. Цены и чужие операции скрыты.',
+            'Lock',
+          ),
+        )
+      break
+    case 'setup':
+      body =
+        title('Настройки') +
+        block(
+          'Сканер',
+          toggle('sound', 'Звук при считывании') +
+            toggle('vibrate', 'Виброотклик') +
+            toggle(
+              'auto',
+              'Добавлять по одной',
+              'При пакетном сканировании. Повторный код требует проверки.',
+            ) +
+            toggle(
+              'weighted',
+              'Весовой штрихкод',
+              'Префикс 20, пять цифр артикула, пять цифр веса в граммах.',
+            ) +
+            row('delay', 'Сканер и пауза между кодами', '', 'Clock3', pref.delay + ' с'),
+        ) +
+        block(
+          'Каталог',
+          toggle('grid', 'Плитки с фотографиями') +
+            toggle('showMin', 'Показывать минимум') +
+            toggle('hideZero', 'Скрывать нулевые остатки'),
+        ) +
+        (admin()
+          ? card(
+              row('quick', 'Быстрые действия', '', 'LayoutGrid') +
+                (dir()
+                  ? row('printsettings', 'Печатная форма', '', 'Printer') +
+                    row('config', 'Организация и поля', esc(pref.company), 'Store') +
+                    row('rights', 'Права сотрудников', '', 'ShieldCheck') +
+                    row('backup', 'Копии данных', '', 'RotateCcw')
+                  : '') +
+                (canFiles() ? row('files', 'Перенос товаров', '', 'FileSpreadsheet') : ''),
+            )
+          : '')
+      break
+    case 'files':
+      body =
+        title('Импорт и экспорт') +
+        box(
+          headline('Импорт из Excel') +
+            note('Для новых товаров. Количество внесите через приход.') +
+            btn('export:template', 'Скачать шаблон', 'FileSpreadsheet') +
+            `<label>Выбрать таблицу<input id="xlsx" type="file" accept=".xlsx"></label><div id="import"></div>`,
+        ) +
+        block(
+          'Экспорт',
+          row('export:items', 'Товары и остатки', esc(warehouse()), 'Download') +
+            row('export:docs', 'Документы склада', '', 'Download'),
+        )
+      break
+    case 'backup':
+      body =
+        title('Копии данных') +
+        box(
+          headline('Учебный склад') +
+            note('В копию попадают локальные данные всех трёх ролей.') +
+            primary('snapshot', 'Создать копию', 'Copy') +
+            (backup ? row('restore', 'Восстановить копию', backup.at, 'RotateCcw') : '') +
+            btn('reset', 'Вернуть примеры', 'RefreshCw'),
+        )
+      break
+  }
+  shell(body, footer, route !== 'more')
+}
+const reportNames = {
+  daily: 'По дням',
+  monthly: 'По месяцам',
+  items: 'По товарам',
+  clients: 'По покупателям',
+  vendors: 'По поставщикам',
+  turn: 'Движение',
+  sales: 'Продажи',
+  stock: 'Остатки',
+  profits: 'Прибыль',
+  returns: 'Возвраты',
+  spend: 'Затраты',
+  mechanic: 'Механики',
+}
+let rowsOut = []
+function reports() {
+  const ds = myDocs().filter((d) => posted(d) && d.date >= start && d.date <= end),
+    sales = ds.filter((d) => ['sale', 'back'].includes(d.k)),
+    expenses = db.expenses.filter((x) => x.date >= start && x.date <= end && x.wh === db.wh)
+  const signed = (d) => (d.k === 'back' ? -1 : 1),
+    rev = sum(sales, (d) => signed(d) * d.total),
+    cost = sum(sales, (d) => signed(d) * sum(d.lines, (l) => l.buy * l.q)),
+    spend = sum(expenses, (x) => x.amount)
+  let data =
+    report === 'mechanic'
+      ? ds.filter((d) => d.k === 'issue')
+      : report === 'sales' || report === 'profits'
+        ? sales
+        : report === 'returns'
+          ? ds.filter((d) => ['vendor', 'back'].includes(d.k))
+          : ds
+  if (['daily', 'monthly', 'items', 'clients', 'vendors'].includes(report))
+    data = report === 'vendors' ? ds.filter((d) => ['inc', 'vendor'].includes(d.k)) : sales
+  let head = '',
+    list = data.map(docRow).join('')
+  if ((!canCost() && ['profits', 'spend'].includes(report)) || (!cashVisible('sale') && report === 'sales'))
+    report = 'turn'
+  rowsOut = [
+    ['Дата', 'Документ', 'Сумма, ₽', 'Позиций'],
+    ...data.map((d) => [
+      d.date,
+      types[d.k][0] + ' №' + d.id,
+      priced(d.k) && cashVisible(d.k) ? d.total : '',
+      d.lines.length,
+    ]),
+  ]
+  if (report === 'profits' || report === 'sales')
+    head = box(
+      bill([
+        ['Продажи за вычетом возвратов', money(rev)],
+        report === 'profits' && ['Себестоимость', money(cost)],
+        report === 'profits' && ['Затраты', money(spend)],
+        report === 'profits' && [
+          'Прибыль',
+          money(rev - cost - spend),
+          rev - cost - spend >= 0 ? 'good' : 'bad',
+        ],
+      ]),
+    )
+  if (report === 'profits')
+    rowsOut.push(
+      ['', 'Себестоимость', cost],
+      ['', 'Затраты', spend],
+      ['', 'Прибыль', round(rev - cost - spend)],
+    )
+  if (report === 'stock') {
+    head = box(
+      headline(
+        'Сейчас',
+        canCost() ? money(sum(active(), (p) => stock(p) * p.buy)) : active().length + ' поз.',
+      ) +
+        goLink('reorder', 'Ниже минимума · ' + low().length) +
+        goLink('expiry', 'Истекает срок · ' + expires().length),
+    )
+    list = active()
+      .map((p) => partRow(p))
+      .join('')
+    rowsOut = goodsRows()
+  }
+  if (report === 'spend') {
+    head = box(headline('Всего', money(spend)))
+    list = expenses.map((e) => row('', esc(e.name), date(e.date), 'Wallet', money(e.amount))).join('')
+    rowsOut = [['Дата', 'Затраты', 'Сумма, ₽'], ...expenses.map((e) => [e.date, e.name, e.amount])]
+  }
+  if (report === 'turn' || report === 'mechanic') {
+    const totals = Object.keys(types)
+      .map((k) => [k, data.filter((d) => d.k === k).length])
+      .filter((x) => x[1])
+    head = box(
+      headline('Операции', String(data.length)) +
+        totals
+          .map(
+            ([k, n]) =>
+              `<div class="between"><span>${types[k][0]}</span><b>${n}</b></div>${bar((100 * n) / data.length, k === 'inc' ? 'good' : '')}`,
+          )
+          .join(''),
+    )
+  }
+  if (['daily', 'monthly', 'items', 'clients', 'vendors'].includes(report)) head = graph(data, report)
+  shell(
+    title('Отчёты', '', icon('export:report', 'Download', 'Скачать Excel')) +
+      card(row('chooseReport', reportNames[report], 'Сменить отчёт', 'ChartColumn')) +
+      (report === 'stock'
+        ? ''
+        : filter(
+            [
+              ['1', 'Сегодня'],
+              ['7', '7 дней'],
+              ['30', '30 дней'],
+              ['custom', 'Период'],
+            ],
+            'period',
+            period,
+          ) + (period === 'custom' ? goLink('period:custom', date(start) + ' — ' + date(end)) : '')) +
+      `<div class="split">${head}${card(list || noRows())}</div>`,
+  )
+}
+function goodsRows() {
+  return [
+    [
+      'Название',
+      'Артикул',
+      'Штрихкод',
+      'Группа',
+      'Ед.',
+      'Остаток',
+      ...(cashVisible('sale') ? ['Цена'] : []),
+      ...(canCost() ? ['Закупка'] : []),
+    ],
+    ...active().map((p) => [
+      p.name,
+      p.sku,
+      p.code,
+      p.cat,
+      p.unit,
+      stock(p),
+      ...(cashVisible('sale') ? [p.sell] : []),
+      ...(canCost() ? [p.buy] : []),
+    ]),
+  ]
+}
+async function download(k) {
+  const table =
+    k === 'report'
+      ? rowsOut
+      : k === 'docs'
+        ? [
+            ['Документ', 'Дата', 'Статус'],
+            ...myDocs().map((d) => [
+              types[d.k][0] + ' №' + d.id,
+              d.date,
+              d.cancel ? 'Отменён' : posted(d) ? 'Проведён' : 'Заказ',
+            ]),
+          ]
+        : k === 'price'
+          ? [['Товар', 'Артикул', 'Цена, ₽'], ...active().map((p) => [p.name, p.sku, sell(p, priceKey)])]
+          : k === 'template'
+            ? [
+                ['Название', 'Артикул', 'Штрихкод', 'Группа'],
+                ['Гайка М6', 'MT006', '4600000000000', 'Ходовая'],
+              ]
+            : goodsRows()
+  try {
+    await writeExcel(
+      table.map((line) => line.map((v) => ({ value: v, type: typeof v === 'number' ? Number : String }))),
+      { fileName: `Склад-${k}-${day()}.xlsx` },
+    )
+  } catch {
+    fail('Не удалось создать файл.')
+  }
+}
+function printPage(html) {
+  $('.printonly')?.remove()
+  document.body.insertAdjacentHTML('beforeend', `<section class="printonly">${html}</section>`)
+  window.print()
+}
+function render(y = 0) {
+  stop()
+  shut()
+  $('#toast').textContent = ''
+  choosing = route === 'choose'
+  if (
+    (!admin() &&
+      ![
+        'login',
+        'home',
+        'scan',
+        'basket',
+        'review',
+        'success',
+        'catalog',
+        'history',
+        'doc',
+        'setup',
+      ].includes(route)) ||
+    (admin() && other.some(([k]) => k === route) && !menu().some(([k]) => k === route))
+  )
+    return restricted()
+  switch (route) {
+    case 'login':
+      $('main').innerHTML =
+        `<div class="body narrow" style="padding-top:10vh"><img src="${logo}" width="62" style="border-radius:16px">${title('Вход в Халк Байк', 'Выберите учебный аккаунт')}${card(staff.map((n, i) => row('loginas:' + i, n, ['Механик', 'Администратор', 'Директор'][i], 'UserRound')).join(''))}</div>`
+      break
+    case 'home':
+      admin() ? overview() : mechanic()
+      break
+    case 'scan':
+      scanPage()
+      break
+    case 'basket':
+    case 'review':
+      basket(route === 'review')
+      break
+    case 'success':
+      shell(
+        box(
+          `<div class="checkmark">${I('Check', 42)}</div><h2 style="text-align:center">Выдача №${id} проведена</h2>` +
+            lineRows(findDoc(id)) +
+            goLink('doc:' + id, 'Посмотреть документ'),
+        ),
+        primary('root:home', 'Следующая выдача', 'ScanBarcode'),
+        true,
+      )
+      break
+    case 'choose':
+    case 'catalog':
+    case 'equip':
+      scanMode = ''
+      catalog()
+      break
+    case 'part':
+      detail(product(id))
+      break
+    case 'edit':
+      canEdit() ? editProduct() : restricted()
+      break
+    case 'editor':
+      if (!doc) return root('docs')
+      editorPage()
+      break
+    case 'history':
+    case 'docs':
+    case 'orders':
+      journal()
+      break
+    case 'doc':
+      documentPage(findDoc(id))
+      break
+    case 'reports':
+      reports()
+      break
+    default:
+      secondary()
+  }
+  $('.body')?.scrollTo(0, y)
+  for (const t of $$('.filter .on'))
+    t.parentNode.scrollLeft = Math.max(0, t.offsetLeft - t.parentNode.offsetLeft - 30)
+}
+
+function denied() {
+  stop()
+  sheet(
+    'Камера недоступна',
+    note('Проверьте разрешение на камеру и поддержку сканирования в браузере.') +
+      primary('manual', 'Ввести код', 'Keyboard') +
+      btn('catalog', 'Поиск по названию', 'Search'),
+  )
+}
+function manual() {
+  stop()
+  sheet(
+    'Ввод кода',
+    form(
+      'manual',
+      inp('code', 'Штрихкод или артикул', '', 'Например, CR7HSA', 'text', 'autocomplete="off" required') +
+        goLink('example', 'Подставить пример NGK'),
+      'Найти',
+    ),
+  )
+  $('dialog input').focus()
+}
+function scanned(code) {
+  stop()
+  shut()
+  const weight = pref.weighted && /^20\d{11}$/.test(code)
+  const p = active().find(
+    (x) =>
+      codeList(x).includes(code) ||
+      x.sku.toUpperCase() === (weight ? code.slice(2, 7) : code.toUpperCase()),
+  )
+  if (!p) return unknown(code)
+  if (pref.vibrate) navigator.vibrate?.(45)
+  if (pref.sound && window.AudioContext) {
+    const ctx = new AudioContext(),
+      tone = ctx.createOscillator(),
+      gain = ctx.createGain()
+    gain.gain.value = 0.045
+    tone.connect(gain)
+    gain.connect(ctx.destination)
+    tone.start()
+    tone.stop(ctx.currentTime + 0.09)
+    tone.onended = () => ctx.close()
+  }
+  let q = weight ? +code.slice(7, 12) / 1000 : 1
+  if (
+    batch &&
+    pref.auto &&
+    !admin() &&
+    !db.cart.some((l) => l.p === p.id) &&
+    available(p) >= q &&
+    validQty(p, q)
+  ) {
+    putCart(p, q)
+    refresh()
+    return toast('В наборе · ' + p.name)
+  }
+  pick(p.id, q)
+  if ($('#qty')) checkQty()
+}
+async function camera() {
+  if (route !== 'scan') go('scan')
+  stop()
+  if (!window.BarcodeDetector || !navigator.mediaDevices) return denied()
+  let token = scanToken
+  try {
+    const detector = new BarcodeDetector()
+    const src = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' } },
+    })
+    if (token !== scanToken) return src.getTracks().forEach((t) => t.stop())
+    stream = src
+    const vid = document.createElement('video')
+    vid.playsInline = true
+    vid.muted = true
+    vid.srcObject = src
+    $('.scene').classList.add('live')
+    $('.scene').prepend(vid)
+    $('.demo').textContent = 'Наведите на штрихкод'
+    await vid.play()
+    while (token === scanToken) {
+      let [res] = await detector.detect(vid)
+      if (token !== scanToken) return
+      if (res && Date.now() - lastScan > pref.delay * 1000) {
+        lastScan = Date.now()
+        return scanned(res.rawValue)
+      }
+      await new Promise((resolve) => setTimeout(resolve, 150))
+    }
+  } catch {
+    if (token === scanToken) denied()
+  }
+}
+function changeQty(i) {
+  part = i
+  qty = db.cart.find((l) => l.p === i).q
+  const p = product(i)
+  sheet(
+    'Изменить количество',
+    row('', esc(p.name), 'Доступно ' + itemQty(p), art(p)) +
+      step(qty) +
+      primary('setqty', 'Сохранить') +
+      goLink('remove', 'Убрать из набора'),
+    'editqty',
+  )
+  checkQty()
+}
+function clearCart() {
+  db.cart = []
+  db.job = ''
+  db.memo = ''
+  save()
+}
+function confirmSheet(t, s, a, caption) {
+  sheet(t, note(s, 'warn') + primary(a, caption) + goLink('shut', 'Вернуться'))
+}
+function partyForm(p = {}) {
+  sheet(
+    p.name ? 'Изменить' : 'Новый контрагент',
+    form(
+      'party',
+      inp('name', 'Название', p.name, '', 'text', required) +
+        (p.name ? '' : sel('kind', 'Тип', ['Поставщик', 'Покупатель'], p.kind)) +
+        inp('tel', 'Телефон', p.tel, '', 'tel') +
+        number('discount', 'Скидка, %', p.discount || 0, 0, 100) +
+        inp('note', 'Комментарий', p.note),
+    ),
+  )
+}
+function create(k) {
+  if (k === 'people') return partyForm()
+  sheet(
+    { groups: 'Новая группа', stock: 'Новый склад', expenses: 'Новые затраты' }[k],
+    form(
+      k,
+      inp('name', 'Название', '', '', 'text', required) +
+        (k === 'expenses'
+          ? inp('cat', 'Категория', 'Логистика', '', 'text', required) +
+            number('amount', 'Сумма, ₽') +
+            inp('date', 'Дата', day(), '', 'date', `max="${day()}" required`)
+          : ''),
+    ),
+  )
+}
+function doAction(value) {
+  const [a, ...args] = value.split(':'),
+    s = args.join(':'),
+    n = Number(s),
+    p = product(part),
+    d = findDoc(id)
+  if (route === 'editor' && doc) syncDoc()
+  switch (a) {
+    case 'shut':
+      return shut()
+    case 'back':
+      if (route === 'editor' && doc?.lines.length)
+        return sheet(
+          'Выйти из документа?',
+          primary('draft', 'Сохранить в черновики', 'FileText') +
+            btn('root:docs', 'Выйти без сохранения') +
+            goLink('shut', 'Продолжить работу'),
+        )
+      if (route === 'editor') doc = null
+      return back()
+    case 'root':
+      if (route === 'editor' && doc?.lines.length) return doAction('back')
+      selecting = false
+      view = 'all'
+      return root(s)
+    case 'reset':
+      return confirmSheet(
+        'Сбросить макет?',
+        'Все учебные операции будут заменены исходными примерами. Рабочие данные CRM не затрагиваются.',
+        'resetok',
+        'Сбросить',
+      )
+    case 'resetok':
+      db = seed()
+      pref = db.settings
+      backup = null
+      return window.demo('home', role)
+    case 'loginas':
+      parent.postMessage({ role: n }, '*')
+      return window.demo('home', n)
+    case 'profile':
+      return sheet(
+        user(),
+        card(
+          row('login', 'Сменить аккаунт', roleName(), 'UserRound') +
+            row('setup', 'Настройки', '', 'Settings') +
+            row('online', db.offline ? 'Вернуть связь' : 'Смоделировать потерю связи', '', 'WifiOff'),
+        ),
+      )
+    case 'online':
+      db.offline = !db.offline
+      save()
+      return refresh()
+    case 'locations':
+      return sheet(
+        'Выберите склад',
+        card(
+          db.places
+            .map((t, j) => row('wh:' + j, esc(t), '', 'Warehouse', j === db.wh ? I('Check') : ''))
+            .join(''),
+        ),
+      )
+    case 'wh':
+      if (db.wh === n) return shut()
+      if (doc || db.cart.length)
+        return fail('Сначала завершите операцию или очистите набор на текущем складе.')
+      db.wh = n
+      save()
+      return root()
+    case 'scan':
+    case 'docscan':
+      scanMode = a === 'docscan' || route === 'choose' || route === 'editor' ? 'doc' : ''
+      return go('scan')
+    case 'camera':
+      return camera()
+    case 'torch': {
+      let t = stream?.getVideoTracks()[0]
+      if (!t?.getCapabilities?.().torch) return toast('Фонарь доступен на телефоне с активной камерой')
+      return t
+        .applyConstraints({ advanced: [{ torch: !t.getSettings().torch }] })
+        .catch(() => toast('Фонарик не поддерживается'))
+    }
+    case 'manual':
+      return manual()
+    case 'mic': {
+      const Rec = window.SpeechRecognition || window.webkitSpeechRecognition
+      if (!Rec) return toast('Голосовой поиск здесь недоступен. Введите текст.')
+      let rec = new Rec()
+      rec.lang = 'ru-RU'
+      rec.onresult = (e) => {
+        if ($('#search')) {
+          $('#search').value = e.results[0][0].transcript
+          $('#search').dispatchEvent(new Event('input', { bubbles: true }))
+        }
+      }
+      rec.onerror = () => toast('Не удалось распознать речь')
+      rec.start()
+      return toast('Говорите')
+    }
+    case 'batch':
+      batch = !batch
+      return refresh()
+    case 'example':
+      return scanned('4627102211058')
+    case 'sample':
+      return scanned(product(n).code)
+    case 'unknown':
+      return unknown()
+    case 'register':
+      codeFor = s
+      return go('edit', -1)
+    case 'part':
+      scanMode = ''
+      return pick(n)
+    case 'minus':
+    case 'plus':
+      $('#qty').value = Math.max(0, roundQty((qty || 0) + (a === 'plus' ? 1 : -1)))
+      return checkQty()
+    case 'add':
+      if (!validQty(p, qty) || qty > available(p)) return checkQty()
+      putCart(p, qty)
+      if (batch && route === 'scan') {
+        refresh()
+        return toast('В наборе · ' + p.name)
+      }
+      return go('basket')
+    case 'editqty':
+      return changeQty(n)
+    case 'remove':
+      db.cart = db.cart.filter((l) => l.p !== part)
+      if (!db.cart.length) clearCart()
+      save()
+      return refresh()
+    case 'setqty':
+      if (!validQty(p, qty) || qty > stock(p)) return checkQty()
+      Object.assign(
+        db.cart.find((l) => l.p === part),
+        { q: qty, demoConflict: false },
+      )
+      save()
+      return refresh()
+    case 'job':
+      return chooseJob()
+    case 'jobset':
+      db.job = jobs[n]
+      save()
+      return refresh()
+    case 'memo':
+      return sheet('Комментарий', form('memo', inp('memo', 'К выдаче', db.memo, 'Например, замена свечи')))
+    case 'review':
+      return db.job ? go('review') : chooseJob()
+    case 'issue':
+      return confirmIssue()
+    case 'resolve':
+      return changeQty(db.cart.find((l) => l.q > stock(product(l.p))).p)
+    case 'clear':
+      return confirmSheet(
+        'Очистить набор?',
+        'Остатки сохранятся. Выдача не будет создана.',
+        'clearok',
+        'Очистить',
+      )
+    case 'clearok':
+      clearCart()
+      return root()
+    case 'grid':
+      pref.grid = !pref.grid
+      save()
+      return refresh()
+    case 'filters':
+      return sheet(
+        'Вид каталога',
+        form(
+          'filter',
+          sel(
+            'sort',
+            'Сортировка',
+            [
+              ['name', 'По названию'],
+              ['qty', 'Сначала мало'],
+              ['new', 'Сначала новые'],
+            ],
+            sort,
+          ) +
+            sel(
+              'view',
+              'Показать',
+              [
+                ['all', 'Все'],
+                ['low', 'Ниже минимума'],
+                ['empty', 'Нет на складе'],
+                ['expiry', 'Истекает срок'],
+                ...(admin() ? [['fav', 'Избранное']] : []),
+              ],
+              view,
+            ),
+          'Применить',
+        ),
+      )
+    case 'resetfilter':
+      view = 'all'
+      group = 'Все'
+      query = ''
+      return refresh()
+    case 'group':
+      group = s
+      return refresh()
+    case 'cat':
+      go(safeCat(n))
+      group = db.groups[n]
+      return refresh()
+    case 'star':
+      pref.stars = pref.stars.includes(id) ? pref.stars.filter((v) => v !== id) : [...pref.stars, id]
+      save()
+      refresh()
+      return toast(pref.stars.includes(id) ? 'В избранном' : 'Убрано из избранного')
+    case 'edit':
+      codeFor = ''
+      return go('edit', s ? n : -1)
+    case 'gen':
+      $('input[name=code]').value = 'HB' + Date.now().toString().slice(-9)
+      return
+    case 'multi':
+      checked.clear()
+      selecting = !selecting
+      return refresh()
+    case 'mark':
+      checked.has(n) ? checked.delete(n) : checked.add(n)
+      return refresh()
+    case 'bulk':
+      if (!checked.size) return toast('Выберите товары')
+      return sheet(
+        'Выбрано · ' + checked.size,
+        card(
+          row('bulklab', 'Этикетки', '', 'Barcode') +
+            row('bulkcat', 'Перенести в группу', '', 'Folder') +
+            (cashVisible('sale') ? row('bulkprice', 'Изменить цену продажи', '', 'Tags') : ''),
+        ),
+      )
+    case 'bulklab':
+      labels = [...checked]
+      selecting = false
+      return go('labels')
+    case 'bulkcat':
+    case 'bulkprice':
+      return sheet(
+        'Выбрано · ' + checked.size,
+        form(
+          'bulk',
+          a === 'bulkcat'
+            ? sel(
+                'cat',
+                'Группа',
+                db.groups.filter((x) => x !== 'Экипировка'),
+              )
+            : number('sell', 'Цена за единицу, ₽'),
+        ),
+      )
+    default:
+      return manage(a, s, n, d)
+  }
+}
+const safeCat = (n) => (db.groups[n] === 'Экипировка' ? 'equip' : 'catalog')
+
+function manage(a, s, n, d) {
+  switch (a) {
+    case 'doc':
+    case 'who':
+      return go(a, n)
+    case 'create':
+      return create(s)
+    case 'editwho':
+      return partyForm(db.parties[id])
+    case 'operations':
+      return selectOp()
+    case 'partop':
+      return sheet(
+        'Операция с товаром',
+        card(
+          ops()
+            .map((k) => row('with:' + k, types[k][0], '', types[k][1]))
+            .join(''),
+        ),
+      )
+    case 'with':
+      return newDoc(s, id)
+    case 'neworder':
+      return sheet(
+        'Заказ',
+        card(
+          ops()
+            .filter(order)
+            .map((k) => row('new:' + k, types[k][0], '', types[k][1]))
+            .join(''),
+        ),
+      )
+    case 'new':
+      return newDoc(s)
+    case 'additems':
+      return go('choose')
+    case 'editor':
+      return back()
+    case 'line':
+      return addLine(n)
+    case 'delline':
+      doc.lines = doc.lines.filter((l) => l.p !== part)
+      return refresh()
+    case 'countall':
+      for (let p of active())
+        if (!doc.lines.some((l) => l.p === p.id))
+          doc.lines.push({ p: p.id, before: stock(p), q: stock(p), price: 0, buy: p.buy })
+      return refresh()
+    case 'restock':
+      newDoc('order')
+      doc.lines = low().map((p) => ({ p: p.id, q: roundQty(p.min - stock(p)), price: p.buy, buy: p.buy }))
+      return refresh()
+    case 'payall':
+      $('main [name=paid]').value = total(doc)
+      return syncDoc()
+    case 'verify':
+      return verify()
+    case 'post':
+      return post()
+    case 'resume':
+      doc = structuredClone(db.drafts.find((x) => x.temp === n))
+      return go('editor')
+    case 'draft':
+      doc.temp ??= Date.now()
+      db.drafts = [structuredClone(doc), ...(db.drafts || []).filter((x) => x.temp !== doc.temp)]
+      record('Черновик · ' + types[doc.k][0])
+      return root('docs')
+    case 'discard':
+      return confirmSheet('Отменить ввод?', 'Новые изменения не сохранятся.', 'root:docs', 'Отменить ввод')
+    case 'convert':
+    case 'return': {
+      let k = a === 'return' ? (d.k === 'sale' ? 'back' : 'vendor') : d.k === 'order' ? 'inc' : 'sale'
+      if (!permit(k)) return deny()
+      let ls = d.lines.map((l) => ({ ...l, q: remaining(d, l) })).filter((l) => l.q > 0)
+      if (!ls.length) return toast('Все позиции уже возвращены')
+      newDoc(k)
+      Object.assign(doc, {
+        lines: ls,
+        party: d.party,
+        discount: d.discount,
+        note: 'По документу №' + id,
+        [a === 'convert' ? 'source' : 'origin']: d.id,
+      })
+      doc.note = 'По документу №' + d.id
+      return refresh()
+    }
+    case 'payment':
+      return sheet(
+        'Оплата №' + id,
+        bill([['Осталось', money(debt(d))]]) +
+          form(
+            'payment',
+            number('v', 'Сумма, ₽', debt(d), 0, debt(d)) +
+              sel('method', 'Способ', ['Перевод', 'Наличные', 'Карта']) +
+              inp('date', 'Дата', day(), '', 'date', `min="${d.date}" max="${day()}" required`),
+            'Записать оплату',
+          ),
+      )
+    case 'undo':
+      if (!dir()) return deny()
+      return sheet(
+        'Отмена №' + id,
+        note(
+          order(d.k)
+            ? 'Заказ будет отменён.'
+            : 'Остатки пересчитаются. Запись об отмене останется в журнале.',
+          'warn',
+        ) + form('undo', inp('why', 'Причина', '', '', 'text', required), 'Подтвердить отмену'),
+      )
+    case 'period':
+      if (s === 'custom')
+        return sheet(
+          'Период',
+          form(
+            'period',
+            inp('start', 'С', start, '', 'date', 'required') +
+              inp('end', 'По', end, '', 'date', `max="${day()}" required`),
+            'Применить',
+          ),
+        )
+      period = s
+      start = day(1 - n)
+      end = day()
+      return refresh()
+    case 'chooseReport':
+      return sheet(
+        'Какой отчёт открыть?',
+        card(
+          Object.entries(reportNames)
+            .filter(([k]) =>
+              k === 'vendors'
+                ? canCost()
+                : ['clients', 'items', 'daily', 'monthly'].includes(k)
+                  ? cashVisible('sale')
+                  : k === 'profits'
+                    ? canCost() && cashVisible('sale')
+                    : k === 'sales'
+                      ? cashVisible('sale')
+                      : k !== 'spend' || canCost(),
+            )
+            .map(([k, t]) =>
+              row(
+                'report:' + k,
+                t,
+                '',
+                k === 'daily' || k === 'monthly' ? 'CalendarDays' : 'ChartColumn',
+                report === k ? I('Check') : '',
+              ),
+            )
+            .join(''),
+        ),
+      )
+    case 'report':
+      report = s
+      return refresh()
+    case 'quick':
+      return sheet(
+        'Быстрые действия',
+        form(
+          'quick',
+          ops()
+            .map((k) => toggle('quick' + k, types[k][0], '', pref.quick.includes(k)))
+            .join(''),
+        ),
+      )
+    case 'config':
+      return sheet(
+        'Организация и поля',
+        form(
+          'config',
+          inp('company', 'Организация', pref.company, '', 'text', required) +
+            inp('tax', 'ИНН', pref.tax) +
+            inp('field', 'Доп. поле товара', pref.field, '', 'text', required) +
+            inp('docField', 'Доп. поле документа', pref.docField, '', 'text', required) +
+            inp('closed', 'Запретить изменения по дату', pref.closed, '', 'date', `max="${day()}"`),
+        ),
+      )
+    case 'delay':
+      return sheet(
+        'Настройки сканера',
+        form(
+          'scanopts',
+          sel('delay', 'Пауза между кодами, сек.', [0, 1, 2, 3], pref.delay) +
+            sel(
+              'suffix',
+              'Клавиша внешнего сканера',
+              [
+                ['Enter', 'Enter'],
+                ['Tab', 'Tab'],
+                [' ', 'Пробел'],
+              ],
+              pref.suffix || 'Enter',
+            ) +
+            sel('mode', 'Источник', ['Камера', 'Внешний сканер'], pref.mode) +
+            sel('framing', 'Размер рамки', ['Обычная', 'Широкая', 'Узкая'], pref.framing),
+        ),
+      )
+    case 'snapshot':
+      backup = { at: date(day()) + ' · ' + time(), db: structuredClone(db) }
+      refresh()
+      return toast('Создана копия на время просмотра')
+    case 'restore':
+      return confirmSheet(
+        'Восстановить копию?',
+        'Все последующие учебные операции будут заменены.',
+        'restoreok',
+        'Восстановить',
+      )
+    case 'restoreok':
+      db = structuredClone(backup.db)
+      pref = db.settings
+      record('Копия восстановлена')
+      return root()
+    case 'export':
+      return download(s)
+    case 'import':
+      if (!canEdit() || !canFiles()) return deny()
+      for (let p of imported) {
+        if (!db.groups.includes(p.cat)) db.groups.push(p.cat)
+        db.items.push({
+          ...p,
+          id: db.items.length,
+          img: 5,
+          unit: 'шт.',
+          min: 0,
+          buy: 0,
+          sell: 0,
+          stock: db.places.map(() => 0),
+        })
+      }
+      record('Импортировано товаров · ' + imported.length)
+      imported = []
+      return root('catalog')
+    case 'label':
+      labels = [n]
+      return go('labels')
+    case 'previewlabels': {
+      let copies = +$('[name=copies]').value,
+        price = $('[name=format]').value === 'Ценник'
+      if (!labels.length || copies < 1 || copies > 30 || !Number.isInteger(copies))
+        return fail('Выберите товары и укажите от 1 до 30 копий.')
+      printBody = labels
+        .map((i) => {
+          let p = product(i)
+          return `<div class="ticket"><b>${esc(p.name)}</b>${barcode(p.code)}${price && cashVisible('sale') ? money(p.sell) : esc(p.sku)}</div>`.repeat(
+            copies,
+          )
+        })
+        .join('')
+      return sheet('Предпросмотр', primary('printlabels', 'Печать или PDF', 'Printer') + printBody)
+    }
+    case 'printlabels':
+      return printPage(printBody)
+    case 'print':
+      if (route === 'doc') return extraAction('printdoc')
+      return printPage(`<h2>${esc(pref.company)}</h2>` + $('#paper').innerHTML)
+    case 'share':
+      return sheet(
+        'Поделиться документом',
+        btn('print', 'Печать или PDF', 'Printer') +
+          btn('copy', 'Скопировать текст', 'Copy') +
+          `<textarea readonly rows="6">${esc($('#paper').innerText)}</textarea>`,
+      )
+    case 'copy': {
+      const el = $('dialog textarea')
+      el.select()
+      if (document.execCommand('copy')) {
+        shut()
+        toast('Скопировано')
+      }
+      return
+    }
+    default:
+      if (extraAction(a, s, n)) return
+      return go(a)
+  }
+}
+function remaining(d, l) {
+  return roundQty(
+    l.q -
+      db.docs
+        .filter((x) => x.origin === d.id && !x.cancel)
+        .reduce((a, r) => a + (r.lines.find((x) => x.p === l.p)?.q || 0), 0),
+  )
+}
+document.addEventListener('click', (e) => {
+  let b = e.target.closest('button[data-a]')
+  if (b && !b.disabled) doAction(b.dataset.a)
+})
+document.addEventListener('submit', (e) => {
+  e.preventDefault()
+  const formEl = e.target,
+    f = Object.fromEntries([...new FormData(formEl)].map(([k, v]) => [k, String(v).trim()])),
+    k = formEl.dataset.form
+  const d = findDoc(id)
+  if ([...formEl.elements].some((x) => x.required && !x.value.trim()))
+    return fail('Заполните обязательные поля.')
+  switch (k) {
+    case 'manual':
+      return scanned(f.code)
+    case 'line': {
+      const p = product(part),
+        old = doc.lines.find((l) => l.p === part)
+      const l = {
+        p: part,
+        q: +f.q,
+        before: stock(p),
+        price: Number(f.price ?? old?.price ?? (partnerType(doc.k) === 'Поставщик' ? p.buy : p.sell)),
+        buy: p.buy,
+      }
+      if (old) Object.assign(old, l)
+      else doc.lines.push(l)
+      refresh()
+      return toast('В документе · ' + doc.lines.length + ' поз.')
+    }
+    case 'memo':
+      db.memo = f.memo
+      break
+    case 'product':
+      return storeProduct(f)
+    case 'filter':
+      sort = f.sort
+      view = f.view
+      break
+    case 'bulk':
+      for (let i of checked) {
+        if (f.cat) product(i).cat = f.cat
+        else product(i).sell = +f.sell
+      }
+      record('Изменено товаров · ' + checked.size)
+      selecting = false
+      checked.clear()
+      break
+    case 'party':
+      if (route === 'who') Object.assign(db.parties[id], f, { discount: +f.discount })
+      else db.parties.push({ ...f, discount: +f.discount })
+      record('Контрагент · ' + f.name)
+      group = 'Все'
+      break
+    case 'stock':
+    case 'groups': {
+      let arr = k === 'stock' ? db.places : db.groups
+      if (arr.includes(f.name)) return fail('Название уже занято')
+      arr.push(f.name)
+      if (k === 'stock') db.items.forEach((p) => p.stock.push(0))
+      record('Добавлено · ' + f.name)
+      break
+    }
+    case 'expenses':
+      if (+f.amount <= 0) return fail('Введите сумму больше нуля.')
+      db.expenses.unshift({ ...f, wh: db.wh, amount: +f.amount })
+      record('Затраты · ' + money(f.amount))
+      break
+    case 'payment':
+      if (pref.closed && f.date <= pref.closed) return fail('Этот период уже закрыт директором.')
+      if (+f.v <= 0 || +f.v > debt(d) || db.offline) return fail('Проверьте связь и сумму.')
+      d.paid = round(d.paid + Number(f.v))
+      ;(d.payments ??= []).push({ ...f, v: +f.v })
+      record('Оплата по №' + d.id + ' · ' + money(f.v))
+      break
+    case 'undo':
+      if (
+        !dir() ||
+        d.cancel ||
+        d.fulfilled ||
+        db.offline ||
+        (pref.closed && d.date <= pref.closed) ||
+        db.docs.some((x) => x.origin === d.id && !x.cancel)
+      )
+        return fail('Сначала проверьте связь, закрытый период и связанные операции.')
+      if (!apply(d, -1)) return fail('Отмена приведёт к отрицательному остатку.')
+      d.cancel = f.why
+      if (d.source) delete findDoc(d.source).fulfilled
+      record('Отмена №' + d.id + ' · ' + f.why)
+      break
+    case 'period':
+      if (f.start > f.end) return fail('Дата начала позже даты окончания.')
+      period = 'custom'
+      start = f.start
+      end = f.end
+      break
+    case 'quick': {
+      let keys = $$('dialog input:checked').map((i) => i.dataset.tog.slice(5))
+      if (!keys.length || keys.length > 4) return fail('Выберите от одного до четырёх действий.')
+      pref.quick = keys
+      break
+    }
+    case 'config':
+    case 'scanopts':
+      Object.assign(pref, f)
+      if (f.suffix !== undefined) pref.suffix = f.suffix || ' '
+      break
+    default:
+      return extraForm(k, f)
+  }
+  save()
+  refresh()
+})
+document.addEventListener('input', (e) => {
+  let t = e.target
+  if (t.id === 'qty') checkQty()
+  if (t.closest('[data-form="line"]')) calcLine()
+  if (route === 'editor' && t.closest('main')) {
+    if (t.name === 'tariff') {
+      doc.tariff = +t.value
+      doc.lines.forEach((l) => (l.price = sell(product(l.p), doc.tariff)))
+      syncDoc()
+      return refresh()
+    }
+    if (t.name === 'party' && $('[name=discount]'))
+      $('[name=discount]').value = db.parties[t.value].discount
+    syncDoc()
+  }
+  if (t.id === 'search') {
+    query = t.value
+    if ($('#results')) $('#results').innerHTML = results()
+    else {
+      let x = t.selectionStart
+      refresh()
+      $('#search').focus()
+      $('#search').setSelectionRange(x, x)
+    }
+  }
+})
+document.addEventListener('keydown', (e) => {
+  if (e.target.id === 'qty' && e.key === 'Enter') {
+    e.preventDefault()
+    $('dialog .primary').click()
+  }
+  if (
+    e.target.name === 'code' &&
+    modal === '' &&
+    e.target.closest('[data-form="manual"]') &&
+    e.key === (pref.suffix || 'Enter') &&
+    e.target.value
+  ) {
+    e.preventDefault()
+    scanned(e.target.value.trim())
+  }
+})
+document.addEventListener('change', async (e) => {
+  const t = e.target,
+    k = t.dataset.tog,
+    v = t.checked
+  if (k) {
+    if (k.startsWith('quick')) return
+    if (k.startsWith('label')) {
+      let i = Number(k.slice(5))
+      labels = v ? [...new Set([...labels, i])] : labels.filter((x) => x !== i)
+      return
+    }
+    pref[k] = v
+    if (route === 'rights')
+      record('Права · ' + t.getAttribute('aria-label') + ' · ' + (v ? 'разрешено' : 'запрещено'))
+    save()
+    return
+  }
+  const file = t.files?.[0]
+  if (!file) return
+  if (t.id === 'image' || t.id === 'attachment') {
+    if (file.size > 700000 || !file.type.startsWith('image/')) return fail('Выберите фото до 700 КБ.')
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (t.id === 'image' && $('#photo')) {
+        $('#photo').innerHTML = art({ photo: reader.result })
+        tempPhoto = reader.result
+      } else if (t.id === 'attachment' && doc) {
+        doc.photo = reader.result
+        refresh()
+      }
+    }
+    reader.readAsDataURL(file)
+  }
+  if (t.id === 'xlsx') {
+    imported = []
+    $('#import').innerHTML = ''
+    try {
+      const [h, ...lines] = await readExcel(file)
+      if (
+        h.slice(0, 4).join() !== 'Название,Артикул,Штрихкод,Группа' ||
+        lines.length > 500 ||
+        !lines.length
+      )
+        throw Error()
+      const taken = new Set(db.items.flatMap((x) => [x.sku.toUpperCase(), ...codeList(x)]))
+      let skip = 0
+      for (let r of lines) {
+        let [name, sku, code, cat] = r.map((x) => String(x ?? '').trim())
+        if (
+          !name ||
+          !sku ||
+          !code ||
+          !cat ||
+          cat === 'Экипировка' ||
+          taken.has(sku.toUpperCase()) ||
+          taken.has(code)
+        ) {
+          skip++
+          continue
+        }
+        taken.add(sku.toUpperCase())
+        taken.add(code)
+        imported.push({ name, sku, code, cat })
+      }
+      $('#import').innerHTML =
+        note(`Новых товаров ${imported.length} · пропущено ${skip}`) +
+        (imported.length ? primary('import', 'Добавить в каталог') : '')
+    } catch {
+      fail('Проверьте заголовки по шаблону и размер таблицы до 500 строк.')
+    }
+  }
+})
+window.demo = (key, r = 0) => {
+  if (key === 'reset') return doAction('reset')
+  role = r
+  view = 'all'
+  selecting = false
+  batch = false
+  report = 'turn'
+  db.offline = false
+  labels = []
+  codeFor = ''
+  modeChart = false
+  if (db.cart.some((l) => l.demoConflict)) db.cart = db.cart.filter((l) => !l.demoConflict)
+  root()
+  if (key === 'home') return
+  if (['pick', 'manual', 'dup', 'zero', 'unknown', 'denied'].includes(key)) {
+    go('scan')
+    if (key === 'dup' && !db.cart.some((l) => l.p === 0)) putCart(product(0), 1)
+    if (['dup', 'pick', 'zero'].includes(key)) return pick(key === 'zero' ? 2 : 0)
+    return key === 'manual' ? manual() : key === 'unknown' ? unknown() : denied()
+  }
+  if (['basket', 'job', 'conflict', 'offline', 'review', 'cancel'].includes(key)) {
+    if (!db.cart.length || key === 'conflict' || db.cart.some((l) => l.q > stock(product(l.p))))
+      db.cart = active()
+        .filter((p) => stock(p) > 0)
+        .slice(0, 2)
+        .map((p, i) => ({ p: p.id, q: Math.min(stock(p), i === 0 ? 2 : 1), wh: db.wh }))
+    if (!db.cart.length) return go('basket')
+    db.job = jobs[0]
+    db.offline = key === 'offline'
+    if (key === 'conflict') {
+      db.cart[0].q = stock(product(db.cart[0].p)) + 1
+      db.cart[0].demoConflict = true
+    }
+    go('basket')
+    if (key === 'job') chooseJob()
+    if (key === 'cancel') doAction('clear')
+    if (key === 'review' || key === 'offline') go('review')
+    return
+  }
+  if (['scanneropts', 'batchscan'].includes(key)) {
+    if (key === 'scanneropts') {
+      go('setup')
+      return doAction('delay')
+    }
+    batch = true
+    return go('scan')
+  }
+  if (key === 'success') {
+    return go('success', 128)
+  }
+  if (key === 'editqty') {
+    if (!db.cart.length) putCart(product(0), 1)
+    go('basket')
+    return changeQty(db.cart[0].p)
+  }
+  if (!admin() && key === 'issued') return go('doc', 128)
+  if (admin()) {
+    if (key === 'incomingdoc' || key === 'paydoc') {
+      go('doc', 127)
+      if (key === 'paydoc' && debt(findDoc(127)) && canCost()) doAction('payment')
+      return
+    }
+    if (key === 'actissue') return go('doc', 128)
+    if (key === 'templateform' || key === 'company') {
+      if (!dir()) return restricted()
+      go('setup')
+      return doAction(key === 'company' ? 'config' : 'printsettings')
+    }
+    if (key === 'priceset') {
+      if (!cashVisible('sale') || !canEdit()) return restricted()
+      go('prices')
+      return doAction('addprice')
+    }
+    if (key === 'draftdoc') {
+      if (!permit('inc')) return restricted()
+      newDoc('inc')
+      doc.lines = [{ p: 0, q: 5, price: 220, buy: 220 }]
+      doc.ref = 'НК-180'
+      doc.paid = 500
+      refresh()
+      return verify()
+    }
+    if (['items', 'profits', 'daily', 'monthly', 'vendors', 'clients'].includes(key)) {
+      if (
+        (key === 'profits' && (!canCost() || !cashVisible('sale'))) ||
+        (key === 'vendors' && !canCost()) ||
+        (key !== 'vendors' && !cashVisible('sale'))
+      )
+        return restricted()
+      report = key
+      modeChart = true
+      return go('reports')
+    }
+    if (key === 'singleorder') return go('doc', 121)
+    if (key === 'labelone') {
+      labels = [0]
+      go('labels')
+      return doAction('previewlabels')
+    }
+    if (key === 'multiple') {
+      if (!canEdit()) return restricted()
+      selecting = true
+      checked = new Set([0, 1])
+      go('catalog')
+      return doAction('bulk')
+    }
+  }
+  if (types[key]) return permit(key) ? newDoc(key) : restricted()
+  go(key, key === 'edit' ? -1 : 0)
+}

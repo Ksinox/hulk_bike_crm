@@ -1,0 +1,34 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Халк Байк · Склад — прототип</title>
+<style>/*FONTS*/
+*{box-sizing:border-box}body{margin:0;height:100dvh;color:#131d33;background:radial-gradient(ellipse at 50% 38%,#f9fbff,#e4ebf6);font:14px inter,system-ui;display:flex;flex-direction:column}
+header,div,label,button{display:flex;align-items:center;gap:8px}header{justify-content:space-between;padding:9px 18px;background:white;border-bottom:1px solid #dfe6f1}b{font:800 16px manrope}img{border-radius:11px;width:39px}small{display:block;color:#546781;margin-top:1px}button,select{font:600 13px inter;color:inherit;background:#f2f5fb;border:none;padding:0 12px;border-radius:12px;min-height:42px;cursor:pointer}select{max-width:205px}button:hover,select:hover{background:#e5edfc}button:focus-visible,select:focus-visible{outline:3px solid #92b6ff}
+[aria-pressed=true],[aria-pressed=true]:hover{color:white;background:#235ced}#roles{padding:3px;background:#f2f5fb;border-radius:15px;gap:2px}svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}section{flex:1;min-height:0;display:grid;place-items:center}iframe{background:#f2f5fb;border:0;width:100%;height:100%;display:block}#pick{display:none}
+@media(min-width:761px){body.phone iframe{height:min(880px,calc(100dvh - 92px));width:402px;border-radius:31px;box-shadow:0 0 0 6px #fff,0 16px 55px #20376028}}@media(max-width:1090px){header{padding:6px;gap:4px}#brand span,button span{display:none}button{padding:0 10px}}@media(max-width:760px){#brand,#roles,#device{display:none}#pick{display:block;width:clamp(112px,39vw,154px);padding-inline:7px}label{flex:1}#scenes{width:100%;max-width:none;min-width:0}label{min-width:0}header{padding-top:max(6px,env(safe-area-inset-top));gap:7px}body:not(.review) header{display:none}}
+</style>
+<body class="phone review"><header>
+<div id="brand"><img src="LOGO_URL" alt=""><span><b>Склад</b><small>Демо · учебные данные</small></span></div>
+<div id="roles"><button data-role="0">Механик</button><button data-role="1">Администратор</button><button data-role="2">Директор</button></div>
+<select id="pick" aria-label="Роль"><option>Механик</option><option>Администратор</option><option>Директор</option></select>
+<label><select aria-label="Перейти к экрану" id="scenes"></select></label>
+<div><button id="device"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M7 21h10"/></svg><span>Компьютер</span></button><button id="reset" title="Сбросить учебные данные" aria-label="Сбросить учебные данные"><svg viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7"/></svg></button></div>
+</header><section><iframe title="Интерактивный склад" allow="camera;microphone"></iframe></section>
+<script>
+const $=s=>document.querySelector(s), frame=$('iframe'), source=new TextDecoder().decode(Uint8Array.from(atob('APP64'),c=>c.charCodeAt(0)))
+let role=0
+function send(key){frame.contentWindow.demo(key,role)}
+function selectRole(r,go=true){
+ role=r;$('#pick').selectedIndex=role
+ document.querySelectorAll('[data-role]').forEach((el,i)=>el.setAttribute('aria-pressed',i===role))
+ const sections=role===0?{'Получение':['home|Рабочий экран','scan|Сканер','manual|Ввод кода','catalog|Каталог','pick|Выбор количества','basket|Набор деталей','job|Выбор ремонта','review|Подтверждение','history|Мои выдачи','issued|Документ выдачи','editqty|Изменить количество','batchscan|Пакетный режим','scanneropts|Внешний сканер'],'Проверка ошибок':['unknown|Код не найден','zero|Нет в наличии','dup|Повторное сканирование','denied|Нет камеры','conflict|Изменился остаток','offline|Нет связи','cancel|Отмена выдачи']}:{'Управление':['home|Обзор','catalog|Каталог','part|Карточка товара','edit|Новый товар','equip|Экипировка','groups|Группы товаров','stock|Склады','people|Контрагенты','prices|Прайс-лист','labels|Этикетки'],'Движение':['docs|Все документы','inc|Приход','sale|Продажа','move|Перемещение','count|Инвентаризация','back|Возврат покупателя','vendor|Возврат поставщику','loss|Списание','orders|Заказы','debt|Взаиморасчёты','expenses|Затраты'],'Контроль':['reports|Отчёты','reorder|Дозаказ','audit|Журнал','files|Импорт и экспорт','setup|Настройки','backup|Резервные копии','rights|Права сотрудников'],'Карточки и формы':['actissue|Выдача механику','incomingdoc|Накладная','draftdoc|Перед проведением','paydoc|Частичная оплата','singleorder|Заказ поставщику','multiple|Групповая правка','labelone|Печать этикетки','priceset|Новый прайс-лист','templateform|Шаблон печати','company|Реквизиты','scanneropts|Сканер'],'Анализ':['daily|По дням','monthly|По месяцам','items|По товарам','vendors|По поставщикам','clients|По покупателям','profits|Прибыль']}
+ $('#scenes').innerHTML='<option value="">Все экраны</option><option value="login">Вход в CRM</option>'+Object.entries(sections).map(([k,v])=>'<optgroup label="'+k+'">'+v.map(t=>'<option value="'+t.split('|')[0]+'">'+t.split('|')[1]+'</option>').join('')+'</optgroup>').join('')
+ if(go)send('home')
+}
+document.querySelectorAll('[data-role]').forEach((el,i)=>el.onclick=()=>selectRole(i))
+$('#pick').onchange=e=>selectRole(e.target.selectedIndex)
+$('#scenes').onchange=e=>{if(e.target.value)send(e.target.value);e.target.value=''}
+$('#reset').onclick=()=>send('reset')
+$('#device').onclick=()=>{$('#device span').textContent=document.body.classList.toggle('phone')?'Компьютер':'Телефон';$('#device svg').innerHTML=document.body.classList.contains('phone')?'<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M7 21h10"/>':'<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/>'}
+frame.onload=()=>{let q=new URLSearchParams(location.hash.slice(1));if(q.get('view')==='desktop'&&document.body.classList.contains('phone'))$('#device').click();let r=Number(q.get('role'));selectRole([0,1,2].includes(r)?r:0,false);let k=q.get('screen');if(Array.from($('#scenes').options).some(o=>o.value===k)&&k)send(k);else if(r)send('home')};frame.srcdoc=source;selectRole(0,false)
+window.onmessage=e=>{if(e.source!==frame.contentWindow)return;if(Number.isInteger(e.data.role))selectRole(e.data.role,false)}
+</script></body></html>
