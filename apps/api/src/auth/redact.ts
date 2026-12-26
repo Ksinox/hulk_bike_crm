@@ -194,6 +194,12 @@ export function registerRedaction(app: FastifyInstance): void {
         rule.keys.forEach((k) => keys.add(k));
       }
     }
+    // Для отметки на шкале нужны закупка и вложения. Разрешение только
+    // на чтение списка выкупов, без открытия других разделов или прав записи.
+    if (req.method === "GET" && path === "/api/buyout/deals" && keys.has("purchasePrice")) {
+      if (req.user?.role === "admin" && (await salesAccess()).showCost) keys.delete("purchasePrice");
+      else keys.add("investments");
+    }
     if (path.startsWith("/api/sales/") && keys.size && req.user?.role === "admin") {
       const flags = await salesAccess();
       if (flags.showCost) keys.delete("purchasePrice");
