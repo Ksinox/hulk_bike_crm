@@ -58,7 +58,7 @@ export function VisibilityRows({data,pending,update}: {
   return <>
     {rows.map(([k,label])=><SettingToggle key={k} label={label} checked={data[k]} pending={pending}
       change={()=>update({...data,[k]:!data[k]})} help={{
-        showCost:"Администратор увидит, за сколько купили технику и сколько она стоит с учётом вложений.",
+        showCost:"Администратор увидит закупочную цену, стоимость с учётом вложений и точку безубыточности в аренде с выкупом.",
         showProfit:"Администратор увидит, сколько заработали на продаже в рублях и в процентах.",
         showCommission:"Администратор увидит процент менеджера и его премию за сделку."
       }[k]}/>)}

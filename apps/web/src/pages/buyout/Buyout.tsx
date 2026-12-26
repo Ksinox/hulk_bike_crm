@@ -231,15 +231,16 @@ function Query({q,onChange,placeholder}:{q:string;onChange:(q:string)=>void;plac
     {q&&<button aria-label="Очистить" onClick={()=>onChange("")}><X size={16}/></button>}</label>
 }
 
-function DealRow({d,onOpen,task=false,showCost=false,selected=false}:{d:BuyoutDeal;selected?:boolean;showCost?:boolean;onOpen:(id:number)=>void;task?:boolean}){
+function DealRow({d,onOpen,task=false,showCost=false,showPoint=false,selected=false}:{d:BuyoutDeal;selected?:boolean;showCost?:boolean;showPoint?:boolean;onOpen:(id:number)=>void;task?:boolean}){
   const p=d.progress, active=d.status==="active", late=active&&p.overdueAmount>0;
   const draft=["draft","contract"].includes(d.status);
   const due=p.nextDue?.date;
   const label=late?p.overdueDays+" дн. просрочки":active&&due?due===today()?"Сегодня":"До "+date(due):BUYOUT_STATUS_LABEL[d.status];
   const sum=d.earlySettlement?.finalTotal??d.total;
-  const cost=showCost && active ? buyoutCost(d) : null;
+  const cost=showPoint && active ? buyoutCost(d) : null;
   const scale=paymentScale(p.paid+d.downPayment,sum,cost);
-  const threshold=cost && cost>0 ? "Себестоимость "+cash(cost)+(scale.covered?" покрыта":" не покрыта") : undefined;
+  const threshold=showCost && cost ? "Себестоимость "+cash(cost)+(scale.covered?" покрыта":" не покрыта")
+    : scale.point !== null ? "Точка безубыточности"+(scale.covered?" достигнута":"") : undefined;
   const amount=late?p.overdueAmount:active?p.nextDue?.amount??p.left:sum;
   return <div className={"bx-row"+(late?" late":"")}>
     <button className="bx-person" aria-current={selected||undefined} onClick={()=>onOpen(d.id)}>
@@ -356,7 +357,7 @@ function Dynamics({deals,onOpen,paymentsQ}:WithPayments){
     const events=all.map(p=>({amount:p.amount,at:localClock(p.paidAt)})).filter(e=>inWindow(new Date(e.at)));
     const hits:{id:number;name:string;cost:number;at:Date}[]=[];
     const markers=new Map<string,string>();
-    if(access.visible){
+    if(access.showPoint){
       const grouped=new Map<number,typeof all>();
       for(const row of all){
         if(!grouped.has(row.dealId))grouped.set(row.dealId,[]);
@@ -369,13 +370,13 @@ function Dynamics({deals,onOpen,paymentsQ}:WithPayments){
         const at=new Date(localClock(result.hit.paidAt));
         if(!inWindow(at))continue;
         const key=bucketKey(at,view.bucket);
-        const title=refNo(d.id)+" · "+cash(result.cost);
+        const title=refNo(d.id)+" · "+(access.visible?cash(result.cost):"Затраты покрыты");
         markers.set(key,[markers.get(key),title].filter(Boolean).join(", "));
         hits.push({id:d.id,name:d.scooterName||d.clientName||"Скутер",cost:result.cost,at});
       }
     }
     return {events,hits,markers};
-  },[range,access.visible,paymentsQ.data,deals,view.bucket]);
+  },[range,access.visible,access.showPoint,paymentsQ.data,deals,view.bucket]);
   const points=useMemo(()=>seriesOfEvents(events,range,view.bucket),[events,range,view.bucket]);
   const showNow=()=>{setMoved(false);setPreset("month");setView(viewForPreset("month",new Date(localClock())))};
   return <section className="bx-panel bx-chart">
@@ -440,10 +441,10 @@ function DealsList({deals,onOpen,filters,setFilters,selected}:ListProps&{selecte
       <button key={s.id} onClick={()=>setFilters({q,status:s.id})} aria-pressed={status===s.id}>{s.label}</button>)}</div>
     <div className="bx-panel bx-deals">
       {access.allowed && list.some(d=>d.status==="active") && <div className="bx-scale-key">
-        {access.visible && <span className="bx-point" aria-hidden="true"/>}
-        {access.visible ? "Точка безубыточности" : "Окупаемость"}{access.control}
+        {access.showPoint && <span className="bx-point" aria-hidden="true"/>}
+        {access.showPoint ? "Точка безубыточности" : "Окупаемость"}{access.control}
       </div>}
-      {list.length?list.map(d=><DealRow key={d.id} d={d} selected={selected===d.id} showCost={access.visible} onOpen={onOpen}/>):<Empty>{status==="Сегодня"&&!q?"На сегодня платежей нет":"Договоров не найдено"}</Empty>}
+      {list.length?list.map(d=><DealRow key={d.id} d={d} selected={selected===d.id} showCost={access.visible} showPoint={access.showPoint} onOpen={onOpen}/>):<Empty>{status==="Сегодня"&&!q?"На сегодня платежей нет":"Договоров не найдено"}</Empty>}
     </div>
   </>
 }

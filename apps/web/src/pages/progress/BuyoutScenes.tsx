@@ -38,7 +38,7 @@ function progress(paid:number) {
         <ProgressView deal={{total:price,downPayment:initial,purchasePrice:55000,status:"active",signedAt:"2026-11-12",
           progress:{paid:paid-initial,percent:Math.round(100*paid/price),left:price-paid}}}
           payments={values.map((amount,i)=>({id:i,kind:"regular",amount,paidAt:"2026-12-"+(10+i*3)+"T12:00:00+03:00"}))}
-          access={{allowed:true,visible:true,control:null}}/>
+          access={{allowed:true,visible:true,showPoint:true,control:null}}/>
       </section>
     </div>
     <Line value="55 000 ₽">Цена закупки</Line>

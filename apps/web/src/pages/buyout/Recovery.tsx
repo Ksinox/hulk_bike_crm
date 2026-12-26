@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useMe } from "@/lib/api/auth";
 import { Check, ChevronDown, Eye, EyeOff, Flag } from "lucide-react";
 import { useSaleAccess, useSaleMasked, useAdminFlags } from "@/pages/sales/SalesAccess";
 import { hideSensitive, revealSensitive } from "@/lib/sensitive";
@@ -10,9 +11,13 @@ export function useCostAccess(){
   const allowed=useSaleAccess("showCost");
   const masked=useSaleMasked("showCost");
   const flags=useAdminFlags();
-  return {allowed, visible:allowed&&!masked, control:allowed&&!flags?.showCost?
+  const {data:me}=useMe();
+  const visible=allowed&&!masked;
+  // Положение отметки для директора не зависит от показа денежных сумм.
+  const showPoint=me?.role==="director" || visible;
+  return {allowed, visible, showPoint, control:allowed&&!flags?.showCost?
     <button className="bx-eye" type="button" onClick={()=>masked?void revealSensitive():hideSensitive()} aria-label={masked?"Показать себестоимость":"Скрыть себестоимость"}>
-      {masked?<><Eye size={16}/>Показать</>:<EyeOff size={17}/>}
+      {masked?<><Eye size={16}/>{showPoint?"Суммы":"Показать"}</>:<EyeOff size={17}/>}
     </button>:null};
 }
 
@@ -44,8 +49,9 @@ export function ProgressView({deal,payments,access}:{
   const price = deal.earlySettlement?.finalTotal ?? deal.total;
   const canReveal = signed(deal) && access.allowed;
   const visible = canReveal && access.visible;
-  const cost = visible ? buyoutCost(deal) : null;
-  const scale = paymentScale(paid, price, cost);
+  const basis = canReveal && access.showPoint ? buyoutCost(deal) : null;
+  const cost = visible ? basis : null;
+  const scale = paymentScale(paid, price, basis);
   const receipts = cost && payments ? coverage(cost,payments) : null;
   // Не смешиваем старую историю с обновившейся после оплаты сводкой.
   const hit = receipts?.received === paid ? receipts.hit : null;
@@ -53,7 +59,8 @@ export function ProgressView({deal,payments,access}:{
   const status = !cost ? "" : scale.covered
     ? paid>cost ? "Сверх себестоимости "+cash(paid-cost) : "Затраты покрыты"+(when ? " · "+when : "")
     : (cost > price ? "Не покрыто " : "До окупаемости ")+cash(cost-paid);
-  const threshold = cost ? "Себестоимость "+cash(cost)+". "+status : "";
+  const pointLabel = scale.covered ? "Точка безубыточности достигнута" : "Точка безубыточности";
+  const threshold = cost ? "Себестоимость "+cash(cost)+". "+status : scale.point !== null ? pointLabel : "";
   const toggle = () => setExpanded(open=>!open);
 
   return <div className="bo-progress">
@@ -63,8 +70,8 @@ export function ProgressView({deal,payments,access}:{
       <span className="bo-fill" style={{width:scale.fill+"%"}} role="progressbar"
         aria-label="Выплачено" aria-valuenow={p.percent}
         aria-valuetext={[cash(paid)+" из "+cash(price),threshold].filter(Boolean).join(". ")}/>
-      {scale.point !== null && <button className="bo-pin" type="button" onClick={toggle}
-        title={threshold} aria-label={threshold} aria-expanded={expanded} tabIndex={-1}>
+      {scale.point !== null && <button className="bo-pin" type="button" onClick={visible ? toggle : ()=>void revealSensitive()}
+        title={threshold} aria-label={threshold} aria-expanded={visible && expanded} tabIndex={-1}>
         <ScaleMark scale={scale}/>
       </button>}
     </div>
@@ -74,7 +81,7 @@ export function ProgressView({deal,payments,access}:{
       {cost ? <button className="bo-threshold" type="button" onClick={toggle} aria-expanded={expanded}
         title={threshold} aria-label={"Точка безубыточности. "+threshold}>
         <Flag size={15} fill="currentColor"/><span>{status}</span><ChevronDown size={16}/>
-      </button> : <span>{visible ? "Цена закупки не указана" : "Окупаемость"}</span>}
+      </button> : <span>{visible ? "Цена закупки не указана" : scale.point !== null ? "Точка безубыточности" : "Себестоимость"}</span>}
       {access.control}
     </div>}
     {cost && expanded && <div className="bo-explanation">

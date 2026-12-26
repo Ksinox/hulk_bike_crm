@@ -1,6 +1,8 @@
 import type {WalletPayment} from "@/pages/rentals/DepositChoice";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api";
+import { useMe } from "./auth";
+import { useSalesVisibility } from "./sales";
 
 /**
  * «Аренда с выкупом» (01.09).
@@ -134,8 +136,12 @@ export const buyoutKeys = {
 };
 
 export function useBuyoutDeals() {
+  const { data: me } = useMe();
+  const { data: visibility } = useSalesVisibility(me?.role === "admin");
+  // При смене сотрудника или доступа повторно запрашиваем отфильтрованный список.
+  const showCost = me?.role === "admin" && !!visibility?.showCost;
   return useQuery({
-    queryKey: buyoutKeys.deals,
+    queryKey: [...buyoutKeys.deals, me?.id, me?.role, me?.permissions?.["data.profit"], showCost],
     queryFn: () => api.get<{ items: BuyoutDeal[] }>("/api/buyout/deals"),
     staleTime: 20_000,
   });
