@@ -40,6 +40,6 @@ describe("Поступления по выкупам", () => {
 
   it("не привязывает другую сделку к делу только по совпадению даты и суммы", () => {
     const { buyouts } = buyoutRevenue([{ ...base, buyoutDealId: 7 }], [viaCase]);
-    expect(buyouts[0].buyoutReceiptId).toBe("buyout-8");
+    expect(buyouts[0]?.buyoutReceiptId).toBe("buyout-8");
   });
 });
