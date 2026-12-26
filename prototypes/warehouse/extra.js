@@ -84,7 +84,7 @@ function extraAction(a, s, n) {
             `<tr><td>${esc(product(l.p).name)}</td><td>${itemQty(product(l.p), l.q)}</td>${show ? `<td>${money(l.price * l.q)}</td>` : ''}</tr>`,
         )
         .join('')
-      printBody = `<div class="stack" style="max-width:${paper.includes('мм') ? paper.split(' ')[0] + 'mm' : '100%'}"><h3>${esc(pref.company)}</h3>${esc(pref.tax)}<h2>${esc(pref.heading || 'Накладная')} №${d.id}</h2><p>${date(d.date)} · ${types[d.k][0]}${d.cancel ? ' · Отменён' : ''}</p>${esc(d.job || db.places[d.wh])}<table><tr><th>Товар</th><th>Кол.</th>${show ? '<th>Сумма</th>' : ''}</tr>${rows}</table>${show ? `<b>С учётом скидки ${money(d.total)}</b>` : ''}${esc(pref.foot || 'Получил ___________________')}</div>`
+      printBody = `<div class="stack" style="max-width:${paper.includes('мм') ? paper.split(' ')[0] + 'mm' : '100%'}"><h3>${esc(pref.company)}</h3>${printContacts()}<h2>${esc(pref.heading || 'Накладная')} №${d.id}</h2><p>${date(d.date)} · ${types[d.k][0]}${d.cancel ? ' · Отменён' : ''}</p>${esc(d.job || db.places[d.wh])}<table><tr><th>Товар</th><th>Кол.</th>${show ? '<th>Сумма</th>' : ''}</tr>${rows}</table>${show ? `<b>С учётом скидки ${money(d.total)}</b>` : ''}${esc(pref.foot || 'Получил ___________________')}</div>`
       const paperCss = `<style>@media print{@page{size:${paper.includes('мм') ? 'auto' : paper + ' ' + (pref.orient === 'Альбомная' ? 'landscape' : 'portrait')}}}</style>`
       sheet('Перед печатью', printBody + primary('printlabels', 'Печать или PDF', 'Printer'))
       printBody = paperCss + printBody

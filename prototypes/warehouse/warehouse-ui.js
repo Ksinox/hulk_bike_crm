@@ -537,9 +537,11 @@ function runAction(a, s, n) {
       return sheet(
         'Поля товаров',
         card(
-          Object.entries(optionalFields)
-            .map(([k, t]) => toggle('show_' + k, t, '', pref['show_' + k] !== false))
-            .join(''),
+          row('codeOptions', 'Штрихкод', '', 'Barcode') +
+            row('units', 'Единицы измерения', '', 'Ruler', esc(pref.unit || 'шт.')) +
+            Object.entries(optionalFields)
+              .map(([k, t]) => toggle('show_' + k, t, '', pref['show_' + k] !== false))
+              .join(''),
         ) + primary('shut', 'Готово', 'Check'),
       )
     case 'pinReport':
@@ -579,6 +581,10 @@ function updateFieldVisibility() {
     const input = k === 'photo' ? $('#image') : $('main [name="' + k + '"]')
     const label = input?.closest('label')
     if (label) label.hidden = pref['show_' + k] === false
+    if (k === 'tags') {
+      $('#tagDisplay').hidden = pref.show_tags === false
+      $('main [data-a="chooseTags"]').hidden = pref.show_tags === false
+    }
     if (k === 'photo' && $('#photo')) $('#photo').hidden = pref.show_photo === false
   }
 }

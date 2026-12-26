@@ -462,10 +462,10 @@ const partRow = (p, a = 'part', right = null) =>
   row(
     a + ':' + p.id,
     esc(p.name),
-    esc(p.sku) + ' · ' + esc(p.place),
+    esc(p.sku) + ' · ' + esc(p.place) + (p.tags && pref.show_tags !== false ? '<br>' + tagsHTML(p.tags) : ''),
     art(p),
     right ??
-      `<strong class="${!stock(p) ? 'bad' : p.min > stock(p) && pref.showMin ? 'warn' : ''}">${itemQty(p)}</strong>${p.equipment ? `<small>Выдано ${p.issued}</small>` : p.min > stock(p) && pref.showMin ? `<small>${stock(p) ? 'Мин. ' + num(p.min) : 'Нет в наличии'}</small>` : ''}`,
+      `<strong style="${pref.showMin && stock(p) < p.min && pref.minColor ? 'color:' + safeColor(pref.minColor) : ''}" class="${!stock(p) ? 'bad' : p.min > stock(p) && pref.showMin ? 'warn' : ''}">${itemQty(p)}</strong>${p.equipment ? `<small>Выдано ${p.issued}</small>` : p.min > stock(p) && pref.showMin ? `<small>${stock(p) ? 'Мин. ' + num(p.min) : 'Нет в наличии'}</small>` : ''}`,
   )
 const docRow = (d) =>
   row(
@@ -916,6 +916,7 @@ function results() {
     : box(noMatch())
 }
 function catalog() {
+  checkMinimum()
   let equip = route === 'equip'
   shell(
     title(
@@ -953,11 +954,11 @@ function detail(p) {
     ['Группа', esc(p.cat)],
     ['Ячейка', esc(p.place)],
     ['Совместимость', esc(p.fit)],
-    ['Минимум', itemQty(p, p.min)],
+    pref.minCard !== false && ['Минимум', itemQty(p, p.min)],
     canCost() && ['Закупка', money(p.buy)],
     cashVisible('sale') && ['Продажа', money(p.sell)],
     p.expiry && ['Годен до', date(p.expiry)],
-    p.tags && ['Метки', esc(p.tags)],
+    p.tags && pref.show_tags !== false && ['Метки', tagsHTML(p.tags)],
     p.field && [esc(pref.field), esc(p.field)],
     p.note && ['Описание', esc(p.note)],
   ])
@@ -985,7 +986,7 @@ function editProduct() {
   const p = product(id) || {
     sku: '',
     code: codeFor || '',
-    unit: 'шт.',
+    unit: pref.unit || 'шт.',
     min: 1,
     buy: 0,
     sell: 0,
@@ -996,12 +997,20 @@ function editProduct() {
     title(
       p.name ? 'Изменить товар' : 'Новый товар',
       '',
-      icon('fields', 'SlidersHorizontal', 'Поля товаров'),
+      '<div class="flex">' +
+        icon('chooseTags', 'Tags', 'Метки') +
+        icon('fields', 'SlidersHorizontal', 'Поля товаров') +
+        '</div>',
     ) +
       form(
         'product',
         box(
-          inp('name', 'Название', p.name, 'Например, ремень вариатора', 'text', required) +
+          '<div id="tagDisplay">' +
+            tagsHTML(p.tags) +
+            '</div><input type="hidden" name="tags" value="' +
+            esc(p.tags) +
+            '">' +
+            inp('name', 'Название', p.name, 'Например, ремень вариатора', 'text', required) +
             inp('sku', 'Артикул', p.sku, 'Код производителя', 'text', required) +
             sel(
               'cat',
@@ -1017,13 +1026,12 @@ function editProduct() {
               inp('alt', 'Дополнительные коды', p.alt, 'Через запятую') +
               inp('place', 'Ячейка', p.place, 'Стеллаж · полка') +
               inp('fit', 'Подходит для', p.fit) +
-              inp('tags', 'Метки', p.tags) +
               inp('field', esc(pref.field), p.field) +
               inp('note', 'Описание', p.note),
           ) +
           box(
             headline('Учёт') +
-              `<div class="two">${sel('unit', 'Единица', ['шт.', 'компл.', 'л', 'кг', 'м'], p.unit)}${number('min', 'Мин. остаток', p.min)}</div>` +
+              `<div class="two">${sel('unit', 'Единица', unitNames(), p.unit)}${pref.minCard !== false ? number('min', 'Мин. остаток', p.min) : ''}</div>` +
               inp('expiry', 'Годен до', p.expiry, '', 'date') +
               (canCost() ? number('buy', 'Закупка, ₽', p.buy) : '') +
               (cashVisible('sale') ? number('sell', 'Продажа, ₽', p.sell) : '') +
@@ -1081,12 +1089,14 @@ const options = (arr) => arr.map((t, i) => [i, t])
 const staff = ['Артём Соколов', 'Ирина Волкова', 'Руслан Орлов']
 function newDoc(k, p = null) {
   if (!permit(k)) return deny()
+  if (k === 'move' && !db.places.some((_, i) => i !== db.wh && !db.placeInfo?.[i]?.hidden))
+    return toast('Нужен второй доступный склад')
   let party = partnerOptions(k)[0][0]
   doc = {
     k,
     date: day(),
     wh: db.wh,
-    to: db.wh === 0 ? 1 : 0,
+    to: db.places.findIndex((_, i) => i !== db.wh && !db.placeInfo?.[i]?.hidden),
     party,
     discount: priced(k) && partnerType(k) === 'Покупатель' ? db.parties[party].discount : 0,
     note: '',
@@ -1200,7 +1210,7 @@ function editorPage() {
         ? sel(
             'to',
             'Куда',
-            options(db.places).filter(([w]) => w !== db.wh),
+            options(db.places).filter(([w]) => w !== db.wh && !db.placeInfo?.[w]?.hidden),
             d.to,
           )
         : '') +
@@ -1434,7 +1444,13 @@ function documentPage(d) {
         )
       : '')
   shell(
-    title('Документ', '', icon('print', 'Printer', 'Распечатать')) +
+    title(
+      'Документ',
+      '',
+      admin()
+        ? icon('docTools', 'MoreHorizontal', 'Действия с документом')
+        : icon('print', 'Printer', 'Распечатать'),
+    ) +
       `<div id="paper" class="stack">${body}</div>` +
       (d.fulfilled
         ? card(row('doc:' + d.fulfilled, 'Открыть документ №' + d.fulfilled, '', 'FileText'))
@@ -1487,22 +1503,41 @@ function secondary() {
         title('Склады', '', dir() ? add : '') +
         card(
           db.places
-            .map((n, w) =>
-              row(
-                'wh:' + w,
-                esc(n),
-                db.items.filter((p) => stock(p, w) > 0 && !p.equipment).length + ' позиций в наличии',
-                'Warehouse',
-                w === db.wh ? chip('Выбран', 'good') : '',
-              ),
-            )
+            .map((n, w) => {
+              const info = db.placeInfo?.[w]
+              if (info?.hidden && !dir()) return ''
+              const mark =
+                '<span class="mark" style="background:' +
+                safeColor(info?.color) +
+                '">' +
+                I('Warehouse') +
+                '</span>'
+              const qty = db.items.filter((p) => stock(p, w) > 0 && !p.equipment).length
+              return (
+                '<div class="flex">' +
+                row(
+                  info?.hidden ? 'storeForm:' + w : 'wh:' + w,
+                  esc(n),
+                  info?.hidden ? 'Скрыт' : qty + ' позиций в наличии',
+                  mark,
+                  w === db.wh ? I('Check') : '',
+                ) +
+                (dir() ? icon('storeForm:' + w, 'Pencil', 'Изменить склад') : '') +
+                '</div>'
+              )
+            })
             .join(''),
         )
       footer = primary('new:move', 'Переместить товары', 'ArrowLeftRight')
       break
     case 'people':
       body =
-        title('Контрагенты', '', add) +
+        title(
+          group === 'Поставщик' ? 'Поставщики' : group === 'Покупатель' ? 'Покупатели' : 'Контрагенты',
+          '',
+          add,
+        ) +
+        search('Поиск по названию, ИНН или телефону') +
         filter(
           ['Все', 'Поставщик', 'Покупатель'].map((t) => [t, t]),
           'group',
@@ -1511,7 +1546,8 @@ function secondary() {
         card(
           db.parties
             .map((p, i) =>
-              group === 'Все' || group === p.kind
+              (group === 'Все' || group === p.kind) &&
+              [p.name, p.tax, p.tel, p.email].join(' ').toLowerCase().includes(query.toLowerCase())
                 ? row(
                     'who:' + i,
                     esc(p.name),
@@ -1530,7 +1566,11 @@ function secondary() {
         title(esc(p.name), p.kind, icon('editwho', 'Pencil', 'Изменить')) +
         box(
           bill([
+            p.address && ['Адрес', esc(p.address)],
+            p.email && ['Эл. почта', esc(p.email)],
             ['Телефон', esc(p.tel)],
+            p.tax && ['ИНН', esc(p.tax)],
+            p.bank && ['Реквизиты', esc(p.bank)],
             ['Скидка', p.discount + '%'],
             p.note && ['Комментарий', esc(p.note)],
           ]),
@@ -1564,12 +1604,31 @@ function secondary() {
       break
     }
     case 'expenses': {
-      let xs = db.expenses.filter((x) => x.wh === db.wh)
+      const xs = db.expenses.filter(
+        (x) =>
+          x.wh === db.wh &&
+          (group === 'Все' || x.cat === group) &&
+          [x.name, x.cat].join(' ').toLowerCase().includes(query.toLowerCase()),
+      )
       body =
         title('Затраты', money(sum(xs, (x) => x.amount)), add) +
+        search('Поиск по названию или категории') +
+        filter(
+          ['Все', ...expenseKinds()].map((t) => [t, t]),
+          'group',
+          group,
+        ) +
         card(
           xs
-            .map((x) => row('', esc(x.name), esc(x.cat) + ' · ' + date(x.date), 'Wallet', money(x.amount)))
+            .map((x) =>
+              row(
+                'expenseView:' + db.expenses.indexOf(x),
+                esc(x.name),
+                esc(x.cat) + ' · ' + date(x.date),
+                'Wallet',
+                money(x.amount),
+              ),
+            )
             .join('') || noRows(),
         )
       break
@@ -1652,43 +1711,23 @@ function secondary() {
     case 'setup':
       body =
         title('Настройки') +
-        block(
-          'Сканер',
-          toggle('sound', 'Звук при считывании') +
-            toggle('vibrate', 'Виброотклик') +
-            toggle(
-              'auto' + role,
-              'Добавлять по одной',
-              'При пакетном сканировании. Повторный код требует проверки.',
-              pref['auto' + role] ?? pref.auto,
-            ) +
-            toggle(
-              'weighted',
-              'Весовой штрихкод',
-              'Префикс 20, пять цифр артикула, пять цифр веса в граммах.',
-            ) +
-            row('delay', 'Сканер и пауза между кодами', '', 'Clock3', pref.delay + ' с'),
-        ) +
-        block(
-          'Каталог',
-          toggle('grid', 'Плитки с фотографиями') +
-            toggle('showMin', 'Показывать минимум') +
-            toggle('hideZero', 'Скрывать нулевые остатки'),
-        ) +
-        (admin()
-          ? card(
-              row('quick', 'Настройка главного экрана', '', 'LayoutGrid') +
-                (canEdit() ? row('fields', 'Поля товаров', '', 'ListFilter') : '') +
-                (dir() ? row('archived', 'Архив товаров', '', 'Archive') : '') +
-                (dir()
-                  ? row('printsettings', 'Печатная форма', '', 'Printer') +
-                    row('config', 'Организация и поля', esc(pref.company), 'Store') +
-                    row('rights', 'Права сотрудников', '', 'ShieldCheck') +
-                    row('backup', 'Копии данных', '', 'RotateCcw')
-                  : '') +
-                (canFiles() ? row('files', 'Перенос товаров', '', 'FileSpreadsheet') : ''),
-            )
-          : '')
+        card(
+          (dir() ? row('periodSettings', 'Общие', '', 'Settings') : '') +
+            row('look', 'Внешний вид', '', 'LayoutGrid') +
+            (canEdit() ? row('fields', 'Поля товаров', '', 'Boxes') : '') +
+            (canFiles() ? row('files', 'Загрузка и выгрузка в Excel', '', 'FileSpreadsheet') : '') +
+            row('scanSettings', 'Сканирование штрихкодов', '', 'ScanBarcode') +
+            (admin() ? row('lowSettings', 'Минимальный остаток', '', 'Bell') : '') +
+            (dir()
+              ? row('customNames', 'Дополнительные поля', '', 'ListFilter') +
+                row('config', 'Мои реквизиты', '', 'Contact') +
+                row('backup', 'Резервные копии', '', 'RotateCcw') +
+                row('rights', 'Права сотрудников', '', 'ShieldCheck') +
+                row('printsettings', 'Печатная форма', '', 'Printer') +
+                row('archived', 'Архив товаров', '', 'Archive')
+              : '') +
+            (admin() ? row('quick', 'Главный экран', '', 'LayoutGrid') : ''),
+        )
       break
     case 'files':
       body =
@@ -1752,8 +1791,14 @@ function reports() {
           : ds
   if (['daily', 'monthly', 'items', 'clients', 'vendors'].includes(report))
     data = report === 'vendors' ? ds.filter((d) => ['inc', 'vendor'].includes(d.k)) : sales
+  if (report === 'items' && group !== 'Все')
+    data = data
+      .map((d) => ({ ...d, lines: d.lines.filter((l) => product(l.p).cat === group) }))
+      .filter((d) => d.lines.length)
   let head = '',
-    list = data.map(docRow).join('')
+    list = data
+      .map((d) => (report === 'items' && group !== 'Все' ? docRow({ ...d, total: total(d) }) : docRow(d)))
+      .join('')
   if ((!canCost() && ['profits', 'spend'].includes(report)) || (!cashVisible('sale') && report === 'sales'))
     report = 'turn'
   rowsOut = [
@@ -1829,10 +1874,15 @@ function reports() {
               ['7', '7 дней'],
               ['30', '30 дней'],
               ['custom', 'Период'],
+              ['month', 'Этот месяц'],
+              ['90', '90 дней'],
+              ['year', 'Этот год'],
+              ['all', 'За всё время'],
             ],
             'period',
             period,
           ) + (period === 'custom' ? goLink('period:custom', date(start) + ' — ' + date(end)) : '')) +
+      (report === 'items' ? row('reportGroup', 'Группа', '', 'Folder', esc(group)) : '') +
       `<div class="split">${head}${card(list || noRows())}</div>`,
   )
 }
@@ -2126,26 +2176,17 @@ function partyForm(p = {}) {
       'party',
       inp('name', 'Название', p.name, '', 'text', required) +
         (p.name ? '' : sel('kind', 'Тип', ['Поставщик', 'Покупатель'], p.kind)) +
-        inp('tel', 'Телефон', p.tel, '', 'tel') +
+        contactFields(p) +
         number('discount', 'Скидка, %', p.discount || 0, 0, 100) +
         inp('note', 'Комментарий', p.note),
     ),
   )
 }
 function create(k) {
-  if (k === 'people') return partyForm()
-  sheet(
-    { groups: 'Новая группа', stock: 'Новый склад', expenses: 'Новые затраты' }[k],
-    form(
-      k,
-      inp('name', 'Название', '', '', 'text', required) +
-        (k === 'expenses'
-          ? inp('cat', 'Категория', 'Логистика', '', 'text', required) +
-            number('amount', 'Сумма, ₽') +
-            inp('date', 'Дата', day(), '', 'date', `max="${day()}" required`)
-          : ''),
-    ),
-  )
+  if (k === 'people') return partyForm({ kind: group === 'Покупатель' ? 'Покупатель' : 'Поставщик' })
+  if (k === 'expenses') return expenseForm()
+  if (k === 'stock') return storeForm()
+  sheet('Новая группа', form(k, inp('name', 'Название', '', '', 'text', required)))
 }
 function doAction(value) {
   const [a, ...args] = value.split(':'),
@@ -2154,6 +2195,7 @@ function doAction(value) {
     p = product(part),
     d = findDoc(id)
   if (route === 'editor' && doc) syncDoc()
+  if (nestedAction(a, n) !== false) return
   if (
     [
       'density',
@@ -2183,7 +2225,7 @@ function doAction(value) {
     case 'buyers':
       if (!admin()) return deny()
       go('people')
-      group = a==='suppliers'?'Поставщик':'Покупатель'
+      group = a === 'suppliers' ? 'Поставщик' : 'Покупатель'
       return refresh()
     case 'support':
     case 'guide':
@@ -2244,14 +2286,7 @@ function doAction(value) {
       save()
       return refresh()
     case 'locations':
-      return sheet(
-        'Выберите склад',
-        card(
-          db.places
-            .map((t, j) => row('wh:' + j, esc(t), '', 'Warehouse', j === db.wh ? I('Check') : ''))
-            .join(''),
-        ),
-      )
+      return locationPicker()
     case 'wh':
       if (db.wh === n) return shut()
       if (doc || db.cart.length)
@@ -2410,8 +2445,25 @@ function doAction(value) {
     case 'edit':
       codeFor = ''
       return go('edit', s ? n : -1)
+    case 'codeOptions':
+      if (!canEdit()) return deny()
+      return sheet(
+        'Штрихкод',
+        form(
+          'config',
+          sel(
+            'codeLength',
+            'Генератор кода',
+            [
+              ['12', '12 цифр'],
+              ['16', '16 букв и цифр'],
+            ],
+            pref.codeLength || '12',
+          ) + '<small>Одинаковые коды у разных товаров запрещены.</small>',
+        ),
+      )
     case 'gen':
-      $('input[name=code]').value = 'HB' + Date.now().toString().slice(-9)
+      $('input[name=code]').value = nextProductCode()
       return
     case 'multi':
       checked.clear()
@@ -2524,6 +2576,42 @@ function manage(a, s, n, d) {
       return root('docs')
     case 'discard':
       return confirmSheet('Отменить ввод?', 'Новые изменения не сохранятся.', 'root:docs', 'Отменить ввод')
+    case 'docTools':
+      if (!admin() || !d) return deny()
+      return sheet(
+        types[d.k][0] + ' №' + d.id,
+        card(
+          row('print', 'Печать', '', 'Printer') +
+            (canFiles() ? row('exportLines', 'Экспорт', '', 'Download') : '') +
+            (['inc', 'sale', 'quote', 'order'].includes(d.k) && permit(d.k) && !d.cancel
+              ? row('cloneDoc', 'Создать копию', '', 'Copy')
+              : ''),
+        ),
+      )
+    case 'exportLines':
+      if (!canFiles() || !d) return deny()
+      return sheet(
+        'Формат файла',
+        card(
+          row('saveLines:xlsx', 'Excel (.xlsx)', '', 'FileSpreadsheet') +
+            row('saveLines:csv', 'CSV (.csv)', '', 'FileText'),
+        ),
+      )
+    case 'saveLines':
+      if (!canFiles() || !d) return deny()
+      return saveLines(d, s)
+    case 'cloneDoc':
+      if (!d || !permit(d.k) || d.cancel || !['inc', 'sale', 'order', 'quote'].includes(d.k)) return deny()
+      newDoc(d.k)
+      Object.assign(doc, {
+        party: d.party,
+        discount: d.discount || 0,
+        lines: d.lines.map((l) => ({ p: l.p, q: l.q, price: l.price, buy: product(l.p).buy })),
+        note: 'Копия документа №' + d.id,
+        paid: 0,
+        ref: '',
+      })
+      return refresh()
     case 'convert':
     case 'return': {
       let k = a === 'return' ? (d.k === 'sale' ? 'back' : 'vendor') : d.k === 'order' ? 'inc' : 'sale'
@@ -2576,9 +2664,25 @@ function manage(a, s, n, d) {
           ),
         )
       period = s
-      start = day(1 - n)
+      start =
+        s === 'month'
+          ? day().slice(0, 7) + '-01'
+          : s === 'year'
+            ? day().slice(0, 4) + '-01-01'
+            : s === 'all'
+              ? '0001-01-01'
+              : day(1 - n)
       end = day()
       return refresh()
+    case 'reportGroup':
+      return sheet(
+        'Группа',
+        card(
+          ['Все', ...db.groups.filter((c) => c !== 'Экипировка')]
+            .map((g) => row('group:' + g, esc(g), '', 'Folder', group === g ? I('Check') : ''))
+            .join(''),
+        ),
+      )
     case 'chooseReport':
       return sheet(
         'Какой отчёт открыть?',
@@ -2623,16 +2727,32 @@ function manage(a, s, n, d) {
       return refresh()
     case 'quick':
       return layoutPanel()
-    case 'config':
+    case 'periodSettings':
+      if (!dir()) return deny()
       return sheet(
-        'Организация и поля',
+        'Общие',
         form(
           'config',
-          inp('company', 'Организация', pref.company, '', 'text', required) +
-            inp('tax', 'ИНН', pref.tax) +
-            inp('field', 'Доп. поле товара', pref.field, '', 'text', required) +
-            inp('docField', 'Доп. поле документа', pref.docField, '', 'text', required) +
-            inp('closed', 'Запретить изменения по дату', pref.closed, '', 'date', `max="${day()}"`),
+          inp('closed', 'Запретить изменения по дату', pref.closed, '', 'date', `max="${day()}"`),
+        ),
+      )
+    case 'customNames':
+      if (!dir()) return deny()
+      return sheet(
+        'Дополнительные поля',
+        form(
+          'config',
+          inp('field', 'Поле товара', pref.field, '', 'text', required) +
+            inp('docField', 'Поле документа', pref.docField, '', 'text', required),
+        ),
+      )
+    case 'config':
+      if (!dir()) return deny()
+      return sheet(
+        'Мои реквизиты',
+        form(
+          'config',
+          inp('company', 'Название организации', pref.company, '', 'text', required) + contactFields(pref),
         ),
       )
     case 'delay':
@@ -2756,6 +2876,22 @@ document.addEventListener('submit', (e) => {
   if ([...formEl.elements].some((x) => x.required && !x.value.trim()))
     return fail('Заполните обязательные поля.')
   switch (k) {
+    case 'tag': {
+      if (!canEdit() || route !== 'edit') return deny()
+      if (f.name.includes(',')) return fail('Введите одну метку без запятых.')
+      if (tagPool().some((t) => t.name.toLowerCase() === f.name.toLowerCase()))
+        return fail('Такая метка уже есть.')
+      ;(db.tags ??= []).push({ name: f.name, color: newTagColor })
+      selectedNames.add(f.name)
+      save()
+      return chooseTags()
+    }
+    case 'lowInterval':
+      if (!Number.isInteger(+f.hours) || +f.hours < 0 || +f.hours > 24)
+        return fail('Укажите целое число от 0 до 24.')
+      pref.lowHours = +f.hours
+      save()
+      return minimumSettings()
     case 'manual':
       return scanned(f.code)
     case 'line': {
@@ -2800,22 +2936,33 @@ document.addEventListener('submit', (e) => {
       if (route === 'who') Object.assign(db.parties[id], f, { discount: +f.discount })
       else db.parties.push({ ...f, discount: +f.discount })
       record('Контрагент · ' + f.name)
-      group = 'Все'
+      if (route === 'people' && group !== 'Все') group = f.kind
       break
-    case 'stock':
-    case 'groups': {
-      let arr = k === 'stock' ? db.places : db.groups
-      if (arr.includes(f.name)) return fail('Название уже занято')
-      arr.push(f.name)
-      if (k === 'stock') db.items.forEach((p) => p.stock.push(0))
+    case 'unit':
+      return saveUnit(f)
+    case 'storeInfo':
+      return updateStore(f)
+    case 'groups':
+      if (db.groups.includes(f.name)) return fail('Название уже занято')
+      db.groups.push(f.name)
       record('Добавлено · ' + f.name)
       break
-    }
-    case 'expenses':
-      if (+f.amount <= 0) return fail('Введите сумму больше нуля.')
-      db.expenses.unshift({ ...f, wh: db.wh, amount: +f.amount })
-      record('Затраты · ' + money(f.amount))
+    case 'expenses': {
+      if (!canCost()) return deny()
+      if (+f.amount <= 0 || round(+f.amount) !== +f.amount)
+        return fail('Введите сумму больше нуля с точностью до копейки.')
+      if (pref.closed && f.date <= pref.closed) return fail('Этот период уже закрыт директором.')
+      if ($('#billPhoto').files.length && $('#billPreview').hidden) return fail('Дождитесь загрузки чека.')
+      const wh = Number(f.wh)
+      db.expenses.unshift({ ...f, wh, amount: +f.amount, photo: $('#billPreview').getAttribute('src') || '' })
+      record('Затраты · ' + esc(db.places[wh]) + ' · ' + money(f.amount))
+      group = 'Все'
+      if (wh !== db.wh) {
+        refresh()
+        return toast('Сохранено · ' + db.places[wh])
+      }
       break
+    }
     case 'payment':
       if (pref.closed && f.date <= pref.closed) return fail('Этот период уже закрыт директором.')
       if (+f.v <= 0 || +f.v > debt(d) || db.offline) return fail('Проверьте связь и сумму.')
@@ -2846,6 +2993,9 @@ document.addEventListener('submit', (e) => {
       break
 
     case 'config':
+      if (!dir()) return deny()
+      Object.assign(pref, f)
+      break
     case 'scanopts':
       Object.assign(pref, f)
       if (f.suffix !== undefined) pref.suffix = f.suffix || ' '
@@ -2985,10 +3135,12 @@ window.demo = (key, r = 0) => {
     db.items[0].alt = '2000000000015'
     db.places[0] = 'Основной склад'
     if (r === 2 || window.frameElement.dataset.comparison === 'home10')
-      db.items.slice(1).forEach(p => {p.hidden = true})
+      db.items.slice(1).forEach((p) => {
+        p.hidden = true
+      })
     if (r === 2) {
       newDoc('sale')
-      db.drafts = [{...doc, temp:1}]
+      db.drafts = [{ ...doc, temp: 1 }]
       doc = null
     }
     return
@@ -3014,7 +3166,59 @@ window.demo = (key, r = 0) => {
     return chooseBatch()
   }
   if (admin()) {
+    if (key === 'codeOptions') {
+      go('setup')
+      return doAction(key)
+    }
+    if (['units', 'unitCreate'].includes(key)) {
+      go('setup')
+      return doAction(key === 'units' ? 'units' : 'unitEdit:-1')
+    }
+    if (key === 'storeForm') {
+      go('stock')
+      return storeForm()
+    }
+    if (['newExpense', 'expenseCategory', 'expenseCalc'].includes(key)) {
+      go('expenses')
+      if (!canCost()) return
+      expenseForm()
+      if (key === 'expenseCategory') return expenseCategory()
+      if (key === 'expenseCalc') return cashPad()
+      return
+    }
+    if (['tags', 'newtag', 'palette', 'tagpick', 'tagapplied'].includes(key)) {
+      if (!canEdit()) return restricted()
+      go('edit', 0)
+      chooseTags(true)
+      if (key === 'tags') return
+      if (key === 'newtag') return doAction('addTag')
+      if (key === 'palette') {
+        newTag = 'Jog'
+        newTagColor = tagColors[5]
+        return palette(true)
+      }
+      selectedNames.add('Jog')
+      if (!tagPool().some((t) => t.name === 'Jog'))
+        (db.tags ??= []).push({ name: 'Jog', color: tagColors[5] })
+      return key === 'tagpick' ? chooseTags() : doAction('applyTags')
+    }
+    if (['supplierForm', 'buyerForm'].includes(key)) {
+      doAction(key === 'buyerForm' ? 'buyers' : 'suppliers')
+      return create('people')
+    }
+    if (['docTools', 'exportLines', 'cloneDoc'].includes(key)) {
+      go('doc', 127)
+      return doAction(key)
+    }
+    if (['lowSettings', 'lowInterval', 'minPalette', 'look', 'customNames', 'periodSettings'].includes(key)) {
+      go('setup')
+      return doAction(key)
+    }
     const scenarios = {
+      drawer: 'drawer',
+      locations: 'locations',
+      suppliers: 'suppliers',
+      buyers: 'buyers',
       layout: 'quick',
       shortcut: 'quick',
       movement: 'movement:0',
