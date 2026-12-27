@@ -143,6 +143,12 @@ public class Warehouse extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         web = new WebView(this);
+        // У x86-эмулятора ranchu RenderThread блокировался на ожидании кадра Chromium.
+        // Для обычных устройств и WebView печати оставляем системный рендерер.
+        if ("ranchu".equals(android.os.Build.HARDWARE) &&
+                android.os.Build.PRODUCT.startsWith("sdk_phone64_x86")) {
+            web.setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null);
+        }
         web.setOverScrollMode(android.view.View.OVER_SCROLL_NEVER);
         setContentView(web);
         WebSettings settings = web.getSettings();
