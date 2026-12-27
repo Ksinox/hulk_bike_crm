@@ -17,6 +17,13 @@ const plPrefs = () => {
     : []
   return {
     fields: fields.length ? fields : plKeys,
+    month: saved.month !== false,
+    order: [
+      ...new Set([
+        ...(Array.isArray(saved.order) ? saved.order.filter((k) => plKeys.includes(k)) : fields),
+        ...plKeys,
+      ]),
+    ],
     metric: plKeys.includes(saved.metric) ? saved.metric : 'gross',
     kind: ['line', 'pie', 'bar'].includes(saved.kind) ? saved.kind : 'bar',
   }
@@ -213,6 +220,10 @@ function profitPage() {
     ['Месяц · ' + plYear, ...cols.map((k) => plNames[k] + ', ₽')],
     ...[...rows, totals].map((r) => [r.month, ...cols.map((k) => (r[k] == null ? '' : r[k] / 100))]),
   ]
+  if (!settings.month) {
+    rowsOut = rowsOut.map((r) => r.slice(1))
+    rowsOut[0][0] += ' · ' + plYear
+  }
   const td = (r) =>
     cols
       .map(
@@ -228,22 +239,25 @@ function profitPage() {
     ' · ₽</span></div>' +
     (modeChart
       ? plGraph(rows, settings)
-      : '<div class="plScroll" tabindex="0" role="region" aria-label="Отчёт по месяцам"><table><thead><tr><th>Месяц</th>' +
+      : '<div class="plScroll" tabindex="0" role="region" aria-label="Отчёт по месяцам"><table><thead><tr>' +
+        (settings.month ? '<th>Месяц</th>' : '') +
         cols.map((k) => '<th>' + plNames[k] + '</th>').join('') +
         '</tr></thead><tbody>' +
         rows
           .map(
             (r) =>
-              '<tr data-a="plMonth:' +
+              '<tr data-month="' +
               r.i +
-              '"><th>' +
-              btn('plMonth:' + r.i, r.month, '', 'plLink') +
-              '</th>' +
+              '" ' +
+              (settings.month ? '' : 'tabindex="0" aria-label="' + r.month + '"') +
+              '>' +
+              (settings.month ? '<th>' + btn('plMonth:' + r.i, r.month, '', 'plLink') + '</th>' : '') +
               td(r) +
               '</tr>',
           )
           .join('') +
-        '</tbody><tfoot><tr><th>Итого</th>' +
+        '</tbody><tfoot><tr>' +
+        (settings.month ? '<th>Итого</th>' : '') +
         td(totals) +
         '</tr></tfoot></table></div>')
   terminal(
@@ -257,21 +271,24 @@ function profitPage() {
     '',
     'back',
   )
+  const table = $('.plScroll tbody')
+  if (table) {
+    table.onclick = (e) => {
+      const row = e.target.closest('tr')
+      if (row && !e.target.closest('button')) plDetail(rows[+row.dataset.month])
+    }
+    table.onkeydown = (e) => {
+      if (e.target.matches('tr') && ['Enter', ' '].includes(e.key)) {
+        e.preventDefault()
+        plDetail(rows[+e.target.dataset.month])
+      }
+    }
+  }
 }
 function plAction(a, s, n) {
   if (
     !a.startsWith('pl') ||
-    ![
-      'plToggle',
-      'plChoose',
-      'plShare',
-      'plMonth',
-      'plPrint',
-      'plExport',
-      'plOptions',
-      'plRaise',
-      'plLower',
-    ].includes(a)
+    !['plToggle', 'plChoose', 'plShare', 'plMonth', 'plPrint', 'plExport', 'plOptions'].includes(a)
   )
     return false
   if (!plAllowed() || route !== 'reports' || report !== 'profits') return deny()
@@ -300,17 +317,7 @@ function plAction(a, s, n) {
     return canFiles() ? download('report') : deny()
   }
   if (a === 'plMonth') return plDetail(profitData().rows[n])
-  if (a === 'plRaise' || a === 'plLower') {
-    const el = document.querySelector('[data-col="' + s + '"]'),
-      up = a === 'plRaise'
-    if (up) el.previousElementSibling?.before(el)
-    else el.nextElementSibling?.after(el)
-    const focus = el.querySelector('[data-a="' + a + ':' + s + '"]')
-    if (getComputedStyle(focus).visibility === 'hidden') el.querySelector('input').focus()
-    else focus.focus()
-    return
-  }
-  const { kind, metric, fields } = plPrefs()
+  const { kind, metric, fields, order: choices, month } = plPrefs()
   if (modeChart)
     return sheet(
       'Параметры графика',
@@ -329,34 +336,40 @@ function plAction(a, s, n) {
         'Применить',
       ),
     )
-  const choices = [...fields, ...plKeys.filter((k) => !fields.includes(k))]
+  const toggle = (key, title, on) =>
+    '<label class="pfSwitch">' +
+    title +
+    '<input role="switch" type="checkbox" name="' +
+    key +
+    '" ' +
+    (on ? 'checked' : '') +
+    '></label>'
   sheet(
     'Выберите столбцы',
     form(
       'plFields',
-      '<div class="plFields">' +
+      '<div class="plFields"><div class="plFixed">' +
+        toggle('month', 'Месяц', month) +
+        '</div>' +
         choices
-          .filter((k) => plKeys.includes(k))
           .map(
             (k) =>
               '<div data-col="' +
               k +
-              '"><label><input type="checkbox" name="' +
-              k +
-              '" ' +
-              (fields.includes(k) ? 'checked' : '') +
-              '>' +
+              '">' +
+              toggle(k, plNames[k], fields.includes(k)) +
+              '<button class="plGrip" type="button" aria-label="Переместить · ' +
               plNames[k] +
-              '</label>' +
-              icon('plRaise:' + k, 'ChevronUp', 'Выше · ' + plNames[k]) +
-              icon('plLower:' + k, 'ChevronDown', 'Ниже · ' + plNames[k]) +
-              '</div>',
+              '" aria-keyshortcuts="ArrowUp ArrowDown Home End">' +
+              I('GripVertical', 22) +
+              '</button></div>',
           )
           .join('') +
-        '</div>',
+        '</div><div class="plMessage" role="status"></div>',
       'Применить',
     ),
   )
+  bindColumnSort($('dialog .plFields'))
 }
 function plSubmit(k, f) {
   if (!['plYear', 'plGraph', 'plFields'].includes(k)) return false
@@ -372,7 +385,9 @@ function plSubmit(k, f) {
   }
   const settings = plPrefs()
   if (k === 'plFields') {
-    settings.fields = Object.keys(f).filter((v) => plKeys.includes(v))
+    settings.month = !!f.month
+    settings.order = Array.from(document.querySelectorAll('dialog [data-col]'), (e) => e.dataset.col)
+    settings.fields = settings.order.filter((k) => f[k])
     if (!settings.fields.length) return fail('Оставьте хотя бы один показатель.')
   } else {
     if (!plKeys.includes(f.metric) || !['line', 'bar', 'pie'].includes(f.kind))
@@ -382,4 +397,102 @@ function plSubmit(k, f) {
   pref['pl' + role] = settings
   save()
   return render()
+}
+// Во время жеста перемещается строка, а не переключатель. Отмена возвращает исходный порядок.
+function bindColumnSort(list) {
+  const live = list.parentNode.querySelector('[role=status]')
+  const rows = () => Array.from(list.querySelectorAll('[data-col]'))
+  let drag,
+    frame = 0
+  function move(row, to) {
+    const order = rows(),
+      from = order.indexOf(row)
+    if (!order[to] || to === from) return
+    if (to < from) order[to].before(row)
+    else order[to].after(row)
+  }
+  function say(row) {
+    if (live.classList.contains('warn')) return
+    live.textContent =
+      plNames[row.dataset.col] + ', позиция ' + (rows().indexOf(row) + 1) + ' из ' + rows().length
+  }
+  list.addEventListener('keydown', (e) => {
+    if (!e.target.matches('.plGrip')) return
+    const row = e.target.closest('[data-col]'),
+      i = rows().indexOf(row)
+    const to = { ArrowUp: i - 1, ArrowDown: i + 1, Home: 0, End: rows().length - 1 }[e.key]
+    if (to === undefined) return
+    e.preventDefault()
+    move(row, to)
+    e.target.focus({ preventScroll: true })
+    row.scrollIntoView({ block: 'nearest' })
+    say(row)
+  })
+  function place() {
+    if (!drag) return
+    const { row, offset, y } = drag
+    const box = list.getBoundingClientRect()
+    row.style.transform = ''
+    const h = row.offsetHeight
+    const top = Math.max(box.top, Math.min(box.bottom - h, y - offset))
+    const center = top + h / 2
+    const others = rows().filter((x) => x !== row)
+    const to = others.filter((el) => {
+      const r = el.getBoundingClientRect()
+      return center > r.top + r.height / 2
+    }).length
+    move(row, to)
+    row.style.transform = 'translateY(' + (top - row.getBoundingClientRect().top) + 'px)'
+  }
+  function run() {
+    if (!drag || !list.isConnected) return
+    const box = list.getBoundingClientRect(),
+      y = drag.y
+    const step = y < box.top + 30 ? -7 : y > box.bottom - 30 ? 7 : 0
+    const old = list.scrollTop
+    if (step) list.scrollTop += step
+    place()
+    frame = old !== list.scrollTop ? requestAnimationFrame(run) : 0
+  }
+  list.addEventListener('pointerdown', (e) => {
+    const grip = e.target.closest('.plGrip')
+    if (!grip || drag || e.button !== 0 || !e.isPrimary) return
+    e.preventDefault()
+    const row = grip.closest('[data-col]')
+    drag = {
+      row,
+      original: rows().indexOf(row),
+      id: e.pointerId,
+      offset: e.clientY - row.getBoundingClientRect().top,
+      y: e.clientY,
+    }
+    list.setPointerCapture(e.pointerId)
+    row.classList.add('plHeld')
+  })
+  list.addEventListener('pointermove', (e) => {
+    if (!drag || drag.id !== e.pointerId) return
+    drag.y = e.clientY
+    if (!frame) frame = requestAnimationFrame(run)
+  })
+  function finish(e) {
+    if (!drag || e.pointerId !== drag.id) return
+    cancelAnimationFrame(frame)
+    frame = 0
+    const { row, original } = drag
+    if (e.type === 'pointerup') {
+      drag.y = e.clientY
+      place()
+    } else move(row, original)
+    row.style.transform = ''
+    row.classList.remove('plHeld')
+    drag = null
+    say(row)
+  }
+  for (const evt of ['pointerup', 'pointercancel', 'lostpointercapture']) list.addEventListener(evt, finish)
+  list.addEventListener('change', () => {
+    const any = !!list.querySelector('[data-col] input:checked')
+    list.closest('form').querySelector('[type=submit]').disabled = !any
+    live.classList.toggle('warn', !any)
+    live.textContent = any ? '' : 'Оставьте хотя бы один показатель.'
+  })
 }
