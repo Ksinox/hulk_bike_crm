@@ -504,12 +504,16 @@ function pfValueEditor() {
       ? inp('text', 'Значение', x.text)
       : sel('key', 'Значение', Object.entries(pfNames(body)), x.key)) +
     (x.key === 'barcode' ? sel('format', 'Тип штрихкода', Object.entries(pfBarFormats), x.format) : '') +
-    (!code && !image ? pfSwitch('wrap', 'Переносить текст', x) : '') +
+    (body && !code && !image && !['q', 'price', 'sum', 'num'].includes(x.key)
+      ? pfSwitch('wrap', 'Переносить текст', x)
+      : '') +
     (table && ['q', 'sum'].includes(x.key) ? pfSwitch('totals', 'Печатать итоги', x) : '') +
     (code ? '' : pfStyle(x, '', image)) +
     (table ? pfNumber('width', 'Ширина, %', x.width, 1, 100) : '') +
     (x.key === 'photo' ? pfSwitch('square', 'Квадратная ячейка', x) : '') +
-    (image && !x.square ? pfNumber('height', 'Высота', x.height, 8, 300) : '') +
+    (image && !x.square && (x.key === 'logo' || !table)
+      ? pfNumber('height', 'Высота', x.height, 8, 300)
+      : '') +
     (code
       ? '<div class="pfCodeSize">' +
         pfNumber('widthMm', x.key === 'qr' ? 'Сторона, мм' : 'Ширина, мм', x.widthMm ?? 0, 0, 1200) +
@@ -518,7 +522,7 @@ function pfValueEditor() {
       : '') +
     (x.key === 'barcode' ? pfSwitch('showCode', 'Значение под штрихкодом', x) : '') +
     (body && !image && !code
-      ? sel('sort', 'Сортировка', ['не сортировать', 'по возрастанию', 'по убыванию'], x.sort)
+      ? sel('sort', 'Сортировка', ['по возрастанию', 'по убыванию', 'не сортировать'], x.sort)
       : '')
   terminal(
     pfLine < 0 ? 'Добавить поле' : 'Редактировать поле',
@@ -554,9 +558,15 @@ function pfInput(e) {
   if (t.name === 'paper' && !pfSizes[x.paper])
     Object.assign(x, { top: 4, bottom: 4, left: 4, right: 4, w: 83, h: 83, pages: false })
   if (['key', 'format', 'square', 'type', 'pages', 'paper', 'view'].includes(t.name)) {
+    const offset = t.getBoundingClientRect().top
     const y = $('.body').scrollTop
     render(y)
-    $('.pfForm [name="' + t.name + '"]').focus({ preventScroll: true })
+    const next = $('.pfForm [name="' + t.name + '"]')
+    if (next) {
+      const scroller = $('.body')
+      scroller.scrollTop += next.getBoundingClientRect().top - offset
+      next.focus({ preventScroll: true })
+    }
   }
 }
 document.addEventListener('input', pfInput)
@@ -804,10 +814,31 @@ function pfNormalize(schema, src) {
 }
 // Шаблоны, выгруженные через «Отправить → Сохранить» из StoDo Simple 2.1.54.
 class FormIssue extends Error {}
+// Имена значений версии 14. Не заменяем неизвестный тип кода на CODE-128.
+const pfBarIds = {
+  CODE128: 'viBarcodeImageCode128',
+  CODE39: 'viBarcodeImageCode39',
+  CODE93: 'viBarcodeImageCode93',
+  codabar: 'viBarcodeImageCodabar',
+  EAN13: 'viBarcodeImageEan13',
+  EAN8: 'viBarcodeImageEan8',
+  ITF: 'viBarcodeImageItf',
+  UPC: 'viBarcodeImageUpcA',
+  UPCE: 'viBarcodeImageUpcE',
+}
 const stockFormKeys = {
+  viQrCode: 'qr',
+  viSku: 'sku',
+  viGroupName: 'cat',
+  viMeasure: 'unit',
+  viPrintDate: 'today',
+  viCustomerBank: 'party_bank',
+  viCustomerInn: 'party_tax',
+  viCustomerNote: 'party_note',
+  viCustomerDebt: 'otherDebts',
   viDocNum: 'id',
   viDescription: 'note',
-  viBarcodeImageCode128: 'barcode',
+
   viRequisite: 'contact',
   viCustomer: 'buyer',
   viRequisiteAddress: 'address',
@@ -854,8 +885,15 @@ function writeStockForm(f) {
   const values = (part, section) =>
     f[part].map((x) => {
       const text = ['text', 'title'].includes(x.key)
-      const key = text ? 'viNone' : keys[x.key]
-      if (!key || (x.key === 'barcode' && x.format !== 'CODE128'))
+      let key = text
+        ? 'viNone'
+        : x.key === 'barcode' && Object.hasOwn(pfBarIds, x.format)
+          ? pfBarIds[x.format]
+          : keys[x.key]
+      if (incoming && key?.startsWith('viCustomer') && x.key !== 'otherDebts')
+        key = key.replace('viCustomer', 'viProvider')
+      if (incoming && x.key === 'wh') key = 'viDestStore'
+      if (!key)
         throw new FormIssue(
           'Поле «' +
             (pfNames(part === 'body')[x.key] || x.key) +
@@ -876,7 +914,7 @@ function writeStockForm(f) {
         captionBoldFont: x.cBold,
         captionTextAlignment: align(x.cAlign),
         width: part === 'body' ? x.width : 0,
-        widthMm: x.key === 'barcode' ? x.widthMm || 0 : 0,
+        widthMm: ['barcode', 'qr'].includes(x.key) ? x.widthMm || 0 : 0,
         height: 0,
         heightMm: x.key === 'barcode' ? x.heightMm || 0 : 0,
         wrapText: x.wrap,
@@ -1002,7 +1040,11 @@ function readStockForm(src) {
     const n = src['pageMargin' + side]
     f[side.toLowerCase()] = n === -1 ? (src.pageSize === 'CUSTOM' || src.printOnSeparatePage ? 2 : 10) : n
   }
-  const keys = stockFormKeys
+  const keys = { ...stockFormKeys, viDestStore: 'wh' }
+  for (const [key, name] of Object.entries(stockFormKeys)) {
+    if (key.startsWith('viCustomer') && name !== 'otherDebts')
+      keys[key.replace('viCustomer', 'viProvider')] = name
+  }
   for (const [part, section] of [
     ['head', 'Header'],
     ['body', 'Body'],
@@ -1016,9 +1058,11 @@ function readStockForm(src) {
         if (x.printSection !== 'ps' + section || x.useFixedHeight)
           throw new FormIssue('Проверьте раздел и высоту поля в исходной форме.')
         const custom = match({ pvPredefined: false, pvCustom: true }, x.printValueType)
-        const key = custom ? 'text' : match(keys, x.valueId)
+        const format = !custom && Object.keys(pfBarIds).find((k) => pfBarIds[k] === x.valueId)
+        const key = custom ? 'text' : format ? 'barcode' : match(keys, x.valueId)
         return {
           ...pfField(key),
+          format: format || 'CODE128',
           caption: part === 'body' && src.printViewType === 'pvtGrid' ? '' : x.caption,
           text: x.value,
           size: x.fontSizeValue,
