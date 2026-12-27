@@ -45,16 +45,20 @@ function bindRowSort(list, selector, changed, scroller = list, gripSelector = '.
   function run(now) {
     if (!drag || !list.isConnected) return
     const { box, y } = drag
-    const step = y < box.top + 36 ? -1 : y > box.bottom - 36 ? 1 : 0
-    const old = scroller.scrollTop
-    const next = Math.max(
-      0,
-      Math.min(drag.maxScroll, old + step * Math.min(14, Math.max(4, Math.round((now - drag.last) * 0.42)))),
+    // Скорость зависит от близости края. После паузы не догоняем пропущенные кадры.
+    const edge = Math.min(56, box.height / 4) || 1
+    const pressure = Math.min(
+      1,
+      Math.max(-1, (Math.max(0, y - box.bottom + edge) - Math.max(0, box.top + edge - y)) / edge),
     )
+    const old = scroller.scrollTop
+    const elapsed = Math.min(32, Math.max(1, now - drag.last))
+    const delta = pressure ? Math.sign(pressure) * Math.max(1, Math.round(elapsed * pressure ** 2 * 0.42)) : 0
+    const next = Math.max(0, Math.min(drag.maxScroll, old + delta))
     drag.last = now
     if (old !== next) scroller.scrollTop = next
     place()
-    frame = old !== next ? requestAnimationFrame(run) : 0
+    frame = old !== scroller.scrollTop ? requestAnimationFrame(run) : 0
   }
   list.addEventListener('pointerdown', (e) => {
     const grip = e.target.closest(gripSelector)
