@@ -338,6 +338,7 @@ async function saveLines(d, ext) {
       'Артикул',
       'Единица',
       'Количество',
+      ...(d.k === 'kit' ? ['Движение', 'Статус'] : []),
       ...(show ? ['Цена до скидки', 'Скидка, %'] : []),
       ...exportColumns('docs'),
       ...exportColumns('goods'),
@@ -350,7 +351,8 @@ async function saveLines(d, ext) {
         p.name,
         p.sku,
         p.unit,
-        l.q,
+        d.k === 'kit' ? lineDelta(d, l) : l.q,
+        ...(d.k === 'kit' ? [l.output ? 'Выпуск' : 'Списание', d.cancel ? 'Отменён' : 'Проведён'] : []),
         ...(show ? [l.price, d.discount || 0] : []),
         ...exportColumns('docs', d),
         ...exportColumns('goods', p),
@@ -361,11 +363,13 @@ async function saveLines(d, ext) {
     const fileName = 'Документ-' + d.id + '.' + ext
     if (ext === 'csv') {
       const quote = (v) =>
-        '"' +
-        String(v)
-          .replace(/^([\s]*[=+@-])/, "'$1")
-          .replaceAll('"', '""') +
-        '"'
+        typeof v === 'number'
+          ? '"' + v + '"'
+          : '"' +
+            String(v)
+              .replace(/^([\s]*[=+@-])/, "'$1")
+              .replaceAll('"', '""') +
+            '"'
       const blob = new Blob(['\uFEFF', rows.map((line) => line.map(quote).join(';')).join('\r\n')], {
         type: 'text/csv;charset=utf-8',
       })

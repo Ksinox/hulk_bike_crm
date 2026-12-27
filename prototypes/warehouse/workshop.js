@@ -71,7 +71,7 @@ function productEditor(p) {
         ) +
         btn('hideFieldSetup', 'Больше не показывать', '', 'hideSetup') +
         '</div>') +
-    (p.equipment ? '' : movementButtons(p)) +
+    (p.equipment || id === NEW_KIT ? '' : movementButtons(p)) +
     '<div class="photoPick"><div id="photo">' +
     pictureMarkup(p.photo) +
     '</div><label>' +
@@ -104,9 +104,17 @@ function productEditor(p) {
     columnInputs('goods', p) +
     '</div>' +
     inp('expiry', 'Годен до', p.expiry, '', 'date') +
-    '<button type="submit" class="btn primary full">Сохранить</button></form>'
+    '<button type="submit" class="btn primary full">' +
+    (id === NEW_KIT ? 'Сохранить и указать состав' : 'Сохранить') +
+    '</button></form>'
   terminal(
-    id === -2 ? 'Копия товара' : id < 0 ? 'Добавление товара' : 'Редактирование товара',
+    id === NEW_KIT
+      ? 'Новый комплект'
+      : id === -2
+        ? 'Копия товара'
+        : id < 0
+          ? 'Добавление товара'
+          : 'Редактирование товара',
     tools,
     body,
     '',
@@ -126,7 +134,10 @@ function chooseKit() {
         .sort((a, b) => Number(!!b.kit?.length) - Number(!!a.kit?.length)),
       'composition',
       (p) => (p.kit?.length ? 'Компонентов · ' + p.kit.length : 'Указать состав'),
-    ) + btn('edit', 'Новый товар', 'Plus'),
+    ) +
+      '<div class="kitFooter">' +
+      btn('kitCreate', 'Новый комплект', 'Plus') +
+      '</div>',
     'kitChoose',
   )
 }
@@ -139,6 +150,7 @@ function workAction(a, s, n) {
       max = Number(el.max)
     let next = roundQty(v + (a === 'upCount' ? 1 : -1))
     if (next < min) next = v > 0 && v < 1 && min > 0 ? v : min === 0.001 ? Math.min(max, 1) : min
+    if (v === next && a === 'downCount') return toast('Дальше уменьшить нельзя')
     el.value = Math.min(max, next)
     el.dispatchEvent(new Event('input', { bubbles: true }))
     return

@@ -1104,7 +1104,7 @@ function editProduct() {
   const p = (id === -2 ? cloneSource : product(id)) || {
     sku: '',
     code: codeFor || '',
-    unit: pref.unit || 'шт.',
+    unit: id === NEW_KIT ? 'компл.' : pref.unit || 'шт.',
     min: 1,
     buy: 0,
     sell: 0,
@@ -1148,7 +1148,9 @@ function storeProduct(f, quick = null) {
   db.items[p.id] = p
   codeFor = ''
   record((old ? 'Изменён' : 'Создан') + ' товар · ' + p.name)
+  const addParts = id === NEW_KIT && permit('kit')
   go('part', p.id, true)
+  if (addParts) openComposition(p.id)
 }
 
 const findDoc = (i) => db.docs.find((d) => d.id === Number(i))
@@ -1258,9 +1260,13 @@ function lineRows(d, edit = false) {
         edit ? 'line:' + p.id : '',
         esc(p.name),
         d.k === 'kit'
-          ? l.output
-            ? 'Собрано'
-            : 'Списано'
+          ? d.cancel
+            ? l.output
+              ? 'Выпуск отменён'
+              : 'Списание отменено'
+            : l.output
+              ? 'Собрано'
+              : 'Списано'
           : d.k === 'count'
             ? `По учёту ${itemQty(p, l.before)} · факт ${itemQty(p, l.q)}`
             : esc(p.sku) +
@@ -2822,6 +2828,9 @@ function manage(a, s, n, d) {
         docLabel(d),
         card(
           row('print', 'Печать', '', 'Printer') +
+            (d.k === 'kit' && !d.cancel && d.wh === db.wh && !aggregate() && permit('kit')
+              ? row('kitRepeat', 'Повторить сборку', 'Проверить состав и количество', 'Boxes')
+              : '') +
             (canFiles() ? row('exportLines', 'Экспорт', '', 'Download') : '') +
             (['inc', 'sale', 'quote', 'order'].includes(d.k) && permit(d.k) && !d.cancel
               ? row('cloneDoc', 'Создать копию', '', 'Copy')

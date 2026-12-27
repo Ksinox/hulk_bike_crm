@@ -216,6 +216,7 @@ function directoryAction(a, n) {
 // Вложенный состав — отдельная операция, без выручки и денежных проводок.
 const lineDelta = (d, l) =>
   d.k === 'count' ? roundQty(l.q - l.before) : d.k === 'kit' ? (l.output ? l.q : -l.q) : types[d.k][2] * l.q
+const NEW_KIT = -3
 let composition, kitId
 function openComposition(i) {
   if (!canEdit() || !canCost() || !active().includes(product(i))) return deny()
@@ -336,6 +337,22 @@ function showComposition() {
 function kitAction(a, n) {
   if (a === 'composition') return openComposition(n)
   if (!a.startsWith('kit')) return false
+  if (a === 'kitCreate') {
+    if (!permit('kit') || aggregate()) return deny()
+    codeFor = ''
+    return go('edit', NEW_KIT)
+  }
+  if (a === 'kitRepeat') {
+    const source = findDoc(id)
+    if (!permit('kit') || source?.k !== 'kit' || source.cancel || source.wh !== db.wh || aggregate())
+      return deny()
+    const target = product(source.lines[0].p)
+    if (!active().includes(target)) return fail('Товар больше не доступен на складе.')
+    openComposition(target.id)
+    composition = structuredClone(source.recipe)
+    kitCount = source.lines[0].q
+    return showComposition()
+  }
   if (!canEdit() || !canCost() || !composition || !active().includes(product(kitId))) return deny()
   switch (a) {
     case 'kitPick':
