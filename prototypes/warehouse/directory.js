@@ -371,10 +371,10 @@ function kitAutoPick(e) {
   e.preventDefault()
   const t = e.target.value.trim()
   if (!t) return
-  const rows = $('dialog .kitPicker .line').filter((l) => !l.hidden)
+  const rows = $$('dialog .kitPicker .line').filter((l) => !l.hidden)
   const exact = rows.filter((l) => {
     const p = product(+l.dataset.a.split(':')[1])
-    return [p.code, p.alt, p.sku].includes(t)
+    return [p.code, p.alt, p.sku].some((v) => v && String(v).toLowerCase() === t.toLowerCase())
   })
   const match = exact.length === 1 ? exact[0] : rows.length === 1 ? rows[0] : null
   if (match) match.click()
