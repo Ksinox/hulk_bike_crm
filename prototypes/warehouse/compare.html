@@ -43,7 +43,7 @@ body[data-mode="0"] #demo,body[data-mode="1"] #original{display:none}
 <select id="pick" aria-label="Сценарий"></select>
 <div class="group"><button id="prev" aria-label="Предыдущий шаг">Назад</button><button id="next">Далее</button></div>
 <div class="notes"><b>StoDo · Android</b><p id="old"></p><b id="hb"></b><p id="proposed"></p>
-<small>Оригинал показан на снимках. В макете можно нажимать кнопки. При смене шага учебные данные сбрасываются.</small></div>
+<small>Справа можно нажимать кнопки. При смене шага учебные данные сбрасываются.</small></div>
 <button id="reset">Начать шаг заново</button>
 </aside>
 <div class="switch"><button id="left">StoDo · снимок</button><button id="right">Халк · макет</button></div>
@@ -128,6 +128,10 @@ function run(){
 function show(i){
  current=Math.max(0,Math.min(pages.length-1,i))
  const [pic,scene,role,title,a,b]=pages[current]
+ const diagram=['kitSteps','listValues','docRules','priceSource','quantityField'].includes(pic)
+ $('#original h2 small').textContent=diagram?'Схема из APK':'Снимок Android'
+ $('.notes b').textContent=diagram?'StoDo · схема REA':'StoDo · Android'
+ $('#left').textContent=diagram?'StoDo · схема':'StoDo · снимок'
  pick.value=String(current)
  $('#counter').textContent='Шаг '+(current+1)+' из '+pages.length
  $('h1').textContent=title
