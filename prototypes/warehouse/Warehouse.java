@@ -111,7 +111,15 @@ public class Warehouse extends Activity {
                             android.view.View.MeasureSpec.makeMeasureSpec(bounds.height,exact));
                         view.layout(0,0,bounds.width,bounds.height);
                     }
-                    view.postVisualStateCallback(index, new WebView.VisualStateCallback(){
+                    // При снимке WebView узкие полосы округляются до экранного пикселя.
+                    // Переносим только штрихи JsBarcode в векторный слой текущей страницы.
+                    String script = "(()=>{const page=document.querySelectorAll('.pfSheet')["+index+"],box=page.getBoundingClientRect();"+
+                        "return Array.from(page.querySelectorAll('svg.pfBarcode g rect'),el=>{const b=el.getBoundingClientRect();"+
+                        "el.style.visibility='hidden';return [b.left-box.left,b.top-box.top,b.right-box.left,b.bottom-box.top]})})()";
+                    view.evaluateJavascript(script, new ValueCallback<String>() {
+                      public void onReceiveValue(final String bars) {
+                        if (pdfView != view) { doc.close(); return; }
+                        view.postVisualStateCallback(index, new WebView.VisualStateCallback(){
                         @Override public void onComplete(long id) {
                             if (pdfView != view) { doc.close(); return; }
                             try {
@@ -121,7 +129,18 @@ public class Warehouse extends Activity {
                                     android.graphics.Canvas c=p.getCanvas();
                                     float scale=view.getScale();
                                     c.scale(w/(width*scale),h/(height*scale));
+                                    c.save();
                                     view.draw(c);
+                                    c.restore();
+                                    c.scale(scale,scale);
+                                    android.graphics.Paint ink=new android.graphics.Paint();
+                                    ink.setColor(android.graphics.Color.BLACK);
+                                    org.json.JSONArray lines=new org.json.JSONArray(bars);
+                                    for(int j=0;j<lines.length();j++) {
+                                        org.json.JSONArray r=lines.getJSONArray(j);
+                                        c.drawRect((float)r.getDouble(0),(float)r.getDouble(1),
+                                            (float)r.getDouble(2),(float)r.getDouble(3),ink);
+                                    }
                                 } finally { doc.finishPage(p); }
                                 if(index+1<sizes.length()){ nextPage(view,doc,sizes,index+1,density,name); return; }
                                 java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();
@@ -134,6 +153,8 @@ public class Warehouse extends Activity {
                             } catch(Exception ex){exportData=null;pdfError();}
                             doc.close();
                         }
+                        });
+                      }
                     });
                 }
             });

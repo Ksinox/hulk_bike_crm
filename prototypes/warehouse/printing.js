@@ -1274,10 +1274,17 @@ function pfBuild(f, d) {
     if (x.key === 'barcode' && p.code) {
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
       try {
-        JsBarcode(svg, p.code, { format: x.format, displayValue: x.showCode, height: 48, margin: 10 })
+        JsBarcode(svg, p.code, {
+          format: x.format,
+          displayValue: x.showCode,
+          height: 48,
+          margin: 10,
+          ...(x.format === 'CODE93' ? { marginLeft: 12, marginRight: 12 } : {}),
+        })
       } catch {
         throw Error('Код ' + p.code + ' не подходит для ' + x.format + '.')
       }
+      svg.classList.add('pfBarcode')
       if (cards && !x.showCode) svg.setAttribute('preserveAspectRatio', 'none')
       if (x.widthMm) svg.style.width = x.widthMm + 'mm'
       if (x.heightMm) svg.style.height = x.heightMm + 'mm'
