@@ -31,7 +31,7 @@ const columnInputs = (scope, obj) =>
           )
     })
     .join('')
-const docKeys = ['inc', 'sale', 'count', 'move', 'back', 'vendor', 'loss', 'quote', 'order']
+const docKeys = ['inc', 'sale', 'count', 'move', 'back', 'vendor', 'loss', 'quote', 'order', 'kit']
 function columnsMenu(scope) {
   if (!dir()) return deny()
   const isGood = scope === 'goods'
@@ -126,6 +126,6 @@ function saveColumn(f) {
   columnsMenu(scope)
 }
 document.addEventListener('change', (e) => {
-  if (e.target.closest('[data-form=columnSave]') && e.target.name === 'kind')
+  if (e.target.closest('[data-form=columnSave]') && e.target.name === 'kind' && $('#fieldValues'))
     $('#fieldValues').hidden = e.target.value !== 'Список значений'
 })

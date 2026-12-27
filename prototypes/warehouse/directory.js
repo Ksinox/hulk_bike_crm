@@ -217,10 +217,11 @@ function directoryAction(a, n) {
 const lineDelta = (d, l) =>
   d.k === 'count' ? roundQty(l.q - l.before) : d.k === 'kit' ? (l.output ? l.q : -l.q) : types[d.k][2] * l.q
 const NEW_KIT = -3
-let composition, kitId
+let composition, kitId, kitValues
 function openComposition(i) {
   if (!canEdit() || !canCost() || !active().includes(product(i))) return deny()
   kitPreview = null
+  kitValues = { k: 'kit' }
   kitCount = 1
   kitId = i
   composition = structuredClone(product(i).kit || [])
@@ -287,6 +288,11 @@ function kitAvailability() {
 }
 document.addEventListener('input', (e) => {
   if (e.target.matches('[data-form=kitCount] [name=q]')) kitAvailability()
+  if (
+    e.target.closest('[data-form=kitCount]') &&
+    columnList('docs').some((x) => x.id === e.target.name && x.enabled && columnAllowed(x, 'kit'))
+  )
+    kitValues[e.target.name] = e.target.value.trim()
   if (e.target.id === 'kitFilter') {
     $('dialog .error').textContent = ''
     const search = e.target.value.trim().toLowerCase()
@@ -495,7 +501,8 @@ function kitAction(a, n) {
           form(
             'kitCount',
             countButtons('q', 'Количество комплектов', kitCount, 1, 999999, true) +
-              '<div id="kitNeeds"></div>',
+              '<div id="kitNeeds"></div>' +
+              columnInputs('docs', kitValues),
             'Проверить',
           ) +
           goLink('kitView', 'Изменить состав'),
@@ -567,6 +574,12 @@ function kitForm(k, f) {
     who: role,
     recipe: structuredClone(composition),
   }
+  for (const x of columnList('docs')) {
+    if (!x.enabled || !columnAllowed(x, 'kit')) continue
+    const v = f[x.id] || ''
+    if (v && x.kind === 'Число' && !Number.isFinite(Number(v))) return fail('Проверьте значение поля.')
+    kitValues[x.id] = plan[x.id] = v
+  }
   kitPreview = plan
   return sheet(
     'Проверить сборку',
@@ -585,6 +598,7 @@ function kitForm(k, f) {
           })
           .join(''),
       ) +
+      (columnPairs('docs', plan).length ? bill(columnPairs('docs', plan)) : '') +
       costSummary(plan) +
       primary('kitConfirm', 'Собрать · ' + q, 'Check') +
       goLink('kitBuild', 'Изменить количество'),
