@@ -352,10 +352,11 @@ function kitBranch(nodes, depth = 0) {
     nodes
       .map(({ p, count, used, children }) => {
         const rest = roundQty(count - used)
-        const note =
-          (used ? 'Со склада ' + itemQty(p, used) : '') +
-          (used && rest ? ' · ' : '') +
-          (rest ? (children.length ? 'Собрать ' : 'Не хватает ') + itemQty(p, rest) : '')
+        const note = !rest
+          ? 'Со склада'
+          : (used ? 'Со склада ' + itemQty(p, used) + ' · ' : '') +
+            (children.length ? 'Собрать' : 'Не хватает') +
+            (used ? ' ' + itemQty(p, rest) : '')
         return (
           row('', esc(p.name), note, depth === 0 ? art(p) : '', itemQty(p, count)) +
           (children.length ? kitBranch(children, depth + 1) : '')

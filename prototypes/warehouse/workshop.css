@@ -1126,3 +1126,59 @@ html.androidStock .pad {
   color: white;
   background: var(--blue);
 }
+@media screen {
+  .longJournal .docEntry,
+  .manyGoods:not(.gridmode) > .gesture,
+  .manyGoods:not(.gridmode) > .line,
+  .priceLong > .card > .line {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 68px;
+  }
+  .longJournal .docEntry:focus-within,
+  .manyGoods > .line:focus-within,
+  .priceLong > .card > .line:focus-within {
+    content-visibility: visible;
+  }
+  dialog.settingPage::backdrop,
+  dialog:has(#kitTree, #kitNeeds, [data-form='columnSave'], [data-form='addprice'])::backdrop {
+    backdrop-filter: none;
+    background: #14244261;
+  }
+}
+.priceControls .icbtn:not([data-a='deleteRate']) {
+  color: var(--blue);
+}
+@media (max-width: 700px) {
+  dialog.settingPage:has([data-form='columnSave']) .top {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: white;
+  }
+  dialog.settingPage [data-form='columnSave'] > [type='submit'] {
+    position: sticky;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    z-index: 2;
+    box-shadow: 0 6px 0 8px var(--bg);
+  }
+  dialog.settingPage:has([data-form='columnSave']) {
+    scroll-padding: 76px 0 88px;
+  }
+}
+.optionPalette .customSwatch {
+  grid-column: 1/-1;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--blue);
+  font-size: 15px;
+  min-height: 44px;
+}
+.optionPalette .customSwatch input[type='color'] {
+  width: 60px;
+  height: 40px;
+  padding: 3px;
+  background: white;
+  border-radius: 10px;
+}

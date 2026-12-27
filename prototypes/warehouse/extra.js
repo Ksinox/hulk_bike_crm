@@ -146,6 +146,7 @@ function rateFolder() {
 function priceList() {
   if (!tariffs()[priceKey]) priceKey = 0
   const name = tariffs()[priceKey]
+  const visibleRates = rateItems()
   return (
     title('Прайс-листы', '', canEdit() ? addButton('addprice') : '') +
     (dir()
@@ -180,8 +181,8 @@ function priceList() {
         '</div>'
       : '') +
     goLink('rateGroup', group === 'Все' ? 'Все группы' : 'Все группы / ' + esc(group), 'Folder') +
-    `<div id="paper" class="stack">${headline(esc(name) + (group === 'Все' ? '' : ' · ' + esc(group)), icon('print', 'Printer', 'Распечатать'))}${card(
-      rateItems()
+    `<div id="paper" class="stack${visibleRates.length > 48 ? ' priceLong' : ''}">${headline(esc(name) + (group === 'Все' ? '' : ' · ' + esc(group)), icon('print', 'Printer', 'Распечатать'))}${card(
+      visibleRates
         .map((p) =>
           row(
             canEdit() ? 'rate:' + p.id : 'part:' + p.id,

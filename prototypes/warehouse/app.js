@@ -567,6 +567,8 @@ function sheet(t, html, m = '') {
       'Мои реквизиты',
       'Настройки сканера',
       'Доп. поля в документах',
+      'Создать своё поле',
+      'Изменить поле',
       'Единицы измерения',
     ].includes(t)
   $('dialog').classList.toggle('settingPage', settingsPage)
@@ -1031,7 +1033,7 @@ function filtered() {
 function results() {
   const products = filtered()
   return products.length
-    ? `<div class="catalog ${route === 'catalog' && setting('mode', 0) ? 'gridmode' : 'card'}">${products.map(catalogEntry).join('')}</div>`
+    ? `<div class="catalog ${route === 'catalog' && setting('mode', 0) ? 'gridmode' : 'card'}${products.length > 48 ? ' manyGoods' : ''}">${products.map(catalogEntry).join('')}</div>`
     : box(noMatch())
 }
 function catalog() {

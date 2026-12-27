@@ -64,7 +64,7 @@ const fieldPalette = {
   '#8C4EC4': 'Фиолетовый',
 }
 function optionMark(color, empty = false) {
-  return color && Object.hasOwn(fieldPalette, color)
+  return color && /^#[a-f0-9]{6}$/i.test(color)
     ? '<i class="optionDot" style="background:' + color + '"></i>'
     : empty
       ? '<i class="optionDot empty"></i>'
@@ -73,7 +73,7 @@ function optionMark(color, empty = false) {
 function optionLine(value, color = '') {
   return (
     '<div class="fieldOrder"><button type="button" class="colorPick" aria-expanded="false" data-color="' +
-    (Object.hasOwn(fieldPalette, color) ? color : '') +
+    (/^#[a-f0-9]{6}$/i.test(color) ? color : '') +
     '">' +
     optionMark(color, true) +
     '</button><input aria-label="Вариант" autocomplete="off" placeholder="Новое значение" value="' +
@@ -111,7 +111,10 @@ function setupOptions() {
     Array.from(list.children).forEach((el, i) => {
       const v = el.querySelector('input').value.trim() || 'Вариант ' + (i + 1)
       const btn = el.querySelector('.colorPick')
-      btn.setAttribute('aria-label', 'Цвет · ' + v + ' · ' + fieldPalette[btn.dataset.color])
+      btn.setAttribute(
+        'aria-label',
+        'Цвет · ' + v + ' · ' + (fieldPalette[btn.dataset.color] ?? btn.dataset.color),
+      )
       el.querySelector('.plGrip').setAttribute('aria-label', 'Переместить · ' + v)
       el.querySelector('.icbtn').setAttribute('aria-label', 'Убрать · ' + v)
     })
@@ -127,7 +130,7 @@ function setupOptions() {
   }
   $('#addOption').onclick = add
   list.addEventListener('keydown', (e) => {
-    if (e.target.matches('input') && e.key === 'Enter' && !e.isComposing) {
+    if (e.target.matches('.fieldOrder > input') && e.key === 'Enter' && !e.isComposing) {
       e.preventDefault()
       const next = e.target.parentNode.nextElementSibling
       if (next) next.querySelector('input').focus()
@@ -135,6 +138,7 @@ function setupOptions() {
     }
   })
   list.addEventListener('click', (e) => {
+    if (e.target.closest('.customSwatch')) return
     const btn = e.target.closest('.colorPick')
     const choice = e.target.closest('[data-swatch]')
     if (choice) {
@@ -167,9 +171,22 @@ function setupOptions() {
                 '</button>',
             )
             .join('') +
-          '</div>',
+          '<label class="customSwatch">Другой цвет<input type="color" aria-label="Другой цвет" value="' +
+          (btn.dataset.color || '#245bf5') +
+          '"></label></div>',
       )
-      host.querySelector('[aria-pressed=true]').focus({ preventScroll: true })
+      const custom = host.querySelector('.customSwatch input')
+      custom.oninput = () => {
+        btn.dataset.color = custom.value
+        btn.innerHTML = optionMark(custom.value, true)
+        host.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed', 'false')
+        label()
+      }
+      custom.onchange = () => {
+        custom.oninput()
+        hideColors(true)
+      }
+      ;(host.querySelector('[aria-pressed=true]') || custom).focus({ preventScroll: true })
       host.querySelector('.optionPalette').scrollIntoView({ block: 'nearest' })
       return
     }
@@ -219,7 +236,8 @@ function columnsMenu(scope) {
           .join('') +
         '</div>' +
         row('column:' + scope, 'Создать своё поле', '', 'Plus'),
-    ) + goLink('customNames', 'Назад'),
+    ),
+    'columnList',
   )
   bindRowSort(
     $('#fieldOrder'),
@@ -277,7 +295,8 @@ function columnEditor(key) {
               .join('')) +
         pfSwitch('excel', 'Столбец Excel', { excel: old?.excel ?? true }) +
         pfSwitch('enabled', 'Показывать поле', { enabled: old?.enabled ?? true }),
-    ) + goLink('columns:' + scope, 'Назад'),
+    ),
+    'columnEdit:' + scope,
   )
   setupOptions()
 }
@@ -297,7 +316,7 @@ function saveColumn(f) {
     return fail('Укажите уникальное название поля.')
   const options =
     kind === 'Список значений'
-      ? $$('#fieldOptions input')
+      ? $$('#fieldOptions .fieldOrder > input')
           .map((x) => x.value.trim())
           .filter(Boolean)
       : []

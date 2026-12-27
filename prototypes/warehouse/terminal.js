@@ -256,7 +256,8 @@ function documentsScreen(ds, drafts, orders) {
       : searchTool() +
           (canFiles() ? icon('exportCurrent', 'FileSpreadsheet', 'Экспорт списка') : '') +
           moreButton(),
-    temp + rows || empty('Документов нет', '', '', 'NotebookText'),
+    temp + (shownDocs.length > 48 ? '<div class="longJournal">' + rows + '</div>' : rows) ||
+      empty('Документов нет', '', '', 'NotebookText'),
     actions,
     selected ? 'Выбрано: ' + selected.length + ' · ' + esc(volumeLabel(selected)) : '',
     queryField('Номер, товар или контрагент') +
@@ -1160,11 +1161,11 @@ function secondaryScreen(body, d) {
     (route === 'setup' ? icon('guide', 'CircleHelp', 'Справка') : '') +
     '</header>' +
     (db.offline ? btn('online', 'Нет связи · Восстановить', 'WifiOff', 'offline') : '') +
-    '<div class="body">' +
-    view.innerHTML +
-    '<div class="error" role="alert"></div></div>' +
+    '<div class="body"><div class="error" role="alert"></div></div>' +
     (d ? dock(d) : '') +
     '</div>'
+  // Список уже разобран браузером. Переносим узлы без повторной сериализации.
+  $('main .body').prepend(view.content)
 }
 document.addEventListener('keydown', (e) => {
   if (
