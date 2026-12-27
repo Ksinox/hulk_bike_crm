@@ -291,31 +291,7 @@ function nestedAction(a, n) {
         ),
       )
     case 'scanSettings':
-      return sheet(
-        'Сканирование штрихкодов',
-        card(
-          toggle('sound', 'Звук при считывании') +
-            toggle('vibrate', 'Виброотклик') +
-            toggle(
-              'auto' + role,
-              'Добавлять по одной',
-              'При пакетном сканировании',
-              pref['auto' + role] ?? pref.auto,
-            ) +
-            toggle(
-              'weighted',
-              'Весовой штрихкод',
-              'Префикс 20, пять цифр артикула, пять цифр веса в граммах.',
-            ) +
-            row('delay', 'Используемый тип сканера', pref.mode || 'Камера', 'ScanBarcode') +
-            scanRange('delay', 'Пауза между кодами, сек.', 0, 5, 1) +
-            toggle('autoFlash', 'Включать фонарик', 'Если камера поддерживает вспышку') +
-            scanRange('frameWidth', 'Ширина видоискателя, %', 50, 95, 93) +
-            scanRange('frameHeight', 'Высота видоискателя, %', 20, 80, 77) +
-            scanRange('codeSize', 'Минимальная ширина штрихкода, %', 20, 80, 50) +
-            toggle('checkSize', 'Проверять размер штрихкода'),
-        ),
-      )
+      return readerSettings()
     default:
       return false
   }
@@ -445,6 +421,12 @@ function refreshBill() {
   $('#billFiles').innerHTML = billList(billFiles, true)
 }
 function dismissLayer() {
+  if (modal === 'whileScanning') {
+    shut()
+    refresh()
+    return useReader()
+  }
+  if (modal === 'readerChoice') return readerSettings(scannerOffset)
   if (modal === 'kitConfirm') return kitAction('kitBuild')
   if (modal === 'kitNew') return kitAction('kitPick')
   if (['kitCount', 'kitEdit', 'kitPick'].includes(modal)) return showComposition()

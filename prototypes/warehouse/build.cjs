@@ -42,6 +42,7 @@ const js = pkg('esbuild').buildSync({
     contents:
       read('app.js') +
       '\n' +
+      read('reader.js') + '\n' +
       read('backup.js') + '\n' +
       read('extra.js') +
       '\n' +
@@ -66,9 +67,10 @@ const js = pkg('esbuild').buildSync({
   write: false,
   platform: 'browser',
   minify: true,
-  nodePaths: [nodeModules],
+  nodePaths: [nodeModules, path.join(out, 'decoder/node_modules')],
   legalComments: 'inline',
 }).outputFiles[0].text
+const license = fs.readFileSync(path.join(out,'decoder/node_modules/@zxing/library/LICENSE'),'utf8')
 const src =
   '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>' +
   font +
@@ -81,6 +83,7 @@ const src =
   ';window.IC=' +
   JSON.stringify(icons) +
   ';' +
+  '/*! ZXing JS 0.21.3 • https://github.com/zxing-js/library\n'+license.replaceAll('*/','* /')+'*/\n'+
   js.replaceAll('</script', '<\\/script') +
   '</script></body></html>'
 fs.writeFileSync(path.join(out, 'Терминал.html'), src)

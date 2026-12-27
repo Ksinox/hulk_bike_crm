@@ -991,3 +991,92 @@ dialog:has([data-form='quickStock']) .quickEnd {
     gap: 12px;
   }
 }
+
+.activeScan .scene {
+  height: clamp(210px, 52dvh, 560px);
+}
+.activeScan .live + .startCamera {
+  display: none;
+}
+.activeScan .scene:not(.live) .icbtn,
+.activeScan .scene:not(.live) .reticle,
+.activeScan .scene:not(.live) .demo {
+  display: none;
+}
+.activeScan .scene:not(.live) {
+  display: none;
+}
+.scanChoices button {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  width: 100%;
+  padding: 10px 6px;
+  min-height: 54px;
+  text-align: left;
+  justify-content: start;
+  background: white;
+  color: var(--ink);
+  font-weight: 540;
+}
+.scanChoices button span {
+  width: 20px;
+  height: 20px;
+  border: 2px solid #8794ab;
+  border-radius: 50%;
+  flex: none;
+}
+.scanChoices button[aria-pressed='true'] span {
+  border: 6px solid var(--blue);
+}
+.scanChoices button:focus-visible {
+  outline-offset: -2px;
+}
+
+.handScan header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  background: white;
+}
+.handScan .activeScan .scene {
+  height: clamp(180px, 58dvh, 610px);
+}
+.handScan:has(.live) .body > .title {
+  display: none;
+}
+.handScan:has(.live) .body {
+  padding: 0 12px 12px;
+}
+.handScan .scene.live .demo {
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  top: auto;
+  bottom: 14px;
+}
+.handScan .scene .icbtn {
+  right: 12px;
+  top: 12px;
+  bottom: auto;
+}
+.handScan .reticle {
+  pointer-events: none;
+}
+
+/* В WebView растеризация фона под модальным окном тормозит первый кадр. */
+html.androidStock dialog::backdrop {
+  backdrop-filter: none;
+  background: rgb(8 20 42 / 45%);
+}
+html.androidStock .scene .demo {
+  backdrop-filter: none;
+  background: rgb(15 23 42 / 82%);
+}
+html.androidStock dialog,
+html.androidStock .pad {
+  animation: none;
+  transition: none;
+}

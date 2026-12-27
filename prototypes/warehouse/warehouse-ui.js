@@ -483,7 +483,8 @@ function runAction(a, s, n) {
     pref['asked' + role] = true
     save()
     batch = true
-    return refresh()
+    refresh()
+    return useReader()
   }
   if (!admin()) return deny()
   const p = product(n)

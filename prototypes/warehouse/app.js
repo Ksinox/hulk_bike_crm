@@ -378,9 +378,9 @@ function seed() {
     ],
     expenses: [{ name: 'Доставка запчастей', cat: 'Логистика', amount: 450, date: day(-2), wh: 0 }],
     settings: {
-      vibrate: true,
-      sound: false,
-      delay: 1,
+      vibrate: false,
+      sound: true,
+      delay: 0,
       above: true,
       hideZero: false,
       grid: false,
@@ -599,6 +599,8 @@ function fail(t) {
 function stop() {
   scanToken++
   if (stream) stream.getTracks().forEach((t) => t.stop())
+  $('.scene.live video')?.remove()
+  $('.scene.live')?.classList.remove('live')
   stream = null
 }
 function go(next, nextId = 0, replace = false) {
@@ -692,6 +694,46 @@ function basketSummary() {
   return `<button class="lead full between" data-a="basket"><div style="text-align:left"><b>Набор · ${db.cart.length} поз.</b><small>${esc(db.job || 'Проверить и забрать')}</small></div>${I('ArrowRight', 22)}</button>`
 }
 function scanPage() {
+  if (window.WarehousePreview) {
+    const reader = pref.mode === 'Внешний сканер'
+    shell(
+      title(scanMode === 'doc' ? 'Добавить товар' : admin() ? 'Найти товар' : 'Сканирование') +
+        (reader
+          ? card(row('manual', 'Внешний сканер', 'Нажмите, чтобы ввести код', 'Barcode'))
+          : '<section class="scanpiece activeScan"><div class="scene"><div class="reticle" style="inset:' +
+            (100 - (pref.frameHeight || 77)) / 2 +
+            '% ' +
+            (100 - (pref.frameWidth || 93)) / 2 +
+            '%"><i></i><i></i><i></i><i></i></div><div class="demo">Наведите на штрихкод</div>' +
+            icon('torch', 'Flashlight', 'Фонарик') +
+            '</div>' +
+            btn('camera', 'Включить камеру', 'Camera', 'btn full startCamera') +
+            '</section>') +
+        (!admin() || scanMode === 'doc'
+          ? btn(
+              'batch',
+              batch ? 'Пакетный режим включён' : 'Пакетное сканирование',
+              'Layers',
+              batch ? 'btn primary' : 'btn white',
+            )
+          : '') +
+        (!admin() && db.cart.length ? basketSummary() : ''),
+      btn('manual', 'Ввести код', 'Keyboard', 'btn') +
+        primary(
+          scanMode === 'doc' ? 'back' : admin() ? 'catalog' : 'basket',
+          scanMode === 'doc' ? 'К документу' : admin() ? 'Каталог' : 'К набору',
+        ),
+      true,
+    )
+    $('main .page').classList.add('handScan')
+    $('main header').innerHTML =
+      icon('back', 'X', 'Закрыть') +
+      '<b class="grow">' +
+      (reader ? 'Внешний сканер' : 'Сканирование') +
+      '</b>' +
+      icon('scanSettings', 'Settings', 'Настройки сканера')
+    return
+  }
   shell(
     `${title(scanMode === 'doc' ? 'Добавить товар' : admin() ? 'Найти товар' : 'Сканирование')}${scanner(true)}
  ${!admin() || scanMode === 'doc' ? btn('batch', batch ? 'Пакетный режим включён' : 'Пакетное сканирование', 'Layers', batch ? 'btn primary' : 'btn white') : ''}
@@ -2133,11 +2175,11 @@ function denied() {
 function manual() {
   stop()
   sheet(
-    'Ввод кода',
+    pref.mode === 'Внешний сканер' ? 'Внешний сканер' : 'Ввод кода',
     form(
       'manual',
       inp('code', 'Штрихкод или артикул', '', 'Например, CR7HSA', 'text', 'autocomplete="off" required') +
-        goLink('example', 'Подставить пример NGK'),
+        (window.WarehousePreview ? '' : goLink('example', 'Подставить пример NGK')),
       'Найти',
     ),
   )
@@ -2224,7 +2266,7 @@ function inScanArea(code, vid) {
   return (
     Math.abs(b.x + b.width / 2 - vid.videoWidth / 2) * scale <= w / 2 &&
     Math.abs(b.y + b.height / 2 - vid.videoHeight / 2) * scale <= h / 2 &&
-    (!pref.checkSize || b.width * scale >= (w * (pref.codeSize || 50)) / 100)
+    (!pref.checkSize || Math.max(b.width, b.height) * scale >= (w * (pref.codeSize || 50)) / 100)
   )
 }
 async function camera(forProduct = false) {
@@ -2240,14 +2282,15 @@ async function camera(forProduct = false) {
   stop()
   const unavailable = () =>
     forProduct ? sheet('Камера недоступна', primary('typeProduct', 'Ввести штрихкод', 'Keyboard')) : denied()
-  if (!window.BarcodeDetector || !navigator.mediaDevices) return unavailable()
+  if (!navigator.mediaDevices?.getUserMedia) return unavailable()
   let token = scanToken
   try {
-    const detector = new BarcodeDetector()
+    const detector = stockDecoder()
+    const [width, height] = selectedScan('resolution')[0].split('x').map(Number)
     const src = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' } },
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: width }, height: { ideal: height } },
     })
-    if (token !== scanToken) return src.getTracks().forEach((t) => t.stop())
+    if (token !== scanToken || document.hidden) return src.getTracks().forEach((t) => t.stop())
     stream = src
     const vid = document.createElement('video')
     vid.playsInline = true
@@ -2258,6 +2301,13 @@ async function camera(forProduct = false) {
     $('.demo').textContent = 'Наведите на штрихкод'
     await vid.play()
     const track = stream.getVideoTracks()[0]
+    if (pref.mode === 'Камера (ZXing)' && track?.getCapabilities?.().focusMode) {
+      const mode = pref.scanFocus === false ? 'manual' : 'continuous'
+      if (track.getCapabilities().focusMode.includes(mode))
+        await track
+          .applyConstraints({ advanced: [{ focusMode: mode }] })
+          .catch(() => toast('Камера не поддерживает этот режим фокусировки'))
+    }
     if (pref.autoFlash && track?.getCapabilities?.().torch)
       await track
         .applyConstraints({ advanced: [{ torch: true }] })
@@ -2266,7 +2316,7 @@ async function camera(forProduct = false) {
       const detected = await detector.detect(vid)
       const res = forProduct ? detected[0] : detected.find((code) => inScanArea(code, vid))
       if (token !== scanToken) return
-      if (res && Date.now() - lastScan > pref.delay * 1000) {
+      if (res && (!batch || Date.now() - lastScan >= pref.delay * 1000)) {
         lastScan = Date.now()
         if (forProduct) {
           shut()
@@ -2373,6 +2423,10 @@ function doAction(value) {
   )
     return runAction(a, s, n)
   switch (a) {
+    case 'scannerOption':
+      return readerChoice(s)
+    case 'setScanner':
+      return setReader(s)
     case 'drawer':
       return warehouseMenu()
     case 'suppliers':
@@ -2390,6 +2444,7 @@ function doAction(value) {
       shut()
       return $('main [name=code]')?.focus()
     case 'readProduct':
+      if (pref.mode === 'Внешний сканер') return doAction('typeProduct')
       return camera(true)
     case 'properties':
       doc.folded = !doc.folded
@@ -2454,10 +2509,17 @@ function doAction(value) {
       return ['catalog', 'docs', 'orders', 'reportHub', 'expenses'].includes(route) ? refresh() : root()
     case 'scan':
     case 'docscan':
-      scanMode = a === 'docscan' || route === 'choose' || route === 'editor' ? 'doc' : ''
+      scanMode =
+        (route === 'scan' && scanMode === 'doc') ||
+        a === 'docscan' ||
+        route === 'choose' ||
+        route === 'editor'
+          ? 'doc'
+          : ''
       go('scan')
       if (scanMode === 'doc' && doc?.k !== 'count' && !pref['asked' + role]) return chooseBatch()
-      return
+      if (scanMode === 'doc' && doc?.k !== 'count') batch = true
+      return useReader()
     case 'camera':
       return camera()
     case 'torch': {
@@ -2945,25 +3007,6 @@ function manage(a, s, n, d) {
           inp('company', 'Название организации', pref.company, '', 'text', required) + contactFields(pref),
         ),
       )
-    case 'delay':
-      return sheet(
-        'Настройки сканера',
-        form(
-          'scanopts',
-          sel('delay', 'Пауза между кодами, сек.', [0, 1, 2, 3], pref.delay) +
-            sel(
-              'suffix',
-              'Клавиша внешнего сканера',
-              [
-                ['Enter', 'Enter'],
-                ['Tab', 'Tab'],
-                [' ', 'Пробел'],
-              ],
-              pref.suffix || 'Enter',
-            ) +
-            sel('mode', 'Источник', ['Камера', 'Внешний сканер'], pref.mode),
-        ),
-      )
     case 'copySchedule':
       if (!dir()) return deny()
       return copySchedule()
@@ -3198,10 +3241,6 @@ document.addEventListener('submit', (e) => {
       if (!dir()) return deny()
       Object.assign(pref, f)
       break
-    case 'scanopts':
-      Object.assign(pref, f)
-      if (f.suffix !== undefined) pref.suffix = f.suffix || ' '
-      break
     default:
       return extraForm(k, f)
   }
@@ -3262,7 +3301,7 @@ document.addEventListener('keydown', (e) => {
     e.target.value
   ) {
     e.preventDefault()
-    scanned(e.target.value.trim())
+    e.target.form.requestSubmit()
   }
 })
 document.addEventListener('change', async (e) => {
@@ -3270,6 +3309,11 @@ document.addEventListener('change', async (e) => {
     k = t.dataset.tog,
     v = t.checked
   if (k) {
+    if (k.startsWith('decode_') && !v && !$('dialog [data-tog^="decode_"]:checked').length) {
+      t.checked = true
+      return fail('Оставьте хотя бы один формат штрихкода.')
+    }
+    if (k.startsWith('decode_') && $('dialog .error')) $('dialog .error').textContent = ''
     if (k === 'auto' + role) pref['asked' + role] = true
     if (k === 'grid') pref['catalog' + role + 'mode'] = v ? 2 : 0
     if (k.startsWith('show_')) {
@@ -3379,6 +3423,7 @@ window.demo = (key, r = 0) => {
   if (db.cart.some((l) => l.demoConflict)) db.cart = db.cart.filter((l) => !l.demoConflict)
   root()
   if (key === 'home') return
+  if (window.frameElement?.hasAttribute('data-comparison') && readerScene(key)) return
   if (dir() && ['docFields', 'ownProductField', 'ownDocField'].includes(key)) {
     go('setup')
     if (key === 'docFields') return columnsMenu('docs')
@@ -3494,7 +3539,7 @@ window.demo = (key, r = 0) => {
   if (['scanneropts', 'batchscan'].includes(key)) {
     if (key === 'scanneropts') {
       go('setup')
-      return doAction('delay')
+      return readerSettings()
     }
     batch = true
     return go('scan')

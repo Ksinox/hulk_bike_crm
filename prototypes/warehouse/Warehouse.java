@@ -10,6 +10,28 @@ import android.webkit.*;
 public class Warehouse extends Activity {
     private byte[] exportData;
     private WebView web;
+    private static final String HOME = "file:///android_asset/index.html";
+    private PermissionRequest pendingCamera;
+    private void answerCamera(boolean allowed) {
+        PermissionRequest request = pendingCamera;
+        pendingCamera = null;
+        if (request == null) return;
+        if (allowed && HOME.equals(web.getUrl())) request.grant(new String[] { PermissionRequest.RESOURCE_VIDEO_CAPTURE });
+        else request.deny();
+    }
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code == 3) answerCamera(results.length == 1 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
+    }
+    @Override protected void onPause() {
+        web.evaluateJavascript("window.pauseStockCamera?.()", null);
+        super.onPause();
+    }
+    @Override protected void onDestroy() {
+        answerCamera(false);
+        web.destroy();
+        super.onDestroy();
+    }
     private ValueCallback<Uri[]> picker;
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -27,6 +49,21 @@ public class Warehouse extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            @Override public void onPermissionRequest(PermissionRequest request) {
+                String[] inputs = request.getResources();
+                if (pendingCamera != null || !HOME.equals(web.getUrl()) || !"file".equals(request.getOrigin().getScheme())
+                        || inputs.length != 1 || !PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(inputs[0])) {
+                    request.deny();
+                    return;
+                }
+                pendingCamera = request;
+                String camera = android.Manifest.permission.CAMERA;
+                if (checkSelfPermission(camera) == android.content.pm.PackageManager.PERMISSION_GRANTED) answerCamera(true);
+                else requestPermissions(new String[] { camera }, 3);
+            }
+            @Override public void onPermissionRequestCanceled(PermissionRequest request) {
+                if (request == pendingCamera) pendingCamera = null;
+            }
             @Override public boolean onShowFileChooser(WebView w, ValueCallback<Uri[]> answer, FileChooserParams params) {
                 if (picker != null) picker.onReceiveValue(null);
                 picker = answer;
@@ -76,7 +113,7 @@ public class Warehouse extends Activity {
                 }});
             }
         }, "WarehousePreview");
-        web.loadUrl("file:///android_asset/index.html");
+        web.loadUrl(HOME);
     }
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
