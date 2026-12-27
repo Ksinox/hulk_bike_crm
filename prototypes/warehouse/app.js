@@ -125,7 +125,6 @@ let serial = 0,
   editor = null,
   checked = new Set(),
   locked = false,
-  backup = null,
   previewFile = null,
   imported = [],
   batch = false,
@@ -1802,15 +1801,7 @@ function secondary() {
         )
       break
     case 'backup':
-      body =
-        title('Копии данных') +
-        box(
-          headline('Учебный склад') +
-            note('В копию попадают локальные данные всех трёх ролей.') +
-            primary('snapshot', 'Создать копию', 'Copy') +
-            (backup ? row('restore', 'Восстановить копию', backup.at, 'RotateCcw') : '') +
-            btn('reset', 'Вернуть примеры', 'RefreshCw'),
-        )
+      body = backupScreen()
       break
   }
   shell(body, footer, route !== 'more')
@@ -2432,7 +2423,6 @@ function doAction(value) {
     case 'resetok':
       db = seed()
       pref = db.settings
-      backup = null
       return window.demo('home', role)
     case 'loginas':
       parent.postMessage({ role: n }, '*')
@@ -2973,22 +2963,17 @@ function manage(a, s, n, d) {
             sel('mode', 'Источник', ['Камера', 'Внешний сканер'], pref.mode),
         ),
       )
+    case 'copySchedule':
+      if (!dir()) return deny()
+      return copySchedule()
     case 'snapshot':
-      backup = { at: date(day()) + ' · ' + time(), db: structuredClone(db) }
-      refresh()
-      return toast('Создана копия на время просмотра')
+    case 'snapshotInfo':
+    case 'exportCopy':
+    case 'eraseCopy':
+    case 'eraseOk':
     case 'restore':
-      return confirmSheet(
-        'Восстановить копию?',
-        'Все последующие учебные операции будут заменены.',
-        'restoreok',
-        'Восстановить',
-      )
     case 'restoreok':
-      db = structuredClone(backup.db)
-      pref = db.settings
-      record('Копия восстановлена')
-      return root()
+      return copyAction(a, n)
     case 'export':
       return download(s)
     case 'import':
@@ -3075,6 +3060,7 @@ document.addEventListener('submit', (e) => {
     return fail('Заполните обязательные поля.')
   if (k === 'pfLine' || k === 'pfEdit') return doAction(k === 'pfLine' ? 'pfKeep' : 'pfSave')
   if (k === 'columnSave') return saveColumn(f)
+  if (k === 'copyTiming') return changeCopyTime(f)
   if (k === 'quickStock') return completeQuick(f)
   if (k === 'kitQuantity' || k === 'kitCount') return kitForm(k, f)
   if (terminalForm(k, f, formEl) !== false) return
