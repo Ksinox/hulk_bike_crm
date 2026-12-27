@@ -19,6 +19,8 @@ const pfCatalog = [
   'Этикетки на листе А4',
   'Рулонные этикетки со штрихкодом',
   'Товарный чек для POS-принтера',
+  'Товарный чек с реквизитами · 80 мм',
+  'Накладная с остатком к оплате',
 ]
 const pfBody = {
   num: '№',
@@ -93,7 +95,7 @@ const pfField = (key, caption = '', width = 15) => ({
 function pfDefault(i) {
   const label = i === 1 || i === 2,
     roll = i === 2,
-    pos = i === 3
+    pos = i === 3 || i === 4
   const f = pfField
   const form = {
     name: pfCatalog[i] || '',
@@ -156,6 +158,39 @@ function pfDefault(i) {
     form.body = [f('name', 'Товар', 50), f('q', 'Кол.', 15), f('sum', 'Сумма', 35)]
     form.grid = 'Горизонтальные'
     form.foot = form.foot.slice(0, 2)
+  }
+  if (i === 4) {
+    form.head = ['company', 'address', 'tel', 'tax']
+      .map((k) => ({
+        ...f(k, k === 'tax' ? 'ИНН' : ''),
+        align: 'center',
+        size: 9,
+        cSize: 9,
+        bold: k === 'company',
+      }))
+      .concat(f('id', 'Чек №'), f('date', 'Дата'))
+    form.body = [
+      f('name', 'Товар', 34),
+      f('q', 'Кол.', 14),
+      f('price', 'Цена', 24),
+      f('sum', 'Сумма', 28),
+    ].map((x) => ({ ...x, size: 9, cSize: 9, totals: false }))
+    form.foot = [{ ...f('total', 'Итого'), bold: true, cBold: true }]
+  }
+  if (i === 5) {
+    form.head = [
+      { ...f('title'), bold: true, size: 16 },
+      f('id', '№ документа'),
+      f('date', 'Дата'),
+      f('contact', 'Отправитель'),
+      f('buyer', 'Получатель'),
+    ]
+    form.foot = [
+      f('units', 'Количество'),
+      f('total', 'Всего'),
+      f('paid', 'Оплачено'),
+      { ...f('debt', 'Осталось к оплате'), bold: true, cBold: true },
+    ]
   }
   return form
 }
@@ -635,8 +670,8 @@ function pfNormalize(schema, src) {
 // Шаблоны, выгруженные через «Отправить → Сохранить» из StoDo Simple 2.1.54.
 class FormIssue extends Error {}
 function readStockForm(src) {
-  if (src.version !== 14 || src.layoutVersion !== 1)
-    throw new FormIssue('Поддерживается формат StoDo .pf версии 14, разметка 1.')
+  if (src.version !== 14 || ![0, 1].includes(src.layoutVersion))
+    throw new FormIssue('Поддерживается формат StoDo .pf версии 14, разметка 0 или 1.')
   if (src.docType !== 2 || (pfSource && pfSource.k !== 'sale'))
     throw new FormIssue(
       'Эта форма предназначена для расхода. Откройте настройки печати расходного документа.',
@@ -654,10 +689,18 @@ function readStockForm(src) {
   const f = {
     ...pfDefault(0),
     name: src.name,
-    paper: src.pageSize === 'USER_DEFINED' ? 'Пользовательский' : src.pageSize,
+    paper:
+      src.pageSize === 'CUSTOM'
+        ? 'Лента термопринтера'
+        : src.pageSize === 'USER_DEFINED'
+          ? 'Пользовательский'
+          : src.pageSize,
     w: src.pageWidth,
     h: src.pageHeight,
-    orientation: match({ poPortrait: 'Портретная', poLandscape: 'Альбомная' }, src.formOrientation),
+    orientation: match(
+      { poPortrait: 'Портретная', poAlbum: 'Альбомная', poLandscape: 'Альбомная' },
+      src.formOrientation,
+    ),
     view: match({ pvtTable: 'Таблица', pvtGrid: 'Карточки' }, src.printViewType),
     columns: src.gridViewSize,
     grid: src.printDataGrid ? match({ ptsGrid: 'Сетка' }, src.tableStyle) : 'Без линий',
@@ -673,10 +716,26 @@ function readStockForm(src) {
   }
   for (const side of ['Top', 'Bottom', 'Left', 'Right']) {
     const n = src['pageMargin' + side]
-    f[side.toLowerCase()] = n === -1 ? 10 : n
+    f[side.toLowerCase()] = n === -1 ? (src.pageSize === 'CUSTOM' || src.printOnSeparatePage ? 2 : 10) : n
   }
   const keys = {
     viDocNum: 'id',
+    viDescription: 'note',
+    viBarcodeImageCode128: 'barcode',
+    viRequisite: 'contact',
+    viCustomer: 'buyer',
+    viRequisiteAddress: 'address',
+    viRequisitePhone: 'tel',
+    viRequisiteInn: 'tax',
+    viRequisiteEmail: 'email',
+    viRequisiteBank: 'bank',
+    viPrintDateTime: 'now',
+    viDiscount: 'discount',
+    viCustomerAddress: 'party_address',
+    viCustomerPhone: 'party_tel',
+    viCustomerEmail: 'party_email',
+    viDocPayed: 'paid',
+    viDocPending: 'debt',
     viDate: 'date',
     viRequisiteName: 'company',
     viSourceStore: 'wh',
@@ -707,7 +766,7 @@ function readStockForm(src) {
         const key = custom ? 'text' : match(keys, x.valueId)
         return {
           ...pfField(key),
-          caption: x.caption,
+          caption: part === 'body' && src.printViewType === 'pvtGrid' ? '' : x.caption,
           text: x.value,
           size: x.fontSizeValue,
           bold: x.boldFont,
@@ -716,7 +775,13 @@ function readStockForm(src) {
           cBold: x.captionBoldFont,
           cAlign: align(x.captionTextAlignment),
           sort: match(
-            { stNone: 'не сортировать', stAsc: 'по возрастанию', stDesc: 'по убыванию' },
+            {
+              stNone: 'не сортировать',
+              stAscending: 'по возрастанию',
+              stDescending: 'по убыванию',
+              stAsc: 'по возрастанию',
+              stDesc: 'по убыванию',
+            },
             x.sortType,
           ),
           wrap: x.wrapText,
@@ -834,25 +899,26 @@ function pfBuild(f, d) {
   const renderInfo = (list) =>
     list
       .filter(visible)
-      .map(
-        (x) =>
-          '<div class="pfInfo">' +
-          (x.caption
-            ? '<span style="' +
-              fmt(x, true) +
-              '">' +
-              esc(d.k === 'kit' && x.key === 'units' ? 'Комплектов' : x.caption) +
-              '</span>'
-            : '') +
-          '<div style="' +
-          fmt(x) +
-          '">' +
-          (x.key === 'logo'
-            ? '<img src="' + logo + '" height="' + x.height + '">'
-            : x.key === 'contact'
-              ? esc(pref.company) + ' ' + printContacts()
-              : esc(x.key === 'text' ? x.text : meta[x.key])) +
-          '</div></div>',
+      .map((x) =>
+        x.key === 'text' && !x.text
+          ? '<div style="' + fmt(x, true) + ';white-space:pre-wrap">' + esc(x.caption) + '</div>'
+          : '<div class="pfInfo">' +
+            (x.caption
+              ? '<span style="' +
+                fmt(x, true) +
+                '">' +
+                esc(d.k === 'kit' && x.key === 'units' ? 'Комплектов' : x.caption) +
+                '</span>'
+              : '') +
+            '<div style="' +
+            fmt(x) +
+            '">' +
+            (x.key === 'logo'
+              ? '<img src="' + logo + '" height="' + x.height + '">'
+              : x.key === 'contact'
+                ? esc(pref.company) + ' ' + printContacts()
+                : esc(x.key === 'text' ? x.text : meta[x.key])) +
+            '</div></div>',
       )
       .join('')
   const body = d.lines.map((l, i) => {
@@ -995,7 +1061,9 @@ function pfBuild(f, d) {
     f.bottom +
     'mm ' +
     f.left +
-    'mm;print-color-adjust:exact}.pfSheet>*{flex:none}.pfSheet .pfInfo{display:flex;padding:1mm 0;gap:3mm}.pfInfo>div{flex:1}.pfSheet table{width:100%;border-collapse:collapse;table-layout:fixed}.pfSheet table td,.pfSheet table th{border:0;padding:1mm;' +
+    'mm;print-color-adjust:exact}.pfSheet>*{flex:none}.pfSheet .pfInfo{display:flex;padding:1mm 0;gap:3mm}.pfSheet .pfInfo>span{max-width:48%}.pfSheet .pfInfo>div{flex:1;min-width:0}.pfSheet table{width:100%;border-collapse:collapse;table-layout:fixed}.pfSheet table td,.pfSheet table th{border:0;padding:' +
+    (roll ? '0.65mm 0.25mm' : '1mm') +
+    ';' +
     (f.grid === 'Сетка'
       ? 'border:0.25mm solid #aaa'
       : f.grid === 'Горизонтальные'
@@ -1018,7 +1086,16 @@ function pfBuild(f, d) {
       ? ''
       : '<table><thead><tr>' +
         fields
-          .map((x) => '<th style="width:' + x.width + '%;' + fmt(x, true) + '">' + esc(x.caption) + '</th>')
+          .map(
+            (x) =>
+              '<th style="width:' +
+              (x.width * 100) / fields.reduce((n, x) => n + x.width, 0) +
+              '%;' +
+              fmt(x, true) +
+              '">' +
+              esc(x.caption) +
+              '</th>',
+          )
           .join('') +
         '</tr></thead><tbody>'
   const html = (from, to, n) =>
@@ -1034,6 +1111,7 @@ function pfBuild(f, d) {
   probe.style.cssText = 'position:fixed;left:-5000px;visibility:hidden;top:0'
   document.body.append(probe)
   let start = 0,
+    printStyle = css,
     pages = []
   try {
     probe.innerHTML = css + '<div></div>'
@@ -1058,13 +1136,18 @@ function pfBuild(f, d) {
         lo--
       if (lo === start)
         throw Error('Строка не помещается на странице. Измените формат бумаги или размер шрифта.')
+      // Рулонный чек требует явного размера листа, иначе браузер печатает на Letter.
+      if (roll) {
+        const height = Math.ceil((test.firstElementChild.scrollHeight * 25.4) / 96) + 2
+        printStyle = css.replace('@page{size:auto;', '@page{size:' + w + 'mm ' + height + 'mm;')
+      }
       pages.push(html(start, lo, pages.length + 1))
       start = lo
     }
   } finally {
     probe.remove()
   }
-  return css + pages.join('')
+  return printStyle + pages.join('')
 }
 function pfPreview() {
   terminal(
