@@ -238,6 +238,7 @@ function operationMenu() {
     sale: 'Отгрузить покупателю',
     move: 'Между складами',
     loss: 'Вывести из остатков',
+    kit: 'Собрать комплект из компонентов',
     count: 'Сверить фактическое количество',
     back: 'Принять обратно',
     vendor: 'Отправить поставщику',
@@ -246,7 +247,7 @@ function operationMenu() {
   }
   const sections = [
     ['Движение товаров', ['inc', 'sale', 'move', 'loss']],
-    ['Пересчёт', ['count']],
+    ['Производство и пересчёт', ['kit', 'count']],
     ['Возвраты', ['back', 'vendor']],
     ['Заказы', ['order', 'quote']],
   ]
@@ -573,6 +574,8 @@ const defaultTiles = [
 ]
 const mechanicTiles = ['catalog', 'history', 'scan', 'basket']
 const optionalFields = {
+  sku:'Артикул',
+  code:'Штрихкод',
   photo: 'Фотография',
   alt: 'Дополнительные коды',
   tags: 'Метки',
@@ -587,12 +590,13 @@ function updateFieldVisibility() {
   for (const k of Object.keys(optionalFields)) {
     const input = k === 'photo' ? $('#image') : $('main [name="' + k + '"]')
     const label = input?.closest('label')
+    if(k==='code')input.closest('.codeEntry').hidden = pref.show_code === false
     if (label) label.hidden = pref['show_' + k] === false
     if (k === 'tags') {
       $('#tagDisplay').hidden = pref.show_tags === false
       $('main [data-a="chooseTags"]').hidden = pref.show_tags === false
     }
-    if (k === 'photo' && $('#photo')) $('#photo').hidden = pref.show_photo === false
+    if (k === 'photo' && $('#photo')) $('#photo').closest('.photoPick').hidden = pref.show_photo === false
   }
 }
 

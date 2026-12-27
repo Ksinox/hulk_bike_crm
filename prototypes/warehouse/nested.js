@@ -449,8 +449,8 @@ function closeExpensePanel() {
   $('dialog form').hidden = false
 }
 function cashPad() {
-  const form = $('dialog [data-form="expenses"],dialog [data-form="line"]')
-  const quantity = form.dataset.form === 'line',
+  const form = $('dialog form:has([name=q]),dialog [data-form="expenses"]')
+  const quantity = !!form.elements.q,
     field = quantity ? form.elements.q : form.elements.amount,
     precision = quantity ? roundQty : round
   let current = field.value || '0',
@@ -564,13 +564,13 @@ function cashPad() {
       if (
         !Number.isFinite(v) ||
         v < 0 ||
-        (!(v === 0 && doc.k === 'count') && !validQty(product(part), v)) ||
+        v < Number(field.dataset.min||0) || (form.dataset.form==='line' && !(v===0 && doc?.k==='count') && !validQty(product(part),v)) ||
         v > Number(field.max)
       )
         return fail('Проверьте количество и доступный остаток.')
       field.value = v
       closeExpensePanel()
-      calcLine()
+      field.dispatchEvent(new Event('input',{bubbles:true}))
       field.focus()
       return
     }

@@ -50,8 +50,8 @@ const js = pkg('esbuild').buildSync({
       '\n' +
       read('terminal.js') +
       '\n' +
-      read('directory.js') +
-      '\nrender()',
+      read('directory.js') + '\n' + read('workshop.js') +
+      '\nif(window.WarehousePreview)window.demo("home",2);else render()',
     resolveDir: __dirname,
     sourcefile: 'warehouse.js',
   },
@@ -66,7 +66,7 @@ const src =
   '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>' +
   font +
   read('style.css') +
-  read('terminal.css') +
+  read('terminal.css') + read('workshop.css') +
   '</style><body><main></main><dialog></dialog><div id="toast" role="status"></div><script>window.logo=' +
   JSON.stringify(logo) +
   ';window.IC=' +
@@ -74,6 +74,7 @@ const src =
   ';' +
   js.replaceAll('</script', '<\\/script') +
   '</script></body></html>'
+fs.writeFileSync(path.join(out,'Терминал.html'),src)
 const wrap = read('review.html')
   .replace('/*FONTS*/', font)
   .replace('LOGO_URL', logo)

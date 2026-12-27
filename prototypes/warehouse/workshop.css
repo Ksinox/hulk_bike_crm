@@ -1,0 +1,163 @@
+.countRow,
+.codeEntry,
+.quickProps {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+.countRow label,
+.codeEntry label {
+  flex: 1;
+  min-width: 0;
+}
+.countRow input {
+  appearance: textfield;
+  min-width: 0;
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+}
+.countRow input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.countRow .icbtn,
+.codeEntry .icbtn,
+.photoPick label {
+  background: white;
+  border: 1px solid #94b5ff;
+  color: var(--blue);
+  height: 50px;
+  width: 50px;
+  flex-shrink: 0;
+  border-radius: 13px;
+}
+.countRow .icbtn svg,
+.step .icbtn svg {
+  width: 26px;
+  height: 26px;
+  stroke-width: 2.2;
+}
+.countRow button[data-a^='downCount'],
+.stockRow button[data-a='quick:sale'] {
+  color: #154589;
+  background: #eff5ff;
+}
+.countRow button[data-a^='upCount'],
+.stockRow button[data-a='quick:inc'] {
+  color: white;
+  background: var(--blue);
+  border-color: transparent;
+}
+.countRow .icbtn:active,
+.step button:active {
+  transform: scale(0.94);
+}
+.quickProps {
+  width: 100%;
+  background: #f3f6fb;
+  padding: 14px;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 650;
+  border-radius: 10px;
+}
+.quickProps[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+#quickTotal:empty {
+  display: none;
+}
+.itemEdit {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: auto;
+  padding: 16px 14px 40px;
+  max-width: 680px;
+}
+.itemEdit label {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 500;
+  min-width: 0;
+}
+.itemEdit input,
+.itemEdit select {
+  background: white;
+  border: 0;
+  border-bottom: 1px solid #d5deed;
+  border-radius: 0;
+  padding: 5px 2px;
+  min-height: 36px;
+  font-size: 16px;
+  margin-top: 1px;
+}
+.itemEdit input:focus {
+  box-shadow: 0 1px var(--blue);
+  border-color: var(--blue);
+  outline: none;
+}
+.itemEdit .line {
+  padding: 9px 0;
+}
+.itemEdit .stockRow strong {
+  font-size: 21px;
+  font-weight: 550;
+  display: block;
+  margin-top: 4px;
+}
+.stockRow {
+  align-items: center;
+}
+.photoPick {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  min-height: 158px;
+  border: 1px dashed #b3c5e0;
+  border-radius: 13px;
+  flex-direction: column;
+  padding: 10px;
+}
+.photoPick label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 104px;
+  color: var(--blue);
+  cursor: pointer;
+}
+.photoPick input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  height: 100%;
+  cursor: pointer;
+}
+.photoPick label:focus-within {
+  outline: 2px solid var(--blue);
+}
+.photoPick #photo:empty {
+  display: none;
+}
+.photoPick #photo img {
+  width: 118px;
+  height: auto;
+}
+@media (max-width: 359px) {
+  .countRow,
+  .codeEntry {
+    gap: 5px;
+  }
+  .countRow .icbtn,
+  .codeEntry .icbtn {
+    width: 46px;
+    height: 48px;
+  }
+  .itemEdit {
+    padding-inline: 10px;
+  }
+}

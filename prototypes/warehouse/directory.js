@@ -281,7 +281,7 @@ function kitAction(a, n) {
           '<input type="hidden" name="p" value="' +
             n +
             '">' +
-            number('q', 'На один комплект, ' + esc(p.unit), line?.q ?? 1),
+            countButtons('q', 'На один комплект, ' + esc(p.unit), line?.q ?? 1, 0.001, 999999,true),
         ) +
           (line ? goLink('kitDrop:' + n, 'Убрать компонент') : '') +
           goLink('kitView', 'К составу'),
@@ -299,7 +299,7 @@ function kitAction(a, n) {
       return sheet(
         'Сборка комплекта',
         headline(esc(product(kitId).name), esc(warehouse())) +
-          form('kitCount', number('q', 'Количество комплектов', 1), 'Проверить') +
+          form('kitCount', countButtons('q', 'Количество комплектов', 1,1,999999,true), 'Проверить') +
           goLink('kitView', 'К составу'),
       )
     case 'kitConfirm': {

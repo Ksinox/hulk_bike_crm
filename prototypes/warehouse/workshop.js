@@ -1,0 +1,313 @@
+// В карточке + и − создают документы. В строке документа меняют только его количество.
+function countButtons(name, label, value, min, max, calc = false) {
+  return (
+    '<div class="countRow"><label>' +
+    label +
+    '<input type="number" step="any" inputmode="decimal" required name="' +
+    name +
+    '" value="' +
+    value +
+    '" data-min="' +
+    min +
+    '" min="' +
+    min +
+    '" max="' +
+    max +
+    '"></label>' +
+    icon('upCount:' + name, 'Plus', 'Увеличить количество') +
+    icon('downCount:' + name, 'Minus', 'Уменьшить количество') +
+    (calc ? icon('moneyCalc', 'Calculator', 'Калькулятор количества') : '') +
+    '</div>'
+  )
+}
+function movementButtons(p) {
+  const fresh = route === 'edit' && id < 0
+  return (
+    '<div class="countRow stockRow"><div class="grow"><small>Количество</small><strong>' +
+    (fresh ? '0' : itemQty(p)) +
+    '</strong></div>' +
+    (permit('inc') ? icon('quick:inc', 'Plus', 'Принять товар') : '') +
+    (permit('sale') ? icon('quick:sale', 'Minus', 'Выдать товар') : '') +
+    '</div>'
+  )
+}
+function productEditor(p) {
+  const tools =
+    icon('chooseTags', 'Tags', 'Метки') +
+    icon('savePart', 'Check', 'Сохранить товар') +
+    icon('fields', 'SlidersHorizontal', 'Поля товаров')
+  const body =
+    '<form data-form="product" class="itemEdit"><input type="hidden" name="tags" value="' +
+    esc(p.tags) +
+    '"><div id="tagDisplay">' +
+    tagsHTML(p.tags) +
+    '</div>' +
+    inp('name', 'Наименование', p.name, '', 'text', required) +
+    inp('sku', 'Артикул', p.sku) +
+    '<div class="codeEntry">' +
+    inp('code', 'Штрихкод', p.code) +
+    icon('gen', 'Barcode', 'Сформировать код') +
+    icon('readProduct', 'ScanBarcode', 'Сканировать') +
+    '</div>' +
+    inp('note', 'Описание', p.note) +
+    (p.equipment ? '' : movementButtons(p)) +
+    (permit('kit') && id >= 0 && !p.equipment
+      ? row('composition:' + id, 'Состав комплекта', '', '', String(p.kit?.length || 0))
+      : '') +
+    '<div class="photoPick"><div id="photo">' +
+    (p.photo ? art(p) : '') +
+    '</div><label>' +
+    I('Plus') +
+    I('Camera') +
+    '<input aria-label="Снять фото" type="file" id="snap" accept="image/*" capture="environment"></label><label>' +
+    I('Plus') +
+    I('Images') +
+    '<input aria-label="Выбрать фото" type="file" id="image" accept="image/*"></label></div>' +
+    '<div class="two">' +
+    sel(
+      'cat',
+      'Группа',
+      db.groups.filter((c) => (p.equipment ? c === 'Экипировка' : c !== 'Экипировка')),
+      p.cat,
+    ) +
+    sel('unit', 'Единица', unitNames(), p.unit) +
+    '</div>' +
+    (pref.minCard !== false ? countButtons('min', 'Мин. остаток', p.min || 0, 0, 999999) : '') +
+    (canCost() ? number('buy', 'Закупка, ₽', p.buy) : '') +
+    (cashVisible('sale') ? number('sell', 'Продажа, ₽', p.sell) : '') +
+    inp('alt', 'Дополнительные коды', p.alt, 'Через запятую') +
+    inp('place', 'Ячейка', p.place) +
+    inp('fit', 'Подходит для', p.fit) +
+    inp('field', esc(pref.field), p.field) +
+    inp('expiry', 'Годен до', p.expiry, '', 'date') +
+    '<button type="submit" class="btn primary full">Сохранить</button></form>'
+  terminal(
+    id === -2 ? 'Копия товара' : id < 0 ? 'Добавление товара' : 'Изменить товар',
+    tools,
+    body,
+    '',
+    '',
+    '',
+    'back',
+  )
+}
+function chooseKit() {
+  if (!permit('kit')) return deny()
+  if (aggregate()) return chooseWarehouse('kit', chooseKit)
+  sheet(
+    'Сборка комплекта',
+    card(
+      active()
+        .slice()
+        .sort((a, b) => Number(!!b.kit?.length) - Number(!!a.kit?.length))
+        .map((p) =>
+          row(
+            'composition:' + p.id,
+            esc(p.name),
+            p.kit?.length ? 'Компонентов · ' + p.kit.length : 'Указать состав',
+            art(p),
+            itemQty(p),
+          ),
+        )
+        .join('') || empty('Нет товаров'),
+    ) + btn('edit', 'Новый товар', 'Plus'),
+  )
+}
+function workAction(a, s, n) {
+  if (a === 'upCount' || a === 'downCount') {
+    const el = $('dialog[open] [name="' + s + '"]') || $('main [name="' + s + '"]')
+    if (!el) return
+    const v = Number(el.value) || 0,
+      min = Number(el.dataset.min),
+      max = Number(el.max)
+    let next = roundQty(v + (a === 'upCount' ? 1 : -1))
+    if (next < min) next = v > 0 && v < 1 && min > 0 ? v : min === 0.001 ? Math.min(max, 1) : min
+    el.value = Math.min(max, next)
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+    return
+  }
+  if (a === 'savePart') return $('[data-form=product]').requestSubmit()
+  if (a === 'quick') return openQuick(s)
+  if (a === 'quickProps') {
+    let el = $('#quickProps')
+    el.hidden = !el.hidden
+    $('[data-a=quickProps]').setAttribute('aria-expanded', !el.hidden)
+    return
+  }
+  return false
+}
+function editData() {
+  const formEl = $('main [data-form=product]')
+  return formEl
+    ? Object.fromEntries(
+        [...new FormData(formEl)].filter(([, v]) => typeof v === 'string').map(([k, v]) => [k, v.trim()]),
+      )
+    : null
+}
+function openQuick(k) {
+  if (!['sale', 'inc'].includes(k) || !permit(k) || !canEdit() || !['part', 'edit'].includes(route))
+    return deny()
+  const data = editData(),
+    old = product(id)
+  if (data && !data.name) {
+    $('main [name=name]').focus()
+    return fail('Необходимо указать наименование')
+  }
+  if (aggregate()) return chooseWarehouse(k, () => openQuick(k))
+  const inc = k === 'inc',
+    max = inc ? 999999 : old ? stock(old) : 0
+  if (!max) return fail('На складе нет этого товара.')
+  const price = (data || old)[inc ? 'buy' : 'sell'] || 0
+  sheet(
+    inc ? 'Принять товар' : 'Выдать товар',
+    form(
+      'quickStock',
+      '<input type="hidden" name="kind" value="' +
+        k +
+        '">' +
+        countButtons('q', 'Количество', Math.min(1, max), 0.001, max, true) +
+        '<button type="button" class="quickProps" data-a="quickProps" aria-expanded="false">Свойства документа' +
+        I('ChevronDown') +
+        '</button><div class="stack" id="quickProps" hidden>' +
+        inp('date', 'Дата', day(), '', 'date', 'required max="' + day() + '"') +
+        sel('party', partnerType(k), [['', 'Не указан'], ...partnerOptions(k)], '') +
+        inp('note', 'Примечание') +
+        number('price', 'Цена за единицу, ₽', price) +
+        number('paid', 'Уже оплачено, ₽', 0) +
+        '</div><div id="quickTotal"></div>',
+      'ОК',
+    ) + goLink('shut', 'Отмена'),
+  )
+  updateQuick()
+}
+function updateQuick() {
+  const f = $('[data-form=quickStock]').elements,
+    p = editData() || product(id),
+    q = Number(f.q.value),
+    total = round(q * Number(f.price.value)),
+    paid = round(+f.paid.value)
+  const bad = !validQty(p, q) || q > Number(f.q.max)
+  $('#quickTotal').innerHTML = bad
+    ? note(q > Number(f.q.max) ? 'На складе только ' + num(f.q.max) : 'Проверьте количество.', 'bad')
+    : total || paid
+      ? bill([
+          ['Сумма', money(total)],
+          ['К оплате', money(total - paid)],
+        ])
+      : ''
+  $('[data-form=quickStock] [type=submit]').disabled = bad
+}
+document.addEventListener('input', (e) => {
+  if (e.target.closest('[data-form=quickStock]')) updateQuick()
+})
+function completeQuick(f) {
+  const data = editData()
+  if (data) return storeProduct(data, f)
+  return saveQuickProduct(product(id), f)
+}
+function saveQuickProduct(p, f) {
+  const k = f.kind,
+    q = +f.q,
+    price = round(+f.price)
+  if (
+    !p ||
+    !canEdit() ||
+    !['sale', 'inc'].includes(k) ||
+    !permit(k) ||
+    aggregate() ||
+    p.equipment ||
+    p.hidden
+  )
+    return deny()
+  if (db.offline) return fail('Нет связи. Документ не создан.')
+  if (!validQty(p, q) || !Number.isFinite(price) || price < 0 || !f.date || f.date > day())
+    return fail('Проверьте количество, цену и дату.')
+  if (f.party !== '' && !partnerOptions(k).some(([i]) => i === +f.party)) return fail('Выберите контрагента.')
+  const d = {
+    k,
+    wh: db.wh,
+    date: f.date,
+    party:
+      f.party === '' ? db.parties.findIndex((x) => x.placeholder && x.kind === partnerType(k)) : +f.party,
+    note: f.note,
+    discount: 0,
+    lines: [{ p: p.id, q, price, buy: p.buy }],
+    total: round(q * price),
+    paid: round(+f.paid),
+    who: role,
+    time: time(),
+    id: db.next,
+  }
+  if (d.total && !f.party) {
+    if ($('#quickProps').hidden) workAction('quickProps')
+    return fail('Выберите контрагента в свойствах документа.')
+  }
+  const old = product(p.id)
+  db.items[p.id] = p
+  const e = validate(d)
+  if (e || !apply(d)) {
+    if (old) db.items[p.id] = old
+    else db.items.pop()
+    return fail(e || 'Недостаточно товара.')
+  }
+  if (d.party < 0)
+    d.party =
+      db.parties.push({
+        name: 'Не указан',
+        kind: partnerType(k),
+        discount: 0,
+        hidden: true,
+        placeholder: true,
+      }) - 1
+  db.docs.unshift(d)
+  db.next++
+  id = p.id
+  codeFor = ''
+  record(types[k][0] + ' №' + d.id + ' · ' + p.name)
+  refresh()
+  toast('Создан документ №' + d.id)
+}
+function workshopScene(key) {
+  if (
+    [
+      'stockNew',
+      'stockPlus',
+      'kitOriginalPlus',
+      'quickProps',
+      'quickDone',
+      'quickSale',
+      'quickSaleProps',
+    ].includes(key)
+  ) {
+    go('catalog')
+    doAction('edit')
+    if (key === 'stockNew') return true
+    if (key !== 'stockPlus') $('main [name=name]').value = 'KitDemo'
+    if (['quickDone', 'quickSale', 'quickSaleProps'].includes(key)) {
+      if (window.frameElement?.hasAttribute('data-comparison')) {
+        doAction('quick:inc')
+        $('dialog form').requestSubmit()
+      } else doAction('edit:0')
+      if (key === 'quickDone') return true
+      doAction('quick:sale')
+    } else doAction('quick:inc')
+    if (key.endsWith('Props')) doAction('quickProps')
+    return true
+  }
+  if (key === 'kitStart' || key === 'kitParts') {
+    go('docs')
+    if (key === 'kitStart') chooseKit()
+    else openComposition(1)
+    return true
+  }
+  return false
+}
+window.warehouseBack = () => {
+  if ($('dialog').open) {
+    shut()
+    return true
+  }
+  if (route === 'home') return false
+  doAction('back')
+  return true
+}

@@ -989,7 +989,7 @@ function detail(p) {
       esc(p.sku),
       `<div class="flex">${icon('star', 'Star', star ? 'Убрать из избранного' : 'В избранное')}${canEdit() ? icon('edit:' + p.id, 'Pencil', 'Изменить') : ''}</div>`,
     ) +
-      `<div class="split"><div class="stack">${box(`<div class="bigpart">${art(p)}</div>` + headline('На складе', chip(itemQty(p), stock(p) < p.min ? 'warn' : 'good')) + row('movement:' + p.id, 'Движение товара', '', 'History', itemQty(p)) + bill(db.places.map((n, w) => [esc(n), itemQty(p, stock(p, w))]).concat(p.equipment ? [['В прокате', p.issued]] : [])))}${box(info)}</div><div class="stack">${box(
+      `<div class="split"><div class="stack">${box(`<div class="bigpart">${art(p)}</div>` + (canEdit()&&!p.equipment?movementButtons(p):headline('На складе', chip(itemQty(p), stock(p) < p.min ? 'warn' : 'good'))) + row('movement:' + p.id, 'Движение товара', '', 'History', itemQty(p)) + bill(db.places.map((n, w) => [esc(n), itemQty(p, stock(p, w))]).concat(p.equipment ? [['В прокате', p.issued]] : [])))}${box(info)}</div><div class="stack">${box(
         headline('Штрихкоды', goLink('label:' + p.id, 'Этикетка')) +
           codeList(p)
             .map((c) => `<div class="ticket">${barcode(c)}</div>`)
@@ -1014,60 +1014,10 @@ function editProduct() {
     cat: group === 'Все' ? db.groups[0] : group,
   }
   tempPhoto = p.photo || ''
-  shell(
-    title(
-      id === -2 ? 'Копия товара' : p.name ? 'Изменить товар' : 'Новый товар',
-      '',
-      '<div class="flex">' +
-        icon('chooseTags', 'Tags', 'Метки') +
-        icon('fields', 'SlidersHorizontal', 'Поля товаров') +
-        '</div>',
-    ) +
-      form(
-        'product',
-        box(
-          '<div id="tagDisplay">' +
-            tagsHTML(p.tags) +
-            '</div><input type="hidden" name="tags" value="' +
-            esc(p.tags) +
-            '">' +
-            inp('name', 'Название', p.name, 'Например, ремень вариатора', 'text', required) +
-            inp('sku', 'Артикул', p.sku, 'Код производителя', 'text', required) +
-            sel(
-              'cat',
-              'Группа',
-              db.groups.filter((c) => (p.equipment ? c === 'Экипировка' : c !== 'Экипировка')),
-              p.cat,
-            ) +
-            `<div id="photo">${p.name ? art(p) : ''}</div><label>Фото товара<input type="file" id="image" accept="image/*"></label>`,
-        ) +
-          box(
-            headline('Идентификация') +
-              `<div class="flex"><div class="grow">${inp('code', 'Штрихкод', p.code, 'Сканер или клавиатура', 'text', required)}</div>${icon('gen', 'Barcode', 'Сформировать код')}${icon('readProduct', 'ScanBarcode', 'Сканировать код товара')}</div>` +
-              inp('alt', 'Дополнительные коды', p.alt, 'Через запятую') +
-              inp('place', 'Ячейка', p.place, 'Стеллаж · полка') +
-              inp('fit', 'Подходит для', p.fit) +
-              inp('field', esc(pref.field), p.field) +
-              inp('note', 'Описание', p.note),
-          ) +
-          box(
-            headline('Учёт') +
-              `<div class="two">${sel('unit', 'Единица', unitNames(), p.unit)}${pref.minCard !== false ? number('min', 'Мин. остаток', p.min) : ''}</div>` +
-              inp('expiry', 'Годен до', p.expiry, '', 'date') +
-              (canCost() ? number('buy', 'Закупка, ₽', p.buy) : '') +
-              (cashVisible('sale') ? number('sell', 'Продажа, ₽', p.sell) : '') +
-              (!p.name
-                ? note('Новый товар появится с нулевым остатком. Количество внесите через приход.')
-                : ''),
-          ),
-        id >= 0 ? 'Сохранить изменения' : 'Создать товар',
-      ),
-    '',
-    true,
-  )
+  productEditor(p)
   updateFieldVisibility()
 }
-function storeProduct(f) {
+function storeProduct(f, quick = null) {
   const old = product(id)
   if (!canEdit()) return deny()
   let p = {
@@ -1077,7 +1027,7 @@ function storeProduct(f) {
   }
   for (let k of ['min', 'buy', 'sell']) p[k] = Number(p[k] ?? 0)
   const codes = codeList(p)
-  if (!p.name || !p.code || !p.sku || codes.some((c) => !/^[\x20-\x7E]{1,48}$/.test(c)))
+  if (!p.name || codes.some((c) => !/^[\x20-\x7E]{1,48}$/.test(c)))
     return fail('Проверьте название, артикул и штрихкод. Для кода нужны цифры или латиница.')
   if (
     Object.values(db.folderInfo || {}).some((g) => g.code && codes.includes(g.code)) ||
@@ -1085,7 +1035,7 @@ function storeProduct(f) {
     db.items.some(
       (x) =>
         x.id !== p.id &&
-        (x.sku.toLowerCase() === p.sku.toLowerCase() || codeList(x).some((c) => codes.includes(c))),
+        ((p.sku && x.sku.toLowerCase() === p.sku.toLowerCase()) || codeList(x).some((c) => codes.includes(c))),
     )
   )
     return fail('Такой код или артикул уже есть в каталоге.')
@@ -1096,6 +1046,7 @@ function storeProduct(f) {
     (old.stock.some(Boolean) || db.docs.some((d) => d.lines.some((l) => l.p === id)))
   )
     return fail('Единицу нельзя изменить после начала учёта.')
+  if (quick) return saveQuickProduct(p,quick)
   db.items[p.id] = p
   codeFor = ''
   record((old ? 'Изменён' : 'Создан') + ' товар · ' + p.name)
@@ -1152,16 +1103,7 @@ function addLine(i) {
     row('', esc(p.sku), esc(p.place), art(p), `<b>${itemQty(p, prev)}</b>`) +
       form(
         'line',
-        '<div class="qtyLine">' +
-          number(
-            'q',
-            (k === 'count' ? 'По факту' : 'Количество') + ', ' + esc(p.unit),
-            q,
-            0,
-            issue ? prev : 999999,
-          ) +
-          icon('moneyCalc', 'Calculator', 'Калькулятор количества') +
-          '</div>' +
+        countButtons('q', (k === 'count' ? 'По факту' : 'Количество') + ', ' + esc(p.unit), q, k==='count'?0:0.001, issue ? prev : 999999, true) +
           (priced(k) && cashVisible(k)
             ? number(
                 'price',
@@ -1956,7 +1898,8 @@ async function download(k, customTable) {
 function printPage(html) {
   $('.printonly')?.remove()
   document.body.insertAdjacentHTML('beforeend', `<section class="printonly">${html}</section>`)
-  window.print()
+  if(window.WarehousePreview) window.WarehousePreview.printDocument()
+  else window.print()
 }
 function render(y = 0) {
   stop()
@@ -2219,6 +2162,7 @@ function doAction(value) {
     p = product(part),
     d = findDoc(id)
   if (route === 'editor' && doc) syncDoc()
+  if (workAction(a,s,n)!==false) return
   if (directoryAction(a, n) !== false || kitAction(a, n) !== false) return
   if (terminalAction(a, s, n, d) !== false) return
   if (nestedAction(a, n) !== false) return
@@ -2569,6 +2513,7 @@ function manage(a, s, n, d) {
         ),
       )
     case 'new':
+      if (s==='kit') return chooseKit()
       return newDoc(s)
     case 'additems':
       return go('choose')
@@ -2908,6 +2853,7 @@ document.addEventListener('submit', (e) => {
   const d = findDoc(id)
   if ([...formEl.elements].some((x) => x.required && !x.value.trim()))
     return fail('Заполните обязательные поля.')
+  if(k==='quickStock')return completeQuick(f)
   if (k === 'kitQuantity' || k === 'kitCount') return kitForm(k, f)
   if (terminalForm(k, f, formEl) !== false) return
   switch (k) {
@@ -3114,11 +3060,11 @@ document.addEventListener('change', async (e) => {
   }
   const file = t.files?.[0]
   if (!file) return
-  if (t.id === 'image' || t.id === 'attachment') {
+  if (['image','snap','attachment'].includes(t.id)) {
     if (file.size > 700000 || !file.type.startsWith('image/')) return fail('Выберите фото до 700 КБ.')
     const reader = new FileReader()
     reader.onload = () => {
-      if (t.id === 'image' && $('#photo')) {
+      if (['image','snap'].includes(t.id) && $('#photo')) {
         $('#photo').innerHTML = art({ photo: reader.result })
         tempPhoto = reader.result
       } else if (t.id === 'attachment' && doc) {
@@ -3202,6 +3148,7 @@ window.demo = (key, r = 0) => {
   if (db.cart.some((l) => l.demoConflict)) db.cart = db.cart.filter((l) => !l.demoConflict)
   root()
   if (key === 'home') return
+  if (admin() && workshopScene(key)) return
   if (admin() && terminalScene(key)) return
   if (key === 'batchchoice') {
     if (admin()) {
