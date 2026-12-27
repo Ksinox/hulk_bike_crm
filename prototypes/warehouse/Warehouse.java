@@ -142,13 +142,14 @@ public class Warehouse extends Activity {
     private ValueCallback<Uri[]> picker;
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        web = new WebView(this);
-        // У x86-эмулятора ranchu RenderThread блокировался на ожидании кадра Chromium.
-        // Для обычных устройств и WebView печати оставляем системный рендерер.
-        if ("ranchu".equals(android.os.Build.HARDWARE) &&
-                android.os.Build.PRODUCT.startsWith("sdk_phone64_x86")) {
-            web.setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null);
+        // На тестовом AVD программный слой в аппаратном окне дважды растеризует WebView.
+        // Выбираем режим всего окна до создания контента. Телефоны используют ускорение.
+        boolean stockAvd = "ranchu".equals(android.os.Build.HARDWARE) &&
+                android.os.Build.PRODUCT.startsWith("sdk_phone64_x86");
+        if (!stockAvd) {
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED);
         }
+        web = new WebView(this);
         web.setOverScrollMode(android.view.View.OVER_SCROLL_NEVER);
         setContentView(web);
         WebSettings settings = web.getSettings();
