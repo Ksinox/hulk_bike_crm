@@ -173,43 +173,54 @@ function volumeLabel(ds) {
 }
 function documentsScreen(ds, drafts, orders) {
   shownDocs = ds.slice().sort((a, b) => compareFields(a, b, 'docs'))
-  let prev = ''
-  const rows = shownDocs
-    .map((d) => {
-      const hdr = prev !== d.date ? '<div class="dayBand">' + date(d.date) + '</div>' : ''
-      prev = d.date
-      const t = d.k === 'sale' ? 'Расход' : types[d.k][0]
-      const details = [
-        date(d.date),
-        setting('time', false) && d.time,
-        aggregate() && esc(db.places[d.wh]),
-        d.cancel ? 'Отменён' : d.fulfilled ? 'Выполнен' : '',
-      ]
-        .filter(Boolean)
-        .join(' · ')
-      const right =
-        '<b>' +
-        esc(volumeLabel([d])) +
-        '</b>' +
-        (setting('amount', false) && priced(d.k) && cashVisible(d.k)
-          ? '<small>' + money(d.total) + '</small>'
-          : '')
-      return (
-        hdr +
-        '<div class="' +
-        (docSelection?.has(d.id) ? 'marked' : '') +
-        '">' +
-        row(
-          (docSelection ? 'markDoc:' : 'doc:') + d.id,
-          t + ' №' + String(d.id).padStart(6, '0'),
-          details,
-          d.k === 'sale' ? 'ArrowUpRight' : types[d.k][1],
-          right,
-          d.k === 'inc' ? 'good' : '',
-        ) +
-        '</div>'
-      )
-    })
+  // При сортировке по номеру или сумме даты могут повторяться. Сохраняем порядок списка.
+  const days = []
+  for (const d of shownDocs) {
+    if (days.at(-1)?.date !== d.date) days.push({ date: d.date, entries: [] })
+    days.at(-1).entries.push(d)
+  }
+  const rows = days
+    .map(
+      ({ date: stamp, entries }) =>
+        '<section class="docDay"><h3 class="dayBand">' +
+        date(stamp) +
+        '</h3>' +
+        entries
+          .map((d) => {
+            const t = d.k === 'sale' ? 'Расход' : types[d.k][0]
+            const details = [
+              date(d.date),
+              setting('time', false) && d.time,
+              aggregate() && esc(db.places[d.wh]),
+              d.cancel ? 'Отменён' : d.fulfilled ? 'Выполнен' : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')
+            const right =
+              '<b>' +
+              esc(volumeLabel([d])) +
+              '</b>' +
+              (setting('amount', false) && priced(d.k) && cashVisible(d.k)
+                ? '<small>' + money(d.total) + '</small>'
+                : '')
+            return (
+              '<div class="docEntry' +
+              (docSelection?.has(d.id) ? ' marked' : '') +
+              '">' +
+              row(
+                (docSelection ? 'markDoc:' : 'doc:') + d.id,
+                t + ' №' + String(d.id).padStart(6, '0'),
+                details,
+                d.k === 'sale' ? 'ArrowUpRight' : types[d.k][1],
+                right,
+                d.k === 'inc' ? 'good' : '',
+              ) +
+              '</div>'
+            )
+          })
+          .join('') +
+        '</section>',
+    )
     .join('')
   const tabs = filter(
     [

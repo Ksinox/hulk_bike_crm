@@ -133,7 +133,35 @@
   background: var(--blue);
   color: white;
 }
+.terminal .docDay,
+.terminal .docEntry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  contain: layout paint;
+}
+.terminal .docEntry > .line {
+  position: static;
+  display: flex;
+  padding: 12px clamp(10px, 3.8vw, 18px);
+  min-height: 68px;
+  transition: none;
+  align-items: center;
+}
+.terminal .docEntry > .line:focus-visible {
+  outline-offset: -3px;
+}
+.terminal .docEntry .end {
+  max-width: 32%;
+  overflow-wrap: anywhere;
+}
+.terminal .docEntry .tile {
+  flex: none;
+}
 .dayBand {
+  margin: 0;
+  line-height: 1.4;
+  letter-spacing: normal;
+  color: #233554;
   background: #f2f5fa;
   padding: 8px 16px;
   font-weight: 610;

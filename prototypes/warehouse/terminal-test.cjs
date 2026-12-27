@@ -158,6 +158,26 @@ const out = path.resolve(process.argv[2])
       await act('wh:-1')
       await act('docs')
       await shot('docsAll')
+      for (const fraction of [0, 0.6, 1, 0, 1]) {
+        await f.$eval('.terminal .body', async (list, fraction) => {
+          list.scrollTop = list.scrollHeight * fraction
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          let bottom = -Infinity
+          for (const day of list.querySelectorAll('.docDay')) {
+            const heading = day.querySelector('.dayBand')
+            if (heading.getBoundingClientRect().top + 0.1 < bottom) throw Error('Дата перекрывает предыдущую запись')
+            bottom = heading.getBoundingClientRect().bottom
+            for (const line of day.querySelectorAll('.docEntry button')) {
+              const box = line.getBoundingClientRect()
+              if (box.top + 0.1 < bottom || !line.querySelector('small').innerText.startsWith(heading.innerText))
+                throw Error('Документ пересекается с датой или попал в чужой день')
+              bottom = box.bottom
+            }
+          }
+        }, fraction)
+      }
+      await shot('docsBottom')
+      await f.$eval('.terminal .body',list => list.scrollTop=0)
       await act('doc:129')
       await act('return')
       await act('line:0')
