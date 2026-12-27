@@ -2173,7 +2173,8 @@ function render(y = 0) {
       reportList()
       break
     case 'reports':
-      if (!ledgerReport()) reports()
+      if (report === 'profits') profitPage()
+      else if (!ledgerReport()) reports()
       break
     default:
       secondary()
@@ -2441,6 +2442,7 @@ function doAction(value) {
   if (a === 'contactLink') return contactLink(s)
   if (a === 'takeContact') return takeContact()
   if (a === 'priceRule') return priceRules()
+  if (plAction(a, s, n) !== false) return
   if (pfFormAction(a, s, n) !== false) return
   if (workAction(a, s, n) !== false) return
   if (directoryAction(a, n) !== false || kitAction(a, n) !== false) return
@@ -3015,6 +3017,7 @@ function manage(a, s, n, d) {
         ),
       )
     case 'report':
+      if (s === 'profits') return askReport(s)
       report = s
       if (route === 'reportHub') return go('reports')
       return refresh()
@@ -3171,6 +3174,7 @@ document.addEventListener('submit', (e) => {
     return fail('Заполните обязательные поля.')
   if (['pinEdit', 'pinTime', 'pinRemove'].includes(k)) return pinSubmit(k, f, formEl)
   if (k === 'priceRule') return savePriceRule(f)
+  if (plSubmit(k, f) !== false) return
   if (k === 'pfLine' || k === 'pfEdit') return doAction(k === 'pfLine' ? 'pfKeep' : 'pfSave')
   if (k === 'columnSave') return saveColumn(f)
   if (k === 'copyTiming') return changeCopyTime(f)
@@ -3524,6 +3528,27 @@ window.demo = (key, r = 0) => {
   if (db.cart.some((l) => l.demoConflict)) db.cart = db.cart.filter((l) => !l.demoConflict)
   root()
   if (key === 'home') return
+  if (['plChoose', 'plTable', 'plFields', 'plChart', 'plGraphRules', 'plMonth'].includes(key)) {
+    if (!plAllowed()) return restricted()
+    go('reportHub')
+    if (key === 'plChoose') return askReport('profits')
+    report = 'profits'
+    modeChart = key === 'plChart' || key === 'plGraphRules'
+    go('reports')
+    if (key === 'plFields' || key === 'plGraphRules') return doAction('plOptions')
+    if (key === 'plMonth') return doAction('plMonth:' + new Date().getMonth())
+    return
+  }
+  if (
+    dir() &&
+    window.frameElement?.hasAttribute('data-comparison') &&
+    ['kitShortList', 'kitBreakdown'].includes(key)
+  ) {
+    workshopScene(key === 'kitShortList' ? 'kitBlocked' : 'kitReady')
+    if (key === 'kitShortList') return doAction('kitDeficit')
+    doAction('kitConfirm')
+    return doAction('kitCosts')
+  }
   if (dir() && key === 'secureStock') {
     go('setup')
     generalStock()

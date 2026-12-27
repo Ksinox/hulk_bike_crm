@@ -53,7 +53,7 @@ const js = pkg('esbuild').buildSync({
       '\n' +
       read('terminal.js') +
       '\n' +
-      read('costing.js') + '\n' + read('directory.js') +
+      read('profit.js') + '\n' + read('costing.js') + '\n' + read('directory.js') +
       '\n' +
       read('workshop.js') +
       '\n' +
@@ -78,7 +78,7 @@ const src =
   read('style.css') +
   read('terminal.css') +
   read('workshop.css') +
-  read('printing.css') +read('device.css')+
+  read('printing.css') +read('profit.css') + read('device.css')+
   '</style><body><main></main><dialog></dialog><div id="toast" role="status"></div><script>window.logo=' +
   JSON.stringify(logo) +
   ';window.IC=' +

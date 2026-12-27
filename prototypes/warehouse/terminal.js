@@ -453,6 +453,7 @@ function askReport(k, exp = '') {
   if (!reportsMenu().some(([v]) => v === k)) return deny()
   reportExport = exp
   report = k
+  if (k === 'profits') return profitYearPicker()
   if (['stock', 'need', 'buyersDebt', 'supplierDebt'].includes(k)) return showReport()
   const choices = [
     ['month', 'Текущий месяц'],
