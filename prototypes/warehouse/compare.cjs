@@ -172,14 +172,14 @@ pages.push(
   ['plMonth','plMonth',2,'Месяц · откуда взялась сумма','В оригинале показана общая таблица.','Справа можно проверить продажи, затраты и стоимость списанных товаров по документам.']
 )
 // Для закрытых разделов — отдельные, явно подписанные схемы из ресурсов. Они не заменяют снимки устройства.
-Object.assign(pairs,{kitSteps:'reaKit',listValues:'reaGoods',docRules:'reaDocs',priceSource:'reaRate',receiptForm:'oriInMore0',quantityField:'reaValue'})
+Object.assign(pairs,{kitSteps:'reaKit',listValues:'reaGoods',docRules:'reaDocs',priceSource:'reaRate',receiptForm:'oriInMore0',quantityField:'qty1580'})
 pages.push(
   ['kitSteps','kitSteps',2,'Два этапа сборки','Схема по XML. В оригинале внутренний экран недоступен.','Подготовьте набор свечей. Подтвердите его выпуск, затем проверьте и соберите два комплекта ТО. Каждый выпуск можно отменить отдельно, начиная с последнего.'],
   ['listValues','listValues',2,'Значения своего поля','Схема по XML редактора товара и строки списка.','Измените вариант или перетащите его за точки. Значение с запятой остаётся одним вариантом.'],
   ['docRules','ownDocField',2,'Где показывать поле','Схема по XML. Для документа в разметке StoDo четыре переключателя типов.','Включите поле для нужных операций и проверьте выгрузку в Excel. Наш список включает сборку комплектов.'],
   ['priceSource','priceset',2,'Создание прайс-листа','Схема по XML и строкам APK. Порядок действий в закрытом разделе не проверен.','Выберите источник цен или создайте пустой прайс-лист.'],
   ['receiptForm','incomingPF',2,'Приходная накладная','Снимок StoDo. Шаблон прихода сохраняется через «Отправить».','Нажмите «Экспорт для StoDo». Приходные формы хранятся отдельно от расходных.'],
-  ['quantityField','invoiceQty',2,'Поле количества','Схема по XML поля печатной формы.','Включите итог или измените сортировку и ширину колонки.']
+  ['quantityField','invoiceQty',2,'Поле количества','Снимок Android. В обеих формах можно менять ширину и печать итогов.','Включите итог или измените сортировку и ширину колонки.']
 )
 Object.assign(pairs,{qrEdit:'sBodyQRField0',barEdit:'sBodyBarStyle0',photoEdit:'sPhoto0',logoEdit:'stockLogoPreview0',optionColor:'reaColor',rateDesk:'reaDesk',kitTree:'reaKit'})
 pages.push(
@@ -191,6 +191,8 @@ pages.push(
   ['rateDesk','rateDesk',2,'Работа с прайс-листом','Схема по XML. Показаны привязки и действия из двух экранов.','Выберите группу товаров или переименуйте список. Прежние операции сохраняют свои цены.'],
   ['kitTree','kitTree',2,'Вложенный состав','Схема по XML. Данные для примера.','Раскройте состав на два комплекта. Проверьте, какие детали придётся собрать и сколько уйдёт со склада.']
 )
+pairs.qtySortLive='qtySort1580'
+pages.push(['qtySortLive','invoiceQty',2,'Сортировка количества','Снимок Android с раскрытым списком сортировки.','Откройте сортировку и выберите порядок вывода строк.'])
 const shots = Object.fromEntries(pages.map(([id])=>[id,fs.readFileSync(pairs[id]?path.join(out,'audit',pairs[id]+'.png'):path.join(out,fs.existsSync(path.join(out,'compare',id+'.png'))?'compare':'nested',id+'.png')).toString('base64')]))
 const html = fs.readFileSync(path.join(__dirname,'compare.html'),'utf8')
   .replace('__PAGES__',JSON.stringify(pages)).replace('__SHOTS__',JSON.stringify(shots)).replace('__APP__',source)
