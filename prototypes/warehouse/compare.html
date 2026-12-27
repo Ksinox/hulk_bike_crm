@@ -35,6 +35,10 @@ section{width:min(100%,max(277px,calc((100dvh - 161px)*.47872)));margin:auto}
 body[data-mode="0"] #demo,body[data-mode="1"] #original{display:none}
 #short{display:block;max-width:420px;margin:12px auto;font-size:15px}#again{display:block;margin:10px auto;color:#164dcc}
 }
+#refMode{width:100%;margin:0 0 12px;color:#174ec4;min-height:44px}
+@media(min-width:761px){#refMode{margin:-6px 0 20px;font-size:14px;background:#e4edff}}
+@media(max-width:760px){#original:has(#refMode:not([hidden])){width:min(100%,max(248px,calc((100dvh - 219px)*.47872)))}}
+#refMode[hidden]{display:none}
 </style>
 <header><div><strong>Склад · Сравнение</strong><small>StoDo 2.1.54 и Халк Байк</small></div></header>
 <main>
@@ -47,12 +51,12 @@ body[data-mode="0"] #demo,body[data-mode="1"] #original{display:none}
 <button id="reset">Начать шаг заново</button>
 </aside>
 <div class="switch"><button id="left">StoDo · снимок</button><button id="right">Халк · макет</button></div>
-<section id="original"><h2>StoDo Simple <small>Снимок Android</small></h2><div class="device"><img id="shot" alt=""></div></section>
+<section id="original"><h2>StoDo Simple <small>Снимок Android</small></h2><div class="device"><img id="shot" alt=""></div><button hidden id="refMode"></button></section>
 <section id="demo"><h2>Халк Байк <small id="role"></small></h2><div class="device"><iframe title="Интерактивный макет склада"></iframe></div></section>
 <div id="short"><span></span><button id="again">Начать шаг заново</button></div>
 </main>
 <script>
-const pages=__PAGES__, shots=__SHOTS__
+const pages=__PAGES__, shots=__SHOTS__, gates=__GATES__
 const source=new TextDecoder().decode(Uint8Array.from(atob('__APP__'),c=>c.charCodeAt(0)))
 const $=s=>document.querySelector(s)
 let current=0,mode=0
@@ -72,7 +76,7 @@ function flip(m){
  document.body.dataset.mode=m
  $('#left').setAttribute('aria-pressed',String(m===0))
  $('#right').setAttribute('aria-pressed',String(m===1))
- $('#short span').textContent=pages[current][4+m]
+ $('#short span').textContent=m?pages[current][5]:$('#old').textContent
  fit()
 }
 function describeRole(role){
@@ -141,12 +145,34 @@ function show(i){
  $('#hb').textContent='Халк Байк · '+(role?'директор':'механик')
  $('#shot').alt=title+'. '+a
  $('#shot').src='data:image/png;base64,'+shots[pic]
+ const alt=$('#refMode')
+ alt.hidden=!diagram||!gates[pic]
+ let real=false
+ alt.textContent='Показать снимок Android'
+ alt.onclick=()=>{
+   real=!real
+   const info=real?(pic.startsWith('kit')?'В меню этой сборки StoDo нет сборки комплекта.':'При входе StoDo предлагает подписку.'):a
+   $('#shot').src='data:image/png;base64,'+(real?gates[pic]:shots[pic])
+   $('#shot').alt=title+'. '+info
+   $('#old').textContent=info
+   $('#short span').textContent=mode?b:info
+   $('#original h2 small').textContent=real?'Снимок Android':'Схема из APK'
+   $('.notes b').textContent=real?'StoDo · Android':'StoDo · схема REA'
+   $('#left').textContent=real?'StoDo · снимок':'StoDo · схема'
+   alt.textContent=real?'Показать схему из APK':'Показать снимок Android'
+ }
  $('#prev').disabled=!current
  $('#next').textContent=current===pages.length-1?'Сначала':'Далее'
  flip(mode)
  run()
  history.replaceState(null,'','#'+pic)
 }
+function placeReference(){
+ if(matchMedia('(max-width:760px)').matches)$('#original').prepend($('#refMode'))
+ else $('#old').after($('#refMode'))
+}
+placeReference()
+matchMedia('(max-width:760px)').addEventListener('change',placeReference)
 pick.onchange=()=>show(+pick.value)
 $('#left').onclick=()=>flip(0)
 $('#right').onclick=()=>flip(1)

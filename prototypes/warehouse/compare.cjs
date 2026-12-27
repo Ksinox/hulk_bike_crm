@@ -177,7 +177,7 @@ pages.push(
   ['kitSteps','kitSteps',2,'Два этапа сборки','Схема по XML. В оригинале внутренний экран недоступен.','Подготовьте набор свечей. Подтвердите его выпуск, затем проверьте и соберите два комплекта ТО. Каждый выпуск можно отменить отдельно, начиная с последнего.'],
   ['listValues','listValues',2,'Значения своего поля','Схема по XML редактора товара и строки списка.','Измените вариант или перетащите его за точки. Значение с запятой остаётся одним вариантом.'],
   ['docRules','ownDocField',2,'Где показывать поле','Схема по XML. Для документа в разметке StoDo четыре переключателя типов.','Включите поле для нужных операций и проверьте выгрузку в Excel. Наш список включает сборку комплектов.'],
-  ['priceSource','priceset',2,'Создание прайс-листа','Схема по XML и строкам APK. Порядок действий в закрытом разделе не проверен.','Выберите источник цен или создайте пустой прайс-лист.'],
+  ['priceSource','priceSource',2,'Создание прайс-листа','Схема по XML и строкам APK. Порядок действий в закрытом разделе не проверен.','Выберите источник цен или создайте пустой прайс-лист.'],
   ['receiptForm','incomingPF',2,'Приходная накладная','Снимок StoDo. Шаблон прихода сохраняется через «Отправить».','Нажмите «Экспорт для StoDo». Приходные формы хранятся отдельно от расходных.'],
   ['quantityField','invoiceQty',2,'Поле количества','Снимок Android. В обеих формах можно менять ширину и печать итогов.','Включите итог или измените сортировку и ширину колонки.']
 )
@@ -193,8 +193,15 @@ pages.push(
 )
 pairs.qtySortLive='qtySort1580'
 pages.push(['qtySortLive','invoiceQty',2,'Сортировка количества','Снимок Android с раскрытым списком сортировки.','Откройте сортировку и выберите порядок вывода строк.'])
+pairs.presetFields='wTemplates1590'
+pages.push(['presetFields','fieldTemplates',2,'Шаблоны полей товара','Снимок Android. Оригинал предлагает четыре готовых шаблона.','Выберите шаблон и проверьте его значения перед сохранением. Срок годности связан с датой в карточке товара.'])
+const gateFiles={kitSteps:'uOps1580',kitTree:'uOps1580',docRules:'wDocNew1590',listValues:'wTryColor1590',optionColor:'wTryColor1590',priceSource:'wPricing1590',rateDesk:'wPricing1590'}
+const gates=Object.fromEntries(Object.entries(gateFiles).flatMap(([k,name])=>{
+ const f=path.join(out,'audit',name+'.png')
+ return fs.existsSync(f)?[[k,fs.readFileSync(f).toString('base64')]]:[]
+}))
 const shots = Object.fromEntries(pages.map(([id])=>[id,fs.readFileSync(pairs[id]?path.join(out,'audit',pairs[id]+'.png'):path.join(out,fs.existsSync(path.join(out,'compare',id+'.png'))?'compare':'nested',id+'.png')).toString('base64')]))
 const html = fs.readFileSync(path.join(__dirname,'compare.html'),'utf8')
-  .replace('__PAGES__',JSON.stringify(pages)).replace('__SHOTS__',JSON.stringify(shots)).replace('__APP__',source)
+  .replace('__GATES__',JSON.stringify(gates)).replace('__PAGES__',JSON.stringify(pages)).replace('__SHOTS__',JSON.stringify(shots)).replace('__APP__',source)
 fs.writeFileSync(path.join(out,'Сравнение.html'),html)
 console.log(pages.length,'экранов')
