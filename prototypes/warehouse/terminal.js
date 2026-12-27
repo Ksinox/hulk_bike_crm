@@ -884,7 +884,7 @@ function terminalAction(a, s, n, d) {
       return
     }
     case 'priority':
-      return reorderSort(s, sortOrder.indexOf(s) - 1)
+      return reorderSort(s, sortOrder.indexOf(s) === 0 ? 1 : sortOrder.indexOf(s) - 1)
     case 'acceptSort': {
       const key = (['catalog', 'choose'].includes(route) ? 'goods' : 'docs') + 'Sort' + role
       pref[key + 'Order'] = sortOrder.slice()
