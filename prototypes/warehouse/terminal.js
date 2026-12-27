@@ -908,7 +908,7 @@ function terminalAction(a, s, n, d) {
       return sheet(
         'Тип документа',
         card(
-          [...$('.terminal .filter button')]
+          $$('.terminal .filter button')
             .map((b) =>
               row(b.dataset.a, esc(b.textContent), '', '', b.classList.contains('on') ? I('Check') : ''),
             )

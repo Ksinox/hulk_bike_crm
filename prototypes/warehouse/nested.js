@@ -421,6 +421,8 @@ function refreshBill() {
   $('#billFiles').innerHTML = billList(billFiles, true)
 }
 function dismissLayer() {
+  if (modal === 'generalChild') return generalStock()
+  if (modal === 'photoAdjust') draftImage = null
   if (modal === 'whileScanning') {
     shut()
     refresh()

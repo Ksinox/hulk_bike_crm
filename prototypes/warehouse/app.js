@@ -2874,7 +2874,7 @@ function manage(a, s, n, d) {
     }
     case 'payment':
       return sheet(
-        'Оплата №' + id,
+        'Оплата · ' + docNumber(d),
         bill([['Осталось', money(debt(d))]]) +
           form(
             'payment',
@@ -2887,7 +2887,7 @@ function manage(a, s, n, d) {
     case 'undo':
       if (!dir()) return deny()
       return sheet(
-        'Отмена №' + id,
+        'Отмена · ' + docNumber(d),
         note(
           order(d.k)
             ? 'Заказ будет отменён.'
@@ -2972,14 +2972,32 @@ function manage(a, s, n, d) {
     case 'quick':
       return layoutPanel()
     case 'periodSettings':
+      return generalStock()
+    case 'imageSize':
+      return photoSize()
+    case 'restoreTips':
       if (!dir()) return deny()
+      delete pref.hideFieldSetup
+      delete pref['asked' + role]
+      save()
       return sheet(
-        'Общие',
-        form(
-          'config',
-          inp('closed', 'Запретить изменения по дату', pref.closed, '', 'date', `max="${day()}"`),
-        ),
+        'Подсказки включены',
+        note('При следующем открытии товара и первом пакетном сканировании вы снова увидите подсказки.') +
+          primary('periodSettings', 'Понятно', 'Check'),
+        'generalChild',
       )
+    case 'adjustPicture':
+      return preparePhoto()
+    case 'applyPicture':
+      return acceptPicture()
+    case 'removePicture':
+      return acceptPicture(true)
+    case 'rotatePicture':
+      draftImage.angle = (draftImage.angle + 3) % 4
+      return renderPicture()
+    case 'squarePicture':
+      draftImage.square = !draftImage.square
+      return renderPicture()
     case 'columns':
       return columnsMenu(s)
     case 'column':
@@ -3237,6 +3255,17 @@ document.addEventListener('submit', (e) => {
       end = f.end
       break
 
+    case 'photoSize':
+      if (!dir()) return deny()
+      if (!/^\d+$/.test(f.size) || +f.size < 128 || +f.size > 2048)
+        return fail('Укажите от 128 до 2048 пикселей.')
+      pref.pictureSize = +f.size
+      save()
+      return generalStock()
+    case 'lockDate':
+      if (!dir() || !f.date || f.date > day()) return fail('Проверьте дату закрытия.')
+      closeThrough(f.date)
+      return generalStock()
     case 'config':
       if (!dir()) return deny()
       Object.assign(pref, f)
@@ -3309,7 +3338,8 @@ document.addEventListener('change', async (e) => {
     k = t.dataset.tog,
     v = t.checked
   if (k) {
-    if (k.startsWith('decode_') && !v && !$('dialog [data-tog^="decode_"]:checked').length) {
+    if (k === 'periodActive') return changeLock(t)
+    if (k.startsWith('decode_') && !v && !$('dialog [data-tog^="decode_"]:checked')) {
       t.checked = true
       return fail('Оставьте хотя бы один формат штрихкода.')
     }
@@ -3333,16 +3363,25 @@ document.addEventListener('change', async (e) => {
     save()
     return
   }
+  if (t.id === 'closeUntil') {
+    if (!t.value || t.value > day()) {
+      t.value = pref.closed
+      return fail('Проверьте дату закрытия.')
+    }
+    $('dialog .error').textContent = ''
+    return closeThrough(t.value)
+  }
   const file = t.files?.[0]
   if (!file) return
-  if (['image', 'snap', 'attachment'].includes(t.id)) {
+  if (['image', 'snap'].includes(t.id)) {
+    t.value = ''
+    return preparePhoto(file)
+  }
+  if (t.id === 'attachment') {
     if (file.size > 700000 || !file.type.startsWith('image/')) return fail('Выберите фото до 700 КБ.')
     const reader = new FileReader()
     reader.onload = () => {
-      if (['image', 'snap'].includes(t.id) && $('#photo')) {
-        $('#photo').innerHTML = art({ photo: reader.result })
-        tempPhoto = reader.result
-      } else if (t.id === 'attachment' && doc) {
+      if (t.isConnected && doc) {
         doc.photo = reader.result
         refresh()
       }
@@ -3423,6 +3462,14 @@ window.demo = (key, r = 0) => {
   if (db.cart.some((l) => l.demoConflict)) db.cart = db.cart.filter((l) => !l.demoConflict)
   root()
   if (key === 'home') return
+  if (dir() && key === 'journalTypes') {
+    go('docs')
+    return doAction('filterMenu')
+  }
+  if (dir() && key === 'stockPhotoSize') {
+    go('setup')
+    return photoSize()
+  }
   if (window.frameElement?.hasAttribute('data-comparison') && readerScene(key)) return
   if (dir() && ['docFields', 'ownProductField', 'ownDocField'].includes(key)) {
     go('setup')

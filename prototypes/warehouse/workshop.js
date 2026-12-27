@@ -73,7 +73,7 @@ function productEditor(p) {
         '</div>') +
     (p.equipment ? '' : movementButtons(p)) +
     '<div class="photoPick"><div id="photo">' +
-    (p.photo ? art(p) : '') +
+    pictureMarkup(p.photo) +
     '</div><label>' +
     I('Plus') +
     I('Camera') +

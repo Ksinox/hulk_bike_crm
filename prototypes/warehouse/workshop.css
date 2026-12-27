@@ -1080,3 +1080,51 @@ html.androidStock .pad {
   animation: none;
   transition: none;
 }
+
+.closeUntil:not([hidden]) {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+}
+.photoPick:has(.thumbEdit) {
+  flex-wrap: wrap;
+  padding: 10px;
+}
+.photoPick .thumbEdit {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: transparent;
+}
+.photoPick .thumbEdit .art {
+  width: 100px;
+  height: 100px;
+}
+.previewStock {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #eff3fa;
+  border-radius: 14px;
+}
+.previewStock canvas {
+  display: block;
+  max-height: 42dvh;
+  max-width: 100%;
+  object-fit: contain;
+}
+.sizeStock {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.imageTools .btn {
+  transition: none;
+  flex: 1;
+  background: #eff3fa;
+  color: #164ac8;
+}
+.imageTools .btn[aria-pressed='true'] {
+  color: white;
+  background: var(--blue);
+}

@@ -118,6 +118,7 @@ const pages = [
   ["docFields","docFields",2,"Дополнительные поля","В StoDo для создания поля предлагается подписка. Список открывается без неё.","В макете директор задаёт название, тип, виды документов и вывод в Excel."]
 ]
 const pairs={
+ journalTypes:'bothJournal0',stockPhotoSize:'auditPhotoSize0',kitFind:'liveMenu0',
  scannerKinds:'modeBoth0',readerWire:'externalPreview0',readerEnd:'extBoth0',readerQuantity:'askBoth0',readerLights:'checkFlash0',readerResolution:'lensResolution0',readerCodes:'fmtBoth0',readerLookup:'lensDouble0',
  journalBottom:'fixedBottom0',kitWalk:'opChoices0',kitBlocked:'opChoices0',kitReady:'opChoices0',
  sampleRate:'fromOps0',sampleSchedule:'freqCheck0'
@@ -139,6 +140,11 @@ pages.push(
   ['readerResolution','readerResolution',2,'Разрешение камеры','Список зависит от устройства.','Камера использует ближайшее доступное разрешение.'],
   ['readerCodes','readerCodes',2,'Форматы ZXing','Для ZXing можно отключить ненужные типы кодов.','Выберите форматы. Хотя бы один должен оставаться включён.'],
   ['readerLookup','readerLookup',2,'Код с камеры','Камера оригинала показывает тестовый EAN-13.','Справа результат поиска кода 2000000000015. Можно перейти к созданию товара с заполненным штрихкодом.']
+)
+pages.push(
+  ['journalTypes','journalTypes',2,'Все типы документов','В журнале StoDo типы расположены в прокручиваемой строке.','Раскройте список стрелкой рядом с типами. Выберите «Расходные», чтобы убрать приходы и перемещения.'],
+  ['stockPhotoSize','stockPhotoSize',2,'Размер фотографии','В общих настройках задают размер в пикселях.','Настройка влияет на новые фото товаров. Для учебного макета допустимы размеры от 128 до 2048 пикселей.'],
+  ['kitFind','kitStart',2,'Поиск комплекта','В меню оригинала этого пункта нет.','Введите CR7HSA, откройте товар и нажмите «Добавить компонент». Повторите поиск по артикулу или коду детали.']
 )
 const shots = Object.fromEntries(pages.map(([id])=>[id,fs.readFileSync(pairs[id]?path.join(out,'audit',pairs[id]+'.png'):path.join(out,fs.existsSync(path.join(out,'compare',id+'.png'))?'compare':'nested',id+'.png')).toString('base64')]))
 const html = fs.readFileSync(path.join(__dirname,'compare.html'),'utf8')

@@ -26,7 +26,7 @@ REA 6.7.0 выполнил inspect-artifact и decode-android-resources с ло�
 
 ### Экранные сценарии StoDo
 
-В «Сравнение.html» собраны 125 шагов. В шагах 113–115 для сборки показана точка входа в оригинале, сами шаги макета реконструированы. Исходные снимки Android находятся локально в compare, nested и audit. При повторной сборке нужны исходные снимки. В git не включены APK, ресурсы приложения и снимки.
+В «Сравнение.html» собраны 128 шагов. В шагах 113–115 для сборки показана точка входа в оригинале, сами шаги макета реконструированы. Исходные снимки Android находятся локально в compare, nested и audit. При повторной сборке нужны исходные снимки. В git не включены APK, ресурсы приложения и снимки.
 
 | Что сверяли | Источник REA и Android | Что реализовано в учебной версии |
 |---|---|---|
@@ -99,7 +99,6 @@ npm install --prefix "$out" --no-save --ignore-scripts --no-audit --no-fund luci
 node prototypes/warehouse/build.cjs "$out"
 node prototypes/warehouse/test.cjs "$out"
 node prototypes/warehouse/reader-test.cjs "$out"
-node prototypes/warehouse/controls-test.cjs "$out"
 node prototypes/warehouse/gestures-test.cjs "$out"
 node prototypes/warehouse/nested-test.cjs "$out"
 node prototypes/warehouse/terminal-test.cjs "$out"
@@ -108,6 +107,9 @@ node prototypes/warehouse/rates-test.cjs "$out"
 node prototypes/warehouse/workshop-test.cjs "$out"
 node prototypes/warehouse/compare.cjs "$out"
 node prototypes/warehouse/compare-test.cjs "$out"
+node prototypes/warehouse/detail-test.cjs "$out"
+node prototypes/warehouse/controls-test.cjs "$out"
+node prototypes/warehouse/review-controls.cjs "$out"
 ```
 
 Дизайн проверялся с [impeccable](https://github.com/pbakaus/impeccable/blob/main/plugin/skills/impeccable/SKILL.md), [UI UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill/blob/main/.claude/skills/ui-ux-pro-max/SKILL.md) и [No AI Design Slop](https://github.com/MengTo/Skills/blob/main/agent-skills/ui/no-ai-design-slop/SKILL.md). При сверке с GitHub нашлись изменения в первых двух, третий совпал после нормализации переносов строк. Установленные навыки не изменялись.

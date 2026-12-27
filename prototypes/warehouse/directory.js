@@ -287,7 +287,7 @@ document.addEventListener('input', (e) => {
   if (e.target.id === 'kitFilter') {
     const search = e.target.value.trim().toLowerCase()
     let found = 0
-    for (const line of $('dialog .kitPicker .line')) {
+    for (const line of $$('dialog .kitPicker .line')) {
       const p = product(+line.dataset.a.split(':')[1])
       const match = [p.name, p.code, p.alt, p.sku].join(' ').toLowerCase().includes(search)
       line.hidden = !match
