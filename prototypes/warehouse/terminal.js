@@ -378,6 +378,15 @@ function sortList(first) {
     'Сортировка',
     '<div class="sortRows">' + rows + '</div>' + btn('acceptSort', 'ОК', '', 'btn applySort'),
   )
+  bindRowSort(
+    $('.sortRows'),
+    '.sortField',
+    (_, rows) => {
+      sortOrder = rows.map((el) => el.dataset.key)
+    },
+    $('dialog'),
+    '.handle',
+  )
   $$('.sortField .icbtn:not(.handle)').forEach((b) =>
     b.setAttribute('aria-pressed', b.classList.contains('picked')),
   )
@@ -1188,75 +1197,17 @@ function actionPopup(title, entries) {
       '</div>',
   )
 }
-let sortOrder = [],
-  draggingSort
+let sortOrder = []
 function reorderSort(key, index) {
   const from = sortOrder.indexOf(key)
-  if (from < 0 || index < 0 || index >= sortOrder.length || from === index) return
+  if (from < 0 || !sortOrder[index] || from === index) return
+  const rows = Array.from(document.querySelectorAll('.sortField'))
+  if (index < from) rows[index].before(rows[from])
+  else rows[index].after(rows[from])
   sortOrder.splice(index, 0, ...sortOrder.splice(from, 1))
-  const host = $('.sortRows')
-  const focus = host.querySelector('[data-key="' + key + '"] .handle')
-  for (const id of sortOrder) host.append(host.querySelector('[data-key="' + id + '"]'))
-  focus.focus({ preventScroll: true })
-  focus.scrollIntoView({ block: 'nearest' })
+  rows[from].querySelector('.handle').focus({ preventScroll: true })
+  rows[from].scrollIntoView({ block: 'nearest' })
 }
-document.addEventListener('keydown', (e) => {
-  const handle = e.target.closest('.sortRows .handle')
-  if (!handle || !['ArrowUp', 'ArrowDown'].includes(e.key)) return
-  e.preventDefault()
-  const key = handle.parentElement.dataset.key
-  reorderSort(key, sortOrder.indexOf(key) + (e.key === 'ArrowDown' ? 1 : -1))
-})
-document.addEventListener('pointerdown', (e) => {
-  const handle = e.target.closest('.sortRows .handle')
-  if (!handle || e.button !== 0 || !e.isPrimary) return
-  handle.setPointerCapture(e.pointerId)
-  draggingSort = { handle, id: e.pointerId, start: e.clientY, key: handle.parentElement.dataset.key }
-})
-document.addEventListener('pointermove', (e) => {
-  const drag = draggingSort
-  if (!drag || drag.id !== e.pointerId || (Math.abs(e.clientY - drag.start) < 5 && !drag.moved)) return
-  drag.moved = true
-  const rows = $$('.sortRows .sortField')
-  const panel = $('dialog')
-  const box = panel.getBoundingClientRect()
-  if (e.clientY > box.bottom - 64) panel.scrollTop += 14
-  if (e.clientY < box.top + 64) panel.scrollTop -= 14
-  const y = e.clientY
-  let nearest = Infinity
-  for (const [i, row] of rows.entries()) {
-    const b = row.getBoundingClientRect()
-    const distance = Math.abs(y - b.top - b.height / 2)
-    if (distance < nearest) {
-      nearest = distance
-      drag.to = i
-    }
-    row.classList.remove('beforeRow', 'afterRow')
-  }
-  const from = sortOrder.indexOf(drag.key)
-  if (from !== drag.to) rows[drag.to]?.classList.add(drag.to < from ? 'beforeRow' : 'afterRow')
-  drag.handle.parentElement.classList.add('sorting')
-})
-function finishSort(e) {
-  const drag = draggingSort
-  if (!drag || drag.id !== e.pointerId) return
-  draggingSort = null
-  if (!drag.moved) return
-  for (const row of $$('.sortField')) row.classList.remove('sorting', 'afterRow', 'beforeRow')
-  if (e.type === 'pointerup' && drag.handle.isConnected) {
-    const blockClick = (ev) => {
-      if (ev.detail && ev.target.closest('.sortRows')) {
-        ev.stopImmediatePropagation()
-        ev.preventDefault()
-      }
-    }
-    document.addEventListener('click', blockClick, true)
-    setTimeout(() => document.removeEventListener('click', blockClick, true), 140)
-    if (drag.to !== undefined) reorderSort(drag.key, drag.to)
-  }
-}
-document.addEventListener('pointerup', finishSort)
-document.addEventListener('pointercancel', finishSort)
 let onBackdrop = false
 document.addEventListener(
   'pointerdown',

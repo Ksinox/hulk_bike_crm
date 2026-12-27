@@ -254,7 +254,11 @@ const out = path.resolve(process.argv[2])
       ]) {
         await act('openReport:' + key)
         if (await f.$('dialog[open] [data-form="reportRange"]')) await submit()
-        assert.ok(await f.$('[data-route=reports]'))
+        if (key === 'profits') {
+          assert.ok(await f.$('dialog[open] [data-form="plYear"]'))
+          await submit()
+        }
+        assert.ok(await f.$('[data-route=reports]'), key)
         await act('back')
       }
       await scene('components')

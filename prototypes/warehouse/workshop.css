@@ -731,14 +731,12 @@ dialog:has(.sortRows) .pad {
 .sortField .handle:active {
   cursor: grabbing;
 }
-.sortField.sorting {
-  background: var(--soft);
+.isReordering {
+  overflow-anchor: none;
+  scroll-behavior: auto;
 }
-.beforeRow {
-  box-shadow: inset 0 3px var(--blue);
-}
-.afterRow {
-  box-shadow: inset 0 -3px var(--blue);
+.isReordering .plHeld {
+  will-change: transform;
 }
 dialog .applySort {
   align-self: flex-end;
