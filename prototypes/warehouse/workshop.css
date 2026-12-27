@@ -161,6 +161,25 @@
     padding-inline: 10px;
   }
 }
+.priceControls {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.priceControls .icbtn {
+  color: #ae2930;
+  background: transparent;
+}
+.art.noPicture {
+  background: #f1f5fc;
+  color: #526c93;
+}
+.terminal .line .art.noPicture svg {
+  width: 26px;
+  height: 26px;
+}
+
 /* Состав и выпуск. Верхняя строка всегда обозначает готовый товар. */
 .kitHeading,
 .kitCapacity,

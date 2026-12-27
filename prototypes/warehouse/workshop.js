@@ -192,7 +192,8 @@ function openQuick(k) {
   const inc = k === 'inc',
     max = inc ? 999999 : old ? stock(old) : 0
   if (!max) return fail('На складе нет этого товара.')
-  const price = (data || old)[inc ? 'buy' : 'sell'] || 0
+  const tariff = inc ? 0 : assignedRate(db.wh)
+  const price = tariff ? (old ? sell(old, tariff) : 0) : (data || old)[inc ? 'buy' : 'sell'] || 0
   sheet(
     inc ? 'Принять товар' : 'Выдать товар',
     '<form class="form" data-form="quickStock"><input type="hidden" name="kind" value="' +
@@ -232,16 +233,45 @@ function updateQuick() {
     total = round(q * Number(f.price.value)),
     paid = round(+f.paid.value)
   $('.quickDate span').textContent = f.date.value.split('-').reverse().join('.') || 'Выберите дату'
-  const bad = !validQty(p, q) || q > Number(f.q.max)
+  const sale = f.kind.value === 'sale',
+    party = f.party.value === '' ? -1 : +f.party.value
+  const tariff = sale ? assignedRate(db.wh, party) : 0
+  const discount = sale ? customerDiscount(party) : 0
+  const due = round(total * (1 - discount / 100))
+  const missingPrice = tariff && !(Number(f.price.value) > 0)
+  const bad = !validQty(p, q) || q > Number(f.q.max) || missingPrice || paid > due
   $('#quickTotal').innerHTML = bad
-    ? note(q > Number(f.q.max) ? 'На складе только ' + num(f.q.max) : 'Проверьте количество.', 'bad')
+    ? note(
+        missingPrice
+          ? 'В этом прайс-листе нет цены. Укажите её для документа.'
+          : paid > due
+            ? 'Оплачено больше суммы документа.'
+            : q > Number(f.q.max)
+              ? 'На складе только ' + num(f.q.max)
+              : 'Проверьте количество.',
+        'bad',
+      )
     : total || paid
-      ? bill([paid && ['Сумма', money(total)], ['К оплате', money(total - paid)]])
+      ? bill([
+          tariff && ['Прайс-лист', esc(tariffs()[tariff])],
+          (paid || discount) && ['Сумма', money(total)],
+          discount && ['Скидка', num(discount) + '%'],
+          ['К оплате', money(due - paid)],
+        ])
       : ''
   $('[data-form=quickStock] [type=submit]').disabled = bad
 }
 document.addEventListener('input', (e) => {
-  if (e.target.closest('[data-form=quickStock]')) updateQuick()
+  const quick = e.target.closest('[data-form=quickStock]')
+  if (!quick) return
+  const f = quick.elements
+  if (e.target.name === 'price') f.price.dataset.manual = 'yes'
+  if (e.target.name === 'party' && f.kind.value === 'sale' && !f.price.dataset.manual) {
+    const t = assignedRate(db.wh, e.target.value === '' ? -1 : +e.target.value)
+    const old = id >= 0 ? product(id) : null
+    f.price.value = t ? (old ? sell(old, t) : 0) : (editData() || old)?.sell || 0
+  }
+  updateQuick()
 })
 function completeQuick(f) {
   const data = editData()
@@ -266,8 +296,12 @@ function saveQuickProduct(p, f) {
   if (!validQty(p, q) || !Number.isFinite(price) || price < 0 || !f.date || f.date > day())
     return fail('Проверьте количество, цену и дату.')
   if (f.party !== '' && !partnerOptions(k).some(([i]) => i === +f.party)) return fail('Выберите контрагента.')
+  const tariff = k === 'sale' ? assignedRate(db.wh, f.party === '' ? -1 : +f.party) : 0
+  const discount = k === 'sale' && f.party !== '' ? customerDiscount(+f.party) : 0
   const d = {
     k,
+    tariff,
+    tariffTitle: tariff ? tariffs()[tariff] : '',
     wh: db.wh,
     date: f.date,
     party:
@@ -278,15 +312,15 @@ function saveQuickProduct(p, f) {
         .filter((x) => f[x.id])
         .map((x) => [x.id, f[x.id]]),
     ),
-    discount: 0,
+    discount,
     lines: [{ p: p.id, q, price, buy: p.buy }],
-    total: round(q * price),
+    total: round(q * price * (1 - discount / 100)),
     paid: round(+f.paid),
     who: role,
     time: time(),
     id: db.next,
   }
-  if (d.total && !f.party) {
+  if ((price > 0 || d.total) && !f.party) {
     if ($('#quickProps').hidden) workAction('quickProps')
     return fail('Выберите контрагента в свойствах документа.')
   }

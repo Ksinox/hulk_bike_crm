@@ -1,13 +1,68 @@
 let priceKey = 0,
   modeChart = false
 const tariffs = () => ['Розница', ...(db.rates || []).map((x) => x.name)]
-const sell = (p, i) => db.rates?.[i - 1]?.values[p.id] ?? p.sell
+const sell = (p, i) => (i ? (db.rates?.[i - 1]?.values[p.id] ?? 0) : p.sell)
+const assignedRate = (wh, party = -1) => {
+  const selected = db.parties[party]?.tariff ?? db.storeTariffs?.[wh] ?? 0
+  return tariffs()[selected] ? selected : 0
+}
+const customerDiscount = (i) => Number(db.parties[i]?.discount || 0)
+function rateBindings() {
+  if (!canEdit() || !cashVisible('sale')) return deny()
+  sheet(
+    'Где применять цены',
+    form(
+      'rateBindings',
+      headline('Склады') +
+        db.places
+          .map((label, i) =>
+            db.placeInfo?.[i]?.hidden
+              ? ''
+              : sel('wh' + i, esc(label), options(tariffs()), db.storeTariffs?.[i] || 0),
+          )
+          .join('') +
+        (partnerOptions('sale').length
+          ? headline('Покупатели') +
+            partnerOptions('sale')
+              .map(([i, label]) =>
+                sel(
+                  'party' + i,
+                  esc(label),
+                  [[-1, 'Как на складе'], ...options(tariffs())],
+                  db.parties[i].tariff ?? -1,
+                ),
+              )
+              .join('')
+          : ''),
+    ),
+  )
+}
+function setRate(doc, index) {
+  const before = doc.tariff || 0
+  doc.tariff = index
+  for (const l of doc.lines) {
+    const p = product(l.p)
+    if (!l.manualPrice && l.price === sell(p, before)) l.price = sell(p, index)
+  }
+}
+function assignedTo(i) {
+  return [
+    ...db.places.filter((_, wh) => db.storeTariffs?.[wh] === i),
+    ...db.parties.filter((p) => p.tariff === i).map((p) => p.name),
+  ]
+}
 function priceList() {
   if (!tariffs()[priceKey]) priceKey = 0
   const name = tariffs()[priceKey]
   return (
     title('Прайс-листы', '', canEdit() ? addButton('addprice') : '') +
-    filter(options(tariffs()), 'pricetab', priceKey) +
+    (tariffs().length > 1 ? filter(options(tariffs()), 'pricetab', priceKey) : '') +
+    (canEdit() && tariffs().length > 1
+      ? '<div class="priceControls">' +
+        btn('rateBindings', 'Где применять', 'SlidersHorizontal', 'link') +
+        (priceKey ? icon('deleteRate', 'Trash2', 'Удалить прайс-лист') : '') +
+        '</div>'
+      : '') +
     `<div id="paper" class="stack">${headline(esc(name), icon('print', 'Printer', 'Распечатать'))}${card(
       active()
         .map((p) =>
@@ -24,7 +79,46 @@ function priceList() {
   )
 }
 function extraAction(a, s, n) {
+  if (
+    ['rateBindings', 'addprice', 'deleteRate', 'dropRate', 'rate'].includes(a) &&
+    (!canEdit() || !cashVisible('sale'))
+  )
+    return deny()
   switch (a) {
+    case 'rateBindings':
+      rateBindings()
+      return true
+    case 'deleteRate': {
+      if (!priceKey || !tariffs()[priceKey]) return deny()
+      const refs = assignedTo(priceKey)
+      confirmSheet(
+        'Удалить «' + esc(tariffs()[priceKey]) + '»?',
+        (refs.length
+          ? 'Назначен для ' + esc(refs.join(', ')) + '. Для них снова будут действовать цены по умолчанию. '
+          : '') + 'Проведённые документы сохранят свои цены.',
+        'dropRate:' + priceKey,
+        'Удалить',
+      )
+      return true
+    }
+    case 'dropRate': {
+      if (n !== priceKey || !priceKey || !tariffs()[n]) return deny()
+      if (db.drafts?.some((d) => d.tariff === n))
+        return fail('Этот прайс-лист выбран в черновике. Сначала измените цены в нём.')
+      const name = tariffs()[n]
+      db.rates.splice(n - 1, 1)
+      for (const [w, i] of Object.entries(db.storeTariffs || {}))
+        db.storeTariffs[w] = i === n ? 0 : i > n ? i - 1 : i
+      for (const p of db.parties) {
+        if (p.tariff === n) delete p.tariff
+        else if (p.tariff > n) p.tariff--
+      }
+      for (const d of db.drafts || []) if (d.tariff > n) d.tariff--
+      priceKey = 0
+      record('Удалён прайс-лист · ' + name)
+      refresh()
+      return true
+    }
     case 'pricetab':
       priceKey = n
       refresh()
@@ -71,10 +165,27 @@ function extraAction(a, s, n) {
   return true
 }
 function extraForm(k, f) {
-  if (k === 'addprice') {
+  if (['rateBindings', 'addprice', 'rate'].includes(k) && (!canEdit() || !cashVisible('sale'))) return deny()
+  if (k === 'rateBindings') {
+    const wh = { ...db.storeTariffs }
+    const parties = []
+    for (const [key, value] of Object.entries(f)) {
+      if (!tariffs()[+value] && !(key.startsWith('party') && value === '-1'))
+        return fail('Проверьте выбранные цены.')
+      if (key.startsWith('wh')) wh[key.slice(2)] = +value
+      else parties.push([db.parties[+key.slice(5)], +value])
+    }
+    db.storeTariffs = wh
+    for (const [p, i] of parties)
+      if (i < 0) delete p.tariff
+      else p.tariff = i
+    record('Назначены прайс-листы складов и покупателей')
+  } else if (k === 'addprice') {
     if (tariffs().includes(f.name)) return fail('Это название уже занято.')
     const values = Object.fromEntries(
-      active().map((p) => [p.id, +f.base === -1 ? 0 : round(sell(p, +f.base) * (1 - f.cut / 100))]),
+      db.items
+        .filter((p) => !p.hidden && !p.equipment)
+        .map((p) => [p.id, +f.base === -1 ? 0 : round(sell(p, +f.base) * (1 - f.cut / 100))]),
     )
     ;(db.rates ??= []).push({ name: f.name, values })
     priceKey = db.rates.length

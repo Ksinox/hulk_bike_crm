@@ -61,6 +61,8 @@ const bar = (v, c = '') =>
 const art = (p) => {
   if (p?.photo)
     return `<span class="art"><img src="${esc(p.photo)}" style="width:100%;height:100%;border-radius:13px;object-fit:cover"></span>`
+  if (p?.img == null)
+    return '<span class="art noPicture">' + I(p?.kit?.length ? 'Boxes' : 'Package', 24) + '</span>'
   const g = 'paint' + ++serial,
     m = `url(#${g})`,
     rib = (y, n, w, x = 43) =>
@@ -1069,7 +1071,7 @@ function storeProduct(f, quick = null) {
   const old = product(id)
   if (!canEdit()) return deny()
   let p = {
-    ...(old || { id: db.items.length, img: 5, stock: db.places.map(() => 0), sell: 0, buy: 0 }),
+    ...(old || { id: db.items.length, img: null, stock: db.places.map(() => 0), sell: 0, buy: 0 }),
     ...f,
     photo: tempPhoto,
   }
@@ -1118,6 +1120,7 @@ function newDoc(k, p = null) {
   let party = -1
   doc = {
     k,
+    ...(['sale', 'quote'].includes(k) ? { tariff: assignedRate(db.wh) } : {}),
     date: day(),
     folded: pref.foldHeaders === true && ['inc', 'sale', 'quote', 'order', 'back', 'vendor'].includes(k),
     wh: db.wh,
@@ -1181,14 +1184,24 @@ function calcLine() {
     p = product(part),
     k = doc.k
   let after = k === 'count' ? v : roundQty(stock(p) + types[k][2] * v)
-  const ok = f.elements.q.value !== '' && ((k === 'count' && v === 0) || validQty(p, v)) && after >= 0
+  const missingPrice =
+    ['sale', 'quote'].includes(k) && doc.tariff && f.elements.price && !(Number(f.elements.price.value) > 0)
+  const ok =
+    !missingPrice && f.elements.q.value !== '' && ((k === 'count' && v === 0) || validQty(p, v)) && after >= 0
   f.querySelector('[type=submit]').disabled = !ok
   $('#calc').innerHTML = ok
     ? bill([
         !order(k) && ['Останется', itemQty(p, after)],
         f.elements.price && ['Сумма', money(v * f.elements.price.value)],
       ])
-    : note(after < 0 ? 'Доступно только ' + itemQty(p) : 'Проверьте количество и единицу измерения.', 'bad')
+    : note(
+        missingPrice
+          ? 'В этом прайс-листе нет цены. Укажите её для документа.'
+          : after < 0
+            ? 'Доступно только ' + itemQty(p)
+            : 'Проверьте количество и единицу измерения.',
+        'bad',
+      )
 }
 function lineRows(d, edit = false) {
   return d.lines
@@ -1252,7 +1265,9 @@ function editorPage() {
           d.to,
         )
       : '') +
-    (k === 'sale' && cashVisible(k) ? sel('tariff', 'Прайс-лист', options(tariffs()), d.tariff || 0) : '') +
+    (['sale', 'quote'].includes(k) && cashVisible(k)
+      ? sel('tariff', 'Прайс-лист', options(tariffs()), d.tariff || 0)
+      : '') +
     '<div class="docLine">' +
     inp('note', k === 'loss' ? 'Причина списания' : 'Примечание', d.note, 'Добавьте комментарий') +
     (d.photo
@@ -1340,6 +1355,10 @@ function validate(d) {
         return 'Нельзя вернуть больше, чем осталось по документу №' + base.id
     }
   }
+  if (d.tariff && ['sale', 'quote'].includes(d.k)) {
+    const missing = d.lines.find((l) => !(l.price > 0))
+    if (missing) return 'Не указана цена · ' + product(missing.p).name
+  }
   if (d.k === 'loss' && !d.note) return 'Укажите причину списания.'
   if (d.discount < 0 || d.discount > 100 || d.paid < 0 || d.paid > d.total)
     return 'Проверьте скидку и оплату. Оплата не может превышать сумму документа.'
@@ -1371,6 +1390,7 @@ function verify() {
       ['Склад', esc(warehouse())],
       d.k === 'move' && ['Куда', esc(db.places[d.to])],
       priced(d.k) && [partnerType(d.k), esc(db.parties[d.party].name)],
+      d.tariff && cashVisible(d.k) && ['Прайс-лист', esc(tariffs()[d.tariff])],
       priced(d.k) && cashVisible(d.k) && ['Сумма', money(d.total)],
       payable(d.k) && cashVisible(d.k) && ['К оплате', money(debt(d))],
     ]) +
@@ -1422,6 +1442,7 @@ function post() {
   locked = true
   const d = { ...doc, id: db.next++, time: time(), who: role }
   db.docs.unshift(d)
+  if (['sale', 'quote'].includes(d.k)) d.tariffTitle = tariffs()[d.tariff || 0]
   if (d.k === 'kit') product(d.lines[0].p).kit = structuredClone(d.recipe)
   if (d.source) findDoc(d.source).fulfilled = d.id
   if (d.temp) db.drafts = db.drafts.filter((x) => x.temp !== d.temp)
@@ -1508,6 +1529,7 @@ function documentPage(d) {
           d.job && ['Назначение', esc(d.job)],
           k === 'move' && ['Куда', esc(db.places[d.to])],
           priced(k) && [partnerType(k), esc(db.parties[d.party].name)],
+          d.tariffTitle && cashVisible(k) && ['Прайс-лист', esc(d.tariffTitle)],
           d.ref && [esc(pref.docField), esc(d.ref)],
           ...(admin() ? columnPairs('docs', d) : []),
           d.note && ['Комментарий', esc(d.note)],
@@ -2976,7 +2998,7 @@ function manage(a, s, n, d) {
         db.items.push({
           ...p,
           id: db.items.length,
-          img: 5,
+          img: null,
           unit: 'шт.',
           min: 0,
           buy: 0,
@@ -3087,7 +3109,10 @@ document.addEventListener('submit', (e) => {
         p: part,
         q: +f.q,
         before: stock(p),
-        price: Number(f.price ?? old?.price ?? (partnerType(doc.k) === 'Поставщик' ? p.buy : p.sell)),
+        price: Number(
+          f.price ?? old?.price ?? (partnerType(doc.k) === 'Поставщик' ? p.buy : sell(p, doc.tariff)),
+        ),
+        manualPrice: f.price != null && +f.price !== sell(p, doc.tariff),
         buy: p.buy,
       }
       if (old) Object.assign(old, l)
@@ -3202,8 +3227,8 @@ document.addEventListener('input', (e) => {
   if (t.closest('[data-form="line"]')) calcLine()
   if (route === 'editor' && t.closest('main')) {
     if (t.name === 'tariff') {
-      doc.tariff = +t.value
-      doc.lines.forEach((l) => (l.price = sell(product(l.p), doc.tariff)))
+      setRate(doc, +t.value)
+      doc.manualTariff = true
       syncDoc()
       return refresh()
     }
@@ -3211,6 +3236,16 @@ document.addEventListener('input', (e) => {
       t.removeAttribute('aria-invalid')
       doc.discount = partnerType(doc.k) === 'Покупатель' ? db.parties[t.value]?.discount || 0 : 0
       if ($('main [name=discount]')) $('main [name=discount]').value = doc.discount
+      if (['sale', 'quote'].includes(doc.k) && !doc.manualTariff && !doc.source) {
+        const index = assignedRate(doc.wh, +t.value)
+        if (index !== doc.tariff) {
+          setRate(doc, index)
+          syncDoc()
+          refresh()
+          $('main [name=party]')?.focus({ preventScroll: true })
+          return
+        }
+      }
     }
     syncDoc()
   }
