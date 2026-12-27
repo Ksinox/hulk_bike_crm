@@ -29,6 +29,8 @@
   padding: 3px 9px;
 }
 .terminal.page .body {
+  overscroll-behavior: none;
+  background: white;
   display: block;
   max-width: none;
   padding: 0 0 12px;
@@ -137,7 +139,7 @@
 .terminal .docEntry {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  contain: layout paint;
+  contain: layout;
 }
 .terminal .docEntry > .line {
   position: static;

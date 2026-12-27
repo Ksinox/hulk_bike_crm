@@ -187,7 +187,6 @@ function documentsScreen(ds, drafts, orders) {
         '</h3>' +
         entries
           .map((d) => {
-            const t = d.k === 'sale' ? 'Расход' : types[d.k][0]
             const details = [
               date(d.date),
               setting('time', false) && d.time,
@@ -209,7 +208,7 @@ function documentsScreen(ds, drafts, orders) {
               '">' +
               row(
                 (docSelection ? 'markDoc:' : 'doc:') + d.id,
-                t + ' №' + String(d.id).padStart(6, '0'),
+                docLabel(d),
                 details,
                 d.k === 'sale' ? 'ArrowUpRight' : types[d.k][1],
                 right,
@@ -529,7 +528,7 @@ function ledgerReport() {
         if (range(p.date) && p.v)
           entries.push([
             p.date,
-            types[d.k][0] + ' №' + d.id,
+            docLabel(d),
             sign * p.v,
             'doc:' + d.id,
             p.method || 'При проведении',
@@ -551,7 +550,7 @@ function ledgerReport() {
     const lines = docs.filter((d) => debt(d) > 0 && d.k === (report === 'buyersDebt' ? 'sale' : 'inc'))
     table = [
       ['Контрагент', 'Документ', 'Осталось, ₽'],
-      ...lines.map((d) => [db.parties[d.party]?.name || '—', '№' + d.id, debt(d)]),
+      ...lines.map((d) => [db.parties[d.party]?.name || '—', docNumber(d), debt(d)]),
     ]
     links = lines.map((d) => 'doc:' + d.id)
     totalText = 'Долг ' + money(sum(lines, debt))
@@ -564,10 +563,7 @@ function ledgerReport() {
     links = ps.map((p) => 'part:' + p.id)
     if (ps.length && permit('order')) actions.push(primary('restock', 'Заказать', 'ShoppingBag'))
   } else if (report === 'docList') {
-    table = [
-      ['Дата', 'Документ', 'Количество'],
-      ...ds.map((d) => [d.date, types[d.k][0] + ' №' + d.id, volume(d)]),
-    ]
+    table = [['Дата', 'Документ', 'Количество'], ...ds.map((d) => [d.date, docLabel(d), volume(d)])]
     links = ds.map((d) => 'doc:' + d.id)
   } else {
     const buy = report === 'buyItems'
@@ -814,7 +810,7 @@ function exportList(print, selected) {
       ['Дата', 'Документ', 'Склад', 'Количество', 'Сумма, ₽', 'Статус', ...exportColumns('docs')],
       ...docs.map((d) => [
         d.date,
-        types[d.k][0] + ' №' + d.id,
+        docLabel(d),
         db.places[d.wh],
         volume(d),
         priced(d.k) && cashVisible(d.k) ? d.total : '',

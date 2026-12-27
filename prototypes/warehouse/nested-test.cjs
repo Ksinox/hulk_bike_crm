@@ -185,8 +185,8 @@ const out = path.resolve(process.argv[2])
       assert.match(await txt(), /100 ₽/)
       assert.equal(await f.$$eval('.billFile', (els) => els.length), 1)
       await scene('exportLines')
-      const download = path.join(out, 'nested', 'export-' + width)
-      fs.mkdirSync(download, { recursive: true })
+      // Не принимаем прошлую выгрузку за новый файл, пока браузер ещё скачивает его.
+      const download = fs.mkdtempSync(path.join(out, 'nested', 'export-' + width + '-'))
       const session = await page.createCDPSession()
       await session.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: download })
       for (const ext of ['csv', 'xlsx']) {
@@ -199,7 +199,7 @@ const out = path.resolve(process.argv[2])
         assert.ok(name, ext)
         const data = fs.readFileSync(path.join(download, name))
         assert.ok(
-          ext === 'csv' ? data.toString().includes('Приход №127') : data.toString('ascii', 0, 2) === 'PK',
+          ext === 'csv' ? data.toString().includes('Приход №000127') : data.toString('ascii', 0, 2) === 'PK',
         )
       }
       await scene('home', 0)

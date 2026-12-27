@@ -297,7 +297,7 @@ function movement(p) {
       if (!d.cancel) net += delta
       return row(
         'doc:' + d.id,
-        types[d.k][0] + ' №' + d.id,
+        docLabel(d),
         date(d.date) + ' · ' + esc(staff[d.who]),
         types[d.k][1],
         d.cancel

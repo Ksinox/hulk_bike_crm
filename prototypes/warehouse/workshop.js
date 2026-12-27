@@ -219,7 +219,7 @@ function openQuick(k) {
       number('price', 'Цена за ед., ₽', price) +
       number('paid', 'Оплачено, ₽', 0) +
       '</div>' +
-      '</div><div id="quickTotal"></div><div class="quickEnd">' +
+      '</div><div id="quickTotal"></div><div class="quickEnd"><div id="quickDue" aria-live="polite"></div>' +
       goLink('shut', 'Отмена') +
       '<button type="submit" class="btn primary">ОК</button></div></form>',
   )
@@ -240,6 +240,8 @@ function updateQuick() {
   const due = round(total * (1 - discount / 100))
   const missingPrice = tariff && !(Number(f.price.value) > 0)
   const bad = !validQty(p, q) || q > Number(f.q.max) || missingPrice || paid > due
+  $('#quickDue').innerHTML =
+    !bad && (total || paid) ? '<small>К оплате</small><strong>' + money(due - paid) + '</strong>' : ''
   $('#quickTotal').innerHTML = bad
     ? note(
         missingPrice
@@ -251,12 +253,12 @@ function updateQuick() {
               : 'Проверьте количество.',
         'bad',
       )
-    : total || paid
+    : tariff || discount || paid
       ? bill([
           tariff && ['Прайс-лист', esc(tariffs()[tariff])],
           (paid || discount) && ['Сумма', money(total)],
           discount && ['Скидка', num(discount) + '%'],
-          ['К оплате', money(due - paid)],
+          paid && ['Оплачено', money(paid)],
         ])
       : ''
   $('[data-form=quickStock] [type=submit]').disabled = bad
@@ -345,9 +347,9 @@ function saveQuickProduct(p, f) {
   db.next++
   id = p.id
   codeFor = ''
-  record(types[k][0] + ' №' + d.id + ' · ' + p.name)
+  record(docLabel(d) + ' · ' + p.name)
   refresh()
-  toast('Создан документ №' + d.id)
+  toast('Создан документ ' + docNumber(d))
 }
 function workshopScene(key) {
   if (
@@ -375,6 +377,53 @@ function workshopScene(key) {
     } else doAction('quick:inc')
     if ($('#quickProps') && $('#quickProps').hidden === key.endsWith('Props')) doAction('quickProps')
     return true
+  }
+  if (window.frameElement?.hasAttribute('data-comparison')) {
+    if (['kitWalk', 'kitBlocked', 'kitReady'].includes(key)) {
+      const sample = {
+        ...product(0),
+        id: db.items.length,
+        name: 'Комплект ТО · Yamaha Jog',
+        sku: 'KIT-JOG',
+        code: '',
+        stock: db.places.map(() => 0),
+        img: null,
+        unit: 'компл.',
+        kit: [
+          { p: 0, q: 2 },
+          { p: 4, q: 1 },
+        ],
+      }
+      db.items.push(sample)
+      go('docs')
+      openComposition(sample.id)
+      if (key !== 'kitWalk') {
+        kitCount = key === 'kitBlocked' ? 5 : 2
+        kitAction('kitBuild')
+        if (key === 'kitReady') $('dialog form').requestSubmit()
+      }
+      return true
+    }
+    if (key === 'sampleRate') {
+      db.rates = [
+        { name: 'Мастерская', values: Object.fromEntries(db.items.map((p) => [p.id, round(p.sell * 0.9)])) },
+      ]
+      db.parties[1].tariff = 1
+      priceKey = 1
+      go('prices')
+      rateBindings()
+      return true
+    }
+    if (key === 'sampleSchedule') {
+      go('backup')
+      copySchedule()
+      return true
+    }
+    if (key === 'journalBottom') {
+      go('docs')
+      $('.terminal .body').scrollTop = $('.terminal .body').scrollHeight
+      return true
+    }
   }
   if (key === 'kitStart' || key === 'kitParts') {
     go('docs')

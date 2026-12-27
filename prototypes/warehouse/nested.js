@@ -369,7 +369,7 @@ async function saveLines(d, ext) {
     ...d.lines.map((l) => {
       const p = product(l.p)
       return [
-        types[d.k][0] + ' №' + d.id,
+        docLabel(d),
         d.date,
         p.name,
         p.sku,

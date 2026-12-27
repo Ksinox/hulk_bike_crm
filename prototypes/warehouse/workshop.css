@@ -161,6 +161,35 @@
     padding-inline: 10px;
   }
 }
+#quickDue {
+  margin-right: auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.28;
+}
+#quickDue strong {
+  font-variant-numeric: tabular-nums;
+  font-size: 16px;
+}
+#quickDue:empty {
+  display: none;
+}
+@media (max-width: 359px) {
+  dialog:has([data-form='quickStock']) .quickEnd {
+    gap: 6px;
+  }
+  .quickEnd button {
+    min-width: 52px;
+    padding-inline: 7px;
+  }
+  #quickDue strong {
+    font-size: 14px;
+  }
+}
+#kitNeeds .grow small span {
+  display: inline-block;
+}
+
 .priceControls {
   display: flex;
   justify-content: space-between;

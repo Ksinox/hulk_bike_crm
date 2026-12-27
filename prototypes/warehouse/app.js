@@ -478,10 +478,16 @@ const partRow = (p, a = 'part', right = null) =>
     right ??
       `<strong style="${pref.showMin && stock(p) < p.min && pref.minColor ? 'color:' + safeColor(pref.minColor) : ''}" class="${!stock(p) ? 'bad' : p.min > stock(p) && pref.showMin ? 'warn' : ''}">${itemQty(p)}</strong>${p.equipment ? `<small>Выдано ${p.issued}</small>` : p.min > stock(p) && pref.showMin ? `<small>${stock(p) ? 'Мин. ' + num(p.min) : 'Нет в наличии'}</small>` : ''}`,
   )
+function docNumber(d) {
+  return '№' + String(d.id).padStart(6, '0')
+}
+function docLabel(d) {
+  return (d.k === 'sale' ? 'Расход' : types[d.k][0]) + ' ' + docNumber(d)
+}
 const docRow = (d) =>
   row(
     'doc:' + d.id,
-    `${types[d.k][0]} №${d.id}`,
+    docLabel(d),
     `${d.date === day() ? 'Сегодня' : date(d.date)} · ${d.time} · ${esc(d.k === 'issue' ? d.job : d.k === 'move' ? db.places[d.to] : payable(d.k) || !posted(d) ? db.parties[d.party]?.name || '' : d.note || 'Склад')}`,
     types[d.k][1],
     `<b>${(payable(d.k) || d.k === 'order' || d.k === 'quote') && cashVisible(d.k) ? money(d.total) : d.lines.length + ' поз.'}</b>${d.cancel ? chip('Отменено') : d.fulfilled ? chip('Выполнен', 'good') : debt(d) && cashVisible(d.k) ? `<small class="warn">Долг ${money(debt(d))}</small>` : !posted(d) ? chip('В работе') : ''}`,
@@ -893,7 +899,7 @@ function confirmIssue() {
   db.cart = []
   db.job = ''
   db.memo = ''
-  record('Получены детали · №' + d.id)
+  record('Получены детали · ' + docNumber(d))
   locked = false
   trail = []
   go('success', d.id, true)
@@ -1445,7 +1451,7 @@ function post() {
   if (d.k === 'kit') product(d.lines[0].p).kit = structuredClone(d.recipe)
   if (d.source) findDoc(d.source).fulfilled = d.id
   if (d.temp) db.drafts = db.drafts.filter((x) => x.temp !== d.temp)
-  record(types[d.k][0] + ' №' + d.id)
+  record(docLabel(d))
   root(order(d.k) ? 'orders' : 'docs')
   go('doc', d.id)
   locked = false
@@ -1515,7 +1521,7 @@ function documentPage(d) {
   const body =
     box(
       headline(
-        types[k][0] + ' №' + d.id,
+        docLabel(d),
         chip(
           d.cancel ? 'Отменён' : d.fulfilled ? 'Выполнен' : order(k) ? 'В работе' : 'Проведён',
           d.cancel ? '' : 'good',
@@ -1851,12 +1857,7 @@ function reports() {
     report = 'turn'
   rowsOut = [
     ['Дата', 'Документ', 'Сумма, ₽', 'Позиций'],
-    ...data.map((d) => [
-      d.date,
-      types[d.k][0] + ' №' + d.id,
-      priced(d.k) && cashVisible(d.k) ? d.total : '',
-      d.lines.length,
-    ]),
+    ...data.map((d) => [d.date, docLabel(d), priced(d.k) && cashVisible(d.k) ? d.total : '', d.lines.length]),
   ]
   if (report === 'profits')
     rowsOut = [
@@ -1993,7 +1994,7 @@ async function download(k, customTable) {
         ? [
             ['Документ', 'Дата', 'Статус', ...exportColumns('docs')],
             ...myDocs().map((d) => [
-              types[d.k][0] + ' №' + d.id,
+              docLabel(d),
               d.date,
               d.cancel ? 'Отменён' : posted(d) ? 'Проведён' : 'Заказ',
               ...exportColumns('docs', d),
@@ -2756,7 +2757,7 @@ function manage(a, s, n, d) {
     case 'docTools':
       if (!admin() || !d) return deny()
       return sheet(
-        types[d.k][0] + ' №' + d.id,
+        docLabel(d),
         card(
           row('print', 'Печать', '', 'Printer') +
             (canFiles() ? row('exportLines', 'Экспорт', '', 'Download') : '') +
@@ -2785,7 +2786,7 @@ function manage(a, s, n, d) {
         party: d.party,
         discount: d.discount || 0,
         lines: d.lines.map((l) => ({ p: l.p, q: l.q, price: l.price, buy: product(l.p).buy })),
-        note: 'Копия документа №' + d.id,
+        note: 'Копия документа ' + docNumber(d),
         paid: 0,
         ref: '',
       })
@@ -2806,7 +2807,7 @@ function manage(a, s, n, d) {
         note: 'По документу №' + sourceId,
         [a === 'convert' ? 'source' : 'origin']: d.id,
       })
-      doc.note = 'По документу №' + d.id
+      doc.note = 'По документу ' + docNumber(d)
       return refresh()
     }
     case 'payment':
@@ -3169,7 +3170,7 @@ document.addEventListener('submit', (e) => {
       if (+f.v <= 0 || +f.v > debt(d) || db.offline) return fail('Проверьте связь и сумму.')
       d.paid = round(d.paid + Number(f.v))
       ;(d.payments ??= []).push({ ...f, v: +f.v })
-      record('Оплата по №' + d.id + ' · ' + money(f.v))
+      record('Оплата по ' + docNumber(d) + ' · ' + money(f.v))
       break
     case 'undo':
       if (
@@ -3184,7 +3185,7 @@ document.addEventListener('submit', (e) => {
       if (!apply(d, -1)) return fail('Отмена приведёт к отрицательному остатку.')
       d.cancel = f.why
       if (d.source) delete findDoc(d.source).fulfilled
-      record('Отмена №' + d.id + ' · ' + f.why)
+      record('Отмена ' + docNumber(d) + ' · ' + f.why)
       break
     case 'period':
       if (f.start > f.end) return fail('Дата начала позже даты окончания.')

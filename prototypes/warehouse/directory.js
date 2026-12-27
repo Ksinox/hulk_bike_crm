@@ -265,7 +265,7 @@ function kitRequirements(q) {
         return row(
           '',
           esc(p.name),
-          'Нужно ' + itemQty(p, need) + ' · есть ' + itemQty(p),
+          '<span>Нужно ' + itemQty(p, need) + '</span> · <span>есть ' + itemQty(p) + '</span>',
           art(p),
           missing > 0 ? '<b class="kitShort">Не хватает<br>' + itemQty(p, missing) + '</b>' : I('Check', 20),
         )

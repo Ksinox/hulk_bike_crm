@@ -14,10 +14,7 @@ public class Warehouse extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         web = new WebView(this);
-        // В AVD со SwiftShader первый кадр WebView может заблокировать касания на несколько секунд.
-        if (android.os.Build.MODEL.startsWith("Android SDK built for x86")) {
-            web.setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null);
-        }
+        web.setOverScrollMode(android.view.View.OVER_SCROLL_NEVER);
         setContentView(web);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
