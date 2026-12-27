@@ -48,6 +48,20 @@ if (
       }
     }
 }
+const deviceLog = path.join(out, 'device-test-result.txt')
+if (fs.existsSync(deviceLog)) {
+  const log = fs.readFileSync(deviceLog, 'utf8')
+  if ([320, 390, 1280].every((w) => log.includes(w + ' contact OK'))) {
+    for (const scene of report)
+      for (const item of scene.controls) {
+        if (item.action === 'takeContact') {
+          item.state = 'checked'
+          item.proof =
+            'Импортирован контакт vCard. Проверены сохранение покупателя и поставщика, а также сохранность введённого имени.'
+        }
+      }
+  }
+}
 const states = {
   checked: 'Проверено отдельно',
   changed: 'Отклик замечен',

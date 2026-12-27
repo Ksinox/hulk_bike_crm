@@ -117,7 +117,17 @@ const pages = [
 ["invoicePdfReady","invoicePdfReady",2,"Предпросмотр накладной","Две свечи по расходному документу.","В учебном примере данные товара совпадают. Нумерация и реквизиты макета свои."],
   ["docFields","docFields",2,"Дополнительные поля","В StoDo для создания поля предлагается подписка. Список открывается без неё.","В макете директор задаёт название, тип, виды документов и вывод в Excel."]
 ]
+pages.push(
+  ['secureStock','secureStock',2,'Защита PIN-кодом','В оригинале два поля по четыре цифры.','В макете можно выбрать 4–8 цифр и интервал блокировки. Внутри сравнения код действует только на время примера.'],
+  ['retailPrice','retailPrice',2,'Правило розничной цены','Раздел цен требует подписку. В APK есть настройки расчёта по коэффициенту и запоминания цены.','Задайте правило, затем откройте новый расход. Приоритет у отдельного прайс-листа склада или покупателя.'],
+  ['contactPickerDemo','buyerForm',2,'Покупатель из контактов','Справа от имени есть кнопка выбора контакта.','В APK откроется выбор номера. В браузере без системного выбора можно указать один файл vCard.'],
+  ['pfRollLive','pfRollLive',2,'Рулонная этикетка','Слева выбор формы. StoDo сохраняет одну этикетку на позицию.','Справа готовая этикетка 76 × 51 мм. Нажмите лупу, чтобы рассмотреть штрихкод.'],
+  ['pfSheetsLive','pfSheetsLive',2,'Этикетки на А4','В списке StoDo это Labels on A4 sheet.','В карточках на А4 есть название, описание, штрихкод и его значение.'],
+  ['pfCheckLive','pfCheckLive',2,'Чек с реквизитами','Слева выбор версии шаблона для POS.','Справа пример на ленте 80 мм. Две свечи по 370 ₽.'],
+  ['pfBalanceLive','pfBalanceLive',2,'Накладная с остатком','Вторая версия накладной StoDo содержит поля оплаты и остатка.','Справа из 740 ₽ оплачено 500 ₽. Проверьте сумму к оплате внизу документа.']
+)
 const pairs={
+ secureStock:'pinStart0',retailPrice:'sysPricesFinal0',contactPickerDemo:'contactAdd0',pfRollLive:'printAgain0',pfSheetsLive:'docChooserOriginal0',pfCheckLive:'docChooserPos0',pfBalanceLive:'pfMenuPair0',
  journalTypes:'bothJournal0',stockPhotoSize:'auditPhotoSize0',kitFind:'liveMenu0',
  scannerKinds:'modeBoth0',readerWire:'externalPreview0',readerEnd:'extBoth0',readerQuantity:'askBoth0',readerLights:'checkFlash0',readerResolution:'lensResolution0',readerCodes:'fmtBoth0',readerLookup:'lensDouble0',
  journalBottom:'fixedBottom0',kitWalk:'opChoices0',kitBlocked:'opChoices0',kitReady:'opChoices0',
