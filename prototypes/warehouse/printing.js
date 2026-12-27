@@ -143,8 +143,8 @@ function pfDefault(i) {
             }))
           : [
               f('num', '№', 5),
-              f('name', 'Наименование', 35),
-              f('code', 'Штрих-код', 20),
+              f('name', 'Наименование', 30),
+              { ...f('code', 'Штрих-код', 25), size: 10 },
               f('q', 'Кол-во', 10),
               f('price', 'Цена', 15),
               f('sum', 'Сумма', 15),
@@ -233,11 +233,16 @@ function pfSelect(source) {
   if (!admin()) return deny()
   pfSource = source
   if (!pfAll().some((f) => !f.saleOnly || source.k === 'sale')) return pfManage()
+  const last = pref['pfLast' + role + source.k]
+  const choices = pfAll()
+    .map((f, i) => ({ f, i }))
+    .filter(({ f }) => !f.saleOnly || source.k === 'sale')
+    .sort((a, b) => Number(b.f.name === last) - Number(a.f.name === last))
   sheet(
     'Выберите шаблон печати',
     card(
-      pfAll()
-        .map((f, i) => (f.saleOnly && source.k !== 'sale' ? '' : row('pfOpen:' + i, esc(f.name))))
+      choices
+        .map(({ f, i }) => row('pfOpen:' + i, esc(f.name), '', '', f.name === last ? I('Check') : ''))
         .join(''),
     ) + goLink('pfManage', 'Настройка шаблонов', 'Settings'),
   )
@@ -330,31 +335,35 @@ function pfStyle(f, p = '') {
   )
 }
 function pfItems(k) {
-  return (
-    pfDraft[k]
-      .map(
-        (x, i) =>
-          '<div class="pfRow" data-pf-row="' +
-          k +
-          ':' +
-          i +
-          '">' +
-          btn(
-            'pfLine:' + k + ':' + i,
-            '<span>' +
-              esc(x.caption || x.text || pfNames(k === 'body')[x.key]) +
-              '<small>' +
-              esc(x.key === 'text' ? 'Пользовательский' : pfNames(k === 'body')[x.key]) +
-              (k === 'body' && pfDraft.view === 'Таблица' ? ' (' + x.width + '%)' : '') +
-              '</small></span>',
-            '',
-            'grow',
-          ) +
-          icon('pfArrange:' + k + ':' + i, 'GripVertical', 'Изменить порядок полей') +
-          '</div>',
-      )
-      .join('') + icon('pfLine:' + k + ':-1', 'Plus', 'Добавить поле · ' + pfParts[k])
-  )
+  return pfDraft[k]
+    .map(
+      (x, i) =>
+        '<div class="pfRow" data-pf-row="' +
+        k +
+        ':' +
+        i +
+        '">' +
+        btn(
+          'pfLine:' + k + ':' + i,
+          '<span>' +
+            esc(x.caption || x.text || pfNames(k === 'body')[x.key]) +
+            '<small>' +
+            esc(x.key === 'text' ? 'Пользовательский' : pfNames(k === 'body')[x.key]) +
+            (k === 'body' && pfDraft.view === 'Таблица' ? ' (' + x.width + '%)' : '') +
+            '</small></span>',
+          '',
+          'grow',
+        ) +
+        (pfDraft[k].length > 1
+          ? '<button type="button" class="plGrip" aria-label="Переместить · ' +
+            esc(x.caption || x.text || pfNames(k === 'body')[x.key]) +
+            '" aria-keyshortcuts="ArrowUp ArrowDown Home End">' +
+            I('GripVertical', 22) +
+            '</button>'
+          : '') +
+        '</div>',
+    )
+    .join('')
 }
 function pfEditor() {
   const f = pfDraft,
@@ -399,7 +408,12 @@ function pfEditor() {
                 : sel('grid', 'Линии таблицы', ['Сетка', 'Горизонтальные', 'Без линий'], f.grid) +
                   pfSwitch('zebra', 'Чередовать фон строк'))
             : pfSwitch(k === 'head' ? 'repeatHead' : 'repeatFoot', 'Повторять на каждой странице')) +
+          '<div class="pfSortable" data-section="' +
+          k +
+          '">' +
           pfItems(k) +
+          '</div>' +
+          icon('pfLine:' + k + ':-1', 'Plus', 'Добавить поле · ' + pfParts[k]) +
           '</section>',
       )
       .join('')
@@ -412,6 +426,21 @@ function pfEditor() {
     '',
     'back',
   )
+  for (const list of $$('.pfSortable')) {
+    const k = list.dataset.section
+    bindRowSort(
+      list,
+      '[data-pf-row]',
+      (selected, rows) => {
+        pfDraft[k] = rows.map((row) => pfDraft[k][Number(row.dataset.pfRow.split(':')[1])])
+        rows.forEach((row, i) => {
+          row.dataset.pfRow = k + ':' + i
+          row.querySelector('.grow').dataset.a = 'pfLine:' + k + ':' + i
+        })
+      },
+      $('.body'),
+    )
+  }
 }
 
 function pfValueEditor() {
@@ -574,23 +603,6 @@ function pfFormAction(a, s, n) {
       refresh()
       return
     }
-    case 'pfArrange': {
-      const part = pfDraft[k]
-      return sheet(
-        'Порядок полей',
-        card(
-          (i > 0 ? row('pfUp:' + s, 'Выше', '', 'ArrowUp') : '') +
-            (i < part.length - 1 ? row('pfDown:' + s, 'Ниже', '', 'ArrowDown') : '') +
-            row('pfLine:' + s, 'Редактировать', '', 'Pencil'),
-        ),
-      )
-    }
-    case 'pfUp':
-    case 'pfDown': {
-      const part = pfDraft[k]
-      part.splice(i + (a === 'pfUp' ? -1 : 1), 0, part.splice(i, 1)[0])
-      return refresh()
-    }
     case 'pfLine':
       if (!pfDraft.name.trim()) {
         $('.pfForm [name=name]').focus()
@@ -662,6 +674,8 @@ function pfFormAction(a, s, n) {
       } catch (e) {
         return fail(e.message)
       }
+      pref['pfLast' + role + pfSource.k] = f.name
+      save()
       if (a === 'pfPrint') {
         shut()
         return printPage(pfOutput)

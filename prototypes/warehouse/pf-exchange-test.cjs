@@ -57,7 +57,7 @@ const out = path.resolve(process.argv[2])
       await hit('pfMore:0')
       await hit('pfEdit:0')
       await page.$eval('.pfForm [name=name]', (e) => {
-        e.value = 'HB Demo'
+        e.value = 'HB A4'
         e.dispatchEvent(new Event('input', { bubbles: true }))
       })
       await hit('pfSave')
