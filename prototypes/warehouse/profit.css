@@ -80,6 +80,49 @@
 .plScroll tbody tr:hover :is(th, td) {
   background: #f0f5ff;
 }
+#fieldOptions .fieldOrder {
+  flex-wrap: wrap;
+}
+.colorPick,
+.optionPalette button {
+  min-width: 44px;
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border-radius: 12px;
+}
+.optionDot {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  vertical-align: -2px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px #34446f26;
+  margin-right: 6px;
+}
+button .optionDot {
+  width: 23px;
+  height: 23px;
+  margin: 0;
+}
+.optionDot.empty {
+  background: linear-gradient(135deg, white 46%, #8294af 46% 54%, white 54%);
+}
+.optionPalette {
+  flex: 1 0 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+  background: #f3f6fc;
+  border-radius: 14px;
+  padding: 4px;
+}
+.optionPalette button[aria-pressed='true'],
+.colorPick[aria-expanded='true'] {
+  box-shadow: inset 0 0 0 2px var(--blue);
+  background: white;
+}
+
 .fieldOrder {
   display: flex;
   align-items: center;

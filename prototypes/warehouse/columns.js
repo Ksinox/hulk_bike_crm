@@ -12,7 +12,7 @@ const exportColumns = (scope, obj) =>
 const columnPairs = (scope, obj) =>
   columnList(scope)
     .filter((x) => obj[x.id] !== undefined && obj[x.id] !== '')
-    .map((x) => [esc(x.name), esc(obj[x.id])])
+    .map((x) => [esc(x.name), optionMark(x.optionColors?.[obj[x.id]]) + esc(obj[x.id])])
 const columnInputs = (scope, obj) =>
   columnList(scope)
     .filter((x) => x.enabled && columnAllowed(x, obj.k))
@@ -49,9 +49,34 @@ function fieldHandle(label) {
     '</button>'
   )
 }
-function optionLine(value) {
+const fieldPalette = {
+  '': 'Без цвета',
+  '#1F2937': 'Чёрный',
+  '#64748B': 'Серый',
+  '#CAD2DE': 'Серебристый',
+  '#F8FAFC': 'Белый',
+  '#245BF5': 'Синий',
+  '#149ABB': 'Голубой',
+  '#178458': 'Зелёный',
+  '#FBC23C': 'Жёлтый',
+  '#DF6334': 'Оранжевый',
+  '#CA3752': 'Красный',
+  '#8C4EC4': 'Фиолетовый',
+}
+function optionMark(color, empty = false) {
+  return color && Object.hasOwn(fieldPalette, color)
+    ? '<i class="optionDot" style="background:' + color + '"></i>'
+    : empty
+      ? '<i class="optionDot empty"></i>'
+      : ''
+}
+function optionLine(value, color = '') {
   return (
-    '<div class="fieldOrder"><input aria-label="Вариант" autocomplete="off" placeholder="Новое значение" value="' +
+    '<div class="fieldOrder"><button type="button" class="colorPick" aria-expanded="false" data-color="' +
+    (Object.hasOwn(fieldPalette, color) ? color : '') +
+    '">' +
+    optionMark(color, true) +
+    '</button><input aria-label="Вариант" autocomplete="off" placeholder="Новое значение" value="' +
     esc(value) +
     '"><button type="button" class="icbtn" aria-label="Убрать вариант">' +
     I('Minus', 19) +
@@ -68,13 +93,30 @@ function setupOptions() {
     if (el && el.textContent.includes('вариант')) el.textContent = ''
   }
   list.addEventListener('input', clearOptionError)
+  function hideColors(restore = false) {
+    const open = list.querySelector('.colorPick[aria-expanded=true]')
+    if (!open) return
+    open.setAttribute('aria-expanded', 'false')
+    list.querySelector('.optionPalette')?.remove()
+    if (restore) open.focus({ preventScroll: true })
+  }
+  list.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && list.querySelector('.optionPalette')) {
+      e.preventDefault()
+      e.stopPropagation()
+      hideColors(true)
+    }
+  })
   const label = () =>
     Array.from(list.children).forEach((el, i) => {
       const v = el.querySelector('input').value.trim() || 'Вариант ' + (i + 1)
+      const btn = el.querySelector('.colorPick')
+      btn.setAttribute('aria-label', 'Цвет · ' + v + ' · ' + fieldPalette[btn.dataset.color])
       el.querySelector('.plGrip').setAttribute('aria-label', 'Переместить · ' + v)
       el.querySelector('.icbtn').setAttribute('aria-label', 'Убрать · ' + v)
     })
   const add = () => {
+    hideColors()
     if (!list.lastElementChild?.querySelector('input').value.trim())
       list.lastElementChild?.querySelector('input').focus()
     else {
@@ -93,6 +135,44 @@ function setupOptions() {
     }
   })
   list.addEventListener('click', (e) => {
+    const btn = e.target.closest('.colorPick')
+    const choice = e.target.closest('[data-swatch]')
+    if (choice) {
+      const host = choice.closest('.fieldOrder').querySelector('.colorPick')
+      host.dataset.color = choice.dataset.swatch
+      host.innerHTML = optionMark(choice.dataset.swatch, true)
+      hideColors(true)
+      label()
+      return
+    }
+    const expanded = btn?.getAttribute('aria-expanded') === 'true'
+    hideColors()
+    if (btn && !expanded) {
+      btn.setAttribute('aria-expanded', 'true')
+      const host = btn.parentNode
+      host.insertAdjacentHTML(
+        'beforeend',
+        '<div class="optionPalette" role="group" aria-label="Цвет значка">' +
+          Object.entries(fieldPalette)
+            .map(
+              ([v, name]) =>
+                '<button type="button" data-swatch="' +
+                v +
+                '" aria-pressed="' +
+                (btn.dataset.color === v) +
+                '" aria-label="' +
+                name +
+                '">' +
+                optionMark(v, true) +
+                '</button>',
+            )
+            .join('') +
+          '</div>',
+      )
+      host.querySelector('[aria-pressed=true]').focus({ preventScroll: true })
+      host.querySelector('.optionPalette').scrollIntoView({ block: 'nearest' })
+      return
+    }
     const del = e.target.closest('.icbtn')
     if (!del) return
     clearOptionError()
@@ -100,6 +180,9 @@ function setupOptions() {
       next = row.nextElementSibling || row.previousElementSibling
     if (!next) {
       row.querySelector('input').value = ''
+      const color = row.querySelector('.colorPick')
+      color.dataset.color = ''
+      color.innerHTML = optionMark('', true)
       row.querySelector('input').focus()
     } else {
       row.remove()
@@ -177,7 +260,9 @@ function columnEditor(key) {
             '>' +
             headline('Варианты выбора') +
             '<div id="fieldOptions">' +
-            (old?.options?.length ? old.options : ['']).map(optionLine).join('') +
+            (old?.options?.length ? old.options : [''])
+              .map((v) => optionLine(v, old?.optionColors?.[v]))
+              .join('') +
             '</div><button type="button" class="btn link full" id="addOption">' +
             I('Plus', 19) +
             'Добавить вариант</button>' +
@@ -227,6 +312,12 @@ function saveColumn(f) {
     name,
     kind,
     options,
+    optionColors: Object.fromEntries(
+      $$('#fieldOptions .colorPick').flatMap((btn) => {
+        const key = btn.parentNode.querySelector('input').value.trim()
+        return options.includes(key) && btn.dataset.color ? [[key, btn.dataset.color]] : []
+      }),
+    ),
     docs,
     excel: !!f.excel,
     enabled: !!f.enabled,
