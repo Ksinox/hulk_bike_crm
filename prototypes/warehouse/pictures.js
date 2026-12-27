@@ -12,6 +12,7 @@ function generalStock() {
           pref.picturePreview !== false,
         ),
     ) +
+      securityRows() +
       block(
         'Закрытый период',
         toggle(

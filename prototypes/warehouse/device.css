@@ -1,0 +1,100 @@
+#stockLock[open] {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: max(20px, env(safe-area-inset-top)) 24px max(20px, env(safe-area-inset-bottom));
+  background: #fff;
+  border: 0;
+  border-radius: 0;
+  overflow: auto;
+}
+#stockLock form {
+  width: min(100%, 340px);
+  min-width: 0;
+}
+#stockLock svg {
+  color: #2357ed;
+}
+#stockLock input {
+  letter-spacing: 0.3em;
+  text-align: center;
+  font-size: 22px;
+}
+#stockLock::backdrop {
+  background: #fff;
+}
+.stockPrivate > main,
+.stockPrivate > dialog:not(#stockLock),
+.stockPrivate > #toast {
+  visibility: hidden !important;
+}
+#partyEdit {
+  gap: 10px;
+}
+#partyEdit .contactRow {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+#partyEdit .contactRow label {
+  min-width: 0;
+  flex: 1;
+}
+#partyEdit .contactRow input {
+  width: 100%;
+  min-width: 0;
+}
+#partyEdit .contactRow .icbtn {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--blue);
+  border: 1px solid #d5e0ff;
+  background: #f6f9ff;
+  border-radius: 12px;
+}
+#partyEdit .partyHide {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 4px 0;
+}
+#partyEdit .partyHide input.option {
+  min-height: 0;
+  width: 44px;
+  height: 26px;
+  border-radius: 16px;
+  background-color: #cdd7e3;
+  border: none;
+}
+#partyEdit .partyHide input.option:checked {
+  background: var(--blue);
+}
+@media (max-width: 359px) {
+  #partyEdit .contactRow:has([name='tel']) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  #partyEdit .contactRow:has([name='tel']) label {
+    flex: 1 0 100%;
+  }
+}
+#partyEdit input:not([type='checkbox']):focus {
+  outline: 0;
+  box-shadow: inset 0 -1px var(--blue);
+  border-bottom: 2px solid var(--blue);
+}
+@media (forced-colors: active) {
+  #partyEdit input:not([type='checkbox']):focus {
+    outline: 2px solid Highlight;
+  }
+}

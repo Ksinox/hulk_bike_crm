@@ -1216,7 +1216,7 @@ function addLine(i) {
             ? number(
                 'price',
                 'Цена за единицу, ₽',
-                old?.price ?? (partnerType(k) === 'Поставщик' ? p.buy : sell(p, doc.tariff || 0)),
+                old?.price ?? (partnerType(k) === 'Поставщик' ? p.buy : linePrice(p, doc.tariff || 0)),
               )
             : '') +
           `<div id="calc"></div>`,
@@ -2376,15 +2376,36 @@ function partyForm(p = {}) {
     p.name ? 'Изменить контрагента' : p.kind === 'Покупатель' ? 'Добавить покупателя' : 'Добавить поставщика',
     form(
       'party',
-      inp('name', 'Наименование', p.name, '', 'text', required) +
+      contactRow(
+        inp('name', 'Наименование', p.name, '', 'text', required),
+        icon('takeContact', 'UserRoundPlus', 'Из контактов'),
+      ) +
         (p.name
           ? ''
           : ['Поставщик', 'Покупатель'].includes(group)
             ? '<input type="hidden" name="kind" value="' + group + '">'
             : sel('kind', 'Тип', ['Поставщик', 'Покупатель'], p.kind)) +
-        contactFields(p) +
         number('discount', 'Скидка, %', p.discount || 0, 0, 100) +
-        inp('note', 'Комментарий', p.note),
+        contactRow(
+          inp('address', 'Адрес', p.address),
+          icon('contactLink:geo', 'MapPin', 'Показать на карте'),
+        ) +
+        contactRow(
+          inp('email', 'Эл. почта', p.email, '', 'email'),
+          icon('contactLink:mailto', 'Mail', 'Открыть почту'),
+        ) +
+        contactRow(
+          inp('tel', 'Телефон', p.tel, '', 'tel'),
+          icon('contactLink:sms', 'MessageSquare', 'Написать SMS') +
+            icon('contactLink:tel', 'Phone', 'Набрать номер') +
+            icon('contactLink:copy', 'Copy', 'Копировать номер'),
+        ) +
+        inp('tax', 'ИНН', p.tax) +
+        inp('bank', 'Банковские реквизиты', p.bank) +
+        inp('note', 'Комментарий', p.note) +
+        '<label class="line partyHide"><b class="grow">Скрыть</b><input type="checkbox" class="option" name="hidden" ' +
+        (p.hidden ? 'checked' : '') +
+        '></label>',
     ),
   )
 }
@@ -2401,6 +2422,11 @@ function doAction(value) {
     p = product(part),
     d = findDoc(id)
   if (route === 'editor' && doc) syncDoc()
+  if (overlay.open) return
+  if (['pinTime', 'pinEdit', 'pinRemove'].includes(a)) return pinSetup(a)
+  if (a === 'contactLink') return contactLink(s)
+  if (a === 'takeContact') return takeContact()
+  if (a === 'priceRule') return priceRules()
   if (pfFormAction(a, s, n) !== false) return
   if (workAction(a, s, n) !== false) return
   if (directoryAction(a, n) !== false || kitAction(a, n) !== false) return
@@ -3129,6 +3155,8 @@ document.addEventListener('submit', (e) => {
   const d = findDoc(id)
   if ([...formEl.elements].some((x) => x.required && !x.value.trim()))
     return fail('Заполните обязательные поля.')
+  if (['pinEdit', 'pinTime', 'pinRemove'].includes(k)) return pinSubmit(k, f, formEl)
+  if (k === 'priceRule') return savePriceRule(f)
   if (k === 'pfLine' || k === 'pfEdit') return doAction(k === 'pfLine' ? 'pfKeep' : 'pfSave')
   if (k === 'columnSave') return saveColumn(f)
   if (k === 'copyTiming') return changeCopyTime(f)
@@ -3167,9 +3195,9 @@ document.addEventListener('submit', (e) => {
         q: +f.q,
         before: stock(p),
         price: Number(
-          f.price ?? old?.price ?? (partnerType(doc.k) === 'Поставщик' ? p.buy : sell(p, doc.tariff)),
+          f.price ?? old?.price ?? (partnerType(doc.k) === 'Поставщик' ? p.buy : linePrice(p, doc.tariff)),
         ),
-        manualPrice: f.price != null && +f.price !== sell(p, doc.tariff),
+        manualPrice: f.price != null && +f.price !== linePrice(p, doc.tariff),
         buy: p.buy,
       }
       if (old) Object.assign(old, l)
@@ -3198,12 +3226,21 @@ document.addEventListener('submit', (e) => {
       checked.clear()
       break
     case 'party':
+      if (!admin()) return deny()
+      f.hidden = f.hidden === 'on'
+      if (
+        route === 'who' &&
+        f.hidden &&
+        !db.parties[id].hidden &&
+        !db.parties.some((p, i) => i !== id && !p.hidden && p.kind === db.parties[id].kind)
+      )
+        return fail('Сначала добавьте ещё одного контрагента этого типа.')
       if (route === 'who') Object.assign(db.parties[id], f, { discount: +f.discount })
       else db.parties.push({ ...f, discount: +f.discount })
       record('Контрагент · ' + f.name)
       if (route === 'people') {
         query = ''
-        pref['people' + role + 'archive'] = false
+        pref['people' + role + 'archive'] = f.hidden
         if (group !== 'Все') group = f.kind
       }
       break
@@ -3471,6 +3508,15 @@ window.demo = (key, r = 0) => {
   if (db.cart.some((l) => l.demoConflict)) db.cart = db.cart.filter((l) => !l.demoConflict)
   root()
   if (key === 'home') return
+  if (dir() && key === 'secureStock') {
+    go('setup')
+    generalStock()
+    return pinSetup('pinEdit')
+  }
+  if (dir() && key === 'retailPrice') {
+    go('prices')
+    return priceRules()
+  }
   if (dir() && key === 'journalTypes') {
     go('docs')
     return doAction('filterMenu')

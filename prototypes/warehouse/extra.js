@@ -37,12 +37,84 @@ function rateBindings() {
     ),
   )
 }
+// Подсказка для новой позиции. Прайс покупателя и введённая вручную цена имеют приоритет.
+function linePrice(p, tariff = 0, d = doc) {
+  if (tariff || !['sale', 'quote'].includes(d?.k)) return sell(p, tariff)
+  if (pref.saleRule === 'factor') return round((p.buy ?? 0) * pref.saleFactor)
+  if (pref.saleRule === 'recent' && p.id != null) {
+    let latest = null
+    for (const x of db.docs) {
+      if (
+        x.k !== 'sale' ||
+        x.wh !== d.wh ||
+        x.tariff ||
+        !posted(x) ||
+        x.date > d.date ||
+        x.id < pref.saleSince
+      )
+        continue
+      if (latest && (x.date < latest.date || (x.date === latest.date && x.id <= latest.id))) continue
+      if (x.lines.some((l) => l.p === p.id)) latest = x
+    }
+    if (latest) return latest.lines.find((l) => l.p === p.id).price
+  }
+  return sell(p, 0)
+}
+function priceRules() {
+  if (!dir()) return deny()
+  sheet(
+    'Расходная цена',
+    form(
+      'priceRule',
+      sel(
+        'rule',
+        'Для розничных продаж',
+        [
+          ['manual', 'Цена из карточки товара'],
+          ['factor', 'Приходная цена × коэффициент'],
+          ['recent', 'Последняя цена продажи'],
+        ],
+        pref.saleRule || 'manual',
+      ) +
+        '<div id="saleFactor">' +
+        number('factor', 'Коэффициент', pref.saleFactor || 1.3, 0.01, 1000) +
+        '</div><div id="saleHint"></div>',
+    ),
+  )
+  const fields = $('[data-form="priceRule"]').elements
+  const preview = () => {
+    const rule = fields.rule.value
+    $('#saleFactor').hidden = fields.factor.disabled = rule !== 'factor'
+    $('#saleHint').innerHTML =
+      note(
+        rule === 'factor'
+          ? 'При закупке за 1 000 ₽ цена продажи составит ' + money(round(1000 * fields.factor.value)) + '.'
+          : rule === 'recent'
+            ? 'Запоминаем розничные продажи с момента включения отдельно для каждого склада. До первой продажи берём цену товара.'
+            : 'Цена берётся из карточки товара.',
+      ) + note('Действует для новых позиций. Отдельный прайс-лист покупателя или склада важнее.')
+  }
+  fields.rule.onchange = fields.factor.oninput = preview
+  preview()
+}
+function savePriceRule(v) {
+  if (!dir()) return deny()
+  if (v.rule === 'factor') {
+    if (!(+v.factor >= 0.01 && +v.factor <= 1000)) return fail('Коэффициент от 0,01 до 1 000.')
+    pref.saleFactor = +v.factor
+  }
+  if (v.rule === 'recent' && pref.saleRule !== 'recent') pref.saleSince = db.next
+  pref.saleRule = v.rule
+  save()
+  shut()
+  render()
+}
 function setRate(doc, index) {
   const before = doc.tariff || 0
   doc.tariff = index
   for (const l of doc.lines) {
     const p = product(l.p)
-    if (!l.manualPrice && l.price === sell(p, before)) l.price = sell(p, index)
+    if (!l.manualPrice && l.price === linePrice(p, before, doc)) l.price = linePrice(p, index, doc)
   }
 }
 function assignedTo(i) {
@@ -56,6 +128,20 @@ function priceList() {
   const name = tariffs()[priceKey]
   return (
     title('Прайс-листы', '', canEdit() ? addButton('addprice') : '') +
+    (dir()
+      ? card(
+          row(
+            'priceRule',
+            'Расходная цена',
+            pref.saleRule === 'factor'
+              ? 'Приходная × ' + num(pref.saleFactor)
+              : pref.saleRule === 'recent'
+                ? 'Последняя цена продажи'
+                : 'Из карточки товара',
+            'Tags',
+          ),
+        )
+      : '') +
     (tariffs().length > 1 ? filter(options(tariffs()), 'pricetab', priceKey) : '') +
     (canEdit() && tariffs().length > 1
       ? '<div class="priceControls">' +

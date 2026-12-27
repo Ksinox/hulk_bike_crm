@@ -24,8 +24,12 @@ public class Warehouse extends Activity {
         if (code == 3) answerCamera(results.length == 1 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
     }
     @Override protected void onPause() {
-        web.evaluateJavascript("window.pauseStockCamera?.()", null);
+        web.evaluateJavascript("window.pauseStockCamera?.();window.stockVisibility?.(true)", null);
         super.onPause();
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        if (web != null) web.evaluateJavascript("window.stockVisibility?.(false)", null);
     }
     @Override protected void onDestroy() {
         answerCamera(false);
@@ -180,6 +184,37 @@ public class Warehouse extends Activity {
             }
         });
         web.addJavascriptInterface(new Object() {
+            @JavascriptInterface public void contactAction(final String mode, final String value) {
+                runOnUiThread(new Runnable() { public void run() {
+                    String action;
+                    Uri uri;
+                    if ("tel".equals(mode) || "sms".equals(mode)) {
+                        if (!value.matches("[+]?[0-9]{3,15}")) return;
+                        action = "tel".equals(mode) ? Intent.ACTION_DIAL : Intent.ACTION_SENDTO;
+                        uri = Uri.fromParts(mode, value, null);
+                    } else if ("mailto".equals(mode)) {
+                        action = Intent.ACTION_SENDTO;
+                        uri = Uri.fromParts(mode, value, null);
+                    } else if ("geo".equals(mode)) {
+                        action = Intent.ACTION_VIEW;
+                        uri = Uri.parse("geo:0,0?q=" + Uri.encode(value));
+                    } else return;
+                    try { startActivity(new Intent(action, uri)); }
+                    catch (android.content.ActivityNotFoundException ex) {
+                        android.widget.Toast.makeText(Warehouse.this, "Нет подходящего приложения", android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                }});
+            }
+            @JavascriptInterface public void pickContact() {
+                runOnUiThread(new Runnable() { public void run() {
+                    try {
+                        startActivityForResult(new Intent(Intent.ACTION_PICK,
+                            android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI), 3);
+                    } catch (android.content.ActivityNotFoundException ex) {
+                        android.widget.Toast.makeText(Warehouse.this, "Нет приложения контактов", android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                }});
+            }
             @JavascriptInterface public void savePdf(final String name, final String html, final int sheetWidth) {
                 runOnUiThread(new Runnable(){ public void run(){ makePdf(name,html,sheetWidth); }});
             }
@@ -223,6 +258,20 @@ public class Warehouse extends Activity {
     }
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == 3 && result == RESULT_OK && data != null && data.getData() != null) {
+            Uri selected = data.getData();
+            if (!android.provider.ContactsContract.AUTHORITY.equals(selected.getAuthority())) return;
+            String[] fields = {android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                               android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER};
+            try (android.database.Cursor c = getContentResolver().query(selected, fields, null, null, null)) {
+                if (c != null && c.moveToFirst()) {
+                    web.evaluateJavascript("window.stockContact?.(" + org.json.JSONObject.quote(c.getString(0))
+                        + "," + org.json.JSONObject.quote(c.getString(1)) + ")", null);
+                }
+            } catch (RuntimeException ex) {
+                android.widget.Toast.makeText(this, "Не удалось открыть контакт", android.widget.Toast.LENGTH_SHORT).show();
+            }
+        }
         if (request == 2 && exportData != null) {
             if (result == RESULT_OK && data != null && data.getData() != null) {
                 try (java.io.OutputStream dest = getContentResolver().openOutputStream(data.getData())) {

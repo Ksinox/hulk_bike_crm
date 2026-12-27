@@ -191,6 +191,11 @@ function editData() {
       )
     : null
 }
+function quickSalePrice(old, data, t) {
+  const p = { ...old, ...data, id: old?.id }
+  if (old && !t && data && Number(data.sell) !== old.sell) return +data.sell
+  return linePrice(p, t, { k: 'sale', date: day(), wh: db.wh }) || 0
+}
 function openQuick(k) {
   if (!['sale', 'inc'].includes(k) || !permit(k) || !canEdit() || !['part', 'edit'].includes(route))
     return deny()
@@ -205,7 +210,7 @@ function openQuick(k) {
     max = inc ? 999999 : old ? stock(old) : 0
   if (!max) return fail('На складе нет этого товара.')
   const tariff = inc ? 0 : assignedRate(db.wh)
-  const price = tariff ? (old ? sell(old, tariff) : 0) : (data || old)[inc ? 'buy' : 'sell'] || 0
+  const price = inc ? (data || old).buy || 0 : quickSalePrice(old, data, tariff)
   sheet(
     inc ? 'Принять товар' : 'Выдать товар',
     '<form class="form" data-form="quickStock"><input type="hidden" name="kind" value="' +
@@ -283,7 +288,7 @@ document.addEventListener('input', (e) => {
   if (e.target.name === 'party' && f.kind.value === 'sale' && !f.price.dataset.manual) {
     const t = assignedRate(db.wh, e.target.value === '' ? -1 : +e.target.value)
     const old = id >= 0 ? product(id) : null
-    f.price.value = t ? (old ? sell(old, t) : 0) : (editData() || old)?.sell || 0
+    f.price.value = quickSalePrice(old, editData(), t)
   }
   updateQuick()
 })
@@ -446,6 +451,7 @@ function workshopScene(key) {
   return false
 }
 window.warehouseBack = () => {
+  if (overlay.open) return true
   if ($('dialog').open) {
     dismissLayer()
     return true
