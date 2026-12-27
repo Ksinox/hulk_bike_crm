@@ -321,11 +321,14 @@ function kitSearch(items, action, summary) {
 function kitPlan(q) {
   const balances = new Map(),
     shortage = new Map(),
-    jobs = new Map()
-  function need(id, count, path) {
+    jobs = new Map(),
+    roots = []
+  function need(id, count, path, branch) {
     const p = product(id)
     if (!p || path.has(id)) throw Error('Проверьте состав комплекта.')
     const available = balances.get(id) ?? (active().includes(p) ? stock(p) : 0)
+    const node = { p, count, used: Math.min(count, available), children: [] }
+    branch.push(node)
     const left = roundQty(count - available)
     balances.set(id, Math.max(0, roundQty(available - count)))
     if (left <= 0) return
@@ -335,11 +338,32 @@ function kitPlan(q) {
     }
     const n = Math.ceil(left)
     balances.set(id, roundQty(n - left))
-    for (const l of p.kit) need(l.p, roundQty(n * l.q), new Set([...path, id]))
+    for (const l of p.kit) need(l.p, roundQty(n * l.q), new Set([...path, id]), node.children)
     jobs.set(id, (jobs.get(id) || 0) + n)
   }
-  for (const l of composition) need(l.p, roundQty(q * l.q), new Set([kitId]))
-  return { shortage, jobs }
+  for (const l of composition) need(l.p, roundQty(q * l.q), new Set([kitId]), roots)
+  return { shortage, jobs, roots }
+}
+function kitBranch(nodes, depth = 0) {
+  return (
+    '<div class="' +
+    (depth < 3 ? 'kitBranch' : '') +
+    '">' +
+    nodes
+      .map(({ p, count, used, children }) => {
+        const rest = roundQty(count - used)
+        const note =
+          (used ? 'Со склада ' + itemQty(p, used) : '') +
+          (used && rest ? ' · ' : '') +
+          (rest ? (children.length ? 'Собрать ' : 'Не хватает ') + itemQty(p, rest) : '')
+        return (
+          row('', esc(p.name), note, depth === 0 ? art(p) : '', itemQty(p, count)) +
+          (children.length ? kitBranch(children, depth + 1) : '')
+        )
+      })
+      .join('') +
+    '</div>'
+  )
 }
 function kitDeficit(q = Number($('[data-form=kitCount] [name=q]')?.value)) {
   if (!Number.isInteger(q) || q <= kitCapacity() || q > 999999) return
@@ -362,6 +386,15 @@ function kitDeficit(q = Number($('[data-form=kitCount] [name=q]')?.value)) {
     kitHeading(product(kitId)) +
       (plan.shortage.size ? block('Не хватает на ' + num(q) + ' компл.', list(plan.shortage)) : '') +
       (plan.jobs.size ? block('Сначала соберите', list(plan.jobs)) : '') +
+      (plan.jobs.size
+        ? '<button type="button" class="kitReveal" aria-expanded="false" aria-controls="kitTree" data-a="kitTree">Состав на ' +
+          num(q) +
+          ' компл.' +
+          I('ChevronDown', 19) +
+          '</button><div hidden id="kitTree">' +
+          kitBranch(plan.roots) +
+          '</div>'
+        : '') +
       (!plan.shortage.size && plan.jobs.size && !kitParent
         ? primary('kitNext', 'Подготовить · ' + esc(product(plan.jobs.keys().next().value).name), 'Boxes')
         : '') +
@@ -466,6 +499,13 @@ function kitAction(a, n) {
       return prepareKitPart()
     case 'kitParent':
       return returnToKit()
+    case 'kitTree': {
+      const tree = $('#kitTree')
+      if (!tree || modal !== 'kitDeficit') return
+      tree.hidden = !tree.hidden
+      $('.kitReveal').setAttribute('aria-expanded', String(!tree.hidden))
+      return
+    }
     case 'kitDeficit':
       return kitDeficit()
     case 'kitPick':

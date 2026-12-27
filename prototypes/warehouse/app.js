@@ -2063,7 +2063,7 @@ async function download(k, customTable) {
             ]),
           ]
         : k === 'price'
-          ? [['Товар', 'Артикул', 'Цена, ₽'], ...active().map((p) => [p.name, p.sku, sell(p, priceKey)])]
+          ? [['Товар', 'Артикул', 'Цена, ₽'], ...rateItems().map((p) => [p.name, p.sku, sell(p, priceKey)])]
           : k === 'template'
             ? [
                 ['Название', 'Артикул', 'Штрихкод', 'Группа'],
@@ -3572,7 +3572,15 @@ window.demo = (key, r = 0) => {
     if (key === 'docFields') return columnsMenu('docs')
     return columnEditor(key === 'ownProductField' ? 'goods' : 'docs')
   }
-  if (dir() && key === 'kitSteps') {
+  if (dir() && key === 'rateDesk' && window.frameElement?.hasAttribute('data-comparison')) {
+    db.rates = [
+      { name: 'Мастерская', values: Object.fromEntries(active().map((p) => [p.id, round(p.sell * 0.9)])) },
+    ]
+    db.storeTariffs = { [db.wh]: 1 }
+    priceKey = 1
+    return go('prices')
+  }
+  if (dir() && ['kitSteps', 'kitTree'].includes(key)) {
     const parent = {
       ...product(0),
       id: db.items.length,
@@ -3602,9 +3610,10 @@ window.demo = (key, r = 0) => {
     kitCount = 2
     kitAction('kitBuild')
     doAction('kitDeficit')
+    if (key === 'kitTree') doAction('kitTree')
     return
   }
-  if (dir() && key === 'listValues') {
+  if (dir() && ['listValues', 'optionColor'].includes(key)) {
     go('setup')
     columnEditor('goods')
     const f = $('dialog form')
@@ -3617,6 +3626,14 @@ window.demo = (key, r = 0) => {
     })
     f.elements.name.focus({ preventScroll: true })
     $('dialog').scrollTop = 0
+    if (key === 'optionColor') {
+      const buttons = Array.from(document.querySelectorAll('#fieldOptions .colorPick'))
+      for (let i = 0; i < 3; i++) {
+        buttons[i].click()
+        document.querySelector('[data-swatch="' + ['#1F2937', '#245BF5', '#CAD2DE'][i] + '"]').click()
+      }
+      buttons[1].click()
+    }
     return
   }
   if (admin() && pfScene(key)) return

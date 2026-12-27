@@ -80,6 +80,48 @@
 .plScroll tbody tr:hover :is(th, td) {
   background: #f0f5ff;
 }
+.rateLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.rateLinks .chip {
+  min-height: 44px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.kitBranch {
+  padding-left: 12px;
+  border-left: 2px solid #dfe9ff;
+  margin-left: 12px;
+}
+.kitBranch .line {
+  padding-inline: 3px;
+  gap: 8px;
+}
+.kitBranch .grow b {
+  overflow-wrap: anywhere;
+}
+.kitBranch .end {
+  white-space: nowrap;
+}
+.kitReveal {
+  display: flex;
+  min-height: 46px;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--blue);
+  font-weight: 600;
+  gap: 8px;
+  width: 100%;
+  background: transparent;
+}
+.kitReveal[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
 #fieldOptions .fieldOrder {
   flex-wrap: wrap;
 }

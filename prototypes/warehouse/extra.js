@@ -127,6 +127,22 @@ function assignedTo(i) {
     ...db.parties.filter((p) => p.tariff === i).map((p) => p.name),
   ]
 }
+function rateItems() {
+  return active().filter((p) => group === 'Все' || p.cat === group)
+}
+function rateFolder() {
+  const groups = db.groups.filter((c) => active().some((p) => p.cat === c))
+  sheet(
+    'Группа товаров',
+    card(
+      ['Все', ...groups]
+        .map((c) =>
+          row('rateFolder:' + db.groups.indexOf(c), esc(c), '', 'Folder', c === group ? I('Check', 20) : ''),
+        )
+        .join(''),
+    ),
+  )
+}
 function priceList() {
   if (!tariffs()[priceKey]) priceKey = 0
   const name = tariffs()[priceKey]
@@ -150,11 +166,22 @@ function priceList() {
     (canEdit() && tariffs().length > 1
       ? '<div class="priceControls">' +
         btn('rateBindings', 'Где применять', 'SlidersHorizontal', 'link') +
-        (priceKey ? icon('deleteRate', 'Trash2', 'Удалить прайс-лист') : '') +
+        (priceKey
+          ? icon('rateEdit:' + priceKey, 'Pencil', 'Переименовать прайс-лист') +
+            icon('deleteRate', 'Trash2', 'Удалить прайс-лист')
+          : '') +
         '</div>'
       : '') +
-    `<div id="paper" class="stack">${headline(esc(name), icon('print', 'Printer', 'Распечатать'))}${card(
-      active()
+    (priceKey && canEdit() && assignedTo(priceKey).length
+      ? '<div class="rateLinks">' +
+        assignedTo(priceKey)
+          .map((c) => btn('rateBindings', esc(c), '', 'chip'))
+          .join('') +
+        '</div>'
+      : '') +
+    goLink('rateGroup', group === 'Все' ? 'Все группы' : 'Все группы / ' + esc(group), 'Folder') +
+    `<div id="paper" class="stack">${headline(esc(name) + (group === 'Все' ? '' : ' · ' + esc(group)), icon('print', 'Printer', 'Распечатать'))}${card(
+      rateItems()
         .map((p) =>
           row(
             canEdit() ? 'rate:' + p.id : 'part:' + p.id,
@@ -170,11 +197,30 @@ function priceList() {
 }
 function extraAction(a, s, n) {
   if (
-    ['rateBindings', 'addprice', 'deleteRate', 'dropRate', 'rate'].includes(a) &&
+    ['rateEdit', 'rateBindings', 'addprice', 'deleteRate', 'dropRate', 'rate'].includes(a) &&
     (!canEdit() || !cashVisible('sale'))
   )
     return deny()
   switch (a) {
+    case 'rateGroup':
+      return rateFolder() || true
+    case 'rateFolder':
+      group = db.groups[n] ?? 'Все'
+      render()
+      return true
+    case 'rateEdit':
+      if (!n || priceKey !== n || !tariffs()[n]) return deny()
+      sheet(
+        'Изменить прайс-лист',
+        form(
+          'rateRename',
+          '<input type="hidden" name="key" value="' +
+            n +
+            '">' +
+            inp('name', 'Название', tariffs()[n], '', 'text', required),
+        ),
+      )
+      return true
     case 'rateBindings':
       rateBindings()
       return true
@@ -256,7 +302,19 @@ function extraAction(a, s, n) {
 }
 function extraForm(k, f) {
   if (['rateBindings', 'addprice', 'rate'].includes(k) && (!canEdit() || !cashVisible('sale'))) return deny()
-  if (k === 'rateBindings') {
+  if (k === 'rateRename') {
+    if (!canEdit() || !cashVisible('sale') || !priceKey || priceKey !== +f.key || !tariffs()[priceKey])
+      return deny()
+    const value = f.name.trim()
+    if (
+      !value ||
+      tariffs().some((x, i) => i !== priceKey && x.toLocaleLowerCase('ru') === value.toLocaleLowerCase('ru'))
+    )
+      return fail('Укажите уникальное название.')
+    const old = tariffs()[priceKey]
+    db.rates[priceKey - 1].name = value
+    record('Переименован прайс-лист · ' + old + ' → ' + value)
+  } else if (k === 'rateBindings') {
     const wh = { ...db.storeTariffs }
     const parties = []
     for (const [key, value] of Object.entries(f)) {
@@ -271,7 +329,9 @@ function extraForm(k, f) {
       else p.tariff = i
     record('Назначены прайс-листы складов и покупателей')
   } else if (k === 'addprice') {
-    if (tariffs().includes(f.name)) return fail('Это название уже занято.')
+    f.name = f.name.trim()
+    if (!f.name || tariffs().some((x) => x.toLocaleLowerCase('ru') === f.name.toLocaleLowerCase('ru')))
+      return fail('Это название уже занято.')
     const values = Object.fromEntries(
       db.items
         .filter((p) => !p.hidden && !p.equipment)
