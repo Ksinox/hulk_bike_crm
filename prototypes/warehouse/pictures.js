@@ -29,6 +29,15 @@ function generalStock() {
           '"></label>',
       ) +
       block(
+        'Печатные формы',
+        toggle(
+          'printCurrency',
+          'Показывать валюту',
+          'Знак ₽ после сумм на печати',
+          pref.printCurrency !== false,
+        ),
+      ) +
+      block(
         'Подсказки',
         row('restoreTips', 'Показать подсказки снова', 'Поля товаров и выбор количества', 'RotateCcw'),
       ),

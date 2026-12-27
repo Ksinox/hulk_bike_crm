@@ -171,12 +171,12 @@ const pfAll = () => (db.printForms ??= [pfDefault(0)])
 function pfSelect(source) {
   if (!admin()) return deny()
   pfSource = source
-  if (!pfAll().length) return pfManage()
+  if (!pfAll().some((f) => !f.saleOnly || source.k === 'sale')) return pfManage()
   sheet(
     'Выберите шаблон печати',
     card(
       pfAll()
-        .map((f, i) => row('pfOpen:' + i, esc(f.name)))
+        .map((f, i) => (f.saleOnly && source.k !== 'sale' ? '' : row('pfOpen:' + i, esc(f.name))))
         .join(''),
     ) + goLink('pfManage', 'Настройка шаблонов', 'Settings'),
   )
@@ -204,7 +204,8 @@ function pfList() {
   terminal(
     'Печатные формы',
     pfTab ? '' : icon('pfFont', 'ALargeSmall', 'Размер текста') + icon('pfImport', 'Upload', 'Импорт формы'),
-    list + '<input hidden type="file" id="pfFile" accept=".json">',
+    list +
+      '<input hidden type="file" id="pfFile" accept=".json,.pf,application/json,application/octet-stream">',
     pfTab ? '' : fab('pfNew', 'Plus', 'Добавить форму'),
     '',
     tabs,
@@ -453,6 +454,7 @@ function pfFormAction(a, s, n) {
           row('pfEdit:' + n, 'Редактировать', '', 'Pencil') +
             row('pfCopy:' + n, 'Создать копию', '', 'Copy') +
             row('pfSend:' + n, 'Отправить', '', 'Share2') +
+            row('pfDownload:' + n, 'Сохранить шаблон', '', 'Download') +
             row('pfDel:' + n, 'Удалить', '', 'Trash2'),
         ),
       )
@@ -538,6 +540,13 @@ function pfFormAction(a, s, n) {
       record('Печатная форма · ' + pfDraft.name)
       return back()
     }
+    case 'pfDownload':
+      return pfShare(
+        all[n].name + '.json',
+        JSON.stringify({ version: 1, form: all[n] }),
+        'application/json',
+        false,
+      )
     case 'pfSend':
       return pfShare(all[n].name + '.json', JSON.stringify({ version: 1, form: all[n] }), 'application/json')
     case 'pfOpen':
@@ -548,7 +557,12 @@ function pfFormAction(a, s, n) {
           row('pfView:' + n, 'Открыть', '', 'Expand') +
             row('pfPrint:' + n, 'Печать', '', 'Printer') +
             row('pfShare:' + n, 'Отправить', '', 'Share2') +
-            row('pfSaveDoc:' + n, 'Сохранить', '', 'Download'),
+            row(
+              'pfSaveDoc:' + n,
+              window.WarehousePreview?.savePdf ? 'Сохранить PDF' : 'Сохранить HTML',
+              '',
+              'Download',
+            ),
         ),
       )
     case 'pfPrint':
@@ -566,6 +580,17 @@ function pfFormAction(a, s, n) {
         return printPage(pfOutput)
       }
       if (a === 'pfView') return go('pfPreview')
+      if (a === 'pfSaveDoc' && window.WarehousePreview?.savePdf) {
+        shut()
+        const suffix =
+          pfSource.date.split('-').reverse().join('') + '_' + String(pfSource.id).padStart(6, '0')
+        toast('Подготовка PDF…')
+        return window.WarehousePreview.savePdf(
+          f.name + '_' + suffix + '.pdf',
+          pfOutput,
+          Math.ceil((pfDimensions(f)[0] * 96) / 25.4),
+        )
+      }
       return pfShare(
         f.name + '.html',
         '<!doctype html><meta charset="utf-8">' + pfOutput,
@@ -607,16 +632,117 @@ function pfNormalize(schema, src) {
   }
   return f
 }
+// Шаблоны, выгруженные через «Отправить → Сохранить» из StoDo Simple 2.1.54.
+class FormIssue extends Error {}
+function readStockForm(src) {
+  if (src.version !== 14 || src.layoutVersion !== 1)
+    throw new FormIssue('Поддерживается формат StoDo .pf версии 14, разметка 1.')
+  if (src.docType !== 2 || (pfSource && pfSource.k !== 'sale'))
+    throw new FormIssue(
+      'Эта форма предназначена для расхода. Откройте настройки печати расходного документа.',
+    )
+  if (src.printDevice !== 'pdPdf' || src.headerColumnCount !== 1 || src.footerColumnCount !== 1)
+    throw new FormIssue('Поддерживается PDF с одноколоночной шапкой и подвалом.')
+  function match(map, value) {
+    if (!Object.hasOwn(map, value))
+      throw new FormIssue(
+        'Неизвестный параметр формы «' + String(value).slice(0, 40) + '». Форма не добавлена.',
+      )
+    return map[value]
+  }
+  const align = (v) => match({ taCenter: 'center', taLeft: 'left', taRight: 'right' }, v)
+  const f = {
+    ...pfDefault(0),
+    name: src.name,
+    paper: src.pageSize === 'USER_DEFINED' ? 'Пользовательский' : src.pageSize,
+    w: src.pageWidth,
+    h: src.pageHeight,
+    orientation: match({ poPortrait: 'Портретная', poLandscape: 'Альбомная' }, src.formOrientation),
+    view: match({ pvtTable: 'Таблица', pvtGrid: 'Карточки' }, src.printViewType),
+    columns: src.gridViewSize,
+    grid: src.printDataGrid ? match({ ptsGrid: 'Сетка' }, src.tableStyle) : 'Без линий',
+    pages: src.printPageNumber,
+    align: align(src.pageNumberTextAlignment),
+    bold: src.printPageBoldFont,
+    size: src.pageNumberFontSizeValue,
+    byCount: src.printCardByCount,
+    separate: src.printOnSeparatePage,
+    zebra: src.zebraRows,
+    repeatHead: src.repeatHeader,
+    repeatFoot: src.repeatFooter,
+  }
+  for (const side of ['Top', 'Bottom', 'Left', 'Right']) {
+    const n = src['pageMargin' + side]
+    f[side.toLowerCase()] = n === -1 ? 10 : n
+  }
+  const keys = {
+    viDocNum: 'id',
+    viDate: 'date',
+    viRequisiteName: 'company',
+    viSourceStore: 'wh',
+    viCustomerName: 'party',
+    viRowNum: 'num',
+    viName: 'name',
+    viBarcode: 'code',
+    viQuantity: 'q',
+    viPrice: 'price',
+    viSumma: 'sum',
+    viSumQuantity: 'units',
+    viSumSumma: 'total',
+    viLogo: 'logo',
+  }
+  for (const [part, section] of [
+    ['head', 'Header'],
+    ['body', 'Body'],
+    ['foot', 'Footer'],
+  ]) {
+    const fields = src[section.toLowerCase() + 'Values']
+    if (!Array.isArray(fields) || fields.length > 100) throw Error()
+    f[part] = fields
+      .sort((a, b) => a.sort - b.sort)
+      .map((x) => {
+        if (x.printSection !== 'ps' + section || x.useFixedHeight)
+          throw new FormIssue('Проверьте раздел и высоту поля в исходной форме.')
+        const custom = match({ pvPredefined: false, pvCustom: true }, x.printValueType)
+        const key = custom ? 'text' : match(keys, x.valueId)
+        return {
+          ...pfField(key),
+          caption: x.caption,
+          text: x.value,
+          size: x.fontSizeValue,
+          bold: x.boldFont,
+          align: align(x.textAlignment),
+          cSize: x.captionFontSizeValue,
+          cBold: x.captionBoldFont,
+          cAlign: align(x.captionTextAlignment),
+          sort: match(
+            { stNone: 'не сортировать', stAsc: 'по возрастанию', stDesc: 'по убыванию' },
+            x.sortType,
+          ),
+          wrap: x.wrapText,
+          totals: x.useTotal,
+          width: part === 'body' ? x.width : 15,
+          showCode: x.showValueUnderBarcode,
+        }
+      })
+  }
+  return f
+}
+
 document.addEventListener('change', async (e) => {
   if (e.target.id !== 'pfFile' || !admin()) return
   try {
     const file = e.target.files[0]
     if (!file) return
-    if (file.size > 500000) throw Error()
-    const { version, form: raw } = JSON.parse(await file.text())
+    e.target.value = ''
+    if (file.size > 500000) throw new FormIssue('Размер формы не должен превышать 500 КБ.')
+    const src = JSON.parse(await file.text())
+    if (!admin() || !e.target.isConnected) return
+    const external = Object.hasOwn(src, 'layoutVersion')
+    const raw = external ? readStockForm(src) : src.form
     const f = pfNormalize(pfDefault(0), raw)
     if (
-      version !== 1 ||
+      (!external && src.version !== 1) ||
       !Object.hasOwn({ ...pfSizes, Пользовательский: 1, 'Лента термопринтера': 1 }, f.paper) ||
       f.columns < 1 ||
       f.columns > 12
@@ -629,16 +755,25 @@ document.addEventListener('change', async (e) => {
         return pfNormalize(pfField('text'), v)
       })
     }
-    if (pfError(f)) throw Error()
+    if (
+      pfError(f) &&
+      !(external && !f.body.length && pfError(f) === 'Добавьте поле в табличную часть формы.')
+    )
+      throw Error()
+    if (external || raw.saleOnly === true) f.saleOnly = true
+    let suffix = 1
+    while (pfAll().some((t) => t.name === f.name)) f.name = raw.name + ' (' + ++suffix + ')'
     pfDraft = f
     pfIndex = -1
     go('pfEdit')
-  } catch {
-    fail('Выберите JSON-файл формы Халк Байк.')
+    if (!f.body.length) toast('Добавьте поле в табличную часть формы')
+  } catch (error) {
+    fail(error instanceof FormIssue ? error.message : 'Выберите форму Халк Байк (.json) или StoDo (.pf).')
   }
 })
 
 function pfBuild(f, d) {
+  if (f.saleOnly && d.k !== 'sale') throw Error('Эта форма предназначена только для расхода.')
   const show = priced(d.k) && cashVisible(d.k),
     [w, h] = pfDimensions(f),
     roll = f.paper === 'Лента термопринтера'
@@ -655,8 +790,9 @@ function pfBuild(f, d) {
   if (!fields.length) throw Error('Для этой операции нет доступных полей.')
   const client = db.parties[d.party] || {}
   const visible = (x) =>
-    show || !['unitsPrice', 'total', 'paid', 'debt', 'discount', 'otherDebts'].includes(x.key)
-  const amount = (v) => money(v || 0)
+    (show || !['unitsPrice', 'total', 'paid', 'debt', 'discount', 'otherDebts'].includes(x.key)) &&
+    !(d.k === 'kit' && (x.key === 'party' || x.key === 'buyer' || x.key.startsWith('party_')))
+  const amount = (v) => (pref.printCurrency === false ? num(round(v || 0)) : money(v || 0))
   const meta = {
     ...Object.fromEntries(columnList('docs').map((x) => [x.id, d[x.id] ?? ''])),
     title:
@@ -701,7 +837,13 @@ function pfBuild(f, d) {
       .map(
         (x) =>
           '<div class="pfInfo">' +
-          (x.caption ? '<span style="' + fmt(x, true) + '">' + esc(x.caption) + '</span>' : '') +
+          (x.caption
+            ? '<span style="' +
+              fmt(x, true) +
+              '">' +
+              esc(d.k === 'kit' && x.key === 'units' ? 'Комплектов' : x.caption) +
+              '</span>'
+            : '') +
           '<div style="' +
           fmt(x) +
           '">' +
@@ -757,7 +899,7 @@ function pfBuild(f, d) {
         : x.key === 'num'
           ? i + 1
           : x.key === 'q'
-            ? num(p.q)
+            ? (d.k === 'kit' && p.q > 0 ? '+' : '') + num(p.q)
             : ['sum', 'price'].includes(x.key)
               ? amount(p[x.key])
               : p[x.key],
@@ -813,7 +955,7 @@ function pfBuild(f, d) {
           '</tr>',
       ),
     )
-    if (fields.some((x) => x.totals && ['q', 'sum'].includes(x.key)))
+    if (d.k !== 'kit' && fields.some((x) => x.totals && ['q', 'sum'].includes(x.key)))
       rows.push(
         '<tr>' +
           fields
@@ -908,6 +1050,7 @@ function pfBuild(f, d) {
       }
       if (
         !cards &&
+        d.k !== 'kit' &&
         lo === rendered.length - 1 &&
         lo - start > 1 &&
         fields.some((x) => x.totals && ['q', 'sum'].includes(x.key))
@@ -926,7 +1069,7 @@ function pfBuild(f, d) {
 function pfPreview() {
   terminal(
     'Предпросмотр',
-    icon('pfPrintReady', 'Printer', 'Печать или PDF'),
+    icon('pfZoom', 'ZoomIn', 'Увеличить страницу') + icon('pfPrintReady', 'Printer', 'Печать или PDF'),
     '<div id="pfPreview">' + pfOutput + '</div>',
     '',
     '',
@@ -934,12 +1077,25 @@ function pfPreview() {
     'back',
   )
   const wrapper = $('#pfPreview')
+  let enlarged = false
+  const zoom = $('[data-a="pfZoom"]')
+  zoom.onclick = (event) => {
+    event.stopPropagation()
+    enlarged = !enlarged
+    zoom.innerHTML = I(enlarged ? 'ZoomOut' : 'ZoomIn', 20)
+    const title = enlarged ? 'Уместить страницу' : 'Увеличить страницу'
+    zoom.title = title
+    zoom.setAttribute('aria-label', title)
+    wrapper.classList.toggle('originalSize', enlarged)
+    resize()
+    if (!enlarged) wrapper.scrollLeft = 0
+  }
   const resize = () => {
     if (!wrapper.isConnected) return obs.disconnect()
     const sheets = [...wrapper.querySelectorAll('.pfSheet')]
     for (const el of sheets) {
       el.style.zoom = '1'
-      el.style.zoom = Math.min(1, (wrapper.clientWidth - 24) / el.offsetWidth)
+      el.style.zoom = enlarged ? 1 : Math.min(1, (wrapper.clientWidth - 24) / el.offsetWidth)
     }
   }
   const obs = new ResizeObserver(resize)

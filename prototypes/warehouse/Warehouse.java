@@ -29,8 +29,111 @@ public class Warehouse extends Activity {
     }
     @Override protected void onDestroy() {
         answerCamera(false);
+        closePdfView();
         web.destroy();
         super.onDestroy();
+    }
+    // Снимок каждой страницы отдельно. В PDF не должны попадать кнопки или соседние страницы.
+    private WebView pdfView;
+    private void closePdfView() {
+        if (pdfView == null) return;
+        if (pdfView.getParent() instanceof android.view.ViewGroup)
+            ((android.view.ViewGroup)pdfView.getParent()).removeView(pdfView);
+        pdfView.destroy();
+        pdfView = null;
+    }
+    private void pdfError() {
+        closePdfView();
+        android.widget.Toast.makeText(this, "Не удалось создать PDF. Проверьте размер страницы.", android.widget.Toast.LENGTH_LONG).show();
+    }
+    private void makePdf(final String name, String html, int sheetWidth) {
+        if (pdfView != null || exportData != null || !HOME.equals(web.getUrl())) return;
+        final WebView view = new WebView(this);
+        pdfView = view;
+        WebSettings settings = view.getSettings();
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setBlockNetworkLoads(true);
+        settings.setJavaScriptEnabled(true);
+        settings.setTextZoom(100);
+        view.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        view.setVerticalScrollBarEnabled(false);
+        view.setHorizontalScrollBarEnabled(false);
+        // Фиксируем CSS-масштаб до загрузки. Изменение ширины после загрузки
+        // заставляет WebView масштабировать уже свёрстанный лист второй раз.
+        view.setInitialScale(100);
+        settings.setUseWideViewPort(false);
+        view.setTranslationX(-20000);
+        addContentView(view,new android.view.ViewGroup.LayoutParams(Math.max(80, Math.min(5000, sheetWidth + 2)),1200));
+        view.setWebViewClient(new WebViewClient(){
+            @Override public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest r){ return true; }
+            @Override public void onPageFinished(WebView w, String url){
+                if (pdfView != view) return;
+                view.evaluateJavascript("Array.from(document.querySelectorAll('.pfSheet'),el=>{const r=el.getBoundingClientRect();return [r.top,r.width,r.height]})", new ValueCallback<String>() {
+                    public void onReceiveValue(String result) {
+                        if (pdfView != view) return;
+                        try {
+                            final org.json.JSONArray sizes = new org.json.JSONArray(result);
+                            if (sizes.length()==0 || sizes.length()>500) throw new IllegalArgumentException();
+                            final float density = 1;
+                            final android.graphics.pdf.PdfDocument doc = new android.graphics.pdf.PdfDocument();
+                            nextPage(view,doc,sizes,0,density,name);
+                        } catch(Exception ex){ pdfError(); }
+                    }
+                });
+            }
+        });
+        String meta = "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><meta http-equiv=Content-Security-Policy content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:\"><style>body{margin:0}*{-webkit-text-size-adjust:none}</style>";
+        view.loadData(android.util.Base64.encodeToString((meta+html).getBytes(java.nio.charset.StandardCharsets.UTF_8),android.util.Base64.NO_WRAP),"text/html","base64");
+    }
+    private void nextPage(final WebView view, final android.graphics.pdf.PdfDocument doc,
+                          final org.json.JSONArray sizes, final int index, final float density, final String name) {
+        try {
+            if (pdfView != view) { doc.close(); return; }
+            final org.json.JSONArray size=sizes.getJSONArray(index);
+            final float width=(float)size.getDouble(1),height=(float)size.getDouble(2);
+            if(width<1||height<1||width*density>12000||height*density>20000) throw new IllegalArgumentException();
+            android.view.ViewGroup.LayoutParams bounds=view.getLayoutParams();
+
+            bounds.height=(int)Math.ceil(height*density)+2;
+            view.setLayoutParams(bounds);
+            view.evaluateJavascript("document.querySelectorAll('.pfSheet').forEach((el,i)=>el.style.display=i==="+index+"?'flex':'none')",null);
+            view.postOnAnimation(new Runnable() {
+                public void run() {
+                    if (pdfView != view) { doc.close(); return; }
+                    if(view.getWidth()!=bounds.width || view.getHeight()!=bounds.height){
+                        int exact=android.view.View.MeasureSpec.EXACTLY;
+                        view.measure(android.view.View.MeasureSpec.makeMeasureSpec(bounds.width,exact),
+                            android.view.View.MeasureSpec.makeMeasureSpec(bounds.height,exact));
+                        view.layout(0,0,bounds.width,bounds.height);
+                    }
+                    view.postVisualStateCallback(index, new WebView.VisualStateCallback(){
+                        @Override public void onComplete(long id) {
+                            if (pdfView != view) { doc.close(); return; }
+                            try {
+                                int w=Math.round(width*.75f),h=Math.round(height*.75f);
+                                android.graphics.pdf.PdfDocument.Page p=doc.startPage(new android.graphics.pdf.PdfDocument.PageInfo.Builder(w,h,index+1).create());
+                                try {
+                                    android.graphics.Canvas c=p.getCanvas();
+                                    float scale=view.getScale();
+                                    c.scale(w/(width*scale),h/(height*scale));
+                                    view.draw(c);
+                                } finally { doc.finishPage(p); }
+                                if(index+1<sizes.length()){ nextPage(view,doc,sizes,index+1,density,name); return; }
+                                java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();
+                                doc.writeTo(bytes);
+                                closePdfView();
+                                Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
+                                save.setType("application/pdf").putExtra(Intent.EXTRA_TITLE,name);
+                                exportData=bytes.toByteArray();
+                                startActivityForResult(save,2);
+                            } catch(Exception ex){exportData=null;pdfError();}
+                            doc.close();
+                        }
+                    });
+                }
+            });
+        } catch(Exception ex){doc.close();pdfError();}
     }
     private ValueCallback<Uri[]> picker;
     @Override public void onCreate(Bundle state) {
@@ -77,6 +180,9 @@ public class Warehouse extends Activity {
             }
         });
         web.addJavascriptInterface(new Object() {
+            @JavascriptInterface public void savePdf(final String name, final String html, final int sheetWidth) {
+                runOnUiThread(new Runnable(){ public void run(){ makePdf(name,html,sheetWidth); }});
+            }
             @JavascriptInterface public void exportFile(final String name, final String data, final String type, final boolean share) {
                 final boolean binary = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".equals(type);
                 if (!binary && !"text/csv".equals(type) && !"text/html".equals(type) && !"application/json".equals(type)) return;
@@ -121,6 +227,7 @@ public class Warehouse extends Activity {
             if (result == RESULT_OK && data != null && data.getData() != null) {
                 try (java.io.OutputStream dest = getContentResolver().openOutputStream(data.getData())) {
                     dest.write(exportData);
+                    android.widget.Toast.makeText(this, "Файл сохранён", android.widget.Toast.LENGTH_SHORT).show();
                 } catch (Exception ex) {
                     android.widget.Toast.makeText(this, "Не удалось записать файл", android.widget.Toast.LENGTH_LONG).show();
                 }

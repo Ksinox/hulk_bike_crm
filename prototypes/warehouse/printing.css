@@ -173,6 +173,12 @@
   min-height: 100%;
   padding: 18px 12px;
 }
+#pfPreview.originalSize {
+  overflow-x: auto;
+  justify-items: start;
+  height: 100%;
+  overscroll-behavior: contain;
+}
 #pfPreview .pfSheet {
   box-shadow: 0 2px 6px #18386228;
 }
