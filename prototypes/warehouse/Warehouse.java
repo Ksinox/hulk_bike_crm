@@ -245,7 +245,10 @@ public class Warehouse extends Activity {
                     if (exportData != null) return;
                     exportData = bytes;
                     Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
-                    create.setType(type).putExtra(Intent.EXTRA_TITLE, name);
+                    // Для application/json DocumentsUI дописывает .json к уже готовому имени .pf.
+                    boolean isPrintForm = "application/json".equals(type) && name != null && name.endsWith(".pf");
+                    create.setType(isPrintForm ? "application/x-stodo-print-form" : type)
+                            .putExtra(Intent.EXTRA_TITLE, name);
                     try { startActivityForResult(create, 2); }
                     catch (android.content.ActivityNotFoundException ex) {
                         exportData = null;
