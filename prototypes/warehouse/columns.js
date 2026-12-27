@@ -22,26 +22,135 @@ const columnInputs = (scope, obj) =>
       if (value && !opts.includes(value)) opts.push(value)
       return x.kind === 'Список значений'
         ? sel(x.id, esc(x.name), opts, value)
-        : inp(
-            x.id,
-            esc(x.name),
-            value,
-            '',
-            x.kind === 'Дата' ? 'date' : x.kind === 'Число' ? 'number' : 'text',
-          )
+        : x.kind === 'Многострочный текст'
+          ? '<label>' +
+            esc(x.name) +
+            '<textarea rows="3" name="' +
+            esc(x.id) +
+            '">' +
+            esc(value) +
+            '</textarea></label>'
+          : inp(
+              x.id,
+              esc(x.name),
+              value,
+              '',
+              x.kind === 'Дата' ? 'date' : x.kind === 'Число' ? 'number' : 'text',
+            )
     })
     .join('')
 const docKeys = ['inc', 'sale', 'count', 'move', 'back', 'vendor', 'loss', 'quote', 'order', 'kit']
+function fieldHandle(label) {
+  return (
+    '<button class="plGrip" type="button" aria-label="Переместить · ' +
+    esc(label) +
+    '">' +
+    I('GripVertical', 22) +
+    '</button>'
+  )
+}
+function optionLine(value) {
+  return (
+    '<div class="fieldOrder"><input aria-label="Вариант" autocomplete="off" placeholder="Новое значение" value="' +
+    esc(value) +
+    '"><button type="button" class="icbtn" aria-label="Убрать вариант">' +
+    I('Minus', 19) +
+    '</button>' +
+    fieldHandle(value || 'Вариант') +
+    '</div>'
+  )
+}
+function setupOptions() {
+  const list = $('#fieldOptions')
+  if (!list) return
+  function clearOptionError() {
+    const el = $('dialog .error')
+    if (el && el.textContent.includes('вариант')) el.textContent = ''
+  }
+  list.addEventListener('input', clearOptionError)
+  const label = () =>
+    Array.from(list.children).forEach((el, i) => {
+      const v = el.querySelector('input').value.trim() || 'Вариант ' + (i + 1)
+      el.querySelector('.plGrip').setAttribute('aria-label', 'Переместить · ' + v)
+      el.querySelector('.icbtn').setAttribute('aria-label', 'Убрать · ' + v)
+    })
+  const add = () => {
+    if (!list.lastElementChild?.querySelector('input').value.trim())
+      list.lastElementChild?.querySelector('input').focus()
+    else {
+      list.insertAdjacentHTML('beforeend', optionLine(''))
+      list.lastElementChild.querySelector('input').focus()
+    }
+    label()
+  }
+  $('#addOption').onclick = add
+  list.addEventListener('keydown', (e) => {
+    if (e.target.matches('input') && e.key === 'Enter' && !e.isComposing) {
+      e.preventDefault()
+      const next = e.target.parentNode.nextElementSibling
+      if (next) next.querySelector('input').focus()
+      else add()
+    }
+  })
+  list.addEventListener('click', (e) => {
+    const del = e.target.closest('.icbtn')
+    if (!del) return
+    clearOptionError()
+    const row = del.closest('.fieldOrder'),
+      next = row.nextElementSibling || row.previousElementSibling
+    if (!next) {
+      row.querySelector('input').value = ''
+      row.querySelector('input').focus()
+    } else {
+      row.remove()
+      next.querySelector('input').focus()
+    }
+    label()
+  })
+  list.addEventListener('input', label)
+  bindRowSort(list, '.fieldOrder', label, $('dialog'))
+  label()
+}
 function columnsMenu(scope) {
   if (!dir()) return deny()
   const isGood = scope === 'goods'
   sheet(
     isGood ? 'Поля товаров' : 'Доп. поля в документах',
     card(
-      columnList(scope)
-        .map((x) => row('column:' + x.id, esc(x.name), x.kind + (x.enabled ? '' : ' · Скрыто'), 'ListFilter'))
-        .join('') + row('column:' + scope, 'Создать своё поле', '', 'Plus'),
+      '<div id="fieldOrder">' +
+        columnList(scope)
+          .map(
+            (x) =>
+              '<div class="fieldOrder" data-field-id="' +
+              esc(x.id) +
+              '">' +
+              row(
+                'column:' + x.id,
+                esc(x.name),
+                x.kind + (x.enabled ? '' : ' · Скрыто') + (x.excel ? ' · Excel' : ''),
+                'ListFilter',
+              ) +
+              (columnList(scope).length > 1 ? fieldHandle(x.name) : '') +
+              '</div>',
+          )
+          .join('') +
+        '</div>' +
+        row('column:' + scope, 'Создать своё поле', '', 'Plus'),
     ) + goLink('customNames', 'Назад'),
+  )
+  bindRowSort(
+    $('#fieldOrder'),
+    '.fieldOrder',
+    (_, rows) => {
+      if (!dir()) return
+      const fields = columnList(scope)
+      const next = rows.map((el) => fields.find((f) => f.id === el.dataset.fieldId))
+      if (next.some((x) => !x) || next.every((x, i) => x === fields[i])) return
+      let idx = 0
+      db.columns = db.columns.map((x) => (x.scope === scope ? next[idx++] : x))
+      record('Изменён порядок полей · ' + (isGood ? 'Товары' : 'Документы'))
+    },
+    $('dialog'),
   )
 }
 function columnEditor(key) {
@@ -50,7 +159,7 @@ function columnEditor(key) {
   const scope = old?.scope || key
   if (!['goods', 'docs'].includes(scope)) return
   const goods = scope === 'goods'
-  const typesList = ['Строка', 'Число', 'Дата', ...(goods ? ['Список значений'] : [])]
+  const typesList = ['Строка', 'Число', 'Дата', 'Многострочный текст', ...(goods ? ['Список значений'] : [])]
   sheet(
     old ? 'Изменить поле' : 'Создать своё поле',
     form(
@@ -66,7 +175,12 @@ function columnEditor(key) {
           ? '<div id="fieldValues" ' +
             (old?.kind === 'Список значений' ? '' : 'hidden') +
             '>' +
-            inp('options', 'Значения через запятую', old?.options.join(', ') || '') +
+            headline('Варианты выбора') +
+            '<div id="fieldOptions">' +
+            (old?.options?.length ? old.options : ['']).map(optionLine).join('') +
+            '</div><button type="button" class="btn link full" id="addOption">' +
+            I('Plus', 19) +
+            'Добавить вариант</button>' +
             '</div>'
           : headline('Использовать в документах') +
             docKeys
@@ -80,6 +194,7 @@ function columnEditor(key) {
         pfSwitch('enabled', 'Показывать поле', { enabled: old?.enabled ?? true }),
     ) + goLink('columns:' + scope, 'Назад'),
   )
+  setupOptions()
 }
 function saveColumn(f) {
   if (!dir()) return deny()
@@ -95,14 +210,14 @@ function saveColumn(f) {
     name === pref[scope === 'goods' ? 'field' : 'docField']
   )
     return fail('Укажите уникальное название поля.')
-  const options = [
-    ...new Set(
-      (f.options || '')
-        .split(',')
-        .map((x) => x.trim())
-        .filter(Boolean),
-    ),
-  ]
+  const options =
+    kind === 'Список значений'
+      ? $$('#fieldOptions input')
+          .map((x) => x.value.trim())
+          .filter(Boolean)
+      : []
+  const keys = options.map((x) => x.toLocaleLowerCase('ru'))
+  if (new Set(keys).size !== keys.length) return fail('Уберите повторяющиеся варианты.')
   const docs = docKeys.filter((k) => f['doc_' + k])
   if (kind === 'Список значений' && !options.length) return fail('Добавьте варианты выбора.')
   if (scope === 'docs' && f.enabled && !docs.length) return fail('Выберите хотя бы один вид документа.')

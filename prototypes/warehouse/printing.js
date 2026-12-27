@@ -229,14 +229,33 @@ let pfSource,
   pfDraftLine,
   pfOutput
 const pfAll = () => (db.printForms ??= [pfDefault(0)])
+function pfCaption(x, k) {
+  if (x.key === 'company' && x.caption === 'Грузоотправитель' && ['inc', 'kit'].includes(k))
+    return k === 'inc' ? 'Получатель' : 'Организация'
+  if (x.key === 'party' && x.caption === 'Контрагент' && k === 'inc') return 'Поставщик'
+  if (x.key === 'units' && k === 'kit') return 'Комплектов'
+  return x.caption
+}
+function pfKind(f) {
+  return f.incOnly ? 'inc' : f.saleOnly ? 'sale' : ''
+}
+function pfMatches(f, k) {
+  return !k || !pfKind(f) || pfKind(f) === k
+}
+function pfForTransfer(f) {
+  return pfSource?.k || pfKind(f) || 'sale'
+}
+function pfCanExport(f) {
+  return canFiles() && pfMatches(f, pfSource?.k) && ['inc', 'sale'].includes(pfForTransfer(f))
+}
 function pfSelect(source) {
   if (!admin()) return deny()
   pfSource = source
-  if (!pfAll().some((f) => !f.saleOnly || source.k === 'sale')) return pfManage()
+  if (!pfAll().some((f) => pfMatches(f, source.k))) return pfManage()
   const last = pref['pfLast' + role + source.k]
   const choices = pfAll()
     .map((f, i) => ({ f, i }))
-    .filter(({ f }) => !f.saleOnly || source.k === 'sale')
+    .filter(({ f }) => pfMatches(f, source.k))
     .sort((a, b) => Number(b.f.name === last) - Number(a.f.name === last))
   sheet(
     'Выберите шаблон печати',
@@ -259,12 +278,13 @@ function pfList() {
   const list = pfTab
     ? pfCatalog.map((name, i) => btn('pfGet:' + i, esc(name) + I('Download'), '', 'pfGet')).join('')
     : pfAll()
-        .map(
-          (f, i) =>
-            '<div class="pfRow">' +
-            btn('pfOpen:' + i, esc(f.name), '', 'grow') +
-            icon('pfMore:' + i, 'EllipsisVertical', 'Действия с формой') +
-            '</div>',
+        .map((f, i) =>
+          !pfMatches(f, pfSource?.k)
+            ? ''
+            : '<div class="pfRow">' +
+              btn('pfOpen:' + i, esc(f.name), '', 'grow') +
+              icon('pfMore:' + i, 'EllipsisVertical', 'Действия с формой') +
+              '</div>',
         )
         .join('')
   terminal(
@@ -346,9 +366,15 @@ function pfItems(k) {
         btn(
           'pfLine:' + k + ':' + i,
           '<span>' +
-            esc(x.caption || x.text || pfNames(k === 'body')[x.key]) +
+            esc(pfCaption(x, pfSource?.k) || x.text || pfNames(k === 'body')[x.key]) +
             '<small>' +
-            esc(x.key === 'text' ? 'Пользовательский' : pfNames(k === 'body')[x.key]) +
+            esc(
+              x.key === 'text'
+                ? 'Пользовательский'
+                : x.key === 'company'
+                  ? 'Мои реквизиты'
+                  : pfNames(k === 'body')[x.key],
+            ) +
             (k === 'body' && pfDraft.view === 'Таблица' ? ' (' + x.width + '%)' : '') +
             '</small></span>',
           '',
@@ -356,7 +382,7 @@ function pfItems(k) {
         ) +
         (pfDraft[k].length > 1
           ? '<button type="button" class="plGrip" aria-label="Переместить · ' +
-            esc(x.caption || x.text || pfNames(k === 'body')[x.key]) +
+            esc(pfCaption(x, pfSource?.k) || x.text || pfNames(k === 'body')[x.key]) +
             '" aria-keyshortcuts="ArrowUp ArrowDown Home End">' +
             I('GripVertical', 22) +
             '</button>'
@@ -454,7 +480,7 @@ function pfValueEditor() {
       ['Встроенный', 'Пользовательский'],
       x.key === 'text' ? 'Пользовательский' : 'Встроенный',
     ) +
-    inp('caption', 'Наименование', x.caption) +
+    inp('caption', 'Наименование', pfCaption(x, pfSource?.k)) +
     pfStyle(x, 'c') +
     (x.key === 'text'
       ? inp('text', 'Значение', x.text)
@@ -564,8 +590,13 @@ function pfFormAction(a, s, n) {
             row('pfCopy:' + n, 'Создать копию', '', 'Copy') +
             row('pfSend:' + n, 'Отправить', '', 'Share2') +
             row('pfDownload:' + n, 'Сохранить шаблон', 'Халк Байк · JSON', 'Download') +
-            (canFiles() && (!pfSource || pfSource.k === 'sale')
-              ? row('pfExternal:' + n, 'Экспорт для StoDo', 'Расход · PF', 'FileText')
+            (pfCanExport(all[n])
+              ? row(
+                  'pfExternal:' + n,
+                  'Экспорт для StoDo',
+                  pfForTransfer(all[n]) === 'inc' ? 'Приход · PF' : 'Расход · PF',
+                  'FileText',
+                )
               : '') +
             row('pfDel:' + n, 'Удалить', '', 'Trash2'),
         ),
@@ -637,7 +668,7 @@ function pfFormAction(a, s, n) {
       return back()
     }
     case 'pfExternal':
-      if (!canFiles() || (pfSource && pfSource.k !== 'sale')) return deny()
+      if (!pfCanExport(all[n])) return deny()
       return writeStockForm(all[n])
     case 'pfDownload':
       return pfShare(
@@ -770,6 +801,8 @@ const stockFormKeys = {
 
 // Передаём только структуру шаблона, без карточек, сумм и контактов документа.
 function writeStockForm(f) {
+  const incoming = pfForTransfer(f) === 'inc'
+  const heading = incoming ? 'Приходная накладная' : 'Расходная накладная'
   const name = f.name.trim()
   const grid = f.view === 'Карточки'
   const tape = f.paper === 'Лента термопринтера'
@@ -791,13 +824,13 @@ function writeStockForm(f) {
             '» не поддерживается для PF. Сохраните шаблон Халк Байк в JSON.',
         )
       if (part === 'body' && grid && x.caption) warnings.add('Подписи полей на этикетках могут отличаться.')
-      if (x.key === 'title') warnings.add('Заголовок будет «Расходная накладная».')
+      if (x.key === 'title') warnings.add('Заголовок будет «' + heading + '».')
       return {
         printSection: 'ps' + section,
         printValueType: text ? 'pvCustom' : 'pvPredefined',
         valueId: key,
         value: text ? x.text : '',
-        caption: x.key === 'title' ? 'Расходная накладная' : x.caption,
+        caption: x.key === 'title' ? heading : pfCaption(x, pfForTransfer(f)),
         fontSizeValue: x.size,
         boldFont: x.bold,
         textAlignment: align(x.align),
@@ -826,7 +859,7 @@ function writeStockForm(f) {
     const obj = {
       version: 14,
       layoutVersion: (grid && f.separate) || tape ? 0 : 1,
-      docType: 2,
+      docType: incoming ? 1 : 2,
       name,
       builtIn: false,
       title: '',
@@ -866,7 +899,7 @@ function writeStockForm(f) {
     const filename = name.replace(/[\\/:*?"<>|]/g, '-') + '.pf'
     sheet(
       'Шаблон для StoDo',
-      card(row('', esc(filename), 'Расход · PDF', 'FileText')) +
+      card(row('', esc(filename), incoming ? 'Приход · PDF' : 'Расход · PDF', 'FileText')) +
         [...warnings].map((w) => note(w)).join('') +
         primary('pfWrite', 'Сохранить PF', 'Download'),
     )
@@ -881,9 +914,13 @@ function writeStockForm(f) {
 function readStockForm(src) {
   if (src.version !== 14 || ![0, 1].includes(src.layoutVersion))
     throw new FormIssue('Поддерживается формат StoDo .pf версии 14, разметка 0 или 1.')
-  if (src.docType !== 2 || (pfSource && pfSource.k !== 'sale'))
+  if (![1, 2].includes(src.docType)) throw new FormIssue('Поддерживаются только приход и расход.')
+  const incoming = src.docType === 1
+  if (pfSource && pfSource.k !== (incoming ? 'inc' : 'sale'))
     throw new FormIssue(
-      'Эта форма предназначена для расхода. Откройте настройки печати расходного документа.',
+      incoming
+        ? 'Эта форма предназначена для прихода. Откройте настройки печати приходного документа.'
+        : 'Эта форма предназначена для расхода. Откройте настройки печати расходного документа.',
     )
   if (src.printDevice !== 'pdPdf' || src.headerColumnCount !== 1 || src.footerColumnCount !== 1)
     throw new FormIssue('Поддерживается PDF с одноколоночной шапкой и подвалом.')
@@ -1003,7 +1040,10 @@ document.addEventListener('change', async (e) => {
       !(external && !f.body.length && pfError(f) === 'Добавьте поле в табличную часть формы.')
     )
       throw Error()
-    if (external || raw.saleOnly === true) f.saleOnly = true
+    if (external ? src.docType === 1 : raw.incOnly === true) f.incOnly = true
+    if (external ? src.docType === 2 : raw.saleOnly === true) f.saleOnly = true
+    if ((f.incOnly && f.saleOnly) || !pfMatches(f, pfSource?.k))
+      throw new FormIssue('Эта форма относится к другому виду документа.')
     let suffix = 1
     while (pfAll().some((t) => t.name === f.name)) f.name = raw.name + ' (' + ++suffix + ')'
     pfDraft = f
@@ -1017,6 +1057,7 @@ document.addEventListener('change', async (e) => {
 })
 
 function pfBuild(f, d) {
+  if (f.incOnly && d.k !== 'inc') throw Error('Эта форма предназначена только для прихода.')
   if (f.saleOnly && d.k !== 'sale') throw Error('Эта форма предназначена только для расхода.')
   const show = priced(d.k) && cashVisible(d.k),
     [w, h] = pfDimensions(f),
@@ -1082,13 +1123,7 @@ function pfBuild(f, d) {
         x.key === 'text' && !x.text
           ? '<div style="' + fmt(x, true) + ';white-space:pre-wrap">' + esc(x.caption) + '</div>'
           : '<div class="pfInfo">' +
-            (x.caption
-              ? '<span style="' +
-                fmt(x, true) +
-                '">' +
-                esc(d.k === 'kit' && x.key === 'units' ? 'Комплектов' : x.caption) +
-                '</span>'
-              : '') +
+            (x.caption ? '<span style="' + fmt(x, true) + '">' + esc(pfCaption(x, d.k)) + '</span>' : '') +
             '<div style="' +
             fmt(x) +
             '">' +
@@ -1369,6 +1404,7 @@ function pfPreview() {
 function pfScene(key) {
   if (
     ![
+      'incomingPF',
       'pdfChooser',
       'onlineForms',
       'afterInvoice',
@@ -1393,14 +1429,15 @@ function pfScene(key) {
     return false
   go('docs')
   const d =
+    (key === 'incomingPF' && db.docs.find((x) => x.k === 'inc')) ||
     db.docs.find((x) => x.k === 'sale' && x.lines.some((l) => product(l.p)?.code)) ||
     db.docs.find((x) => x.k === 'inc')
   if (window.frameElement?.hasAttribute('data-comparison')) {
     db.printForms = [pfDefault(0)]
     Object.assign(product(0), { name: 'NGK CR7HSA', code: '2000000000015' })
     Object.assign(d, {
-      k: 'sale',
-      lines: [{ p: 0, q: 2, price: 0, buy: 0 }],
+      k: key === 'incomingPF' ? 'inc' : 'sale',
+      lines: [{ p: 0, q: key === 'incomingPF' ? 12 : 2, price: 0, buy: 0 }],
       total: 0,
       paid: 0,
       discount: 0,
@@ -1425,6 +1462,7 @@ function pfScene(key) {
     pfManage()
     if (!pfAll().length) pfAll().push(pfDefault(0))
     if (key === 'onlineForms') doAction('pfTab:1')
+    else if (key === 'incomingPF') doAction('pfMore:0')
     else if (key === 'invoiceMenu') doAction('pfMore:0')
     else if (key === 'invoiceOpen') doAction('pfOpen:0')
     else if (key === 'invoicePdfReady') doAction('pfView:0')

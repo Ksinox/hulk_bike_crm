@@ -80,6 +80,36 @@
 .plScroll tbody tr:hover :is(th, td) {
   background: #f0f5ff;
 }
+.fieldOrder {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.fieldOrder > .line,
+.fieldOrder > input {
+  flex: 1;
+  min-width: 0;
+}
+#fieldOptions .fieldOrder + .fieldOrder {
+  margin-top: 5px;
+}
+#fieldOptions .icbtn {
+  color: #bc374c;
+  min-width: 44px;
+  min-height: 44px;
+  background: transparent;
+}
+.fieldOrder > .plGrip {
+  height: 50px;
+}
+#fieldOrder .fieldOrder + .fieldOrder {
+  border-top: 1px solid #e8edf5;
+}
+#fieldOrder .line {
+  border: 0;
+}
+
 .plScroll tbody th:first-child {
   padding: 0;
 }
@@ -149,7 +179,7 @@
 .plHeld .plGrip {
   cursor: grabbing;
 }
-:is(.plFields,.pfForm section):has(.plHeld) {
+:is(.plFields, .pfForm section):has(.plHeld) {
   user-select: none;
 }
 .plMessage:not(.warn) {

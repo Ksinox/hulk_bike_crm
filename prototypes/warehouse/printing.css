@@ -91,6 +91,24 @@
   margin-bottom: 10px;
   color: var(--blue);
 }
+form.form[data-form='columnSave'] label.pfSwitch {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 15px;
+  min-height: 44px;
+  color: #112042;
+  cursor: pointer;
+}
+#addOption {
+  margin-top: 8px;
+}
+form[data-form='columnSave'] textarea {
+  resize: vertical;
+  min-height: 88px;
+}
+
 .pfForm label.pfSwitch {
   flex-direction: row;
   align-items: center;
