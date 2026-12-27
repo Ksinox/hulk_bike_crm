@@ -775,8 +775,8 @@ function exportList(print, selected) {
   let table
   if (route === 'catalog')
     table = [
-      ['Наименование', 'Артикул', 'Штрихкод', 'Количество', 'Ед.'],
-      ...filtered().map((p) => [p.name, p.sku, p.code, stock(p), p.unit]),
+      ['Наименование', 'Артикул', 'Штрихкод', 'Количество', 'Ед.', ...exportColumns('goods')],
+      ...filtered().map((p) => [p.name, p.sku, p.code, stock(p), p.unit, ...exportColumns('goods', p)]),
     ]
   else if (route === 'expenses')
     table = [
@@ -787,7 +787,7 @@ function exportList(print, selected) {
     const docs = selected ? myDocs().filter((d) => docSelection?.has(d.id)) : shownDocs
     if (!docs.length) return toast('Выберите документы')
     table = [
-      ['Дата', 'Документ', 'Склад', 'Количество', 'Сумма, ₽', 'Статус'],
+      ['Дата', 'Документ', 'Склад', 'Количество', 'Сумма, ₽', 'Статус', ...exportColumns('docs')],
       ...docs.map((d) => [
         d.date,
         types[d.k][0] + ' №' + d.id,
@@ -795,6 +795,7 @@ function exportList(print, selected) {
         volume(d),
         priced(d.k) && cashVisible(d.k) ? d.total : '',
         d.cancel ? 'Отменён' : order(d.k) ? 'Заказ' : 'Проведён',
+        ...exportColumns('docs', d),
       ]),
     ]
   }

@@ -346,6 +346,8 @@ async function saveLines(d, ext) {
       'Единица',
       'Количество',
       ...(show ? ['Цена до скидки', 'Скидка, %'] : []),
+      ...exportColumns('docs'),
+      ...exportColumns('goods'),
     ],
     ...d.lines.map((l) => {
       const p = product(l.p)
@@ -357,6 +359,8 @@ async function saveLines(d, ext) {
         p.unit,
         l.q,
         ...(show ? [l.price, d.discount || 0] : []),
+        ...exportColumns('docs', d),
+        ...exportColumns('goods', p),
       ]
     }),
   ]
@@ -564,13 +568,14 @@ function cashPad() {
       if (
         !Number.isFinite(v) ||
         v < 0 ||
-        v < Number(field.dataset.min||0) || (form.dataset.form==='line' && !(v===0 && doc?.k==='count') && !validQty(product(part),v)) ||
+        v < Number(field.dataset.min || 0) ||
+        (form.dataset.form === 'line' && !(v === 0 && doc?.k === 'count') && !validQty(product(part), v)) ||
         v > Number(field.max)
       )
         return fail('Проверьте количество и доступный остаток.')
       field.value = v
       closeExpensePanel()
-      field.dispatchEvent(new Event('input',{bubbles:true}))
+      field.dispatchEvent(new Event('input', { bubbles: true }))
       field.focus()
       return
     }

@@ -545,7 +545,8 @@ function runAction(a, s, n) {
       return sheet(
         'Поля товаров',
         card(
-          row('codeOptions', 'Штрихкод', '', 'Barcode') +
+          (dir() ? row('columns:goods', 'Свои поля', '', 'Plus') : '') +
+            row('codeOptions', 'Штрихкод', '', 'Barcode') +
             row('units', 'Единицы измерения', '', 'Ruler', esc(pref.unit || 'шт.')) +
             Object.entries(optionalFields)
               .map(([k, t]) => toggle('show_' + k, t, '', pref['show_' + k] !== false))
@@ -574,8 +575,8 @@ const defaultTiles = [
 ]
 const mechanicTiles = ['catalog', 'history', 'scan', 'basket']
 const optionalFields = {
-  sku:'Артикул',
-  code:'Штрихкод',
+  sku: 'Артикул',
+  code: 'Штрихкод',
   photo: 'Фотография',
   alt: 'Дополнительные коды',
   tags: 'Метки',
@@ -590,7 +591,7 @@ function updateFieldVisibility() {
   for (const k of Object.keys(optionalFields)) {
     const input = k === 'photo' ? $('#image') : $('main [name="' + k + '"]')
     const label = input?.closest('label')
-    if(k==='code')input.closest('.codeEntry').hidden = pref.show_code === false
+    if (k === 'code') input.closest('.codeEntry').hidden = pref.show_code === false
     if (label) label.hidden = pref['show_' + k] === false
     if (k === 'tags') {
       $('#tagDisplay').hidden = pref.show_tags === false

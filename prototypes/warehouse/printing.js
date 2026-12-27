@@ -67,6 +67,10 @@ const pfMeta = {
   units: 'Количество итого',
   total: 'Сумма итого',
 }
+function pfNames(body) {
+  const keys = columnList(body ? 'goods' : 'docs').map((x) => [x.id, x.name])
+  return { ...(body ? pfBody : pfMeta), ...Object.fromEntries(keys) }
+}
 const pfParts = { head: 'Шапка формы', body: 'Табличная часть формы', foot: 'Подвал формы' }
 const pfField = (key, caption = '', width = 15) => ({
   key,
@@ -274,9 +278,9 @@ function pfItems(k) {
           btn(
             'pfLine:' + k + ':' + i,
             '<span>' +
-              esc(x.caption || x.text || pfBody[x.key] || pfMeta[x.key]) +
+              esc(x.caption || x.text || pfNames(k === 'body')[x.key]) +
               '<small>' +
-              esc(x.key === 'text' ? 'Пользовательский' : (k === 'body' ? pfBody : pfMeta)[x.key]) +
+              esc(x.key === 'text' ? 'Пользовательский' : pfNames(k === 'body')[x.key]) +
               (k === 'body' && pfDraft.view === 'Таблица' ? ' (' + x.width + '%)' : '') +
               '</small></span>',
             '',
@@ -361,7 +365,7 @@ function pfValueEditor() {
     pfStyle(x, 'c') +
     (x.key === 'text'
       ? inp('text', 'Значение', x.text)
-      : sel('key', 'Значение', Object.entries(body ? pfBody : pfMeta), x.key)) +
+      : sel('key', 'Значение', Object.entries(pfNames(body)), x.key)) +
     (x.key === 'barcode'
       ? sel('format', 'Тип штрихкода', ['CODE128', 'EAN13', 'EAN8', 'CODE39', 'UPC'], x.format) +
         pfSwitch('showCode', 'Значение под штрихкодом', x)
@@ -621,7 +625,7 @@ document.addEventListener('change', async (e) => {
     for (const k of Object.keys(pfParts)) {
       if (raw[k].length > 100) throw Error()
       f[k] = raw[k].map((v) => {
-        if (v.key !== 'text' && !Object.hasOwn(k === 'body' ? pfBody : pfMeta, v.key)) throw Error()
+        if (v.key !== 'text' && !Object.hasOwn(pfNames(k === 'body'), v.key)) throw Error()
         return pfNormalize(pfField('text'), v)
       })
     }
@@ -654,6 +658,7 @@ function pfBuild(f, d) {
     show || !['unitsPrice', 'total', 'paid', 'debt', 'discount', 'otherDebts'].includes(x.key)
   const amount = (v) => money(v || 0)
   const meta = {
+    ...Object.fromEntries(columnList('docs').map((x) => [x.id, d[x.id] ?? ''])),
     title:
       (d.k === 'sale' ? 'Расходная накладная' : d.k === 'inc' ? 'Приходная накладная' : types[d.k][0]) +
       (d.cancel ? ' · Отменён' : ''),

@@ -54,6 +54,8 @@ const js = pkg('esbuild').buildSync({
       '\n' +
       read('workshop.js') +
       '\n' +
+      read('columns.js') +
+      '\n' +
       read('printing.js') +
       '\nif(window.WarehousePreview)window.demo("home",2);else render()',
     resolveDir: __dirname,

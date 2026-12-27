@@ -981,6 +981,7 @@ function detail(p) {
     p.expiry && ['Годен до', date(p.expiry)],
     p.tags && pref.show_tags !== false && ['Метки', tagsHTML(p.tags)],
     p.field && [esc(pref.field), esc(p.field)],
+    ...columnPairs('goods', p),
     p.note && ['Описание', esc(p.note)],
   ])
   shell(
@@ -1201,6 +1202,7 @@ function editorPage() {
       : '') +
     (k === 'sale' && cashVisible(k) ? sel('tariff', 'Прайс-лист', options(tariffs()), d.tariff || 0) : '') +
     inp('ref', esc(pref.docField), d.ref) +
+    columnInputs('docs', d) +
     inp('note', k === 'loss' ? 'Причина списания' : 'Комментарий', d.note) +
     (d.photo
       ? row('photo', 'Фото прикреплено', '', 'Images') + goLink('unphoto', 'Убрать фото')
@@ -1240,6 +1242,10 @@ function editorPage() {
   syncDoc()
 }
 function syncDoc() {
+  for (const x of columnList('docs')) {
+    const t = $('main [name=' + x.id + ']')
+    if (t) doc[x.id] = t.value.trim()
+  }
   for (let n of ['date', 'party', 'ref', 'note', 'to', 'paid', 'discount']) {
     let el = $('main [name="' + n + '"]')
     if (el) doc[n] = ['party', 'to', 'paid', 'discount'].includes(n) ? Number(el.value) : el.value.trim()
@@ -1430,6 +1436,7 @@ function documentPage(d) {
           k === 'move' && ['Куда', esc(db.places[d.to])],
           priced(k) && [partnerType(k), esc(db.parties[d.party].name)],
           d.ref && [esc(pref.docField), esc(d.ref)],
+          ...(admin() ? columnPairs('docs', d) : []),
           d.note && ['Комментарий', esc(d.note)],
           d.cancel && ['Отмена', esc(d.cancel)],
         ]),
@@ -1859,6 +1866,7 @@ function goodsRows() {
       'Остаток',
       ...(cashVisible('sale') ? ['Цена'] : []),
       ...(canCost() ? ['Закупка'] : []),
+      ...exportColumns('goods'),
     ],
     ...active().map((p) => [
       p.name,
@@ -1869,6 +1877,7 @@ function goodsRows() {
       stock(p),
       ...(cashVisible('sale') ? [p.sell] : []),
       ...(canCost() ? [p.buy] : []),
+      ...exportColumns('goods', p),
     ]),
   ]
 }
@@ -1879,11 +1888,12 @@ async function download(k, customTable) {
       ? rowsOut
       : k === 'docs'
         ? [
-            ['Документ', 'Дата', 'Статус'],
+            ['Документ', 'Дата', 'Статус', ...exportColumns('docs')],
             ...myDocs().map((d) => [
               types[d.k][0] + ' №' + d.id,
               d.date,
               d.cancel ? 'Отменён' : posted(d) ? 'Проведён' : 'Заказ',
+              ...exportColumns('docs', d),
             ]),
           ]
         : k === 'price'
@@ -2735,15 +2745,23 @@ function manage(a, s, n, d) {
           inp('closed', 'Запретить изменения по дату', pref.closed, '', 'date', `max="${day()}"`),
         ),
       )
+    case 'columns':
+      return columnsMenu(s)
+    case 'column':
+      return columnEditor(s)
     case 'customNames':
       if (!dir()) return deny()
       return sheet(
         'Дополнительные поля',
-        form(
-          'config',
-          inp('field', 'Поле товара', pref.field, '', 'text', required) +
-            inp('docField', 'Поле документа', pref.docField, '', 'text', required),
-        ),
+        card(
+          row('columns:goods', 'Поля товаров', '', 'Package') +
+            row('columns:docs', 'Доп. поля в документах', '', 'FileText'),
+        ) +
+          form(
+            'config',
+            inp('field', 'Поле товара', pref.field, '', 'text', required) +
+              inp('docField', 'Поле документа', pref.docField, '', 'text', required),
+          ),
       )
     case 'config':
       if (!dir()) return deny()
@@ -2875,6 +2893,7 @@ document.addEventListener('submit', (e) => {
   if ([...formEl.elements].some((x) => x.required && !x.value.trim()))
     return fail('Заполните обязательные поля.')
   if (k === 'pfLine' || k === 'pfEdit') return doAction(k === 'pfLine' ? 'pfKeep' : 'pfSave')
+  if (k === 'columnSave') return saveColumn(f)
   if (k === 'quickStock') return completeQuick(f)
   if (k === 'kitQuantity' || k === 'kitCount') return kitForm(k, f)
   if (terminalForm(k, f, formEl) !== false) return
@@ -3170,6 +3189,11 @@ window.demo = (key, r = 0) => {
   if (db.cart.some((l) => l.demoConflict)) db.cart = db.cart.filter((l) => !l.demoConflict)
   root()
   if (key === 'home') return
+  if (dir() && ['docFields', 'ownProductField', 'ownDocField'].includes(key)) {
+    go('setup')
+    if (key === 'docFields') return columnsMenu('docs')
+    return columnEditor(key === 'ownProductField' ? 'goods' : 'docs')
+  }
   if (admin() && pfScene(key)) return
   if (admin() && workshopScene(key)) return
   if (admin() && terminalScene(key)) return

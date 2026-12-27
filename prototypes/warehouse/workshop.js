@@ -100,6 +100,9 @@ function productEditor(p) {
     inp('place', 'Ячейка', p.place) +
     inp('fit', 'Подходит для', p.fit) +
     inp('field', esc(pref.field), p.field) +
+    '<div id="productColumns" class="stack">' +
+    columnInputs('goods', p) +
+    '</div>' +
     inp('expiry', 'Годен до', p.expiry, '', 'date') +
     '<button type="submit" class="btn primary full">Сохранить</button></form>'
   terminal(
@@ -197,6 +200,7 @@ function openQuick(k) {
       inp('date', 'Дата', day(), '', 'date', 'required max="' + day() + '"') +
       sel('party', partnerType(k), [['', 'Не указан'], ...partnerOptions(k)], '') +
       inp('note', 'Примечание') +
+      columnInputs('docs', { k }) +
       number('price', 'Цена за единицу, ₽', price) +
       number('paid', 'Уже оплачено, ₽', 0) +
       '</div><div id="quickTotal"></div><div class="quickEnd">' +
@@ -255,6 +259,11 @@ function saveQuickProduct(p, f) {
     party:
       f.party === '' ? db.parties.findIndex((x) => x.placeholder && x.kind === partnerType(k)) : +f.party,
     note: f.note,
+    ...Object.fromEntries(
+      columnList('docs')
+        .filter((x) => f[x.id])
+        .map((x) => [x.id, f[x.id]]),
+    ),
     discount: 0,
     lines: [{ p: p.id, q, price, buy: p.buy }],
     total: round(q * price),
