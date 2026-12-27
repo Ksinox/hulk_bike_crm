@@ -3572,6 +3572,53 @@ window.demo = (key, r = 0) => {
     if (key === 'docFields') return columnsMenu('docs')
     return columnEditor(key === 'ownProductField' ? 'goods' : 'docs')
   }
+  if (dir() && key === 'kitSteps') {
+    const parent = {
+      ...product(0),
+      id: db.items.length,
+      name: 'Комплект ТО · Yamaha Jog',
+      sku: 'KIT-JOG',
+      code: '',
+      stock: db.places.map(() => 0),
+      img: null,
+      unit: 'компл.',
+    }
+    db.items.push(parent)
+    go('docs')
+    const child = {
+      ...parent,
+      id: db.items.length,
+      name: 'Набор свечей',
+      sku: 'KIT-2',
+      stock: db.places.map(() => 0),
+      kit: [{ p: 0, q: 2 }],
+    }
+    db.items.push(child)
+    parent.kit = [
+      { p: child.id, q: 1 },
+      { p: 4, q: 1 },
+    ]
+    openComposition(parent.id)
+    kitCount = 2
+    kitAction('kitBuild')
+    doAction('kitDeficit')
+    return
+  }
+  if (dir() && key === 'listValues') {
+    go('setup')
+    columnEditor('goods')
+    const f = $('dialog form')
+    f.elements.name.value = 'Цвет'
+    f.elements.kind.value = 'Список значений'
+    f.elements.kind.dispatchEvent(new Event('change', { bubbles: true }))
+    ;['Чёрный', 'Синий', 'Серебристый'].forEach((value, i) => {
+      if (i) $('#addOption').click()
+      $('#fieldOptions').lastElementChild.querySelector('input').value = value
+    })
+    f.elements.name.focus({ preventScroll: true })
+    $('dialog').scrollTop = 0
+    return
+  }
   if (admin() && pfScene(key)) return
   if (admin() && workshopScene(key)) return
   if (admin() && terminalScene(key)) return

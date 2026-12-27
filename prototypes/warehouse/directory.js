@@ -217,10 +217,11 @@ function directoryAction(a, n) {
 const lineDelta = (d, l) =>
   d.k === 'count' ? roundQty(l.q - l.before) : d.k === 'kit' ? (l.output ? l.q : -l.q) : types[d.k][2] * l.q
 const NEW_KIT = -3
-let composition, kitId, kitValues
+let composition, kitId, kitValues, kitParent
 function openComposition(i) {
   if (!canEdit() || !canCost() || !active().includes(product(i))) return deny()
   kitPreview = null
+  kitParent = null
   kitValues = { k: 'kit' }
   kitCount = 1
   kitId = i
@@ -340,8 +341,7 @@ function kitPlan(q) {
   for (const l of composition) need(l.p, roundQty(q * l.q), new Set([kitId]))
   return { shortage, jobs }
 }
-function kitDeficit() {
-  const q = Number($('[data-form=kitCount] [name=q]')?.value)
+function kitDeficit(q = Number($('[data-form=kitCount] [name=q]')?.value)) {
   if (!Number.isInteger(q) || q <= kitCapacity() || q > 999999) return
   kitCount = q
   let plan
@@ -362,9 +362,38 @@ function kitDeficit() {
     kitHeading(product(kitId)) +
       (plan.shortage.size ? block('Не хватает на ' + num(q) + ' компл.', list(plan.shortage)) : '') +
       (plan.jobs.size ? block('Сначала соберите', list(plan.jobs)) : '') +
-      primary('kitBuild', 'К количеству', 'ArrowLeft'),
+      (!plan.shortage.size && plan.jobs.size && !kitParent
+        ? primary('kitNext', 'Подготовить · ' + esc(product(plan.jobs.keys().next().value).name), 'Boxes')
+        : '') +
+      goLink('kitBuild', 'К количеству', 'ArrowLeft'),
     'kitDeficit',
   )
+}
+// Промежуточный выпуск — самостоятельный документ. Возвращаемся к исходному количеству и полям.
+function prepareKitPart() {
+  if (modal !== 'kitDeficit' || kitParent || aggregate() || !permit('kit')) return deny()
+  let plan
+  try {
+    plan = kitPlan(kitCount)
+  } catch {
+    return fail('Проверьте состав комплекта.')
+  }
+  if (plan.shortage.size || !plan.jobs.size) return fail('Остатки изменились. Проверьте комплект заново.')
+  const [next, count] = plan.jobs.entries().next().value
+  if (!canJoin(next) || !active().includes(product(next))) return deny()
+  const parent = { kitId, kitCount, composition, kitValues, wh: db.wh }
+  openComposition(next)
+  kitParent = parent
+  kitCount = count
+  kitAction('kitBuild')
+}
+function returnToKit(issued = false) {
+  if (!kitParent || db.wh !== kitParent.wh) return deny()
+  ;({ kitId, kitCount, composition, kitValues } = kitParent)
+  kitPreview = null
+  kitParent = null
+  if (issued && kitCapacity() < kitCount) return kitDeficit(kitCount)
+  kitAction('kitBuild')
 }
 function kitAutoPick(e) {
   if (e.target.id !== 'kitFilter' || e.key !== 'Enter') return
@@ -433,6 +462,10 @@ function kitAction(a, n) {
   }
   if (!canEdit() || !canCost() || !composition || !active().includes(product(kitId))) return deny()
   switch (a) {
+    case 'kitNext':
+      return prepareKitPart()
+    case 'kitParent':
+      return returnToKit()
     case 'kitDeficit':
       return kitDeficit()
     case 'kitPick':
@@ -496,8 +529,9 @@ function kitAction(a, n) {
     case 'kitBuild':
       if (aggregate()) return chooseWarehouse('kit', () => kitAction('kitBuild'))
       sheet(
-        'Сборка комплекта',
-        kitHeading(product(kitId)) +
+        kitParent ? 'Подготовка компонента' : 'Сборка комплекта',
+        (kitParent ? headline('Для комплекта · ' + esc(product(kitParent.kitId).name)) : '') +
+          kitHeading(product(kitId)) +
           form(
             'kitCount',
             countButtons('q', 'Количество комплектов', kitCount, 1, 999999, true) +
@@ -505,7 +539,9 @@ function kitAction(a, n) {
               columnInputs('docs', kitValues),
             'Проверить',
           ) +
-          goLink('kitView', 'Изменить состав'),
+          (kitParent
+            ? goLink('kitParent', 'Вернуться к комплекту', 'ArrowLeft')
+            : goLink('kitView', 'Изменить состав')),
         'kitCount',
       )
       return kitAvailability()
@@ -526,7 +562,10 @@ function kitAction(a, n) {
       doc = kitPreview
       post()
       if (doc === kitPreview) doc = null
-      else kitPreview = null
+      else {
+        kitPreview = null
+        if (kitParent) return returnToKit(true)
+      }
       return
     }
   }
@@ -600,6 +639,13 @@ function kitForm(k, f) {
       ) +
       (columnPairs('docs', plan).length ? bill(columnPairs('docs', plan)) : '') +
       costSummary(plan) +
+      (kitParent
+        ? note(
+            'Будет создан отдельный документ на компонент. После сборки вернёмся к комплекту «' +
+              esc(product(kitParent.kitId).name) +
+              '».',
+          )
+        : '') +
       primary('kitConfirm', 'Собрать · ' + q, 'Check') +
       goLink('kitBuild', 'Изменить количество'),
     'kitConfirm',
