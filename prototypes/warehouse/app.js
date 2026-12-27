@@ -3052,8 +3052,16 @@ function manage(a, s, n, d) {
     case 'squarePicture':
       draftImage.square = !draftImage.square
       return renderPicture()
+    case 'presetField':
+      return newFieldTemplate(n)
     case 'columns':
       return columnsMenu(s)
+    case 'archivedFields':
+      return archiveFields(s)
+    case 'archiveField':
+    case 'restoreField':
+    case 'askArchive':
+      return archiveField(s, a)
     case 'column':
       return columnEditor(s)
     case 'customNames':
@@ -3574,13 +3582,23 @@ window.demo = (key, r = 0) => {
     if (key === 'docFields') return columnsMenu('docs')
     return columnEditor(key === 'ownProductField' ? 'goods' : 'docs')
   }
-  if (dir() && key === 'rateDesk' && window.frameElement?.hasAttribute('data-comparison')) {
+  if (dir() && key === 'fieldTemplates') {
+    go('setup')
+    return columnsMenu('goods')
+  }
+  if (
+    dir() &&
+    ['rateDesk', 'priceSource'].includes(key) &&
+    window.frameElement?.hasAttribute('data-comparison')
+  ) {
     db.rates = [
       { name: 'Мастерская', values: Object.fromEntries(active().map((p) => [p.id, round(p.sell * 0.9)])) },
     ]
     db.storeTariffs = { [db.wh]: 1 }
     priceKey = 1
-    return go('prices')
+    go('prices')
+    if (key === 'priceSource') doAction('addprice')
+    return
   }
   if (dir() && ['kitSteps', 'kitTree'].includes(key)) {
     const parent = {

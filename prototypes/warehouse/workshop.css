@@ -61,6 +61,178 @@
   font-weight: 650;
   border-radius: 10px;
 }
+.rateSources {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.rateSources legend {
+  font-weight: 650;
+  margin-bottom: 6px;
+  color: #425675;
+}
+.ratePick,
+.moreDocKinds,
+.kitNode,
+.ratePath,
+.rateExample {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 10px;
+  justify-content: space-between;
+  text-align: left;
+  overflow-wrap: anywhere;
+  min-height: 48px;
+}
+.ratePick {
+  background: white;
+  border-bottom: 1px solid var(--line);
+  padding: 10px 12px;
+  font-weight: 600;
+}
+.ratePick[aria-pressed='false'] svg:last-child {
+  visibility: hidden;
+}
+.ratePick[aria-pressed='true'] {
+  color: #1446be;
+  background: var(--soft);
+  border-radius: 12px;
+  border-color: transparent;
+}
+.rateExample {
+  flex-wrap: wrap;
+  font-size: 14px;
+  min-height: 0;
+  color: #435778;
+}
+.rateExample b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.ratePath {
+  padding-inline: 6px;
+  justify-content: flex-start;
+  gap: 6px;
+  color: #657492;
+}
+.ratePath button:first-child {
+  flex: none;
+}
+.ratePath button:last-child {
+  flex-direction: row-reverse;
+  text-align: left;
+}
+.ratePath button:only-child {
+  color: var(--blue);
+}
+.ratePath button {
+  padding: 0 6px;
+}
+.ratePick small {
+  font-size: 13px;
+  font-weight: 500;
+}
+.moreDocKinds {
+  color: #174ac9;
+}
+.moreDocKinds[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+dialog.settingPage .card > .pfSwitch {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  width:100%;
+  gap:12px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 15px;
+  min-height: 56px;
+}
+.kitNode[aria-expanded='false'] svg {
+  transform: rotate(-90deg);
+}
+.kitNode {
+  padding: 10px 0;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.kitNode svg {
+  color: #536b8e;
+}
+.kitNode .grow {
+  min-width: min(100%, 92px);
+}
+.kitNode small {
+  margin-top: 3px;
+  font-size: 13px;
+}
+.kitNode strong {
+  margin-left: auto;
+  max-width: 100%;
+  font-size: 15px;
+}
+.kitNode .art {
+  width: 34px;
+  height: 34px;
+}
+#kitTree > .kitBranch {
+  border-left: 0;
+  padding: 0;
+  margin: 0;
+}
+#kitTree .kitBranch .kitBranch {
+  margin-left: 9px;
+  padding-left: 14px;
+}
+#kitTree button.kitNode {
+  color: #163d93;
+}
+.kitNode [hidden],
+.rateExample[hidden],
+.kitBranch[hidden],
+#extraDocKinds[hidden],
+[data-form='addprice'] label[hidden] {
+  display: none;
+}
+#extraDocKinds .pfSwitch {
+  border-bottom: 1px solid var(--line);
+  min-height: 52px;
+}
+.optionPalette b {
+  grid-column: 1/-1;
+  color: #415573;
+  margin: 6px 6px 0;
+  font-size: 14px;
+}
+.optionPalette .customSwatch {
+  padding-inline: 6px;
+}
+#fieldOptions .fieldOrder:has(.optionPalette) {
+  scroll-margin-block: 14px;
+}
+@media (pointer: coarse) {
+  .page .body::-webkit-scrollbar {
+    display: none;
+  }
+  .page .body,
+  .settingPage {
+    overscroll-behavior-y: contain;
+  }
+  .page .body button,
+  .settingPage button {
+    transition: none;
+  }
+  .page .body {
+    contain: layout paint;
+  }
+  .pfForm .pfSortable:not(:has(.plHeld)) {
+    contain: layout paint;
+  }
+}
+
 .quickProps[aria-expanded='true'] svg {
   transform: rotate(180deg);
 }
@@ -1148,23 +1320,37 @@ html.androidStock .pad {
 .priceControls .icbtn:not([data-a='deleteRate']) {
   color: var(--blue);
 }
-@media (max-width: 700px) {
-  dialog.settingPage:has([data-form='columnSave']) .top {
-    position: sticky;
-    top: 0;
-    z-index: 3;
-    background: white;
-  }
-  dialog.settingPage [data-form='columnSave'] > [type='submit'] {
-    position: sticky;
-    bottom: max(8px, env(safe-area-inset-bottom));
-    z-index: 2;
-    box-shadow: 0 6px 0 8px var(--bg);
-  }
-  dialog.settingPage:has([data-form='columnSave']) {
-    scroll-padding: 76px 0 88px;
-  }
+dialog.settingPage[open]:has(#columnEditForm) {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+  padding-bottom: 0;
 }
+dialog.settingPage:has(#columnEditForm) > .pad {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 12px;
+}
+dialog.settingPage:has(#columnEditForm) > .pad > * {
+  flex: none;
+}
+dialog.settingPage > [form='columnEditForm'] {
+  margin: 8px 16px max(14px, env(safe-area-inset-bottom));
+  width: auto;
+  min-height: 48px;
+}
+.priceControls .icbtn:nth-child(2) {
+  margin-left: auto;
+}
+.ratePath .link:only-child {
+  padding-left: 0;
+}
+.rateSources {
+  max-height: 34dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .optionPalette .customSwatch {
   grid-column: 1/-1;
   display: flex;

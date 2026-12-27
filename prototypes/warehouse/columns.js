@@ -1,5 +1,6 @@
 // Значения сохраняются по неизменяемому ключу. Скрытие поля не меняет документы задним числом.
-const columnList = (scope) => (db.columns || []).filter((x) => x.scope === scope)
+const columnList = (scope, archived = false) =>
+  (db.columns || []).filter((x) => x.scope === scope && !!x.archived === archived)
 const columnAllowed = (x, k) => x.scope === 'goods' || x.docs.includes(k)
 const exportColumns = (scope, obj) =>
   columnList(scope)
@@ -156,7 +157,7 @@ function setupOptions() {
       const host = btn.parentNode
       host.insertAdjacentHTML(
         'beforeend',
-        '<div class="optionPalette" role="group" aria-label="Цвет значка">' +
+        '<div class="optionPalette" role="group" aria-label="Цвет значка"><b>Цвет значка</b>' +
           Object.entries(fieldPalette)
             .map(
               ([v, name]) =>
@@ -187,7 +188,7 @@ function setupOptions() {
         hideColors(true)
       }
       ;(host.querySelector('[aria-pressed=true]') || custom).focus({ preventScroll: true })
-      host.querySelector('.optionPalette').scrollIntoView({ block: 'nearest' })
+      host.scrollIntoView({ block: 'nearest', behavior: 'instant' })
       return
     }
     const del = e.target.closest('.icbtn')
@@ -208,8 +209,41 @@ function setupOptions() {
     label()
   })
   list.addEventListener('input', label)
-  bindRowSort(list, '.fieldOrder', label, $('dialog'))
+  bindRowSort(list, '.fieldOrder', label, $('dialog.settingPage > .pad') || $('dialog'))
   label()
+}
+const fieldTemplates = [
+  { name: 'Цвет', options: ['Чёрный', 'Синий', 'Серебристый'], colors: ['#1F2937', '#245BF5', '#CAD2DE'] },
+  { name: 'Размер', options: ['S', 'M', 'L', 'XL'] },
+  { name: 'Бренд', options: [] },
+]
+function productTemplates() {
+  const names = [pref.field, ...(db.columns || []).filter((f) => f.scope === 'goods').map((f) => f.name)]
+  return (
+    headline('Шаблоны') +
+    card(
+      pfSwitch('show_expiry', 'Срок годности', { show_expiry: pref.show_expiry !== false }) +
+        fieldTemplates
+          .map(({ name, options }, i) =>
+            names.some((n) => n?.trim().toLowerCase() === name.toLowerCase())
+              ? ''
+              : row('presetField:' + i, name, options.length ? 'Список значений' : 'Строка', 'Plus'),
+          )
+          .join(''),
+    )
+  )
+}
+function newFieldTemplate(index) {
+  if (!dir() || modal !== 'columnList' || !fieldTemplates[index]) return deny()
+  const t = fieldTemplates[index]
+  columnEditor('goods')
+  const f = $('[data-form=columnSave]')
+  f.elements.name.value = t.name
+  if (!t.options.length) return
+  f.elements.kind.value = 'Список значений'
+  $('#fieldValues').hidden = false
+  $('#fieldOptions').innerHTML = t.options.map((v, i) => optionLine(v, t.colors?.[i])).join('')
+  $('#fieldOptions').dispatchEvent(new Event('input', { bubbles: true }))
 }
 function columnsMenu(scope) {
   if (!dir()) return deny()
@@ -235,10 +269,21 @@ function columnsMenu(scope) {
           )
           .join('') +
         '</div>' +
-        row('column:' + scope, 'Создать своё поле', '', 'Plus'),
-    ),
+        row('column:' + scope, 'Создать своё поле', '', 'Plus') +
+        (columnList(scope, true).length
+          ? row('archivedFields:' + scope, 'Архив полей', String(columnList(scope, true).length), 'Archive')
+          : ''),
+    ) + (isGood ? productTemplates() : ''),
     'columnList',
   )
+  const expiry = $('dialog [name=show_expiry]')
+  if (isGood && expiry)
+    expiry.onchange = () => {
+      if (!dir()) return deny()
+      pref.show_expiry = expiry.checked
+      record('Срок годности · ' + (expiry.checked ? 'показан' : 'скрыт'))
+      updateFieldVisibility()
+    }
   bindRowSort(
     $('#fieldOrder'),
     '.fieldOrder',
@@ -248,15 +293,47 @@ function columnsMenu(scope) {
       const next = rows.map((el) => fields.find((f) => f.id === el.dataset.fieldId))
       if (next.some((x) => !x) || next.every((x, i) => x === fields[i])) return
       let idx = 0
-      db.columns = db.columns.map((x) => (x.scope === scope ? next[idx++] : x))
+      db.columns = db.columns.map((x) => (x.scope === scope && !x.archived ? next[idx++] : x))
       record('Изменён порядок полей · ' + (isGood ? 'Товары' : 'Документы'))
     },
     $('dialog'),
   )
 }
+function archiveFields(scope) {
+  if (!dir() || !['docs', 'goods'].includes(scope)) return deny()
+  sheet(
+    'Архив полей',
+    card(
+      columnList(scope, true)
+        .map((f) => row('restoreField:' + f.id, esc(f.name), 'Восстановить', 'History'))
+        .join(''),
+    ),
+    'columnEdit:' + scope,
+  )
+}
+function archiveField(key, action) {
+  const field = db.columns?.find((f) => f.id === key)
+  if (!dir() || !field) return deny()
+  const restoring = action === 'restoreField'
+  if (restoring !== !!field.archived) return deny()
+  if (action === 'askArchive') {
+    sheet(
+      'Убрать «' + esc(field.name) + '»?',
+      note('Поле исчезнет из форм и Excel. Введённые значения сохранятся в архиве.') +
+        primary('archiveField:' + key, 'В архив', 'Archive') +
+        goLink('column:' + key, 'Отмена'),
+      'returnColumn:' + key,
+    )
+    return
+  }
+  field.archived = !restoring
+  record((restoring ? 'Восстановлено поле · ' : 'Поле в архиве · ') + field.name)
+  columnsMenu(field.scope)
+}
 function columnEditor(key) {
   if (!dir()) return deny()
   const old = db.columns?.find((x) => x.id === key)
+  if (old?.archived) return deny()
   const scope = old?.scope || key
   if (!['goods', 'docs'].includes(scope)) return
   const goods = scope === 'goods'
@@ -287,17 +364,45 @@ function columnEditor(key) {
             '</div>'
           : headline('Использовать в документах') +
             docKeys
-              .map((k) =>
-                pfSwitch('doc_' + k, types[k][0], {
-                  ['doc_' + k]: old ? old.docs.includes(k) : ['inc', 'sale'].includes(k),
-                }),
+              .map(
+                (k, i) =>
+                  (i === 4
+                    ? '<button class="moreDocKinds" type="button" aria-controls="extraDocKinds" aria-expanded="false">Другие документы' +
+                      I('ChevronDown', 19) +
+                      '</button><div id="extraDocKinds" hidden>'
+                    : '') +
+                  pfSwitch('doc_' + k, types[k][0], {
+                    ['doc_' + k]: old ? old.docs.includes(k) : ['inc', 'sale'].includes(k),
+                  }),
               )
-              .join('')) +
+              .join('') +
+            '</div>') +
         pfSwitch('excel', 'Столбец Excel', { excel: old?.excel ?? true }) +
         pfSwitch('enabled', 'Показывать поле', { enabled: old?.enabled ?? true }),
     ),
     'columnEdit:' + scope,
   )
+  const formEl = $('[data-form=columnSave]')
+  if (formEl.closest('.settingPage')) {
+    formEl.id = 'columnEditForm'
+    const submit = formEl.querySelector('[type=submit]')
+    submit.setAttribute('form', formEl.id)
+    $('dialog').append(submit)
+  }
+  const more = $('.moreDocKinds')
+  if (more) {
+    const box = $('#extraDocKinds')
+    more.onclick = () => {
+      box.hidden = !box.hidden
+      more.setAttribute('aria-expanded', String(!box.hidden))
+    }
+    if (box.querySelector(':checked')) more.click()
+  }
+  if (old)
+    $('dialog .top').insertAdjacentHTML(
+      'beforeend',
+      icon('askArchive:' + old.id, 'Archive', 'Убрать поле в архив'),
+    )
   setupOptions()
 }
 function saveColumn(f) {
@@ -310,10 +415,12 @@ function saveColumn(f) {
   if (
     !name ||
     !['goods', 'docs'].includes(scope) ||
-    columnList(scope).some((x) => x !== old && name.toLowerCase() === x.name.toLowerCase()) ||
+    (scope === 'goods' && ['срок годности', 'годен до'].includes(name.toLowerCase())) ||
+    all.some((x) => x.scope === scope && x !== old && name.toLowerCase() === x.name.toLowerCase()) ||
     name === pref[scope === 'goods' ? 'field' : 'docField']
   )
-    return fail('Укажите уникальное название поля.')
+    return fail('Укажите другое название. Проверьте также архив полей.')
+  if (old?.archived || (old && old.scope !== scope)) return deny()
   const options =
     kind === 'Список значений'
       ? $$('#fieldOptions .fieldOrder > input')

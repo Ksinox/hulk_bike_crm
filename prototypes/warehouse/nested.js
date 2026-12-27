@@ -425,6 +425,11 @@ function refreshBill() {
   $('#billFiles').innerHTML = billList(billFiles, true)
 }
 function dismissLayer() {
+  if (modal?.startsWith('returnColumn:')) return columnEditor(modal.split(':')[1])
+  if ($('dialog .optionPalette')) {
+    $('dialog .colorPick[aria-expanded=true]')?.click()
+    return
+  }
   if (modal === 'columnList') return doAction('customNames')
   if (modal?.startsWith('columnEdit:')) return columnsMenu(modal.split(':')[1])
   if (modal === 'generalChild') return generalStock()

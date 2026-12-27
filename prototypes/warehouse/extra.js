@@ -143,6 +143,71 @@ function rateFolder() {
     ),
   )
 }
+function rateSourceSheet() {
+  const sources = tariffs()
+  // Выбор источника изменяет только новые цены. Пустой список не наследует скидку.
+  sheet(
+    'Новый прайс-лист',
+    form(
+      'addprice',
+      inp('name', 'Название', '', 'Для мастерской', 'text', required) +
+        '<fieldset class="rateSources"><legend>Начальные цены</legend>' +
+        [
+          ...sources.map((title, i) => [i, i === 0 ? 'Базовые цены товаров' : title]),
+          [-1, 'Пустой прайс-лист'],
+        ]
+          .map(
+            ([i, title]) =>
+              '<button class="ratePick" data-source="' +
+              i +
+              '" type="button" aria-pressed="false">' +
+              I(i < 0 ? 'FileText' : i ? 'Copy' : 'Tags', 20) +
+              '<span class="grow">' +
+              esc(title) +
+              (i < 0 ? '<small>Все цены будут 0 ₽</small>' : '') +
+              '</span>' +
+              I('Check', 20) +
+              '</button>',
+          )
+          .join('') +
+        '</fieldset><div hidden>' +
+        sel('base', 'Взять цены из', [...options(sources), [-1, 'Пустой прайс-лист']], priceKey) +
+        '</div>' +
+        number('cut', 'Скидка к источнику, %', 0, 0, 100) +
+        '<output class="rateExample"></output>',
+      'Создать прайс-лист',
+    ),
+  )
+  const f = $('[data-form=addprice]'),
+    { base, cut } = f.elements
+  const refreshSample = () => {
+    for (const b of f.querySelectorAll('[data-source]'))
+      b.setAttribute('aria-pressed', String(b.dataset.source === base.value))
+    const empty = base.value === '-1'
+    cut.disabled = empty
+    cut.closest('label').hidden = empty
+    const sample = rateItems().find((p) => sell(p, +base.value) > 0)
+    const preview = f.querySelector('output')
+    preview.hidden = empty || !sample || !cut.validity.valid || +cut.value < 0
+    if (!preview.hidden) {
+      const old = sell(sample, +base.value)
+      preview.innerHTML =
+        '<span>' +
+        esc(sample.name) +
+        '</span><b>' +
+        (+cut.value ? money(old) + ' → ' : '') +
+        money(round(old * (1 - cut.value / 100))) +
+        '</b>'
+    }
+  }
+  for (const b of f.querySelectorAll('[data-source]'))
+    b.onclick = () => {
+      base.value = b.dataset.source
+      refreshSample()
+    }
+  base.onchange = cut.oninput = refreshSample
+  refreshSample()
+}
 function priceList() {
   if (!tariffs()[priceKey]) priceKey = 0
   const name = tariffs()[priceKey]
@@ -180,7 +245,10 @@ function priceList() {
           .join('') +
         '</div>'
       : '') +
-    goLink('rateGroup', group === 'Все' ? 'Все группы' : 'Все группы / ' + esc(group), 'Folder') +
+    '<nav aria-label="Группа товаров" class="ratePath">' +
+    (group === 'Все' ? '' : btn('rateFolder:-1', 'Все группы', 'Folder', 'link') + I('ChevronRight', 16)) +
+    btn('rateGroup', group === 'Все' ? 'Все группы' : esc(group), 'ChevronDown', 'link') +
+    '</nav>' +
     `<div id="paper" class="stack${visibleRates.length > 48 ? ' priceLong' : ''}">${headline(esc(name) + (group === 'Все' ? '' : ' · ' + esc(group)), icon('print', 'Printer', 'Распечатать'))}${card(
       visibleRates
         .map((p) =>
@@ -261,15 +329,7 @@ function extraAction(a, s, n) {
       refresh()
       break
     case 'addprice':
-      sheet(
-        'Создать прайс-лист',
-        form(
-          'addprice',
-          inp('name', 'Название', '', 'Для мастерской', 'text', required) +
-            sel('base', 'Взять цены из', [...options(tariffs()), [-1, 'Пустой прайс-лист']], priceKey) +
-            number('cut', 'Скидка к источнику, %', 0, 0, 100),
-        ),
-      )
+      rateSourceSheet()
       break
     case 'rate':
       part = n
@@ -330,6 +390,8 @@ function extraForm(k, f) {
       else p.tariff = i
     record('Назначены прайс-листы складов и покупателей')
   } else if (k === 'addprice') {
+    if (+f.base !== -1 && (!tariffs()[+f.base] || !Number.isFinite(+f.cut) || +f.cut < 0 || +f.cut > 100))
+      return fail('Выберите источник и скидку от 0 до 100%.')
     f.name = f.name.trim()
     if (!f.name || tariffs().some((x) => x.toLocaleLowerCase('ru') === f.name.toLocaleLowerCase('ru')))
       return fail('Это название уже занято.')

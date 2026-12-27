@@ -243,7 +243,7 @@ function kitCapacity() {
     }),
   )
 }
-function kitHeading(kit, wh) {
+function kitHeading(kit, wh, count) {
   return (
     '<div class="kitHeading">' +
     art(kit) +
@@ -251,6 +251,7 @@ function kitHeading(kit, wh) {
     esc(kit.name) +
     '</b><small>' +
     esc(wh == null ? warehouse() : db.places[wh]) +
+    (count ? ' · ' + itemQty(kit, count) : '') +
     '</small></div></div>'
   )
 }
@@ -357,9 +358,22 @@ function kitBranch(nodes, depth = 0) {
           : (used ? 'Со склада ' + itemQty(p, used) + ' · ' : '') +
             (children.length ? 'Собрать' : 'Не хватает') +
             (used ? ' ' + itemQty(p, rest) : '')
+        const info =
+          '<span class="grow"><b>' +
+          esc(p.name) +
+          '</b><small>' +
+          note +
+          '</small></span><strong>' +
+          itemQty(p, count) +
+          '</strong>'
+        if (!children.length)
+          return '<div class="kitNode">' + (depth ? I('Package', 18) : art(p)) + info + '</div>'
         return (
-          row('', esc(p.name), note, depth === 0 ? art(p) : '', itemQty(p, count)) +
-          (children.length ? kitBranch(children, depth + 1) : '')
+          '<button type="button" class="kitNode" data-branch aria-expanded="true">' +
+          I('ChevronDown', 20) +
+          info +
+          '</button>' +
+          kitBranch(children, depth + 1)
         )
       })
       .join('') +
@@ -382,9 +396,9 @@ function kitDeficit(q = Number($('[data-form=kitCount] [name=q]')?.value)) {
         return row('', esc(p.name), esc(p.sku), art(p), itemQty(p, v))
       })
       .join('')
-  return sheet(
+  sheet(
     'Что нужно для сборки',
-    kitHeading(product(kitId)) +
+    kitHeading(product(kitId), undefined, q) +
       (plan.shortage.size ? block('Не хватает на ' + num(q) + ' компл.', list(plan.shortage)) : '') +
       (plan.jobs.size ? block('Сначала соберите', list(plan.jobs)) : '') +
       (plan.jobs.size
@@ -402,6 +416,12 @@ function kitDeficit(q = Number($('[data-form=kitCount] [name=q]')?.value)) {
       goLink('kitBuild', 'К количеству', 'ArrowLeft'),
     'kitDeficit',
   )
+  for (const branch of document.querySelectorAll('#kitTree [data-branch]'))
+    branch.onclick = () => {
+      const child = branch.nextElementSibling
+      child.hidden = !child.hidden
+      branch.setAttribute('aria-expanded', String(!child.hidden))
+    }
 }
 // Промежуточный выпуск — самостоятельный документ. Возвращаемся к исходному количеству и полям.
 function prepareKitPart() {
