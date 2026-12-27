@@ -210,3 +210,13 @@ form[data-form='columnSave'] textarea {
     padding: 0 !important;
   }
 }
+.pfCodeSize {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 16px;
+}
+.pfCodeSize + small {
+  display: block;
+  color: #546683;
+  margin-top: -8px;
+}

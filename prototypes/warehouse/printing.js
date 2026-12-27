@@ -1,3 +1,4 @@
+import { QRCodeWriter, EncodeHintType } from '@zxing/library'
 // Печатные формы. Отдельно храним шаблон и контекст исходного документа.
 const pfSizes = {
   A4: [210, 297],
@@ -27,6 +28,7 @@ const pfBody = {
   name: 'Наименование',
   code: 'Штрих-код',
   barcode: 'Изображение штрихкода',
+  qr: 'QR-код',
   sku: 'Артикул',
   unit: 'Единица измерения',
   q: 'Количество',
@@ -79,6 +81,9 @@ const pfField = (key, caption = '', width = 15) => ({
   caption,
   width,
   height: 30,
+  widthMm: 0,
+  heightMm: 0,
+  square: false,
   text: '',
   size: 12,
   bold: false,
@@ -332,13 +337,13 @@ function pfNumber(k, t, v, min = 0, max = 999) {
     '"></label>'
   )
 }
-function pfStyle(f, p = '') {
+function pfStyle(f, p = '', image = false) {
   const a = p ? 'cAlign' : 'align',
     b = p ? 'cBold' : 'bold',
     s = p ? 'cSize' : 'size'
   return (
     '<div class="pfStyle">' +
-    btn('pfStyle:' + b, '', 'Bold', f[b] ? 'on' : 'plain', 'Полужирный') +
+    (image ? '' : btn('pfStyle:' + b, '', 'Bold', f[b] ? 'on' : 'plain', 'Полужирный')) +
     ['left', 'center', 'right']
       .map((v, i) =>
         btn(
@@ -350,7 +355,7 @@ function pfStyle(f, p = '') {
         ),
       )
       .join('') +
-    pfNumber(s, 'Кегль', f[s], 6, 72) +
+    (image ? '' : pfNumber(s, 'Кегль', f[s], 6, 72)) +
     '</div>'
   )
 }
@@ -469,10 +474,23 @@ function pfEditor() {
   }
 }
 
+const pfBarFormats = {
+  codabar: 'CODABAR',
+  CODE128: 'CODE-128',
+  CODE39: 'CODE-39',
+  CODE93: 'CODE-93',
+  EAN13: 'EAN-13',
+  EAN8: 'EAN-8',
+  ITF: 'ITF',
+  UPC: 'UPC-A',
+  UPCE: 'UPC-E',
+}
 function pfValueEditor() {
   const x = pfDraftLine,
     body = pfSection === 'body',
-    table = body && pfDraft.view === 'Таблица'
+    table = body && pfDraft.view === 'Таблица',
+    code = ['barcode', 'qr'].includes(x.key),
+    image = ['logo', 'photo'].includes(x.key)
   const html =
     sel(
       'type',
@@ -481,19 +499,27 @@ function pfValueEditor() {
       x.key === 'text' ? 'Пользовательский' : 'Встроенный',
     ) +
     inp('caption', 'Наименование', pfCaption(x, pfSource?.k)) +
-    pfStyle(x, 'c') +
+    (x.key === 'logo' ? '' : pfStyle(x, 'c')) +
     (x.key === 'text'
       ? inp('text', 'Значение', x.text)
       : sel('key', 'Значение', Object.entries(pfNames(body)), x.key)) +
-    (x.key === 'barcode'
-      ? sel('format', 'Тип штрихкода', ['CODE128', 'EAN13', 'EAN8', 'CODE39', 'UPC'], x.format) +
-        pfSwitch('showCode', 'Значение под штрихкодом', x)
-      : pfSwitch('wrap', 'Переносить текст', x)) +
+    (x.key === 'barcode' ? sel('format', 'Тип штрихкода', Object.entries(pfBarFormats), x.format) : '') +
+    (!code && !image ? pfSwitch('wrap', 'Переносить текст', x) : '') +
     (table && ['q', 'sum'].includes(x.key) ? pfSwitch('totals', 'Печатать итоги', x) : '') +
-    pfStyle(x) +
-    (['photo', 'logo'].includes(x.key) ? pfNumber('height', 'Высота', x.height, 8, 300) : '') +
+    (code ? '' : pfStyle(x, '', image)) +
     (table ? pfNumber('width', 'Ширина, %', x.width, 1, 100) : '') +
-    (body ? sel('sort', 'Сортировка', ['не сортировать', 'по возрастанию', 'по убыванию'], x.sort) : '')
+    (x.key === 'photo' ? pfSwitch('square', 'Квадратная ячейка', x) : '') +
+    (image && !x.square ? pfNumber('height', 'Высота', x.height, 8, 300) : '') +
+    (code
+      ? '<div class="pfCodeSize">' +
+        pfNumber('widthMm', x.key === 'qr' ? 'Сторона, мм' : 'Ширина, мм', x.widthMm ?? 0, 0, 1200) +
+        (x.key === 'barcode' ? pfNumber('heightMm', 'Высота, мм', x.heightMm ?? 0, 0, 1200) : '') +
+        '</div><small>0 — подобрать по размеру ячейки</small>'
+      : '') +
+    (x.key === 'barcode' ? pfSwitch('showCode', 'Значение под штрихкодом', x) : '') +
+    (body && !image && !code
+      ? sel('sort', 'Сортировка', ['не сортировать', 'по возрастанию', 'по убыванию'], x.sort)
+      : '')
   terminal(
     pfLine < 0 ? 'Добавить поле' : 'Редактировать поле',
     icon('pfKeep', 'Check', 'Сохранить поле') +
@@ -517,9 +543,17 @@ function pfInput(e) {
   else
     x[t.name] =
       t.type === 'checkbox' ? t.checked : t.type === 'number' ? (t.value === '' ? '' : +t.value) : t.value
+  if (t.name === 'key' || t.name === 'format') {
+    const label = pfNames(pfSection === 'body')[x.key]
+    x.caption = x.key === 'barcode' ? label + ' ' + pfBarFormats[x.format] : label
+    if (t.name === 'key') {
+      x.square = false
+      if (['barcode', 'qr', 'photo'].includes(x.key)) x.sort = 'не сортировать'
+    }
+  }
   if (t.name === 'paper' && !pfSizes[x.paper])
     Object.assign(x, { top: 4, bottom: 4, left: 4, right: 4, w: 83, h: 83, pages: false })
-  if (['key', 'type', 'pages', 'paper', 'view'].includes(t.name)) {
+  if (['key', 'format', 'square', 'type', 'pages', 'paper', 'view'].includes(t.name)) {
     const y = $('.body').scrollTop
     render(y)
     $('.pfForm [name="' + t.name + '"]').focus({ preventScroll: true })
@@ -756,6 +790,10 @@ function pfNormalize(schema, src) {
   const f = {}
   for (const [k, v] of Object.entries(schema)) {
     if (Array.isArray(v)) continue
+    if (!Object.hasOwn(src, k) && ['widthMm', 'heightMm', 'square'].includes(k)) {
+      f[k] = v
+      continue
+    }
     if (typeof src[k] !== typeof v) throw Error()
     if (typeof v === 'number' && (!Number.isFinite(src[k]) || src[k] < 0 || src[k] > 1200)) throw Error()
     if (typeof v === 'string' && src[k].length > 300) throw Error()
@@ -838,9 +876,9 @@ function writeStockForm(f) {
         captionBoldFont: x.cBold,
         captionTextAlignment: align(x.cAlign),
         width: part === 'body' ? x.width : 0,
-        widthMm: 0,
+        widthMm: x.key === 'barcode' ? x.widthMm || 0 : 0,
         height: 0,
-        heightMm: 0,
+        heightMm: x.key === 'barcode' ? x.heightMm || 0 : 0,
         wrapText: x.wrap,
         useFixedHeight: false,
         useTotal: x.totals,
@@ -1003,6 +1041,8 @@ function readStockForm(src) {
           totals: x.useTotal,
           width: part === 'body' ? x.width : 15,
           showCode: x.showValueUnderBarcode,
+          widthMm: x.widthMm ?? 0,
+          heightMm: x.heightMm ?? 0,
         }
       })
   }
@@ -1056,6 +1096,31 @@ document.addEventListener('change', async (e) => {
   }
 })
 
+function qrPrint(value, x) {
+  const matrix = new QRCodeWriter().encode(
+    String(value),
+    BarcodeFormat.QR_CODE,
+    0,
+    0,
+    new Map([[EncodeHintType.CHARACTER_SET, 'UTF-8']]),
+  )
+  const n = matrix.getWidth(),
+    size = x.widthMm || 20
+  let path = ''
+  for (let y = 0; y < n; y++)
+    for (let i = 0; i < n; i++) if (matrix.get(i, y)) path += 'M' + i + ' ' + y + 'h1v1h-1z'
+  return (
+    '<svg class="pfQr" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' +
+    n +
+    ' ' +
+    n +
+    '" style="width:' +
+    size +
+    'mm;height:auto;aspect-ratio:1" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="white"/><path d="' +
+    path +
+    '"/></svg>'
+  )
+}
 function pfBuild(f, d) {
   if (f.incOnly && d.k !== 'inc') throw Error('Эта форма предназначена только для прихода.')
   if (f.saleOnly && d.k !== 'sale') throw Error('Эта форма предназначена только для расхода.')
@@ -1144,6 +1209,7 @@ function pfBuild(f, d) {
       price: l.price,
       sum: round(l.q * l.price),
       barcode: p.code,
+      qr: p.code,
     }
   })
   const sorted = fields.filter((x) => x.sort !== 'не сортировать')
@@ -1160,6 +1226,7 @@ function pfBuild(f, d) {
     return 0
   })
   const cell = (x, p, i) => {
+    if (x.key === 'qr') return p.code ? qrPrint(p.code, x) : ''
     if (x.key === 'barcode' && p.code) {
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
       try {
@@ -1168,11 +1235,20 @@ function pfBuild(f, d) {
         throw Error('Код ' + p.code + ' не подходит для ' + x.format + '.')
       }
       if (cards && !x.showCode) svg.setAttribute('preserveAspectRatio', 'none')
+      if (x.widthMm) svg.style.width = x.widthMm + 'mm'
+      if (x.heightMm) svg.style.height = x.heightMm + 'mm'
+      if (x.widthMm || x.heightMm) svg.setAttribute('preserveAspectRatio', 'none')
       return svg.outerHTML
     }
     if (x.key === 'photo')
       return /^data:image\/(png|jpeg|webp);base64,/i.test(p.photo || '')
-        ? '<img height="' + x.height + '" src="' + esc(p.photo) + '">'
+        ? '<img ' +
+            (x.square
+              ? 'style="width:100%;aspect-ratio:1;object-fit:contain"'
+              : 'height="' + x.height + '"') +
+            ' src="' +
+            esc(p.photo) +
+            '">'
         : ''
     return esc(
       x.key === 'text'
@@ -1413,6 +1489,10 @@ function pfScene(key) {
       'invoiceTop',
       'invoiceBody',
       'invoiceQty',
+      'invoiceQR',
+      'invoiceBars',
+      'invoicePhoto',
+      'invoiceLogo',
       'invoiceFoot',
       'pfNew',
       'pfCustom',
@@ -1483,6 +1563,14 @@ function pfScene(key) {
       }
       if (['invoiceBody', 'invoiceFoot', 'pfViews'].includes(key)) {
         $('#pf-' + (key === 'invoiceFoot' ? 'foot' : 'body')).scrollIntoView()
+      }
+      const media = { invoiceQR: 'qr', invoiceBars: 'barcode', invoicePhoto: 'photo', invoiceLogo: 'logo' }
+      if (Object.hasOwn(media, key)) {
+        doAction(key === 'invoiceLogo' ? 'pfLine:head:1' : 'pfLine:body:2')
+        const input = $('.pfForm [name=key]')
+        input.value = media[key]
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        $('.body').scrollTop = 0
       }
       if (key === 'invoiceQty' && pfDraft.body.length)
         doAction('pfLine:body:' + Math.min(3, pfDraft.body.length - 1))
