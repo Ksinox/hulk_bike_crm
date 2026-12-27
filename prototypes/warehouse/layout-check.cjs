@@ -32,8 +32,8 @@ const out = path.resolve(process.argv[2])
     }
     await page.setViewport({width:1150,height:912})
     await page.goto(url.pathToFileURL(path.join(out,'Сравнение.html')).href+'#kitSteps')
-    for (const key of ['kitSteps','listValues','docRules','priceSource','receiptForm','quantityField']){
-      const index=['kitSteps','listValues','docRules','priceSource','receiptForm','quantityField'].indexOf(key)+144
+    for (const key of ['kitSteps','listValues','docRules','priceSource','receiptForm','quantityField','qrEdit','barEdit','photoEdit','logoEdit','optionColor','rateDesk','kitTree']){
+      const index=['kitSteps','listValues','docRules','priceSource','receiptForm','quantityField','qrEdit','barEdit','photoEdit','logoEdit','optionColor','rateDesk','kitTree'].indexOf(key)+144
       await page.select('#pick',String(index))
       await page.waitForFunction(()=>document.querySelector('#shot').naturalWidth===540 && document.querySelector('iframe').contentDocument?.querySelector('main')?.innerText.length>4)
       await page.evaluate(()=>document.querySelector('iframe').contentDocument.fonts.ready)

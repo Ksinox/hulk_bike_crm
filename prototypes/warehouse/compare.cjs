@@ -181,6 +181,16 @@ pages.push(
   ['receiptForm','incomingPF',2,'Приходная накладная','Снимок StoDo. Шаблон прихода сохраняется через «Отправить».','Нажмите «Экспорт для StoDo». Приходные формы хранятся отдельно от расходных.'],
   ['quantityField','invoiceQty',2,'Поле количества','Схема по XML поля печатной формы.','Включите итог или измените сортировку и ширину колонки.']
 )
+Object.assign(pairs,{qrEdit:'sBodyQRField0',barEdit:'sBodyBarStyle0',photoEdit:'sPhoto0',logoEdit:'stockLogoPreview0',optionColor:'reaColor',rateDesk:'reaDesk',kitTree:'reaKit'})
+pages.push(
+  ['qrEdit','invoiceQR',2,'QR-код в накладной','Снимок Android. Задаётся сторона квадрата в миллиметрах.','Укажите сторону, сохраните поле и форму. Откройте шаблон для просмотра кода товара.'],
+  ['barEdit','invoiceBars',2,'Размер штрихкода','Снимок Android. В списке девять форматов.','Выберите тип кода и его размер, включите строку с номером.'],
+  ['photoEdit','invoicePhoto',2,'Изображение товара','Снимок Android. Ячейку можно сделать квадратной.','Включите квадратную ячейку. Фото впишется в неё с сохранением пропорций.'],
+  ['logoEdit','invoiceLogo',2,'Логотип на бланке','Снимок Android. Для логотипа задаются высота и выравнивание.','Проверьте положение логотипа и его высоту.'],
+  ['optionColor','optionColor',2,'Цвет варианта','Схема по XML. Палитра в оригинале не проверена.','Выберите цвет рядом с вариантом. После перестановки он сохранится вместе с названием.'],
+  ['rateDesk','rateDesk',2,'Работа с прайс-листом','Схема по XML. Показаны привязки и действия из двух экранов.','Выберите группу товаров или переименуйте список. Прежние операции сохраняют свои цены.'],
+  ['kitTree','kitTree',2,'Вложенный состав','Схема по XML. Данные для примера.','Раскройте состав на два комплекта. Проверьте, какие детали придётся собрать и сколько уйдёт со склада.']
+)
 const shots = Object.fromEntries(pages.map(([id])=>[id,fs.readFileSync(pairs[id]?path.join(out,'audit',pairs[id]+'.png'):path.join(out,fs.existsSync(path.join(out,'compare',id+'.png'))?'compare':'nested',id+'.png')).toString('base64')]))
 const html = fs.readFileSync(path.join(__dirname,'compare.html'),'utf8')
   .replace('__PAGES__',JSON.stringify(pages)).replace('__SHOTS__',JSON.stringify(shots)).replace('__APP__',source)
