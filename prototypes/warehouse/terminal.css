@@ -1,0 +1,642 @@
+/* Внутренние списки терминала используют размеры шапки и цвет главного экрана. */
+.terminal.page {
+  background: white;
+  width: 100%;
+  max-width: 900px;
+  margin: auto;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  position: relative;
+}
+.terminal .launchHead {
+  padding: 6px clamp(8px, 2vw, 16px);
+  min-height: 66px;
+  height: clamp(70px, 17vw, 86px);
+  gap: 0;
+  flex: none;
+}
+.terminal .launchHead .icbtn {
+  flex: none;
+}
+.terminal .launchPlace {
+  margin: 0 6px;
+  min-width: 0;
+}
+.terminal .launchPlace strong {
+  overflow-wrap: anywhere;
+  line-height: 1.15;
+}
+.terminal .launchPlace > span {
+  padding: 3px 9px;
+}
+.terminal.page .body {
+  display: block;
+  max-width: none;
+  padding: 0 0 12px;
+  margin: 0;
+  align-items: stretch;
+}
+.terminal .line {
+  padding: 11px 16px;
+  min-height: 60px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+.terminal .face > .line {
+  padding-right: 0;
+}
+.terminal .line + .line,
+.terminal .gesture + .gesture,
+.terminal .card,
+.terminal .face > .line {
+  border: 0;
+}
+.terminal .face {
+  border-bottom: 1px solid var(--line);
+}
+.terminal .line > .ico:last-child {
+  display: none;
+}
+.terminal .line b {
+  color: #174dc9;
+  font-weight: 620;
+  font-size: 15px;
+}
+.terminal .line > .end b,
+.terminal .line > .end strong {
+  font-size: 14px;
+  font-weight: 540;
+  color: var(--ink);
+}
+.terminal .line small {
+  margin-top: 3px;
+  font-size: 13px;
+  line-height: 1.42;
+  overflow-wrap: anywhere;
+}
+.terminal .card {
+  border-radius: 0;
+  box-shadow: none;
+}
+.terminal .line .art {
+  width: 50px;
+  height: 50px;
+}
+.terminal .line .art svg {
+  max-width: 100%;
+  height: auto;
+}
+.codeNum {
+  font-size: 12px;
+  letter-spacing: 0.015em;
+}
+.codeNum svg {
+  margin-right: 4px;
+  vertical-align: -3px;
+  color: var(--blue);
+}
+.terminal .filter {
+  background: white;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  gap: 0;
+  border-radius: 0;
+  overflow: auto;
+  scrollbar-width: none;
+  position: relative;
+}
+.terminal .filter button {
+  border-radius: 0;
+  box-shadow: none;
+  border: 0;
+  background: white;
+  min-height: 46px;
+  color: #516077;
+  white-space: nowrap;
+  flex: none;
+  padding: 0 16px;
+}
+.terminal .filter button.on {
+  color: var(--blue);
+  box-shadow: inset 0 -3px var(--blue);
+}
+.terminal .marked {
+  background: #e8efff;
+}
+.terminal .marked .line {
+  background: transparent;
+}
+.terminal .marked .tile {
+  background: var(--blue);
+  color: white;
+}
+.dayBand {
+  background: #f2f5fa;
+  padding: 8px 16px;
+  font-weight: 610;
+  font-size: 13px;
+}
+.terminal .reportPick {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  gap: 0;
+  padding-right: 3px;
+}
+.terminal .reportPick .line {
+  flex: 1;
+  min-height: 50px;
+  border: 0;
+}
+.terminal .reportPick .line b {
+  font-weight: 490;
+  color: var(--ink);
+}
+.terminal .reportPick .icbtn {
+  background: transparent;
+  color: var(--blue);
+}
+.terminal .reportPick .icbtn:last-child {
+  color: var(--muted);
+}
+.terminal .pinned svg {
+  fill: currentColor;
+}
+.footline,
+.floatActions,
+.termQuery,
+.sortField,
+.periodRadio {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.footline {
+  padding: 6px 16px 12px;
+  font-size: 13px;
+  min-height: 72px;
+  flex: none;
+  background: white;
+  color: #435573;
+}
+.floatActions {
+  margin-left: auto;
+  justify-content: flex-end;
+  gap: 12px;
+}
+.roundAdd {
+  border-radius: 50%;
+  width: 56px;
+  height: 56px;
+  background: var(--blue);
+  color: white;
+  box-shadow: 0 3px 7px #11347332;
+}
+.roundAdd svg {
+  width: 26px;
+  height: 26px;
+}
+.roundAdd.subAction {
+  width: 44px;
+  height: 44px;
+  background: var(--soft);
+  color: #164dce;
+  box-shadow: none;
+}
+.roundAdd.subAction svg {
+  width: 21px;
+  height: 21px;
+}
+.termQuery {
+  padding: 4px 10px 10px;
+  gap: 5px;
+}
+.termQuery .search {
+  flex: 1;
+  min-width: 0;
+}
+.termQuery .search input {
+  width: 100%;
+  min-width: 0;
+}
+.sortField {
+  border-bottom: 1px solid var(--line);
+  gap: 1px;
+  padding: 2px 0;
+}
+.sortField .icbtn {
+  background: none;
+  color: #405675;
+}
+.sortField .picked {
+  color: var(--blue);
+  background: var(--soft);
+  border-radius: 50%;
+}
+.periodRadio {
+  flex-direction: row;
+  min-height: 45px;
+  padding: 0 8px;
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 490;
+}
+.periodRadio input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--blue);
+}
+.ledgerRow {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 1fr;
+  gap: 8px;
+  text-align: left;
+  padding: 13px 15px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  overflow-wrap: anywhere;
+}
+.ledgerRow span:last-child {
+  text-align: right;
+  font-weight: 600;
+}
+.ledgerHead {
+  background: var(--blue);
+  color: white;
+  font-size: 13px;
+}
+.sizeChoice {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.sizeChoice label {
+  position: relative;
+  border: 1px solid var(--line);
+  padding: 10px;
+  border-radius: 12px;
+  cursor: pointer;
+  text-align: center;
+}
+.sizeChoice label:has(:checked) {
+  background: var(--soft);
+  color: var(--blue);
+  border-color: var(--blue);
+}
+.sizeChoice input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.sizeChoice label:focus-within {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.sketch {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  height: 34px;
+  width: 74px;
+  margin: 0 auto 6px;
+  gap: 3px;
+  overflow: hidden;
+}
+.sketch i {
+  background: currentColor;
+  opacity: 0.38;
+  border-radius: 2px;
+}
+.sketch.s0 {
+  grid-template-columns: 1fr;
+}
+.sketch.s2 {
+  grid-template-columns: repeat(3, 1fr);
+  grid-auto-rows: 16px;
+}
+.sketch.s3 {
+  grid-template-columns: repeat(2, 1fr);
+  grid-auto-rows: 26px;
+}
+.terminal .gridmode {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(min(126px, 100%), 1fr));
+}
+.terminal .size2 .gridmode {
+  grid-template-columns: repeat(auto-fill, minmax(min(164px, 46%), 1fr));
+}
+.terminal .size3 .gridmode {
+  grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr));
+}
+.terminal .gridmode .line {
+  display: flex;
+  flex-direction: column;
+  text-align: center;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--line);
+  padding: 12px 6px;
+  overflow-wrap: anywhere;
+  border-radius: 12px;
+}
+.terminal .gridmode .line .grow {
+  width: 100%;
+}
+.terminal .gridmode .line .end {
+  text-align: center;
+}
+.terminal .size3 .art {
+  width: 96px;
+  height: 96px;
+}
+.terminal .size2 .art {
+  width: 72px;
+  height: 72px;
+}
+.terminal .line:hover,
+.terminal .reportPick button:hover,
+.sortField .icbtn:hover {
+  background: #f3f7ff;
+}
+.terminal .roundAdd:hover {
+  filter: brightness(0.93);
+}
+@media (max-width: 370px) {
+  .terminal .launchHead {
+    padding-inline: 6px;
+  }
+  .terminal .launchPlace > span {
+    font-size: 11px;
+    gap: 1px;
+    padding-inline: 5px;
+  }
+  .terminal .launchPlace strong {
+    font-size: 15px;
+  }
+  .terminal .line {
+    padding-inline: 10px;
+    gap: 8px;
+  }
+  .terminal .line .art {
+    width: 38px;
+    height: 38px;
+  }
+  .terminal .line b {
+    font-size: 14px;
+  }
+  .floatActions {
+    gap: 7px;
+  }
+  .footline {
+    padding-inline: 9px;
+  }
+  .sortField {
+    font-size: 12px;
+  }
+  .ledgerRow {
+    font-size: 13px;
+    padding: 12px 8px;
+  }
+}
+@media (min-width: 730px) {
+  .terminal.page {
+    height: calc(100dvh - 26px);
+    margin: 13px auto;
+    border-radius: 20px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+  }
+  .terminal .launchPlace strong {
+    font-size: 20px;
+  }
+  .terminal .launchHead {
+    padding: 9px 16px;
+  }
+  .terminal .launchHead .icbtn {
+    width: 48px;
+    height: 48px;
+  }
+  .terminal .launchHead .icbtn svg {
+    width: 23px;
+  }
+  .terminal .line {
+    padding-inline: 22px;
+  }
+}
+
+.roundAdd {
+  display: grid;
+  place-items: center;
+  flex: none;
+  padding: 0;
+}
+.terminal .icbtn {
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+.terminal .roundAdd[hidden],
+.terminal [hidden],
+#customRange[hidden] {
+  display: none !important;
+}
+.qtyLine {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+}
+.qtyLine label {
+  flex: 1;
+}
+.terminal[data-route='editor'] .body {
+  background: var(--bg);
+  padding: 10px;
+}
+.docLayout {
+  display: grid;
+  gap: 12px;
+}
+.docLayout .card {
+  border-radius: 16px;
+  border: 1px solid var(--line);
+}
+.docLayout .line b {
+  color: var(--ink);
+}
+.docLayout .docHeader .line {
+  font-weight: 620;
+}
+.docLayout .line[data-a='properties'] > .ico:last-child {
+  display: inline-block;
+  color: var(--blue);
+}
+.docLayout .line[data-a='properties'] > .ico:first-child {
+  display: none;
+}
+.docLayout .line[data-a='properties'] small {
+  font-weight: 450;
+}
+.startLines {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 16px;
+  color: var(--muted);
+  height: clamp(185px, 55dvh, 520px);
+  font-size: 16px;
+}
+.startLines svg {
+  height: 60px;
+  width: 60px;
+  stroke-width: 1.55;
+  color: var(--blue);
+}
+.secondaryPage.page {
+  width: 100%;
+  margin: auto;
+  max-width: 980px;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+}
+.secondaryPage.page header {
+  padding: 10px 12px;
+  border-radius: 0;
+  background: white;
+  min-height: 64px;
+}
+.secondaryPage header h1 {
+  font-size: 18px;
+  line-height: 1.2;
+}
+.secondaryPage.page .body {
+  padding: 12px;
+  max-width: none;
+}
+.secondaryPage .title {
+  margin-top: 0;
+}
+.secondaryPage .dock {
+  margin-bottom: 0;
+}
+@media (min-width: 730px) {
+  .docLayout {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  }
+  .secondaryPage.page {
+    height: calc(100dvh - 26px);
+    margin: 13px auto;
+    border-radius: 20px;
+    overflow: hidden;
+  }
+}
+@media (max-width: 360px) {
+  .terminal .btn {
+    padding-inline: 10px;
+    font-size: 13px;
+  }
+  .terminal .launchPlace strong {
+    font-size: 14px;
+  }
+  .terminal .footline {
+    font-size: 12px;
+  }
+  .terminal .footline:has(.roundAdd) .floatActions {
+    gap: 6px;
+  }
+  .secondaryPage header h1 {
+    font-size: 16px;
+  }
+  .sortField .grow {
+    overflow-wrap: anywhere;
+  }
+}
+
+dialog .form[data-form='listPrefs'] .line {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  min-height: 50px;
+  padding: 8px 0;
+  gap: 12px;
+}
+dialog .form[data-form='listPrefs'] {
+  gap: 3px;
+}
+dialog .form[data-form='listPrefs'] .line .grow {
+  font-size: 14px;
+  font-weight: 510;
+}
+dialog .form[data-form='listPrefs'] .primary {
+  margin-top: 12px;
+}
+.terminal .contactLine,
+.docFilters {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.contactLine .line,
+.docFilters .filter {
+  flex: 1;
+  min-width: 0;
+}
+.docFilters .filter {
+  mask-image: linear-gradient(to left, transparent, black 16px);
+}
+.docFilters .icbtn,
+.contactLine .icbtn {
+  background: transparent;
+  flex: none;
+}
+.terminal .ledgerRow:not(.ledgerHead) {
+  font-weight: 460;
+}
+.terminal .ledgerRow:not(.ledgerHead) span:last-child {
+  white-space: nowrap;
+}
+.terminal .roundAdd.subAction {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+.terminal .size1 .gridmode {
+  grid-template-columns: repeat(auto-fill, minmax(min(103px, 30%), 1fr));
+}
+.terminal .size1 .gridmode .line b {
+  font-size: 13px;
+}
+.terminal .size1 .gridmode .line small {
+  font-size: 11px;
+}
+.terminal .reportPick [data-a^='favoriteReport'] svg {
+  width: 26px;
+  height: 26px;
+}
+.terminal .reportPick .line {
+  min-height: 46px;
+}
+.terminal .reportPick + .reportPick {
+  border-top: none;
+}
+dialog .pad:has(#cashPad) > .line,
+dialog .pad:has(#cashPad) > [data-a='delline'] {
+  display: none;
+}
+.terminal .launchPlace strong {
+  overflow-wrap: normal;
+  hyphens: auto;
+}
+@media (max-width: 365px) {
+  .terminal[data-route='editor'] .launchPlace strong {
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+}

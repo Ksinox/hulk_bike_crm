@@ -161,13 +161,14 @@ function locationPicker() {
     'Текущий склад',
     '<input type="search" id="placeSearch" placeholder="Поиск склада" aria-label="Поиск склада">' +
       card(
-        db.places
-          .map((t, j) =>
-            db.placeInfo?.[j]?.hidden
-              ? ''
-              : row('wh:' + j, esc(t), '', 'Warehouse', j === db.wh ? I('Check') : ''),
-          )
-          .join(''),
+        (admin() ? row('wh:-1', 'Все склады', '', 'Boxes', aggregate() ? I('Check') : '') : '') +
+          db.places
+            .map((t, j) =>
+              db.placeInfo?.[j]?.hidden
+                ? ''
+                : row('wh:' + j, esc(t), '', 'Warehouse', !aggregate() && j === db.wh ? I('Check') : ''),
+            )
+            .join(''),
       ),
   )
 }
@@ -305,7 +306,9 @@ function nestedAction(a, n) {
 document.addEventListener('input', (e) => {
   const t = e.target
   if (t.id === 'tagSearch' || t.id === 'placeSearch') {
-    const els = $$(t.id === 'tagSearch' ? '.tagChoice' : 'dialog [data-a^="wh:"]')
+    const els = $$(
+      t.id === 'tagSearch' ? '.tagChoice' : 'dialog [data-a^="wh:"], dialog [data-a^="targetWh:"]',
+    )
     els.forEach((el) => {
       el.hidden = !el.textContent.toLowerCase().includes(t.value.trim().toLowerCase())
     })
@@ -446,8 +449,11 @@ function closeExpensePanel() {
   $('dialog form').hidden = false
 }
 function cashPad() {
-  const form = $('dialog [data-form="expenses"]')
-  let current = form.elements.amount.value || '0',
+  const form = $('dialog [data-form="expenses"],dialog [data-form="line"]')
+  const quantity = form.dataset.form === 'line',
+    field = quantity ? form.elements.q : form.elements.amount,
+    precision = quantity ? roundQty : round
+  let current = field.value || '0',
     carry = null,
     op = '',
     replace = true
@@ -505,7 +511,7 @@ function cashPad() {
       replace = true
       return false
     }
-    current = String(round(n))
+    current = String(precision(n))
     op = ''
     replace = true
     return true
@@ -522,7 +528,7 @@ function cashPad() {
       replace = false
     } else if (k === '±') current = String(-Number(current))
     else if (k === '%') {
-      current = String(round((Number(current) * (['+', '−'].includes(op) ? carry : 1)) / 100))
+      current = String(precision((Number(current) * (['+', '−'].includes(op) ? carry : 1)) / 100))
       replace = true
     } else if (k === '=') result()
     else if (['+', '−', '×', '÷'].includes(k)) {
@@ -553,6 +559,21 @@ function cashPad() {
   }
   panel.querySelector('[data-a=useAmount]').onclick = () => {
     if (!result()) return
+    if (quantity) {
+      const v = precision(+current)
+      if (
+        !Number.isFinite(v) ||
+        v < 0 ||
+        (!(v === 0 && doc.k === 'count') && !validQty(product(part), v)) ||
+        v > Number(field.max)
+      )
+        return fail('Проверьте количество и доступный остаток.')
+      field.value = v
+      closeExpensePanel()
+      calcLine()
+      field.focus()
+      return
+    }
     if (+current <= 0 || +current > 99999999) return fail('Проверьте сумму затрат.')
     form.elements.amount.value = round(+current)
     closeExpensePanel()

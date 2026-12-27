@@ -82,12 +82,12 @@ function launchSymbol(k, fallback) {
 function boardHtml(data, wide, editing = false) {
   const choices = shortcuts()
   const items = active()
-  const units = new Set(items.map((p) => p.unit))
+  const units = new Set(items.filter((p) => stock(p) > 0).map((p) => p.unit))
   const notes = {
     catalog: units.size > 1 ? items.length + ' поз.' : num(sum(items, (p) => stock(p))),
     docs:
       myDocs().filter((d) => !order(d.k)).length +
-      (db.drafts || []).filter((d) => d.wh === db.wh && permit(d.k) && !order(d.k)).length,
+      (db.drafts || []).filter((d) => inStore(d.wh) && permit(d.k) && !order(d.k)).length,
     basket: db.cart.length || '',
     history: myDocs().length,
   }
@@ -159,6 +159,7 @@ function warehouseMenu() {
   sheet(
     'Халк Байк',
     '<div class="drawerBody">' +
+      (route !== 'home' ? btn('root:home', 'Главный экран', 'Home', 'drawerItem') + '<hr>' : '') +
       rows.join('<hr>') +
       (admin() ? btn('more', 'Все разделы', 'LayoutGrid', 'drawerItem') : '') +
       '<hr>' +
@@ -277,9 +278,11 @@ function movement(p) {
       const delta =
         d.k === 'count'
           ? roundQty(l.q - l.before)
-          : d.k === 'move' && d.to === db.wh
-            ? l.q
-            : types[d.k][2] * l.q
+          : d.k === 'move' && aggregate()
+            ? 0
+            : d.k === 'move' && d.to === db.wh
+              ? l.q
+              : lineDelta(d, l)
       if (!d.cancel) net += delta
       return row(
         'doc:' + d.id,
@@ -320,18 +323,22 @@ function actionsFor(p) {
           ? row('regroup' + k, 'Переместить в группу', esc(p.cat), 'Folder') +
             row('edit' + k, 'Изменить товар', '', 'Pencil')
           : '') +
+        (permit('kit') ? row('composition' + k, 'Состав комплекта', '', 'Boxes') : '') +
         row('label' + k, 'Этикетка', '', 'Barcode') +
         (dir() ? row('shelve' + k, 'В архив', 'История останется в документах', 'Archive') : ''),
     ),
   )
 }
 function catalogEntry(p) {
-  const line = partRow(
-    p,
-    selecting ? 'mark' : choosing ? 'line' : 'part',
-    selecting ? I(checked.has(p.id) ? 'CircleCheck' : 'CirclePlus', 23) : null,
-  )
-  if (!admin() || selecting || choosing || route !== 'catalog' || pref.grid) return line
+  const line =
+    route === 'catalog'
+      ? goodsEntry(p)
+      : partRow(
+          p,
+          selecting ? 'mark' : choosing ? 'line' : 'part',
+          selecting ? I(checked.has(p.id) ? 'CircleCheck' : 'CirclePlus', 23) : null,
+        )
+  if (!admin() || selecting || choosing || route !== 'catalog' || copyMode || setting('mode', 0)) return line
   return (
     '<div class="gesture" data-item="' +
     p.id +

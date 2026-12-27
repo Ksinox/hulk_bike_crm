@@ -39,7 +39,19 @@ for (const name of read('icons.txt').trim().split(/\s+/)) {
 }
 const js = pkg('esbuild').buildSync({
   stdin: {
-    contents: read('app.js') + '\n' + read('extra.js') + '\n' + read('warehouse-ui.js') + '\n' + read('nested.js') + '\nrender()',
+    contents:
+      read('app.js') +
+      '\n' +
+      read('extra.js') +
+      '\n' +
+      read('warehouse-ui.js') +
+      '\n' +
+      read('nested.js') +
+      '\n' +
+      read('terminal.js') +
+      '\n' +
+      read('directory.js') +
+      '\nrender()',
     resolveDir: __dirname,
     sourcefile: 'warehouse.js',
   },
@@ -54,6 +66,7 @@ const src =
   '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>' +
   font +
   read('style.css') +
+  read('terminal.css') +
   '</style><body><main></main><dialog></dialog><div id="toast" role="status"></div><script>window.logo=' +
   JSON.stringify(logo) +
   ';window.IC=' +

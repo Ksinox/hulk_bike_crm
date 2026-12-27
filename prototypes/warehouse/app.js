@@ -137,6 +137,7 @@ const types = {
   inc: ['Приход', 'ArrowDownLeft', 1],
   sale: ['Продажа', 'ShoppingCart', -1],
   move: ['Перемещение', 'ArrowLeftRight', -1],
+  kit: ['Сборка комплекта', 'Boxes', 0],
   count: ['Инвентаризация', 'ClipboardCheck', 0],
   back: ['Возврат покупателя', 'Undo2', 1],
   vendor: ['Возврат поставщику', 'Truck', -1],
@@ -394,7 +395,7 @@ function seed() {
       field: 'Партия',
       docField: 'Номер накладной',
       theme: 'Стандартный',
-      showMin: true,
+      showMin: false,
       quick: ['inc', 'sale', 'move', 'count'],
       stars: [],
     },
@@ -428,36 +429,45 @@ const admin = () => role > 0,
   canEdit = () => dir() || (role === 1 && pref.mayStock),
   canFiles = () => dir() || (role === 1 && pref.canFiles)
 const product = (i) => db.items.find((p) => p.id === Number(i))
-const warehouse = () => db.places[db.wh]
-const stock = (p, w = db.wh) => p.stock[w] || 0
+let allStores = false
+const aggregate = () => admin() && allStores
+const inStore = (w) => aggregate() || w === db.wh
+const warehouse = () => (aggregate() ? 'Все склады' : db.places[db.wh])
+const stock = (p, w) =>
+  w === undefined && aggregate()
+    ? roundQty(p.stock.reduce((q, x) => q + (x || 0), 0))
+    : p.stock[w ?? db.wh] || 0
 const available = (p, w = db.wh) =>
   stock(p, w) - db.cart.filter((l) => l.p === p.id && l.wh === w).reduce((s, l) => s + l.q, 0)
 const itemQty = (p, q = stock(p)) => `${num(q)} ${esc(p.unit)}`
-const active = () => db.items.filter((p) => !p.hidden && !p.equipment && (!p.only || p.only.includes(db.wh)))
+const active = () =>
+  db.items.filter((p) => !p.hidden && !p.equipment && (aggregate() || !p.only || p.only.includes(db.wh)))
 const low = () => active().filter((p) => stock(p) < p.min)
 const expires = () => active().filter((p) => p.expiry && p.expiry <= day(30) && stock(p) > 0)
 const myDocs = () =>
   db.docs.filter(
     (d) =>
-      (d.wh === db.wh || (d.k === 'move' && d.to === db.wh)) && (admin() || (d.k === 'issue' && d.who === 0)),
+      (inStore(d.wh) || (d.k === 'move' && d.to === db.wh)) && (admin() || (d.k === 'issue' && d.who === 0)),
   )
 const posted = (d) => !d.cancel && !['order', 'quote'].includes(d.k)
 const payable = (k) => ['inc', 'sale', 'back', 'vendor'].includes(k)
 const partnerType = (k) => (['inc', 'vendor', 'order'].includes(k) ? 'Поставщик' : 'Покупатель')
 const debt = (d) => (posted(d) && payable(d.k) ? Math.max(0, round(d.total - d.paid)) : 0)
 const sum = (list, fn) => round(list.reduce((s, l) => s + fn(l), 0))
-const volume = (d) => sum(d.lines, (l) => l.q)
+const volume = (d) => (d.k === 'kit' ? d.lines[0].q : roundQty(d.lines.reduce((a, l) => a + l.q, 0)))
 const cashVisible = (k) =>
   ['sale', 'quote', 'back'].includes(k) ? (admin() && pref.price) || dir() : canCost()
 const permit = (k) =>
-  k === 'issue'
-    ? !role
-    : k === 'count'
-      ? dir() || (role === 1 && pref.canCount)
-      : admin() &&
-        (['sale', 'quote', 'back'].includes(k)
-          ? cashVisible(k)
-          : !['inc', 'vendor', 'order', 'loss'].includes(k) || canCost())
+  k === 'kit'
+    ? canEdit() && canCost()
+    : k === 'issue'
+      ? !role
+      : k === 'count'
+        ? dir() || (role === 1 && pref.canCount)
+        : admin() &&
+          (['sale', 'quote', 'back'].includes(k)
+            ? cashVisible(k)
+            : !['inc', 'vendor', 'order', 'loss'].includes(k) || canCost())
 const partRow = (p, a = 'part', right = null) =>
   row(
     a + ':' + p.id,
@@ -554,6 +564,7 @@ function stop() {
   stream = null
 }
 function go(next, nextId = 0, replace = false) {
+  if (next === 'home') resetTerminal()
   if (!replace && route !== next) trail.push({ route, id, y: $('.body')?.scrollTop || 0, q: query, g: group })
   route = next
   id = nextId
@@ -590,6 +601,12 @@ function actionRow(t) {
   return `<div class="actions">${t}</div>`
 }
 function shell(body, d = '', light = false) {
+  if (
+    admin() &&
+    !['scan', 'basket', 'review', 'success'].includes(route) &&
+    body.startsWith('<div class="title">')
+  )
+    return secondaryScreen(body, d)
   let nav = admin() ? navA : navM
   const current = nav.some(([k]) => k === route)
     ? route
@@ -853,7 +870,7 @@ function confirmIssue() {
 const block = (h, html, a = '') => `<div class="group">${headline(h, a)}${card(html)}</div>`
 const metric = (a, n, t, h, c = '') =>
   btn(a, `<b>${t}</b><span class="display ${c}">${n}</span><small>${h}</small>`, '', 'card metric')
-const ops = () => Object.keys(types).filter(permit)
+const ops = () => Object.keys(types).filter((k) => k !== 'kit' && permit(k))
 const selectOp = () => operationMenu()
 const restricted = () =>
   shell(
@@ -902,21 +919,25 @@ function filtered() {
         [p.name, p.sku, p.place, p.code, p.alt, p.fit, p.tags, p.field].join(' ').toLowerCase().includes(key),
     )
     .sort((a, b) =>
-      sort === 'qty'
-        ? stock(a) - stock(b)
-        : sort === 'new'
-          ? b.id - a.id
-          : a.name.localeCompare(b.name, 'ru'),
+      ['catalog', 'choose'].includes(route) && pref['goodsSort' + role]?.length
+        ? compareFields(a, b, 'goods')
+        : sort === 'qty'
+          ? stock(a) - stock(b)
+          : sort === 'new'
+            ? b.id - a.id
+            : a.name.localeCompare(b.name, 'ru'),
     )
 }
 function results() {
   const products = filtered()
   return products.length
-    ? `<div class="catalog ${pref.grid && route === 'catalog' ? 'gridmode' : 'card'}">${products.map(catalogEntry).join('')}</div>`
+    ? `<div class="catalog ${route === 'catalog' && setting('mode', 0) ? 'gridmode' : 'card'}">${products.map(catalogEntry).join('')}</div>`
     : box(noMatch())
 }
 function catalog() {
   checkMinimum()
+  if (route === 'catalog') return goodsScreen()
+  if (choosing) return chooseScreen()
   let equip = route === 'equip'
   shell(
     title(
@@ -983,7 +1004,7 @@ const required = 'required maxlength="90"'
 const number = (k, l, v = '', min = 0, max = 99999999) =>
   inp(k, l, v, '', 'number', `required max="${max}" ${min ? 'data-min="' + min + '"' : ''}`)
 function editProduct() {
-  const p = product(id) || {
+  const p = (id === -2 ? cloneSource : product(id)) || {
     sku: '',
     code: codeFor || '',
     unit: pref.unit || 'шт.',
@@ -995,7 +1016,7 @@ function editProduct() {
   tempPhoto = p.photo || ''
   shell(
     title(
-      p.name ? 'Изменить товар' : 'Новый товар',
+      id === -2 ? 'Копия товара' : p.name ? 'Изменить товар' : 'Новый товар',
       '',
       '<div class="flex">' +
         icon('chooseTags', 'Tags', 'Метки') +
@@ -1039,7 +1060,7 @@ function editProduct() {
                 ? note('Новый товар появится с нулевым остатком. Количество внесите через приход.')
                 : ''),
           ),
-        p.name ? 'Сохранить изменения' : 'Создать товар',
+        id >= 0 ? 'Сохранить изменения' : 'Создать товар',
       ),
     '',
     true,
@@ -1059,6 +1080,7 @@ function storeProduct(f) {
   if (!p.name || !p.code || !p.sku || codes.some((c) => !/^[\x20-\x7E]{1,48}$/.test(c)))
     return fail('Проверьте название, артикул и штрихкод. Для кода нужны цифры или латиница.')
   if (
+    Object.values(db.folderInfo || {}).some((g) => g.code && codes.includes(g.code)) ||
     new Set(codes).size !== codes.length ||
     db.items.some(
       (x) =>
@@ -1084,17 +1106,20 @@ const findDoc = (i) => db.docs.find((d) => d.id === Number(i))
 const order = (k) => k === 'order' || k === 'quote'
 const priced = (k) => payable(k) || order(k)
 const total = (d) => round(sum(d.lines, (l) => l.q * l.price) * (1 - d.discount / 100))
-const partnerOptions = (k) => db.parties.flatMap((p, i) => (p.kind === partnerType(k) ? [[i, p.name]] : []))
+const partnerOptions = (k) =>
+  db.parties.flatMap((p, i) => (!p.hidden && p.kind === partnerType(k) ? [[i, p.name]] : []))
 const options = (arr) => arr.map((t, i) => [i, t])
 const staff = ['Артём Соколов', 'Ирина Волкова', 'Руслан Орлов']
 function newDoc(k, p = null) {
-  if (!permit(k)) return deny()
+  if (!permit(k) || k === 'kit') return deny()
+  if (aggregate()) return chooseWarehouse(k, () => newDoc(k, p))
   if (k === 'move' && !db.places.some((_, i) => i !== db.wh && !db.placeInfo?.[i]?.hidden))
     return toast('Нужен второй доступный склад')
   let party = partnerOptions(k)[0][0]
   doc = {
     k,
     date: day(),
+    folded: ['inc', 'sale', 'quote', 'order', 'back', 'vendor'].includes(k),
     wh: db.wh,
     to: db.places.findIndex((_, i) => i !== db.wh && !db.placeInfo?.[i]?.hidden),
     party,
@@ -1127,13 +1152,16 @@ function addLine(i) {
     row('', esc(p.sku), esc(p.place), art(p), `<b>${itemQty(p, prev)}</b>`) +
       form(
         'line',
-        number(
-          'q',
-          (k === 'count' ? 'По факту' : 'Количество') + ', ' + esc(p.unit),
-          q,
-          0,
-          issue ? prev : 999999,
-        ) +
+        '<div class="qtyLine">' +
+          number(
+            'q',
+            (k === 'count' ? 'По факту' : 'Количество') + ', ' + esc(p.unit),
+            q,
+            0,
+            issue ? prev : 999999,
+          ) +
+          icon('moneyCalc', 'Calculator', 'Калькулятор количества') +
+          '</div>' +
           (priced(k) && cashVisible(k)
             ? number(
                 'price',
@@ -1156,7 +1184,7 @@ function calcLine() {
     k = doc.k
   let after = k === 'count' ? v : roundQty(stock(p) + types[k][2] * v)
   const ok = f.elements.q.value !== '' && ((k === 'count' && v === 0) || validQty(p, v)) && after >= 0
-  f.querySelector('button').disabled = !ok
+  f.querySelector('[type=submit]').disabled = !ok
   $('#calc').innerHTML = ok
     ? bill([
         !order(k) && ['Останется', itemQty(p, after)],
@@ -1171,9 +1199,13 @@ function lineRows(d, edit = false) {
       return row(
         edit ? 'line:' + p.id : '',
         esc(p.name),
-        d.k === 'count'
-          ? `По учёту ${itemQty(p, l.before)} · факт ${itemQty(p, l.q)}`
-          : esc(p.sku) +
+        d.k === 'kit'
+          ? l.output
+            ? 'Собрано'
+            : 'Списано'
+          : d.k === 'count'
+            ? `По учёту ${itemQty(p, l.before)} · факт ${itemQty(p, l.q)}`
+            : esc(p.sku) +
               (priced(d.k) && cashVisible(d.k) ? ' · ' + itemQty(p, l.q) + ' × ' + money(l.price) : ''),
         art(p),
         `<b>${priced(d.k) && cashVisible(d.k) ? money(l.q * l.price) : d.k === 'count' ? itemQty(p, l.q - l.before) : itemQty(p, l.q)}</b>`,
@@ -1187,59 +1219,73 @@ function editorPage() {
   const d = doc,
     k = d.k,
     kind = types[k][0]
-  shell(
-    title(kind, esc(db.places[d.wh]), goLink('draft', 'В черновики')) +
-      '<div class="split editLayout">' +
-      '<div class="card docHeader">' +
-      btn(
-        'properties',
-        '<span class="grow">Реквизиты<small>' +
-          esc(date(d.date)) +
-          (priced(k) ? ' · ' + esc(db.parties[d.party]?.name) : '') +
-          '</small></span>' +
-          I(d.folded ? 'ChevronDown' : 'ChevronUp'),
-        'FileText',
-        'line',
-      ) +
-      '<div class="pad stack" ' +
-      (d.folded ? 'hidden' : '') +
-      '>' +
-      inp('date', 'Дата документа', d.date, '', 'date', `max="${day()}" required`) +
-      (priced(k) ? sel('party', partnerType(k), partnerOptions(k), d.party) : '') +
-      (k === 'move'
-        ? sel(
-            'to',
-            'Куда',
-            options(db.places).filter(([w]) => w !== db.wh && !db.placeInfo?.[w]?.hidden),
-            d.to,
-          )
-        : '') +
-      (k === 'sale' && cashVisible(k) ? sel('tariff', 'Прайс-лист', options(tariffs()), d.tariff || 0) : '') +
-      inp('ref', esc(pref.docField), d.ref) +
-      inp('note', k === 'loss' ? 'Причина списания' : 'Комментарий', d.note) +
-      (d.photo
-        ? row('photo', 'Фото прикреплено', '', 'Images') + goLink('unphoto', 'Убрать фото')
-        : '<label>Фото документа<input type="file" id="attachment" accept="image/*"></label>') +
-      '</div></div>' +
-      '<div class="stack">' +
-      headline('Товары · ' + d.lines.length, icon('docscan', 'ScanBarcode', 'Сканировать в документ')) +
-      (k === 'count'
-        ? note('Укажите реальное количество. Остальные позиции не изменятся.') +
-          goLink('countall', 'Добавить весь склад')
-        : '') +
-      (d.lines.length ? card(lineRows(d, true)) : '') +
-      btn('additems', 'Добавить товары', 'Plus', 'btn white') +
-      (priced(k) && cashVisible(k)
-        ? box(
-            number('discount', 'Скидка, %', d.discount, 0, 100) +
-              (payable(k)
-                ? number('paid', 'Уже оплачено, ₽', d.paid) + goLink('payall', 'Оплатить полностью')
-                : '') +
-              `<div id="docsum"></div>`,
-          )
-        : '') +
-      '</div></div>',
-    btn('discard', 'Отменить') + primary('verify', order(k) ? 'Проверить заказ' : 'Проверить', 'ArrowRight'),
+  const props =
+    '<div class="card docHeader">' +
+    btn(
+      'properties',
+      '<span class="grow">Свойства документа</span>' + I(d.folded ? 'ChevronDown' : 'ChevronUp'),
+      'FileText',
+      'line',
+    ) +
+    '<div class="pad stack" ' +
+    (d.folded ? 'hidden' : '') +
+    '>' +
+    inp('date', 'Дата документа', d.date, '', 'date', `max="${day()}" required`) +
+    (priced(k)
+      ? sel(
+          'party',
+          partnerType(k),
+          db.parties.flatMap((p, i) =>
+            p.kind === partnerType(k) && (!p.hidden || i === d.party) ? [[i, p.name]] : [],
+          ),
+          d.party,
+        )
+      : '') +
+    (k === 'move'
+      ? sel(
+          'to',
+          'Куда',
+          options(db.places).filter(([w]) => w !== db.wh && !db.placeInfo?.[w]?.hidden),
+          d.to,
+        )
+      : '') +
+    (k === 'sale' && cashVisible(k) ? sel('tariff', 'Прайс-лист', options(tariffs()), d.tariff || 0) : '') +
+    inp('ref', esc(pref.docField), d.ref) +
+    inp('note', k === 'loss' ? 'Причина списания' : 'Комментарий', d.note) +
+    (d.photo
+      ? row('photo', 'Фото прикреплено', '', 'Images') + goLink('unphoto', 'Убрать фото')
+      : '<label>Фото документа<input type="file" id="attachment" accept="image/*"></label>') +
+    '</div></div>'
+  const rows =
+    (k === 'count'
+      ? note('Укажите реальное количество. Остальные позиции не изменятся.') +
+        goLink('countall', 'Добавить весь склад')
+      : '') +
+    (d.lines.length
+      ? card(lineRows(d, true))
+      : btn('additems', '<span>Добавьте товары</span>', 'PackageOpen', 'startLines')) +
+    (d.lines.length && priced(k) && cashVisible(k)
+      ? box(
+          number('discount', 'Скидка, %', d.discount, 0, 100) +
+            (payable(k)
+              ? number('paid', 'Уже оплачено, ₽', d.paid) + goLink('payall', 'Оплатить полностью')
+              : '') +
+            `<div id="docsum"></div>`,
+        )
+      : '')
+  terminal(
+    k === 'sale' ? 'Расход' : kind,
+    icon('searchLines', 'Search', 'Найти товар') +
+      icon('docscan', 'ScanBarcode', 'Сканировать в документ') +
+      icon('editMenu', 'EllipsisVertical', 'Действия с документом'),
+    '<div class="docLayout"><div>' + props + '</div><div class="stack">' + rows + '</div></div>',
+    '<button type="button" class="btn primary" data-a="verify" ' +
+      (d.lines.length ? '' : 'hidden disabled') +
+      '>Проверить</button>' +
+      fab('additems', 'Plus', 'Добавить товары'),
+    '<span>' + esc(volumeLabel([d])) + '</span>',
+    '',
+    'back',
   )
   syncDoc()
 }
@@ -1321,7 +1367,7 @@ function verify() {
   )
 }
 function apply(d, sign = 1) {
-  const delta = (l) => (d.k === 'count' ? l.q - l.before : types[d.k][2] * l.q)
+  const delta = (l) => lineDelta(d, l)
   for (const l of d.lines) {
     const p = product(l.p)
     if (p.hidden && delta(l) !== 0) return false
@@ -1347,6 +1393,7 @@ function post() {
   locked = true
   const d = { ...doc, id: db.next++, time: time(), who: role }
   db.docs.unshift(d)
+  if (d.k === 'kit') product(d.lines[0].p).kit = structuredClone(d.recipe)
   if (d.source) findDoc(d.source).fulfilled = d.id
   if (d.temp) db.drafts = db.drafts.filter((x) => x.temp !== d.temp)
   record(types[d.k][0] + ' №' + d.id)
@@ -1368,7 +1415,13 @@ function journal() {
           .includes(query.toLowerCase())) &&
       (group === 'Все' || group === d.k),
   )
-  const drafts = (db.drafts || []).filter((d) => d.wh === db.wh && permit(d.k))
+  const drafts = (db.drafts || []).filter((d) => inStore(d.wh) && permit(d.k))
+  if (!hist)
+    return documentsScreen(
+      ds,
+      drafts.filter((d) => order(d.k) === orders),
+      orders,
+    )
   shell(
     title(
       hist ? 'Мои выдачи' : orders ? 'Заказы' : 'Документы',
@@ -1531,35 +1584,7 @@ function secondary() {
       footer = primary('new:move', 'Переместить товары', 'ArrowLeftRight')
       break
     case 'people':
-      body =
-        title(
-          group === 'Поставщик' ? 'Поставщики' : group === 'Покупатель' ? 'Покупатели' : 'Контрагенты',
-          '',
-          add,
-        ) +
-        search('Поиск по названию, ИНН или телефону') +
-        filter(
-          ['Все', 'Поставщик', 'Покупатель'].map((t) => [t, t]),
-          'group',
-          group,
-        ) +
-        card(
-          db.parties
-            .map((p, i) =>
-              (group === 'Все' || group === p.kind) &&
-              [p.name, p.tax, p.tel, p.email].join(' ').toLowerCase().includes(query.toLowerCase())
-                ? row(
-                    'who:' + i,
-                    esc(p.name),
-                    p.kind + ' · ' + esc(p.tel),
-                    'Contact',
-                    p.discount ? chip('−' + p.discount + '%') : '',
-                  )
-                : '',
-            )
-            .join('') || noRows(),
-        )
-      break
+      return directory()
     case 'who': {
       let p = db.parties[id]
       body =
@@ -1606,32 +1631,11 @@ function secondary() {
     case 'expenses': {
       const xs = db.expenses.filter(
         (x) =>
-          x.wh === db.wh &&
+          inStore(x.wh) &&
           (group === 'Все' || x.cat === group) &&
           [x.name, x.cat].join(' ').toLowerCase().includes(query.toLowerCase()),
       )
-      body =
-        title('Затраты', money(sum(xs, (x) => x.amount)), add) +
-        search('Поиск по названию или категории') +
-        filter(
-          ['Все', ...expenseKinds()].map((t) => [t, t]),
-          'group',
-          group,
-        ) +
-        card(
-          xs
-            .map((x) =>
-              row(
-                'expenseView:' + db.expenses.indexOf(x),
-                esc(x.name),
-                esc(x.cat) + ' · ' + date(x.date),
-                'Wallet',
-                money(x.amount),
-              ),
-            )
-            .join('') || noRows(),
-        )
-      break
+      return expensesScreen(xs)
     }
     case 'audit':
       body =
@@ -1776,7 +1780,7 @@ let rowsOut = []
 function reports() {
   const ds = myDocs().filter((d) => posted(d) && d.date >= start && d.date <= end),
     sales = ds.filter((d) => ['sale', 'back'].includes(d.k)),
-    expenses = db.expenses.filter((x) => x.date >= start && x.date <= end && x.wh === db.wh)
+    expenses = db.expenses.filter((x) => x.date >= start && x.date <= end && inStore(x.wh))
   const signed = (d) => (d.k === 'back' ? -1 : 1),
     rev = sum(sales, (d) => signed(d) * d.total),
     cost = sum(sales, (d) => signed(d) * sum(d.lines, (l) => l.buy * l.q)),
@@ -1810,6 +1814,14 @@ function reports() {
       d.lines.length,
     ]),
   ]
+  if (report === 'profits')
+    rowsOut = [
+      ['Показатель', 'Сумма, ₽'],
+      ['Продажи за вычетом возвратов', rev],
+      ['Себестоимость', cost],
+      ['Затраты', spend],
+      ['Прибыль', round(rev - cost - spend)],
+    ]
   if (report === 'profits' || report === 'sales')
     head = box(
       bill([
@@ -1910,9 +1922,10 @@ function goodsRows() {
     ]),
   ]
 }
-async function download(k) {
+async function download(k, customTable) {
   const table =
-    k === 'report'
+    customTable ??
+    (k === 'report'
       ? rowsOut
       : k === 'docs'
         ? [
@@ -1930,7 +1943,7 @@ async function download(k) {
                 ['Название', 'Артикул', 'Штрихкод', 'Группа'],
                 ['Гайка М6', 'MT006', '4600000000000', 'Ходовая'],
               ]
-            : goodsRows()
+            : goodsRows())
   try {
     await writeExcel(
       table.map((line) => line.map((v) => ({ value: v, type: typeof v === 'number' ? Number : String }))),
@@ -2017,8 +2030,11 @@ function render(y = 0) {
     case 'doc':
       documentPage(findDoc(id))
       break
+    case 'reportHub':
+      reportList()
+      break
     case 'reports':
-      reports()
+      if (!ledgerReport()) reports()
       break
     default:
       secondary()
@@ -2053,6 +2069,14 @@ function manual() {
 function scanned(code) {
   stop()
   shut()
+  const folder = Object.entries(db.folderInfo || {}).find(
+    ([, x]) => x.code && x.code === code && (aggregate() || x.stores.includes(db.wh)),
+  )
+  if (folder && !scanMode) {
+    go('catalog')
+    group = folder[0]
+    return refresh()
+  }
   const weight = pref.weighted && /^20\d{11}$/.test(code) && !active().some((x) => codeList(x).includes(code))
   const p = active().find(
     (x) =>
@@ -2195,6 +2219,8 @@ function doAction(value) {
     p = product(part),
     d = findDoc(id)
   if (route === 'editor' && doc) syncDoc()
+  if (directoryAction(a, n) !== false || kitAction(a, n) !== false) return
+  if (terminalAction(a, s, n, d) !== false) return
   if (nestedAction(a, n) !== false) return
   if (
     [
@@ -2288,12 +2314,14 @@ function doAction(value) {
     case 'locations':
       return locationPicker()
     case 'wh':
-      if (db.wh === n) return shut()
-      if (doc || db.cart.length)
+      if (n === -1 && !admin()) return deny()
+      if (aggregate() ? n === -1 : db.wh === n) return shut()
+      if (doc || (!admin() && db.cart.length))
         return fail('Сначала завершите операцию или очистите набор на текущем складе.')
-      db.wh = n
+      allStores = n === -1
+      if (!allStores) db.wh = n
       save()
-      return root()
+      return ['catalog', 'docs', 'orders', 'reportHub', 'expenses'].includes(route) ? refresh() : root()
     case 'scan':
     case 'docscan':
       scanMode = a === 'docscan' || route === 'choose' || route === 'editor' ? 'doc' : ''
@@ -2522,9 +2550,10 @@ function manage(a, s, n, d) {
       return sheet(
         'Операция с товаром',
         card(
-          ops()
-            .map((k) => row('with:' + k, types[k][0], '', types[k][1]))
-            .join(''),
+          (permit('kit') ? row('composition:' + id, 'Состав комплекта', '', 'Boxes') : '') +
+            ops()
+              .map((k) => row('with:' + k, types[k][0], '', types[k][1]))
+              .join(''),
         ),
       )
     case 'with':
@@ -2602,6 +2631,7 @@ function manage(a, s, n, d) {
       return saveLines(d, s)
     case 'cloneDoc':
       if (!d || !permit(d.k) || d.cancel || !['inc', 'sale', 'order', 'quote'].includes(d.k)) return deny()
+      if (!sourceWarehouse(d)) return
       newDoc(d.k)
       Object.assign(doc, {
         party: d.party,
@@ -2618,12 +2648,14 @@ function manage(a, s, n, d) {
       if (!permit(k)) return deny()
       let ls = d.lines.map((l) => ({ ...l, q: remaining(d, l) })).filter((l) => l.q > 0)
       if (!ls.length) return toast('Все позиции уже возвращены')
+      if (!sourceWarehouse(d)) return
+      const sourceId = id
       newDoc(k)
       Object.assign(doc, {
         lines: ls,
         party: d.party,
         discount: d.discount,
-        note: 'По документу №' + id,
+        note: 'По документу №' + sourceId,
         [a === 'convert' ? 'source' : 'origin']: d.id,
       })
       doc.note = 'По документу №' + d.id
@@ -2724,6 +2756,7 @@ function manage(a, s, n, d) {
       )
     case 'report':
       report = s
+      if (route === 'reportHub') return go('reports')
       return refresh()
     case 'quick':
       return layoutPanel()
@@ -2875,6 +2908,8 @@ document.addEventListener('submit', (e) => {
   const d = findDoc(id)
   if ([...formEl.elements].some((x) => x.required && !x.value.trim()))
     return fail('Заполните обязательные поля.')
+  if (k === 'kitQuantity' || k === 'kitCount') return kitForm(k, f)
+  if (terminalForm(k, f, formEl) !== false) return
   switch (k) {
     case 'tag': {
       if (!canEdit() || route !== 'edit') return deny()
@@ -2920,6 +2955,7 @@ document.addEventListener('submit', (e) => {
     case 'product':
       return storeProduct(f)
     case 'filter':
+      delete pref['goodsSort' + role]
       sort = f.sort
       view = f.view
       break
@@ -2936,7 +2972,11 @@ document.addEventListener('submit', (e) => {
       if (route === 'who') Object.assign(db.parties[id], f, { discount: +f.discount })
       else db.parties.push({ ...f, discount: +f.discount })
       record('Контрагент · ' + f.name)
-      if (route === 'people' && group !== 'Все') group = f.kind
+      if (route === 'people') {
+        query = ''
+        pref['people' + role + 'archive'] = false
+        if (group !== 'Все') group = f.kind
+      }
       break
     case 'unit':
       return saveUnit(f)
@@ -3022,8 +3062,10 @@ document.addEventListener('input', (e) => {
   }
   if (t.id === 'search') {
     query = t.value
-    if ($('#results')) $('#results').innerHTML = results()
-    else {
+    if ($('#results')) {
+      $('#results').innerHTML = results()
+      if ($('#goodsTotal')) $('#goodsTotal').textContent = goodsTotal()
+    } else {
       let x = t.selectionStart
       refresh()
       $('#search').focus()
@@ -3122,6 +3164,8 @@ document.addEventListener('change', async (e) => {
   }
 })
 window.demo = (key, r = 0) => {
+  allStores = false
+  resetTerminal()
   if (key === 'comparison' && window.frameElement?.hasAttribute('data-comparison')) {
     role = r
     // У сравнения собственный набор данных. Количество меняется штатными действиями.
@@ -3158,6 +3202,7 @@ window.demo = (key, r = 0) => {
   if (db.cart.some((l) => l.demoConflict)) db.cart = db.cart.filter((l) => !l.demoConflict)
   root()
   if (key === 'home') return
+  if (admin() && terminalScene(key)) return
   if (key === 'batchchoice') {
     if (admin()) {
       newDoc('inc')
