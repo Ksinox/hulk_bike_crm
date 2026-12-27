@@ -16,8 +16,8 @@ const pfSizes = {
 }
 const pfCatalog = [
   'Товарная накладная v1',
-  'Этикетки на листе А4',
-  'Рулонные этикетки со штрихкодом',
+  'Этикетки со штрихкодом · А4',
+  'Рулонные этикетки · 76 × 51 мм',
   'Товарный чек для POS-принтера',
   'Товарный чек с реквизитами · 80 мм',
   'Накладная с остатком к оплате',
@@ -99,10 +99,10 @@ function pfDefault(i) {
   const f = pfField
   const form = {
     name: pfCatalog[i] || '',
-    orientation: 'Портретная',
+    orientation: roll ? 'Альбомная' : 'Портретная',
     paper: roll ? 'Пользовательский' : pos ? 'Лента термопринтера' : 'A4',
-    w: roll ? 58 : 80,
-    h: roll ? 40 : 83,
+    w: roll ? 51 : i === 3 ? 83 : 80,
+    h: roll ? 76 : 83,
     top: 10,
     left: 10,
     right: 10,
@@ -118,7 +118,7 @@ function pfDefault(i) {
     zebra: false,
     columns: roll ? 1 : 3,
     separate: roll,
-    byCount: label,
+    byCount: false,
     head:
       label || i < 0
         ? []
@@ -134,7 +134,13 @@ function pfDefault(i) {
       i < 0
         ? []
         : label
-          ? [{ ...f('name'), bold: true, align: 'center' }, f('barcode'), f('price')]
+          ? (roll ? ['name', 'barcode', 'code'] : ['name', 'note', 'barcode', 'code']).map((k) => ({
+              ...f(k),
+              bold: roll && k === 'name',
+              size: k === 'name' ? 14 : 12,
+              align: 'center',
+              showCode: false,
+            }))
           : [
               f('num', '№', 5),
               f('name', 'Наименование', 35),
@@ -155,11 +161,21 @@ function pfDefault(i) {
   }
   if (pos || roll) Object.assign(form, { left: 2, right: 2, top: 2, bottom: 2 })
   if (pos) {
-    form.body = [f('name', 'Товар', 50), f('q', 'Кол.', 15), f('sum', 'Сумма', 35)]
+    form.head = [f('company'), f('address'), f('tel'), f('id', 'Чек №'), f('now', 'Дата печати')].map(
+      (x) => ({ ...x, align: x.caption ? 'right' : 'center', size: 9, cSize: 9 }),
+    )
+    form.body = [
+      f('num', '№', 6),
+      f('name', 'Товар', 32),
+      f('q', 'Кол.', 14),
+      f('price', 'Цена', 22),
+      f('sum', 'Сумма', 26),
+    ].map((x) => ({ ...x, size: 8, cSize: 8, totals: false }))
     form.grid = 'Горизонтальные'
-    form.foot = form.foot.slice(0, 2)
+    form.foot = [{ ...f('total', 'Итого'), bold: true, cBold: true }]
   }
   if (i === 4) {
+    const separator = { ...f('text'), text: '– '.repeat(22), align: 'center', size: 8 }
     form.head = ['company', 'address', 'tel', 'tax']
       .map((k) => ({
         ...f(k, k === 'tax' ? 'ИНН' : ''),
@@ -168,14 +184,24 @@ function pfDefault(i) {
         cSize: 9,
         bold: k === 'company',
       }))
-      .concat(f('id', 'Чек №'), f('date', 'Дата'))
+      .concat(
+        separator,
+        { ...f('id', 'Чек №'), size: 9, cSize: 9 },
+        { ...f('date', 'Дата'), size: 9, cSize: 9 },
+        { ...separator },
+      )
     form.body = [
       f('name', 'Товар', 34),
       f('q', 'Кол.', 14),
       f('price', 'Цена', 24),
       f('sum', 'Сумма', 28),
     ].map((x) => ({ ...x, size: 9, cSize: 9, totals: false }))
-    form.foot = [{ ...f('total', 'Итого'), bold: true, cBold: true }]
+    form.foot = [
+      { ...separator },
+      { ...f('total', 'Итого'), bold: true, cBold: true },
+      { ...separator },
+      { ...f('text'), text: 'Спасибо за покупку!', size: 9, align: 'center' },
+    ]
   }
   if (i === 5) {
     form.head = [
@@ -247,10 +273,12 @@ function pfList() {
     'back',
   )
 }
+let pfOriginal, pfOriginalLine
 function pfEdit(i, copy = false) {
   pfIndex = copy ? -1 : i
   pfDraft = i < 0 ? pfDefault(-1) : structuredClone(pfAll()[i])
   if (copy) pfDraft.name += ' · копия'
+  pfOriginal = copy ? null : JSON.stringify(pfDraft)
   go('pfEdit')
 }
 function pfSwitch(k, t, f = pfDraft) {
@@ -455,6 +483,17 @@ function pfError(f) {
   if (!f.body.length) return 'Добавьте поле в табличную часть формы.'
 }
 function pfFormAction(a, s, n) {
+  if (a === 'back' && ['pfEdit', 'pfLine'].includes(route) && !$('dialog').open) {
+    const line = route === 'pfLine'
+    if (JSON.stringify(pfCurrent()) !== (line ? pfOriginalLine : pfOriginal)) {
+      return sheet(
+        line ? 'Сохранить поле?' : 'Сохранить форму?',
+        primary('pfExitSave', 'Сохранить', 'Check') +
+          btn('pfAbandon', 'Выйти без сохранения') +
+          goLink('shut', 'Продолжить редактирование'),
+      )
+    }
+  }
   if (a !== 'printsettings' && !a.startsWith('pf')) return false
   if (!admin()) return deny()
   const all = pfAll(),
@@ -464,6 +503,12 @@ function pfFormAction(a, s, n) {
     case 'printsettings':
       pfSource = null
       return pfManage()
+    case 'pfExitSave':
+      shut()
+      return doAction(route === 'pfLine' ? 'pfKeep' : 'pfSave')
+    case 'pfAbandon':
+      shut()
+      return back()
     case 'pfManage':
       return pfManage()
     case 'pfTab':
@@ -554,6 +599,7 @@ function pfFormAction(a, s, n) {
         i < 0
           ? { ...pfField(k === 'body' ? 'name' : 'logo'), size: pref.pfFont || 12 }
           : structuredClone(pfDraft[k][i])
+      pfOriginalLine = JSON.stringify(pfDraftLine)
       return go('pfLine')
     case 'pfRemove':
       pfDraft[pfSection].splice(pfLine, 1)
@@ -704,7 +750,7 @@ function readStockForm(src) {
     view: match({ pvtTable: 'Таблица', pvtGrid: 'Карточки' }, src.printViewType),
     columns: src.gridViewSize,
     grid: src.printDataGrid ? match({ ptsGrid: 'Сетка' }, src.tableStyle) : 'Без линий',
-    pages: src.printPageNumber,
+    pages: src.printPageNumber && !src.printOnSeparatePage,
     align: align(src.pageNumberTextAlignment),
     bold: src.printPageBoldFont,
     size: src.pageNumberFontSizeValue,
@@ -829,6 +875,7 @@ document.addEventListener('change', async (e) => {
     let suffix = 1
     while (pfAll().some((t) => t.name === f.name)) f.name = raw.name + ' (' + ++suffix + ')'
     pfDraft = f
+    pfOriginal = null
     pfIndex = -1
     go('pfEdit')
     if (!f.body.length) toast('Добавьте поле в табличную часть формы')
@@ -949,10 +996,11 @@ function pfBuild(f, d) {
     if (x.key === 'barcode' && p.code) {
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
       try {
-        JsBarcode(svg, p.code, { format: x.format, displayValue: x.showCode, height: 48, margin: 4 })
+        JsBarcode(svg, p.code, { format: x.format, displayValue: x.showCode, height: 48, margin: 10 })
       } catch {
         throw Error('Код ' + p.code + ' не подходит для ' + x.format + '.')
       }
+      if (cards && !x.showCode) svg.setAttribute('preserveAspectRatio', 'none')
       return svg.outerHTML
     }
     if (x.key === 'photo')
@@ -1073,7 +1121,7 @@ function pfBuild(f, d) {
     (f.zebra ? '.pfSheet tr:nth-child(even){background:#f4f4f4}' : '') +
     '.pfSheet svg,.pfSheet img{max-width:100%}.pfSheet svg{height:auto}.pfCards{display:grid;grid-template-columns:repeat(' +
     cols +
-    ',minmax(0,1fr))}.pfCard{padding:1mm;border:1px dotted #aaa}.pfPageNum{margin-top:auto}</style>'
+    ',minmax(0,1fr))}.pfCard{padding:3mm;min-width:0;text-align:center}.pfCard>div{min-height:1.26em}.pfCard svg{display:block;width:100%;height:15mm;margin:1mm auto}.pfPageNum{margin-top:auto}</style>'
   const top = renderInfo(f.head),
     bottom =
       (show &&
@@ -1204,6 +1252,10 @@ function pfScene(key) {
       'pfFieldTop',
       'pfText',
       'invoicePdfReady',
+      'pfRollLive',
+      'pfCheckLive',
+      'pfBalanceLive',
+      'pfSheetsLive',
     ].includes(key)
   )
     return false
@@ -1225,6 +1277,17 @@ function pfScene(key) {
   }
   go('doc', d.id)
   pfSource = d
+  const catalog = { pfRollLive: 2, pfCheckLive: 4, pfBalanceLive: 5, pfSheetsLive: 1 }
+  if (Object.hasOwn(catalog, key) && window.frameElement?.hasAttribute('data-comparison')) {
+    if (key === 'pfBalanceLive' || key === 'pfCheckLive') {
+      d.lines[0].price = 370
+      d.total = 740
+      d.paid = 500
+    }
+    db.printForms = pfCatalog.map((_, i) => pfDefault(i))
+    doAction('pfView:' + catalog[key])
+    return true
+  }
   if (key === 'pdfChooser') pfSelect(d)
   else {
     pfManage()
