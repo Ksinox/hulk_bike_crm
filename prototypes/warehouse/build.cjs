@@ -53,7 +53,7 @@ const js = pkg('esbuild').buildSync({
       '\n' +
       read('terminal.js') +
       '\n' +
-      read('directory.js') +
+      read('costing.js') + '\n' + read('directory.js') +
       '\n' +
       read('workshop.js') +
       '\n' +

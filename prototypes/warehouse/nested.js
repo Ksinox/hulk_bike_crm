@@ -433,7 +433,7 @@ function dismissLayer() {
     return useReader()
   }
   if (modal === 'readerChoice') return readerSettings(scannerOffset)
-  if (modal === 'kitConfirm') return kitAction('kitBuild')
+  if (modal === 'kitConfirm' || modal === 'kitDeficit') return kitAction('kitBuild')
   if (modal === 'kitNew') return kitAction('kitPick')
   if (['kitCount', 'kitEdit', 'kitPick'].includes(modal)) return showComposition()
   if (modal === 'kitView') {

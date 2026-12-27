@@ -936,7 +936,11 @@ function confirmIssue() {
     total: 0,
     paid: 0,
   }
-  for (const l of d.lines) product(l.p).stock[d.wh] = roundQty(stock(product(l.p)) - l.q)
+  if (!apply(d)) {
+    db.next--
+    locked = false
+    return fail('Остатки изменились. Проверьте набор.')
+  }
   db.docs.unshift(d)
   db.cart = []
   db.job = ''
@@ -1073,6 +1077,12 @@ function detail(p) {
     ['Совместимость', esc(p.fit)],
     pref.minCard !== false && ['Минимум', itemQty(p, p.min)],
     canCost() && ['Закупка', money(p.buy)],
+    canCost() &&
+      stock(p) > 0 &&
+      (p.kit?.length || db.valuation?.[stockKey(p, db.wh)] != null) && [
+        'Себестоимость единицы',
+        money(costOnHand(p) / stock(p)),
+      ],
     cashVisible('sale') && ['Продажа', money(p.sell)],
     p.expiry && ['Годен до', date(p.expiry)],
     p.tags && pref.show_tags !== false && ['Метки', tagsHTML(p.tags)],
@@ -1479,6 +1489,7 @@ function apply(d, sign = 1) {
     )
       return false
   }
+  if (!applyBasis(d, sign)) return false
   for (const l of d.lines) {
     const p = product(l.p)
     p.stock[d.wh] = roundQty(stock(p, d.wh) + sign * delta(l))
@@ -1590,6 +1601,17 @@ function documentPage(d) {
         ]),
     ) +
     block('Товары', lineRows(d)) +
+    (k === 'kit' && permit('kit')
+      ? card(
+          row(
+            'kitCosts',
+            'Себестоимость выпуска',
+            num(d.lines[0].q) + ' × ' + money(lotTotal(d) / 100 / d.lines[0].q),
+            'Calculator',
+            money(lotTotal(d) / 100) + I('ChevronRight', 16),
+          ),
+        )
+      : '') +
     (d.photo ? card(row('photo', 'Посмотреть вложение', '', 'Images')) : '') +
     (cash
       ? box(
@@ -1881,7 +1903,7 @@ function reports() {
     expenses = db.expenses.filter((x) => x.date >= start && x.date <= end && inStore(x.wh))
   const signed = (d) => (d.k === 'back' ? -1 : 1),
     rev = sum(sales, (d) => signed(d) * d.total),
-    cost = sum(sales, (d) => signed(d) * sum(d.lines, (l) => l.buy * l.q)),
+    cost = sum(sales, (d) => signed(d) * sum(d.lines, (l) => lineBasis(l) / 100)),
     spend = sum(expenses, (x) => x.amount)
   let data =
     report === 'mechanic'
@@ -1928,18 +1950,9 @@ function reports() {
         ],
       ]),
     )
-  if (report === 'profits')
-    rowsOut.push(
-      ['', 'Себестоимость', cost],
-      ['', 'Затраты', spend],
-      ['', 'Прибыль', round(rev - cost - spend)],
-    )
   if (report === 'stock') {
     head = box(
-      headline(
-        'Сейчас',
-        canCost() ? money(sum(active(), (p) => stock(p) * p.buy)) : active().length + ' поз.',
-      ) +
+      headline('Сейчас', canCost() ? money(sum(active(), costOnHand)) : active().length + ' поз.') +
         goLink('reorder', 'Ниже минимума · ' + low().length) +
         goLink('expiry', 'Истекает срок · ' + expires().length),
     )
@@ -1947,6 +1960,7 @@ function reports() {
       .map((p) => partRow(p))
       .join('')
     rowsOut = goodsRows()
+    if (canCost()) rowsOut.forEach((r, i) => r.push(i ? costOnHand(active()[i - 1]) : 'Стоимость остатка, ₽'))
   }
   if (report === 'spend') {
     head = box(headline('Всего', money(spend)))
@@ -3289,6 +3303,8 @@ document.addEventListener('submit', (e) => {
         db.docs.some((x) => x.origin === d.id && !x.cancel)
       )
         return fail('Сначала проверьте связь, закрытый период и связанные операции.')
+      const linked = linkedCost(d)
+      if (linked) return fail('Сначала отмените связанный документ «' + docLabel(linked) + '».')
       if (!apply(d, -1)) return fail('Отмена приведёт к отрицательному остатку.')
       d.cancel = f.why
       if (d.source) delete findDoc(d.source).fulfilled

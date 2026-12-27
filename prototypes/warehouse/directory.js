@@ -241,14 +241,14 @@ function kitCapacity() {
     }),
   )
 }
-function kitHeading(kit) {
+function kitHeading(kit, wh) {
   return (
     '<div class="kitHeading">' +
     art(kit) +
     '<div class="grow"><b>' +
     esc(kit.name) +
     '</b><small>' +
-    esc(warehouse()) +
+    esc(wh == null ? warehouse() : db.places[wh]) +
     '</small></div></div>'
   )
 }
@@ -281,11 +281,14 @@ function kitAvailability() {
   const valid = Number.isInteger(q) && q > 0 && q <= 999999
   $('#kitNeeds').innerHTML = valid ? kitRequirements(q) : note('Укажите целое число от 1 до 999 999.', 'bad')
   $('[data-form=kitCount] [type=submit]').disabled = !valid || q > kitCapacity()
+  if (valid && q > kitCapacity())
+    $('#kitNeeds').insertAdjacentHTML('beforeend', goLink('kitDeficit', 'Чего не хватает', 'List'))
   $('dialog .error').textContent = ''
 }
 document.addEventListener('input', (e) => {
   if (e.target.matches('[data-form=kitCount] [name=q]')) kitAvailability()
   if (e.target.id === 'kitFilter') {
+    $('dialog .error').textContent = ''
     const search = e.target.value.trim().toLowerCase()
     let found = 0
     for (const line of $$('dialog .kitPicker .line')) {
@@ -307,6 +310,71 @@ function kitSearch(items, action, summary) {
     '>Подходящих товаров нет</p></div>'
   )
 }
+// Вложенный набор списывается как единица. Для плана закупки раскрываем лишь недостающие наборы.
+function kitPlan(q) {
+  const balances = new Map(),
+    shortage = new Map(),
+    jobs = new Map()
+  function need(id, count, path) {
+    const p = product(id)
+    if (!p || path.has(id)) throw Error('Проверьте состав комплекта.')
+    const available = balances.get(id) ?? (active().includes(p) ? stock(p) : 0)
+    const left = roundQty(count - available)
+    balances.set(id, Math.max(0, roundQty(available - count)))
+    if (left <= 0) return
+    if (!p.kit?.length || !active().includes(p)) {
+      shortage.set(id, roundQty((shortage.get(id) || 0) + left))
+      return
+    }
+    const n = Math.ceil(left)
+    balances.set(id, roundQty(n - left))
+    for (const l of p.kit) need(l.p, roundQty(n * l.q), new Set([...path, id]))
+    jobs.set(id, (jobs.get(id) || 0) + n)
+  }
+  for (const l of composition) need(l.p, roundQty(q * l.q), new Set([kitId]))
+  return { shortage, jobs }
+}
+function kitDeficit() {
+  const q = Number($('[data-form=kitCount] [name=q]')?.value)
+  if (!Number.isInteger(q) || q <= kitCapacity() || q > 999999) return
+  kitCount = q
+  let plan
+  try {
+    plan = kitPlan(q)
+  } catch (e) {
+    return fail(e.message)
+  }
+  const list = (map) =>
+    [...map]
+      .map(([i, v]) => {
+        const p = product(i)
+        return row('', esc(p.name), esc(p.sku), art(p), itemQty(p, v))
+      })
+      .join('')
+  return sheet(
+    'Что нужно для сборки',
+    kitHeading(product(kitId)) +
+      (plan.shortage.size ? block('Не хватает на ' + num(q) + ' компл.', list(plan.shortage)) : '') +
+      (plan.jobs.size ? block('Сначала соберите', list(plan.jobs)) : '') +
+      primary('kitBuild', 'К количеству', 'ArrowLeft'),
+    'kitDeficit',
+  )
+}
+function kitAutoPick(e) {
+  if (e.target.id !== 'kitFilter' || e.key !== 'Enter') return
+  e.preventDefault()
+  const t = e.target.value.trim()
+  if (!t) return
+  const rows = $('dialog .kitPicker .line').filter((l) => !l.hidden)
+  const exact = rows.filter((l) => {
+    const p = product(+l.dataset.a.split(':')[1])
+    return [p.code, p.alt, p.sku].includes(t)
+  })
+  const match = exact.length === 1 ? exact[0] : rows.length === 1 ? rows[0] : null
+  if (match) match.click()
+  else fail(rows.length ? 'Выберите нужную позицию.' : 'По этому коду нет доступных товаров.')
+}
+document.addEventListener('keydown', kitAutoPick)
 function showComposition() {
   const kit = product(kitId)
   sheet(
@@ -337,6 +405,10 @@ function showComposition() {
 function kitAction(a, n) {
   if (a === 'composition') return openComposition(n)
   if (!a.startsWith('kit')) return false
+  if (a === 'kitCosts') {
+    const d = findDoc(id)
+    return route === 'doc' && d?.k === 'kit' ? kitCostCard(d) : deny()
+  }
   if (a === 'kitCreate') {
     if (!permit('kit') || aggregate()) return deny()
     codeFor = ''
@@ -355,6 +427,8 @@ function kitAction(a, n) {
   }
   if (!canEdit() || !canCost() || !composition || !active().includes(product(kitId))) return deny()
   switch (a) {
+    case 'kitDeficit':
+      return kitDeficit()
     case 'kitPick':
       return sheet(
         'Выберите компонент',
@@ -372,7 +446,14 @@ function kitAction(a, n) {
     case 'kitLine': {
       const p = product(n),
         line = composition.find((l) => l.p === n)
-      if (!canJoin(n) || !p || !active().includes(p)) return fail('Компонент недоступен.')
+      if (!canJoin(n) || !p || !active().includes(p))
+        return line
+          ? sheet(
+              'Компонент недоступен',
+              note(esc(p?.name || 'Товар удалён')) + btn('kitDrop:' + n, 'Убрать из состава', 'Trash2'),
+              'kitEdit',
+            )
+          : fail('Компонент недоступен.')
       return sheet(
         esc(p.name),
         form(
@@ -391,6 +472,12 @@ function kitAction(a, n) {
       composition = composition.filter((l) => l.p !== n)
       return showComposition()
     case 'kitSave':
+      if (
+        composition.some(
+          (l) => !canJoin(l.p) || !active().includes(product(l.p)) || !validQty(product(l.p), l.q),
+        )
+      )
+        return fail('Состав устарел. Уберите недоступные компоненты.')
       product(kitId).kit = structuredClone(composition)
       record('Состав комплекта · ' + product(kitId).name)
       if (route === 'edit') {
@@ -424,6 +511,10 @@ function kitAction(a, n) {
         kitPreview.lines[0].p !== kitId
       )
         return deny()
+      if (
+        kitPreview.lines.slice(1).some((l) => !canJoin(l.p) || costOf(product(l.p), db.wh, l.q) !== l.basis)
+      )
+        return fail('Состав или стоимость изменились. Проверьте сборку ещё раз.')
       if (kitCapacity() < kitPreview.lines[0].q) return fail('Остаток изменился. Проверьте состав ещё раз.')
       doc = kitPreview
       post()
@@ -462,7 +553,8 @@ function kitForm(k, f) {
     if (!active().includes(p) || !validQty(p, l.q) || (!l.output && (!canJoin(l.p) || l.q > stock(p))))
       return fail('Проверьте остаток · ' + p.name + ' · доступно ' + itemQty(p))
     l.price = 0
-    l.buy = p.buy
+    l.basis = l.output ? 0 : costOf(p, db.wh, l.q)
+    l.buy = l.basis / (100 * l.q)
   }
   const plan = {
     k: 'kit',
@@ -493,6 +585,7 @@ function kitForm(k, f) {
           })
           .join(''),
       ) +
+      costSummary(plan) +
       primary('kitConfirm', 'Собрать · ' + q, 'Check') +
       goLink('kitBuild', 'Изменить количество'),
     'kitConfirm',

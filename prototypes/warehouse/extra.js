@@ -40,7 +40,11 @@ function rateBindings() {
 // Подсказка для новой позиции. Прайс покупателя и введённая вручную цена имеют приоритет.
 function linePrice(p, tariff = 0, d = doc) {
   if (tariff || !['sale', 'quote'].includes(d?.k)) return sell(p, tariff)
-  if (pref.saleRule === 'factor') return round((p.buy ?? 0) * pref.saleFactor)
+  if (pref.saleRule === 'factor') {
+    const qty = p.id != null ? stock(p, d.wh) : 0
+    const basis = qty > 0 ? stockValue(p, d.wh) / (100 * qty) : (p.buy ?? 0)
+    return round(basis * pref.saleFactor)
+  }
   if (pref.saleRule === 'recent' && p.id != null) {
     let latest = null
     for (const x of db.docs) {
