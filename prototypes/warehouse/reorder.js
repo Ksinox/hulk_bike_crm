@@ -24,19 +24,17 @@ function bindRowSort(list, selector, changed, scroller = list) {
   })
   function place() {
     if (!drag) return
-    const { row, offset, y } = drag
-    const box = list.getBoundingClientRect()
-    row.style.transform = ''
-    const h = row.offsetHeight
-    const top = Math.max(box.top, Math.min(box.bottom - h, y - offset))
-    const center = top + h / 2
-    const others = rows().filter((x) => x !== row)
-    const to = others.filter((el) => {
-      const r = el.getBoundingClientRect()
-      return center > r.top + r.height / 2
-    }).length
-    move(row, to)
-    row.style.transform = 'translateY(' + (top - row.getBoundingClientRect().top) + 'px)'
+    const { row, offset, y, slots } = drag
+    const top = y - offset + scroller.scrollTop
+    let to = drag.index
+    while (to > 0 && top < (slots[to] + slots[to - 1]) / 2) to--
+    while (to + 1 < slots.length && top > (slots[to] + slots[to + 1]) / 2) to++
+    if (to !== drag.index) {
+      move(row, to)
+      drag.index = to
+    }
+    const dy = Math.min(slots.at(-1), Math.max(slots[0], top)) - slots[to]
+    row.style.transform = 'translate3d(0,' + dy + 'px,0)'
   }
   function run() {
     if (!drag || !list.isConnected) return
@@ -52,12 +50,21 @@ function bindRowSort(list, selector, changed, scroller = list) {
     const grip = e.target.closest('.plGrip')
     if (!grip || drag || e.button !== 0 || !e.isPrimary) return
     e.preventDefault()
-    const row = grip.closest(selector)
+    // Снимаем координаты один раз. В кадре жеста не читаем геометрию строк после перемещения DOM.
+    const row = grip.closest(selector),
+      order = rows(),
+      original = order.indexOf(row)
+    const boxes = order.map((el) => el.getBoundingClientRect())
+    const held = boxes[original]
+    const scroll = scroller.scrollTop
+    const slots = boxes.map((r, i) => (i > original ? r.bottom - held.height : r.top) + scroll)
     drag = {
       row,
-      original: rows().indexOf(row),
+      original,
+      index: original,
+      slots,
       id: e.pointerId,
-      offset: e.clientY - row.getBoundingClientRect().top,
+      offset: e.clientY - held.top,
       y: e.clientY,
     }
     list.setPointerCapture(e.pointerId)
