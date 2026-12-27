@@ -32,6 +32,16 @@ function movementButtons(p) {
   )
 }
 function productEditor(p) {
+  const entry = (k, t, v, attrs = '') =>
+    '<label class="itemField"><input type="text" name="' +
+    k +
+    '" placeholder=" " value="' +
+    esc(v) +
+    '" ' +
+    attrs +
+    '><span>' +
+    t +
+    '</span></label>'
   const tools =
     icon('chooseTags', 'Tags', 'Метки') +
     icon('savePart', 'Check', 'Сохранить товар') +
@@ -42,14 +52,25 @@ function productEditor(p) {
     '"><div id="tagDisplay">' +
     tagsHTML(p.tags) +
     '</div>' +
-    inp('name', 'Наименование', p.name, '', 'text', required) +
-    inp('sku', 'Артикул', p.sku) +
+    entry('name', 'Наименование', p.name, required) +
+    entry('sku', 'Артикул', p.sku) +
     '<div class="codeEntry">' +
-    inp('code', 'Штрихкод', p.code) +
+    entry('code', 'Штрих-код', p.code) +
     icon('gen', 'Barcode', 'Сформировать код') +
     icon('readProduct', 'ScanBarcode', 'Сканировать') +
     '</div>' +
-    inp('note', 'Описание', p.note) +
+    entry('note', 'Описание', p.note) +
+    (pref.hideFieldSetup
+      ? ''
+      : '<div class="setupHint">' +
+        btn(
+          'fields',
+          '<span>Настроить поля товаров<small>Срок годности, фото и другие поля</small></span>',
+          'CirclePlus',
+          'openFields',
+        ) +
+        btn('hideFieldSetup', 'Больше не показывать', '', 'hideSetup') +
+        '</div>') +
     (p.equipment ? '' : movementButtons(p)) +
     (permit('kit') && id >= 0 && !p.equipment
       ? row('composition:' + id, 'Состав комплекта', '', '', String(p.kit?.length || 0))
@@ -126,8 +147,14 @@ function workAction(a, s, n) {
     el.dispatchEvent(new Event('input', { bubbles: true }))
     return
   }
+  if (a === 'hideFieldSetup') {
+    pref.hideFieldSetup = true
+    save()
+    $('.setupHint').remove()
+    return
+  }
   if (a === 'savePart') return $('[data-form=product]').requestSubmit()
-  if (a === 'quick') return openQuick(s)
+  if (a === 'quick' && s) return openQuick(s)
   if (a === 'quickProps') {
     let el = $('#quickProps')
     el.hidden = !el.hidden
@@ -160,23 +187,21 @@ function openQuick(k) {
   const price = (data || old)[inc ? 'buy' : 'sell'] || 0
   sheet(
     inc ? 'Принять товар' : 'Выдать товар',
-    form(
-      'quickStock',
-      '<input type="hidden" name="kind" value="' +
-        k +
-        '">' +
-        countButtons('q', 'Количество', Math.min(1, max), 0.001, max, true) +
-        '<button type="button" class="quickProps" data-a="quickProps" aria-expanded="false">Свойства документа' +
-        I('ChevronDown') +
-        '</button><div class="stack" id="quickProps" hidden>' +
-        inp('date', 'Дата', day(), '', 'date', 'required max="' + day() + '"') +
-        sel('party', partnerType(k), [['', 'Не указан'], ...partnerOptions(k)], '') +
-        inp('note', 'Примечание') +
-        number('price', 'Цена за единицу, ₽', price) +
-        number('paid', 'Уже оплачено, ₽', 0) +
-        '</div><div id="quickTotal"></div>',
-      'ОК',
-    ) + goLink('shut', 'Отмена'),
+    '<form class="form" data-form="quickStock"><input type="hidden" name="kind" value="' +
+      k +
+      '">' +
+      countButtons('q', 'Количество', Math.min(1, max), 0.001, max, true) +
+      '<button type="button" class="quickProps" data-a="quickProps" aria-expanded="false">Свойства документа' +
+      I('ChevronDown') +
+      '</button><div class="stack" id="quickProps" hidden>' +
+      inp('date', 'Дата', day(), '', 'date', 'required max="' + day() + '"') +
+      sel('party', partnerType(k), [['', 'Не указан'], ...partnerOptions(k)], '') +
+      inp('note', 'Примечание') +
+      number('price', 'Цена за единицу, ₽', price) +
+      number('paid', 'Уже оплачено, ₽', 0) +
+      '</div><div id="quickTotal"></div><div class="quickEnd">' +
+      goLink('shut', 'Отмена') +
+      '<button type="submit" class="btn primary">ОК</button></div></form>',
   )
   updateQuick()
 }

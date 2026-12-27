@@ -92,7 +92,86 @@ const out = path.resolve(process.argv[2])
         (await saved()).docs[0].lines.map((l) => l.q),
         [2, 4],
       )
-      // PRINT_CHECK
+      await scene('pdfChooser')
+      await act('pfManage')
+      await act('pfTab:1')
+      await act('pfGet:1')
+      await act('pfMore:0')
+      await act('pfCopy:0')
+      await shot('pfCopy')
+      await act('pfLine:body:3')
+      await shot('pfQty')
+      await act('pfStyle:bold')
+      await act('pfKeep')
+      await act('pfSave')
+      assert.equal((await saved()).printForms[2].body[3].bold, true)
+      await act('pfOpen:2')
+      await act('pfView:2')
+      await f.waitForSelector('.pfSheet', { timeout: 2400 })
+      await shot('pfInvoice')
+      assert.ok(await f.$('.pfSheet table'))
+      await act('back')
+      await act('pfOpen:1')
+      await act('pfView:1')
+      assert.ok(await f.$('.pfSheet svg'))
+      await shot('pfLabels')
+      await act('back')
+      await act('pfMore:2')
+      await act('pfDel:2')
+      await act('pfDestroy:2')
+      assert.equal((await saved()).printForms.length, 2)
+      await scene('pfNew')
+      await f.type('main [name=name]', 'Акт')
+      await act('pfLine:body:-1')
+      await act('pfKeep')
+      await act('pfSave')
+      assert.equal((await saved()).printForms[2].name, 'Акт')
+      if (width === 1280) {
+        const standalone = await ctx.newPage()
+        await standalone.goto(url.pathToFileURL(path.join(out, 'Терминал.html')).href)
+        await standalone.evaluate(() => {
+          window.print = () => {}
+          window.demo('invoicePdfReady', 2)
+        })
+        await standalone.click('[data-a=pfPrintReady]')
+        const html = await standalone.$eval('.printonly', (x) => x.innerText)
+        assert.match(html, /Количество итого/)
+        await standalone.pdf({
+          path: path.join(out, 'Накладная.pdf'),
+          preferCSSPageSize: true,
+          printBackground: true,
+        })
+        await standalone.evaluate(() => {
+          const key = 'hb-stock-model-v1',
+            db = JSON.parse(localStorage.getItem(key))
+          const doc = db.docs.find((d) => d.k === 'sale' && d.lines.some((l) => db.items[l.p]?.code))
+          doc.lines = Array.from({ length: 135 }, (_, i) => ({ ...doc.lines[0], q: i + 1 }))
+          doc.discount = 0
+          doc.total = doc.lines.reduce((a, l) => a + l.q * l.price, 0)
+          localStorage.setItem(key, JSON.stringify(db))
+        })
+        await standalone.reload()
+        await standalone.evaluate(() => {
+          window.print = () => {}
+          window.demo('invoicePdfReady', 2)
+        })
+        await standalone.click('[data-a=pfPrintReady]')
+        const sheets = await standalone.$$eval('.printonly .pfSheet', (els) => els.length)
+        assert.ok(sheets > 1)
+        const qty = await standalone.$$eval('.printonly tbody tr', (rows) =>
+          rows.slice(0, -1).map((row) => +row.children[3].innerText),
+        )
+        assert.deepEqual(
+          qty,
+          Array.from({ length: 135 }, (_, i) => i + 1),
+        )
+        await standalone.pdf({
+          path: path.join(out, 'Многостраничная.pdf'),
+          preferCSSPageSize: true,
+          printBackground: true,
+        })
+        console.log('long document', sheets)
+      }
       await page.setViewport({ width: mobile ? 375 : 1100, height: 768, hasTouch: mobile })
       assert.equal(await f.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
       await ctx.close()

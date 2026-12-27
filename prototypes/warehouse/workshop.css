@@ -161,3 +161,129 @@
     padding-inline: 10px;
   }
 }
+
+.itemEdit .itemField {
+  position: relative;
+  display: block;
+  height: 50px;
+}
+.itemEdit .itemField input {
+  height: 100%;
+  margin: 0;
+  padding: 14px 0 0;
+  color: #12213a;
+  font-weight: 450;
+}
+.itemField span {
+  position: absolute;
+  inset: auto auto 6px 0;
+  pointer-events: none;
+  font-size: 16px;
+  color: #66738a;
+}
+.itemField input:focus + span,
+.itemField input:not(:placeholder-shown) + span {
+  font-size: 12px;
+  bottom: 32px;
+  color: #526383;
+}
+.itemField input:focus + span {
+  color: var(--blue);
+}
+.itemEdit .itemField[hidden],
+.itemEdit .codeEntry[hidden],
+.itemEdit .photoPick[hidden] {
+  display: none;
+}
+.setupHint {
+  border-radius: 14px;
+  padding: 6px 10px 0;
+  background: #ecf3ff;
+}
+.setupHint .openFields {
+  width: 100%;
+  color: #184ebf;
+  justify-content: flex-start;
+  gap: 10px;
+  font-size: 15px;
+  text-align: left;
+  font-weight: 650;
+  min-height: 44px;
+}
+.setupHint .openFields svg {
+  height: 30px;
+  width: 30px;
+  flex-shrink: 0;
+}
+.setupHint .openFields small {
+  display: block;
+  color: #475c80;
+  font-size: 13px;
+  font-weight: 450;
+  margin-top: 3px;
+}
+.setupHint .hideSetup {
+  font-size: 12px;
+  min-height: 40px;
+  margin-left: auto;
+  display: flex;
+  color: #40537a;
+}
+[data-route='edit'] .launchPlace strong {
+  font-size: clamp(14px, 4.2vw, 17px);
+}
+[data-route='edit'] .launchPlace > span {
+  width: fit-content;
+  max-width: 100%;
+}
+.itemEdit .photoPick {
+  min-height: clamp(178px, 29vh, 248px);
+  background: #fff;
+}
+dialog:has([data-form='quickStock']) {
+  margin: auto;
+  border-radius: 16px;
+  width: min(460px, calc(100% - 20px));
+}
+dialog:has([data-form='quickStock'])::backdrop {
+  background: #0d152b91;
+  backdrop-filter: none;
+}
+dialog:has([data-form='quickStock']) .top {
+  padding: 18px 18px 10px;
+  border-bottom: 0;
+}
+dialog:has([data-form='quickStock']) .top .icbtn {
+  display: none;
+}
+dialog:has([data-form='quickStock']) .pad {
+  padding-bottom: 12px;
+}
+dialog:has([data-form='quickStock']) .quickEnd {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 14px;
+  padding-top: 6px;
+}
+.quickEnd button {
+  min-width: 66px;
+  min-height: 44px;
+  font-size: 15px;
+}
+#quickProps {
+  gap: 9px;
+}
+#quickProps input,
+#quickProps select {
+  min-height: 42px;
+}
+@media (max-width: 359px) {
+  [data-route='edit'] .launchHead .icbtn {
+    min-width: 41px;
+    width: 41px;
+  }
+  .itemEdit {
+    gap: 12px;
+  }
+}

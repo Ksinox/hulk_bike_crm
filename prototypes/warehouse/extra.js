@@ -62,34 +62,6 @@ function extraAction(a, s, n) {
       delete doc.photo
       refresh()
       break
-    case 'printsettings':
-      sheet(
-        'Печатная форма',
-        form(
-          'printsettings',
-          inp('heading', 'Заголовок', pref.heading || 'Накладная') +
-            sel('paper', 'Бумага', ['A4', 'A5', '80 мм', '58 мм'], pref.paper) +
-            sel('orient', 'Ориентация', ['Книжная', 'Альбомная'], pref.orient) +
-            inp('foot', 'Подпись', pref.foot || 'Получил ___________________'),
-        ),
-      )
-      break
-    case 'printdoc': {
-      const d = findDoc(id),
-        show = priced(d.k) && cashVisible(d.k),
-        paper = pref.paper || 'A4'
-      const rows = d.lines
-        .map(
-          (l) =>
-            `<tr><td>${esc(product(l.p).name)}</td><td>${itemQty(product(l.p), l.q)}</td>${show ? `<td>${money(l.price * l.q)}</td>` : ''}</tr>`,
-        )
-        .join('')
-      printBody = `<div class="stack" style="max-width:${paper.includes('мм') ? paper.split(' ')[0] + 'mm' : '100%'}"><h3>${esc(pref.company)}</h3>${printContacts()}<h2>${esc(pref.heading || 'Накладная')} №${d.id}</h2><p>${date(d.date)} · ${types[d.k][0]}${d.cancel ? ' · Отменён' : ''}</p>${esc(d.job || db.places[d.wh])}<table><tr><th>Товар</th><th>Кол.</th>${show ? '<th>Сумма</th>' : ''}</tr>${rows}</table>${show ? `<b>С учётом скидки ${money(d.total)}</b>` : ''}${esc(pref.foot || 'Получил ___________________')}</div>`
-      const paperCss = `<style>@media print{@page{size:${paper.includes('мм') ? 'auto' : paper + ' ' + (pref.orient === 'Альбомная' ? 'landscape' : 'portrait')}}}</style>`
-      sheet('Перед печатью', printBody + primary('printlabels', 'Печать или PDF', 'Printer'))
-      printBody = paperCss + printBody
-      break
-    }
     case 'searchscan':
       manual()
       break
@@ -111,9 +83,6 @@ function extraForm(k, f) {
     if (priceKey) db.rates[priceKey - 1].values[part] = round(+f.value)
     else product(part).sell = round(+f.value)
     record('Цена · ' + product(part).name + ' · ' + money(f.value))
-  } else if (k === 'printsettings') {
-    Object.assign(pref, f)
-    save()
   }
   refresh()
 }

@@ -37,7 +37,10 @@ function terminal(title, tools, body, fabs = '', summary = '', tabs = '', exit =
   const controls = exit ? icon(exit, 'ArrowLeft', 'Назад') : icon('drawer', 'Menu', 'Меню')
   const label = '<strong>' + esc(title) + '</strong>'
   const location = exit
-    ? '<div class="launchPlace">' + label + '</div>'
+    ? '<div class="launchPlace">' +
+      label +
+      (route === 'edit' ? '<span><span>' + esc(warehouse()) + '</span></span>' : '') +
+      '</div>'
     : '<button class="launchPlace" data-a="locations">' +
       label +
       '<span><span>' +

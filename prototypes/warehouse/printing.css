@@ -1,0 +1,188 @@
+.pfTabs,
+.pfRow,
+.pfStyle,
+.pfSwitch,
+.pfGet {
+  display: flex;
+  align-items: center;
+}
+.pfTabs button {
+  flex: 1;
+  min-height: 48px;
+  color: #516486;
+  font-weight: 650;
+  border-bottom: 2px solid #e8eef5;
+}
+.pfTabs .on {
+  color: var(--blue);
+  border-color: currentColor;
+}
+.pfRow,
+.pfGet {
+  width: 100%;
+  padding: 0 12px;
+  border-bottom: 1px solid #e8eef5;
+}
+.pfRow button.grow,
+.pfGet {
+  font-size: 16px;
+  justify-content: space-between;
+  text-align: left;
+  overflow-wrap: anywhere;
+  min-height: 54px;
+  padding-block: 10px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+.pfGet svg,
+.pfRow svg {
+  color: var(--blue);
+  flex: none;
+}
+.pfRow small {
+  display: block;
+  color: #546782;
+  font-size: 13px;
+  margin-top: 3px;
+}
+.pfForm,
+.pfForm section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.pfForm {
+  max-width: 660px;
+  padding: 14px 18px 40px;
+  margin: auto;
+}
+.pfForm label,
+.pfForm legend {
+  font-size: 13px;
+  font-weight: 500;
+  color: #526383;
+  min-width: 0;
+}
+.pfForm input:not([type='checkbox']),
+.pfForm select {
+  display: block;
+  background: white;
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid #c1cde0;
+  min-height: 42px;
+  border-radius: 0;
+  padding: 4px 2px;
+  color: #112042;
+  font-size: 16px;
+}
+.pfForm input:focus,
+.pfForm select:focus {
+  box-shadow: 0 1px var(--blue);
+  outline: 0;
+}
+.pfForm fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.pfForm legend {
+  margin-bottom: 10px;
+  color: var(--blue);
+}
+.pfForm label.pfSwitch {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 16px;
+  min-height: 44px;
+  color: #112042;
+  cursor: pointer;
+}
+.pfSwitch input[type='checkbox'] {
+  appearance: none;
+  flex: none;
+  width: 44px;
+  height: 26px;
+  min-height: 26px;
+  background: #d3ddeb;
+  border: 0;
+  border-radius: 28px;
+  padding: 3px;
+  margin: 0;
+}
+.pfSwitch input:checked {
+  background: var(--blue);
+}
+.pfSwitch input:before {
+  content: '';
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: white;
+}
+.pfSwitch input:checked:before {
+  transform: translateX(18px);
+}
+.pfStyle {
+  gap: 4px;
+  align-items: end;
+}
+.pfStyle button {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+.pfStyle .on {
+  background: #e8f0ff;
+  color: var(--blue);
+}
+.pfStyle label {
+  max-width: 68px;
+  margin-left: 6px;
+}
+.pfForm section {
+  margin-top: 16px;
+  gap: 6px;
+}
+.pfForm h3 {
+  padding: 4px 0 10px 0;
+  border-bottom: 1px solid #d5deed;
+  color: var(--blue);
+  font-size: 16px;
+}
+.pfForm .pfRow {
+  padding: 0;
+}
+.pfForm section > .icbtn {
+  background: #e8f0ff;
+  color: var(--blue);
+  width: 50px;
+  margin-top: 5px;
+}
+#pfPreview {
+  background: #e7edf5;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  align-content: start;
+  gap: 16px;
+  min-height: 100%;
+  padding: 18px 12px;
+}
+#pfPreview .pfSheet {
+  box-shadow: 0 2px 6px #18386228;
+}
+@media print {
+  body:has(.printonly) {
+    height: auto !important;
+    overflow: visible !important;
+  }
+  .printonly {
+    position: static !important;
+    padding: 0 !important;
+  }
+}

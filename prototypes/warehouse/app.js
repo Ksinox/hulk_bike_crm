@@ -989,7 +989,7 @@ function detail(p) {
       esc(p.sku),
       `<div class="flex">${icon('star', 'Star', star ? 'Убрать из избранного' : 'В избранное')}${canEdit() ? icon('edit:' + p.id, 'Pencil', 'Изменить') : ''}</div>`,
     ) +
-      `<div class="split"><div class="stack">${box(`<div class="bigpart">${art(p)}</div>` + (canEdit()&&!p.equipment?movementButtons(p):headline('На складе', chip(itemQty(p), stock(p) < p.min ? 'warn' : 'good'))) + row('movement:' + p.id, 'Движение товара', '', 'History', itemQty(p)) + bill(db.places.map((n, w) => [esc(n), itemQty(p, stock(p, w))]).concat(p.equipment ? [['В прокате', p.issued]] : [])))}${box(info)}</div><div class="stack">${box(
+      `<div class="split"><div class="stack">${box(`<div class="bigpart">${art(p)}</div>` + (canEdit() && !p.equipment ? movementButtons(p) : headline('На складе', chip(itemQty(p), stock(p) < p.min ? 'warn' : 'good'))) + row('movement:' + p.id, 'Движение товара', '', 'History', itemQty(p)) + bill(db.places.map((n, w) => [esc(n), itemQty(p, stock(p, w))]).concat(p.equipment ? [['В прокате', p.issued]] : [])))}${box(info)}</div><div class="stack">${box(
         headline('Штрихкоды', goLink('label:' + p.id, 'Этикетка')) +
           codeList(p)
             .map((c) => `<div class="ticket">${barcode(c)}</div>`)
@@ -1035,7 +1035,8 @@ function storeProduct(f, quick = null) {
     db.items.some(
       (x) =>
         x.id !== p.id &&
-        ((p.sku && x.sku.toLowerCase() === p.sku.toLowerCase()) || codeList(x).some((c) => codes.includes(c))),
+        ((p.sku && x.sku.toLowerCase() === p.sku.toLowerCase()) ||
+          codeList(x).some((c) => codes.includes(c))),
     )
   )
     return fail('Такой код или артикул уже есть в каталоге.')
@@ -1046,7 +1047,7 @@ function storeProduct(f, quick = null) {
     (old.stock.some(Boolean) || db.docs.some((d) => d.lines.some((l) => l.p === id)))
   )
     return fail('Единицу нельзя изменить после начала учёта.')
-  if (quick) return saveQuickProduct(p,quick)
+  if (quick) return saveQuickProduct(p, quick)
   db.items[p.id] = p
   codeFor = ''
   record((old ? 'Изменён' : 'Создан') + ' товар · ' + p.name)
@@ -1103,7 +1104,14 @@ function addLine(i) {
     row('', esc(p.sku), esc(p.place), art(p), `<b>${itemQty(p, prev)}</b>`) +
       form(
         'line',
-        countButtons('q', (k === 'count' ? 'По факту' : 'Количество') + ', ' + esc(p.unit), q, k==='count'?0:0.001, issue ? prev : 999999, true) +
+        countButtons(
+          'q',
+          (k === 'count' ? 'По факту' : 'Количество') + ', ' + esc(p.unit),
+          q,
+          k === 'count' ? 0 : 0.001,
+          issue ? prev : 999999,
+          true,
+        ) +
           (priced(k) && cashVisible(k)
             ? number(
                 'price',
@@ -1898,7 +1906,7 @@ async function download(k, customTable) {
 function printPage(html) {
   $('.printonly')?.remove()
   document.body.insertAdjacentHTML('beforeend', `<section class="printonly">${html}</section>`)
-  if(window.WarehousePreview) window.WarehousePreview.printDocument()
+  if (window.WarehousePreview) window.WarehousePreview.printDocument()
   else window.print()
 }
 function render(y = 0) {
@@ -1972,6 +1980,18 @@ function render(y = 0) {
       break
     case 'doc':
       documentPage(findDoc(id))
+      break
+    case 'pfList':
+      pfList()
+      break
+    case 'pfEdit':
+      pfEditor()
+      break
+    case 'pfLine':
+      pfValueEditor()
+      break
+    case 'pfPreview':
+      pfPreview()
       break
     case 'reportHub':
       reportList()
@@ -2162,7 +2182,8 @@ function doAction(value) {
     p = product(part),
     d = findDoc(id)
   if (route === 'editor' && doc) syncDoc()
-  if (workAction(a,s,n)!==false) return
+  if (pfFormAction(a, s, n) !== false) return
+  if (workAction(a, s, n) !== false) return
   if (directoryAction(a, n) !== false || kitAction(a, n) !== false) return
   if (terminalAction(a, s, n, d) !== false) return
   if (nestedAction(a, n) !== false) return
@@ -2513,7 +2534,7 @@ function manage(a, s, n, d) {
         ),
       )
     case 'new':
-      if (s==='kit') return chooseKit()
+      if (s === 'kit') return chooseKit()
       return newDoc(s)
     case 'additems':
       return go('choose')
@@ -2810,7 +2831,7 @@ function manage(a, s, n, d) {
     case 'printlabels':
       return printPage(printBody)
     case 'print':
-      if (route === 'doc') return extraAction('printdoc')
+      if (route === 'doc') return pfSelect(d)
       return printPage(`<h2>${esc(pref.company)}</h2>` + $('#paper').innerHTML)
     case 'share':
       return sheet(
@@ -2853,7 +2874,8 @@ document.addEventListener('submit', (e) => {
   const d = findDoc(id)
   if ([...formEl.elements].some((x) => x.required && !x.value.trim()))
     return fail('Заполните обязательные поля.')
-  if(k==='quickStock')return completeQuick(f)
+  if (k === 'pfLine' || k === 'pfEdit') return doAction(k === 'pfLine' ? 'pfKeep' : 'pfSave')
+  if (k === 'quickStock') return completeQuick(f)
   if (k === 'kitQuantity' || k === 'kitCount') return kitForm(k, f)
   if (terminalForm(k, f, formEl) !== false) return
   switch (k) {
@@ -3060,11 +3082,11 @@ document.addEventListener('change', async (e) => {
   }
   const file = t.files?.[0]
   if (!file) return
-  if (['image','snap','attachment'].includes(t.id)) {
+  if (['image', 'snap', 'attachment'].includes(t.id)) {
     if (file.size > 700000 || !file.type.startsWith('image/')) return fail('Выберите фото до 700 КБ.')
     const reader = new FileReader()
     reader.onload = () => {
-      if (['image','snap'].includes(t.id) && $('#photo')) {
+      if (['image', 'snap'].includes(t.id) && $('#photo')) {
         $('#photo').innerHTML = art({ photo: reader.result })
         tempPhoto = reader.result
       } else if (t.id === 'attachment' && doc) {
@@ -3148,6 +3170,7 @@ window.demo = (key, r = 0) => {
   if (db.cart.some((l) => l.demoConflict)) db.cart = db.cart.filter((l) => !l.demoConflict)
   root()
   if (key === 'home') return
+  if (admin() && pfScene(key)) return
   if (admin() && workshopScene(key)) return
   if (admin() && terminalScene(key)) return
   if (key === 'batchchoice') {
