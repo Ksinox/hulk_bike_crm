@@ -85,7 +85,8 @@ const out = path.resolve(process.argv[2])
               document.querySelector('dialog')?.clientWidth,
             document.body.innerText.trim().length,
           ])
-          if (desc[0] > desc[1] + 1 || desc[2] > 1 || desc[3] < 24) errors.push(['layout',width,r,k,...desc])
+          if (desc[0] > desc[1] + 1 || desc[2] > 1 || desc[3] < 24)
+            errors.push(['layout', width, r, k, ...desc])
           count++
         }
       }
@@ -95,8 +96,7 @@ const out = path.resolve(process.argv[2])
     assert.deepEqual(errors, [])
     const act = async (a) => {
       if (!(await f.$('[data-a="' + a + '"]'))) throw Error(a + ' absent ' + (await read()).slice(-180))
-      if (await f.$('dialog[open] [data-a="' + a + '"]'))
-        return f.click('dialog[open] [data-a="' + a + '"]')
+      if (await f.$('dialog[open] [data-a="' + a + '"]')) return f.click('dialog[open] [data-a="' + a + '"]')
       await click(a)
     }
     const submit = () => f.click('dialog[open] [type=submit]')
@@ -154,6 +154,8 @@ const out = path.resolve(process.argv[2])
       for (const k of ['inc', 'sale', 'move', 'count', 'back', 'vendor', 'loss']) {
         console.log('test', k, width)
         await scene(k, 2)
+        if (await f.$('main [name=party]'))
+          await f.select('main [name=party]', ['inc', 'vendor'].includes(k) ? '0' : '1')
         if (k === 'loss') await val('input[name=note]', 'test')
         await act('additems')
         await act('line:0')

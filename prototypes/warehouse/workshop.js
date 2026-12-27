@@ -45,7 +45,7 @@ function productEditor(p) {
   const tools =
     icon('chooseTags', 'Tags', 'Метки') +
     icon('savePart', 'Check', 'Сохранить товар') +
-    icon('fields', 'SlidersHorizontal', 'Поля товаров')
+    icon('itemMenu', 'EllipsisVertical', 'Другие действия')
   const body =
     '<form data-form="product" class="itemEdit"><input type="hidden" name="tags" value="' +
     esc(p.tags) +
@@ -56,7 +56,7 @@ function productEditor(p) {
     entry('sku', 'Артикул', p.sku) +
     '<div class="codeEntry">' +
     entry('code', 'Штрих-код', p.code) +
-    icon('gen', 'Barcode', 'Сформировать код') +
+    icon('gen', 'WandSparkles', 'Сформировать код') +
     icon('readProduct', 'ScanBarcode', 'Сканировать') +
     '</div>' +
     entry('note', 'Описание', p.note) +
@@ -72,9 +72,6 @@ function productEditor(p) {
         btn('hideFieldSetup', 'Больше не показывать', '', 'hideSetup') +
         '</div>') +
     (p.equipment ? '' : movementButtons(p)) +
-    (permit('kit') && id >= 0 && !p.equipment
-      ? row('composition:' + id, 'Состав комплекта', '', '', String(p.kit?.length || 0))
-      : '') +
     '<div class="photoPick"><div id="photo">' +
     (p.photo ? art(p) : '') +
     '</div><label>' +
@@ -84,6 +81,9 @@ function productEditor(p) {
     I('Plus') +
     I('Images') +
     '<input aria-label="Выбрать фото" type="file" id="image" accept="image/*"></label></div>' +
+    (permit('kit') && id >= 0 && !p.equipment
+      ? row('composition:' + id, 'Состав комплекта', '', '', String(p.kit?.length || 0))
+      : '') +
     '<div class="two">' +
     sel(
       'cat',
@@ -106,7 +106,7 @@ function productEditor(p) {
     inp('expiry', 'Годен до', p.expiry, '', 'date') +
     '<button type="submit" class="btn primary full">Сохранить</button></form>'
   terminal(
-    id === -2 ? 'Копия товара' : id < 0 ? 'Добавление товара' : 'Изменить товар',
+    id === -2 ? 'Копия товара' : id < 0 ? 'Добавление товара' : 'Редактирование товара',
     tools,
     body,
     '',
@@ -156,6 +156,18 @@ function workAction(a, s, n) {
     $('.setupHint').remove()
     return
   }
+  if (a === 'itemMenu')
+    return actionPopup('Товар', [
+      ['fields', 'Поля товаров', 'SlidersHorizontal'],
+      ...(id >= 0 && !product(id)?.equipment
+        ? [
+            ['movement:' + id, 'Движения товара', 'History'],
+            ['where:' + id, 'Наличие на складах', 'Warehouse'],
+            ['label:' + id, 'Этикетка', 'Barcode'],
+          ]
+        : []),
+      ['guide', 'Справка', 'CircleHelp'],
+    ])
   if (a === 'savePart') return $('[data-form=product]').requestSubmit()
   if (a === 'quick' && s) return openQuick(s)
   if (a === 'quickProps') {
@@ -181,7 +193,7 @@ function openQuick(k) {
     old = product(id)
   if (data && !data.name) {
     $('main [name=name]').focus()
-    return fail('Необходимо указать наименование')
+    return toast('Необходимо указать наименование')
   }
   if (aggregate()) return chooseWarehouse(k, () => openQuick(k))
   const inc = k === 'inc',
@@ -194,19 +206,30 @@ function openQuick(k) {
       k +
       '">' +
       countButtons('q', 'Количество', Math.min(1, max), 0.001, max, true) +
-      '<button type="button" class="quickProps" data-a="quickProps" aria-expanded="false">Свойства документа' +
+      '<button type="button" class="quickProps" data-a="quickProps" aria-expanded="true">Свойства документа' +
       I('ChevronDown') +
-      '</button><div class="stack" id="quickProps" hidden>' +
-      inp('date', 'Дата', day(), '', 'date', 'required max="' + day() + '"') +
+      '</button><div class="stack" id="quickProps">' +
+      '<label>Дата<span class="quickDate">' +
+      '<input type="date" name="date" value="' +
+      day() +
+      '" required max="' +
+      day() +
+      '">' +
+      '<span aria-hidden="true">' +
+      day().split('-').reverse().join('.') +
+      '</span></span></label>' +
       sel('party', partnerType(k), [['', 'Не указан'], ...partnerOptions(k)], '') +
       inp('note', 'Примечание') +
       columnInputs('docs', { k }) +
-      number('price', 'Цена за единицу, ₽', price) +
-      number('paid', 'Уже оплачено, ₽', 0) +
+      '<div class="quickPrices">' +
+      number('price', 'Цена за ед., ₽', price) +
+      number('paid', 'Оплачено, ₽', 0) +
+      '</div>' +
       '</div><div id="quickTotal"></div><div class="quickEnd">' +
       goLink('shut', 'Отмена') +
       '<button type="submit" class="btn primary">ОК</button></div></form>',
   )
+  if (pref.foldHeaders) workAction('quickProps')
   updateQuick()
 }
 function updateQuick() {
@@ -215,14 +238,12 @@ function updateQuick() {
     q = Number(f.q.value),
     total = round(q * Number(f.price.value)),
     paid = round(+f.paid.value)
+  $('.quickDate span').textContent = f.date.value.split('-').reverse().join('.') || 'Выберите дату'
   const bad = !validQty(p, q) || q > Number(f.q.max)
   $('#quickTotal').innerHTML = bad
     ? note(q > Number(f.q.max) ? 'На складе только ' + num(f.q.max) : 'Проверьте количество.', 'bad')
     : total || paid
-      ? bill([
-          ['Сумма', money(total)],
-          ['К оплате', money(total - paid)],
-        ])
+      ? bill([paid && ['Сумма', money(total)], ['К оплате', money(total - paid)]])
       : ''
   $('[data-form=quickStock] [type=submit]').disabled = bad
 }
@@ -325,7 +346,7 @@ function workshopScene(key) {
       if (key === 'quickDone') return true
       doAction('quick:sale')
     } else doAction('quick:inc')
-    if (key.endsWith('Props')) doAction('quickProps')
+    if ($('#quickProps') && $('#quickProps').hidden === key.endsWith('Props')) doAction('quickProps')
     return true
   }
   if (key === 'kitStart' || key === 'kitParts') {
@@ -338,10 +359,10 @@ function workshopScene(key) {
 }
 window.warehouseBack = () => {
   if ($('dialog').open) {
-    shut()
+    dismissLayer()
     return true
   }
   if (route === 'home') return false
-  doAction('back')
+  terminalBack()
   return true
 }

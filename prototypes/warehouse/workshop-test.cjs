@@ -66,7 +66,17 @@ const out = path.resolve(process.argv[2])
       await act('upCount:q')
       await act('downCount:q')
       assert.equal(await f.$eval('dialog [name=q]', (x) => x.value), '2')
+      assert.equal(await f.$eval('#quickProps', (el) => el.hidden), false)
       await act('quickProps')
+      assert.equal(await f.$eval('#quickProps', (el) => el.hidden), true)
+      await act('quickProps')
+      assert.ok(
+        await f.$eval('.quickEnd [type=submit]', (el) => {
+          const r = el.getBoundingClientRect()
+          return r.bottom <= innerHeight && document.elementFromPoint(r.x + 10, r.y + 10) === el
+        }),
+        'Подтверждение должно быть на экране даже с дополнительными полями',
+      )
       await shot('quick')
       await val('attr2', 'Проверка')
       await val('note', 'Контроль')
@@ -142,6 +152,26 @@ const out = path.resolve(process.argv[2])
       await act('pfSave')
       assert.equal((await saved()).printForms[2].name, 'Акт')
       if (width === 1280) {
+        const android = await ctx.newPage()
+        await android.evaluateOnNewDocument(() => {
+          window.WarehousePreview = {
+            exportFile(name, data, type) {
+              window.fileFromAndroid = { name, data, type }
+            },
+          }
+        })
+        await android.goto(url.pathToFileURL(path.join(out, 'Терминал.html')).href)
+        for (const a of ['catalog', 'terminalMenu', 'exportCurrent']) {
+          await android.click('[data-a="' + a + '"]')
+        }
+        await android.waitForFunction(() => window.fileFromAndroid, { timeout: 10000 })
+        const exported = await android.evaluate(() => window.fileFromAndroid)
+        assert.match(exported.name, /\.xlsx$/)
+        const excel = require(path.join(out, 'node_modules/read-excel-file/node'))
+        const parsed = await (excel.default || excel)(Buffer.from(exported.data, 'base64'))
+        assert.ok(parsed.length > 1)
+        assert.equal(parsed[0][0], 'Наименование')
+        await android.close()
         const standalone = await ctx.newPage()
         await standalone.goto(url.pathToFileURL(path.join(out, 'Терминал.html')).href)
         await standalone.evaluate(() => {

@@ -538,6 +538,7 @@ function record(t) {
 }
 function shut() {
   if (modal === 'readProduct') stop()
+  $('dialog').removeAttribute('aria-label')
   if ($('dialog').open) $('dialog').close()
   $('dialog').innerHTML = ''
   modal = ''
@@ -547,10 +548,40 @@ function sheet(t, html, m = '') {
   modal = m
   $('dialog').innerHTML =
     `<div class="top between"><h2>${t}</h2>${icon('shut', 'X', 'Закрыть')}</div><div class="pad stack">${html}<div role="alert" class="error"></div></div>`
+  const settingsPage =
+    route === 'setup' &&
+    [
+      'Общие',
+      'Внешний вид',
+      'Поля товаров',
+      'Сканирование штрихкодов',
+      'Минимальный остаток',
+      'Дополнительные поля',
+      'Мои реквизиты',
+      'Настройки сканера',
+      'Доп. поля в документах',
+      'Единицы измерения',
+    ].includes(t)
+  $('dialog').classList.toggle('settingPage', settingsPage)
+  if (settingsPage)
+    $('dialog .top').innerHTML = icon('shut', 'ArrowLeft', 'Назад') + '<h2 class="grow">' + t + '</h2>'
+  $('dialog').setAttribute('aria-label', $('dialog h2').textContent)
+  const partyEditor = $('dialog [data-form="party"]')
+  if (partyEditor) {
+    partyEditor.id = 'partyEdit'
+    partyEditor.querySelector('[type=submit]').remove()
+    $('dialog .top').innerHTML =
+      icon('shut', 'ArrowLeft', 'Назад') +
+      '<h2 class="grow">' +
+      t +
+      '</h2><button class="icbtn" form="partyEdit" aria-label="Сохранить" type="submit">' +
+      I('Check') +
+      '</button>'
+  }
   $('dialog').showModal()
   $('dialog').scrollTop = 0
   let field = $('dialog input:not([type=checkbox])')
-  if (field && innerWidth > 700) field.focus()
+  if (field && innerWidth > 700 && !settingsPage) field.focus()
 }
 function fail(t) {
   let n = $('dialog[open] .error') || $('main .error')
@@ -648,7 +679,7 @@ const search = (ph = 'Название, артикул или код') =>
   `<div class="search">${I('Search')}<input type="search" aria-label="Найти товар" id="search" placeholder="${ph}" value="${esc(query)}">${btn('mic', '', 'Mic', '', 'Голосовой поиск')}</div>`
 const goLink = (a, t) => btn(a, t, '', 'link')
 function scanner(open) {
-  return `<section class="scanpiece"><div class="scene ${pref.framing === 'Широкая' ? 'wideframe' : pref.framing === 'Узкая' ? 'slimframe' : ''}">${scene()}<div class="reticle"><i></i><i></i><i></i><i></i><div class="beam"></div></div><div class="demo">${I('Barcode', 16)}Пример · свеча NGK</div>${open ? icon('torch', 'Flashlight', 'Фонарик') : ''}</div><div class="actions">${btn('example', 'Считать пример', 'ScanBarcode', 'btn primary')}${icon('camera', 'Camera', 'Открыть камеру')}${icon('manual', 'Keyboard', 'Ввести код')}</div></section>`
+  return `<section class="scanpiece"><div class="scene ${pref.framing === 'Широкая' ? 'wideframe' : pref.framing === 'Узкая' ? 'slimframe' : ''}">${scene()}<div class="reticle" style="inset:${(100 - (pref.frameHeight || 77)) / 2}% ${(100 - (pref.frameWidth || 93)) / 2}%"><i></i><i></i><i></i><i></i><div class="beam"></div></div><div class="demo">${I('Barcode', 16)}Пример · свеча NGK</div>${open ? icon('torch', 'Flashlight', 'Фонарик') : ''}</div><div class="actions">${btn('example', 'Считать пример', 'ScanBarcode', 'btn primary')}${icon('camera', 'Camera', 'Открыть камеру')}${icon('manual', 'Keyboard', 'Ввести код')}</div></section>`
 }
 function basketSummary() {
   return `<button class="lead full between" data-a="basket"><div style="text-align:left"><b>Набор · ${db.cart.length} поз.</b><small>${esc(db.job || 'Проверить и забрать')}</small></div>${I('ArrowRight', 22)}</button>`
@@ -916,10 +947,26 @@ function filtered() {
           (view === 'low' && stock(p) < p.min) ||
           (view === 'empty' && !stock(p)) ||
           (view === 'expiry' && expires().includes(p))) &&
-        [p.name, p.sku, p.place, p.code, p.alt, p.fit, p.tags, p.field].join(' ').toLowerCase().includes(key),
+        [
+          p.name,
+          p.sku,
+          p.place,
+          p.code,
+          p.alt,
+          p.fit,
+          p.note,
+          p.tags,
+          p.field,
+          ...columnList('goods')
+            .filter((x) => x.enabled)
+            .map((x) => p[x.id]),
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(key),
     )
     .sort((a, b) =>
-      ['catalog', 'choose'].includes(route) && pref['goodsSort' + role]?.length
+      ['catalog', 'choose'].includes(route) && pref['goodsSort' + role]
         ? compareFields(a, b, 'goods')
         : sort === 'qty'
           ? stock(a) - stock(b)
@@ -1068,15 +1115,15 @@ function newDoc(k, p = null) {
   if (aggregate()) return chooseWarehouse(k, () => newDoc(k, p))
   if (k === 'move' && !db.places.some((_, i) => i !== db.wh && !db.placeInfo?.[i]?.hidden))
     return toast('Нужен второй доступный склад')
-  let party = partnerOptions(k)[0][0]
+  let party = -1
   doc = {
     k,
     date: day(),
-    folded: ['inc', 'sale', 'quote', 'order', 'back', 'vendor'].includes(k),
+    folded: pref.foldHeaders === true && ['inc', 'sale', 'quote', 'order', 'back', 'vendor'].includes(k),
     wh: db.wh,
     to: db.places.findIndex((_, i) => i !== db.wh && !db.placeInfo?.[i]?.hidden),
     party,
-    discount: priced(k) && partnerType(k) === 'Покупатель' ? db.parties[party].discount : 0,
+    discount: 0,
     note: '',
     ref: '',
     paid: 0,
@@ -1181,14 +1228,19 @@ function editorPage() {
     '<div class="pad stack" ' +
     (d.folded ? 'hidden' : '') +
     '>' +
-    inp('date', 'Дата документа', d.date, '', 'date', `max="${day()}" required`) +
+    '<div class="docLine docDate">' +
+    inp('date', 'Дата', d.date, '', 'date', `max="${day()}" required`) +
+    '<label>№<small>' +
+    String(db.next).padStart(6, '0') +
+    '</small></label></div>' +
     (priced(k)
       ? sel(
           'party',
           partnerType(k),
-          db.parties.flatMap((p, i) =>
-            p.kind === partnerType(k) && (!p.hidden || i === d.party) ? [[i, p.name]] : [],
-          ),
+          [
+            [-1, partnerType(k) === 'Поставщик' ? 'Выберите поставщика' : 'Выберите покупателя'],
+            ...partnerOptions(k),
+          ],
           d.party,
         )
       : '') +
@@ -1201,12 +1253,17 @@ function editorPage() {
         )
       : '') +
     (k === 'sale' && cashVisible(k) ? sel('tariff', 'Прайс-лист', options(tariffs()), d.tariff || 0) : '') +
+    '<div class="docLine">' +
+    inp('note', k === 'loss' ? 'Причина списания' : 'Примечание', d.note, 'Добавьте комментарий') +
+    (d.photo
+      ? icon('photo', 'Images', 'Фото документа')
+      : '<label class="docClip">' +
+        I('Paperclip') +
+        '<input aria-label="Фото документа" type="file" id="attachment" accept="image/*"></label>') +
+    '</div>' +
+    (d.photo ? goLink('unphoto', 'Убрать фото') : '') +
     inp('ref', esc(pref.docField), d.ref) +
     columnInputs('docs', d) +
-    inp('note', k === 'loss' ? 'Причина списания' : 'Комментарий', d.note) +
-    (d.photo
-      ? row('photo', 'Фото прикреплено', '', 'Images') + goLink('unphoto', 'Убрать фото')
-      : '<label>Фото документа<input type="file" id="attachment" accept="image/*"></label>') +
     '</div></div>'
   const rows =
     (k === 'count'
@@ -1235,7 +1292,14 @@ function editorPage() {
       (d.lines.length ? '' : 'hidden disabled') +
       '>Проверить</button>' +
       fab('additems', 'Plus', 'Добавить товары'),
-    '<span>' + esc(volumeLabel([d])) + '</span>',
+    pref.showTotals === false
+      ? ''
+      : '<span class="docVolumes">' +
+          d.lines.length +
+          ' · ' +
+          esc(volumeLabel([d])) +
+          (priced(k) && cashVisible(k) ? ' · <b id="docAmount">' + money(total(d)) + '</b>' : '') +
+          '</span>',
     '',
     'back',
   )
@@ -1251,6 +1315,7 @@ function syncDoc() {
     if (el) doc[n] = ['party', 'to', 'paid', 'discount'].includes(n) ? Number(el.value) : el.value.trim()
   }
   doc.total = total(doc)
+  if ($('#docAmount')) $('#docAmount').textContent = money(doc.total)
   if ($('#docsum'))
     $('#docsum').innerHTML = bill([
       ['Итого', money(doc.total)],
@@ -1288,6 +1353,14 @@ function validate(d) {
 }
 function verify() {
   syncDoc()
+  if (priced(doc.k) && !partnerOptions(doc.k).some(([i]) => i === doc.party)) {
+    doc.folded = false
+    refresh()
+    const field = $('main [name=party]')
+    field.focus()
+    field.setAttribute('aria-invalid', 'true')
+    return toast(partnerType(doc.k) === 'Поставщик' ? 'Выберите поставщика' : 'Выберите покупателя')
+  }
   const e = validate(doc)
   if (e) return fail(e)
   const d = doc
@@ -1678,6 +1751,7 @@ function secondary() {
             (canEdit() ? row('fields', 'Поля товаров', '', 'Boxes') : '') +
             (canFiles() ? row('files', 'Загрузка и выгрузка в Excel', '', 'FileSpreadsheet') : '') +
             row('scanSettings', 'Сканирование штрихкодов', '', 'ScanBarcode') +
+            (admin() && cashVisible('sale') ? row('prices', 'Цены', '', 'Tags') : '') +
             (admin() ? row('lowSettings', 'Минимальный остаток', '', 'Bell') : '') +
             (dir()
               ? row('customNames', 'Дополнительные поля', '', 'ListFilter') +
@@ -1881,6 +1955,22 @@ function goodsRows() {
     ]),
   ]
 }
+async function saveSpreadsheet(rows, options) {
+  if (!window.WarehousePreview) return writeExcel(rows, options)
+  const blob = await writeExcel(rows, {})
+  const base64 = await new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = reject
+    reader.onload = () => resolve(reader.result.split(',')[1])
+    reader.readAsDataURL(blob)
+  })
+  window.WarehousePreview.exportFile(
+    options.fileName,
+    base64,
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    false,
+  )
+}
 async function download(k, customTable) {
   const table =
     customTable ??
@@ -1905,7 +1995,7 @@ async function download(k, customTable) {
               ]
             : goodsRows())
   try {
-    await writeExcel(
+    await saveSpreadsheet(
       table.map((line) => line.map((v) => ({ value: v, type: typeof v === 'number' ? Number : String }))),
       { fileName: `Склад-${k}-${day()}.xlsx` },
     )
@@ -2084,6 +2174,45 @@ function scanned(code) {
   pick(p.id, q)
   if ($('#qty')) checkQty()
 }
+function scanRange(key, title, min, max, initial) {
+  const v = pref[key] ?? initial
+  return (
+    '<label class="scanRange"><span>' +
+    title +
+    '<output>' +
+    v +
+    '</output></span><input aria-label="' +
+    title +
+    '" type="range" min="' +
+    min +
+    '" max="' +
+    max +
+    '" value="' +
+    v +
+    '" data-range="' +
+    key +
+    '"></label>'
+  )
+}
+document.addEventListener('input', (e) => {
+  const k = e.target.dataset.range
+  if (!['delay', 'codeSize', 'frameWidth', 'frameHeight'].includes(k)) return
+  pref[k] = Number(e.target.value)
+  e.target.closest('label').querySelector('output').textContent = pref[k]
+  save()
+})
+function inScanArea(code, vid) {
+  if (!code.boundingBox || !vid.videoWidth || !vid.clientWidth) return true
+  const b = code.boundingBox,
+    scale = Math.max(vid.clientWidth / vid.videoWidth, vid.clientHeight / vid.videoHeight)
+  const w = (vid.clientWidth * (pref.frameWidth || 93)) / 100,
+    h = (vid.clientHeight * (pref.frameHeight || 77)) / 100
+  return (
+    Math.abs(b.x + b.width / 2 - vid.videoWidth / 2) * scale <= w / 2 &&
+    Math.abs(b.y + b.height / 2 - vid.videoHeight / 2) * scale <= h / 2 &&
+    (!pref.checkSize || b.width * scale >= (w * (pref.codeSize || 50)) / 100)
+  )
+}
 async function camera(forProduct = false) {
   if (forProduct) {
     if (route !== 'edit' || !canEdit()) return deny()
@@ -2114,8 +2243,14 @@ async function camera(forProduct = false) {
     $('.scene').prepend(vid)
     $('.demo').textContent = 'Наведите на штрихкод'
     await vid.play()
+    const track = stream.getVideoTracks()[0]
+    if (pref.autoFlash && track?.getCapabilities?.().torch)
+      await track
+        .applyConstraints({ advanced: [{ torch: true }] })
+        .catch(() => toast('Не удалось включить фонарик'))
     while (token === scanToken) {
-      let [res] = await detector.detect(vid)
+      const detected = await detector.detect(vid)
+      const res = forProduct ? detected[0] : detected.find((code) => inScanArea(code, vid))
       if (token !== scanToken) return
       if (res && Date.now() - lastScan > pref.delay * 1000) {
         lastScan = Date.now()
@@ -2168,11 +2303,15 @@ function confirmSheet(t, s, a, caption) {
 }
 function partyForm(p = {}) {
   sheet(
-    p.name ? 'Изменить' : 'Новый контрагент',
+    p.name ? 'Изменить контрагента' : p.kind === 'Покупатель' ? 'Добавить покупателя' : 'Добавить поставщика',
     form(
       'party',
-      inp('name', 'Название', p.name, '', 'text', required) +
-        (p.name ? '' : sel('kind', 'Тип', ['Поставщик', 'Покупатель'], p.kind)) +
+      inp('name', 'Наименование', p.name, '', 'text', required) +
+        (p.name
+          ? ''
+          : ['Поставщик', 'Покупатель'].includes(group)
+            ? '<input type="hidden" name="kind" value="' + group + '">'
+            : sel('kind', 'Тип', ['Поставщик', 'Покупатель'], p.kind)) +
         contactFields(p) +
         number('discount', 'Скидка, %', p.discount || 0, 0, 100) +
         inp('note', 'Комментарий', p.note),
@@ -2242,17 +2381,20 @@ function doAction(value) {
       doc.folded = !doc.folded
       return refresh()
     case 'shut':
-      return shut()
+      return dismissLayer()
     case 'back':
       if (route === 'editor' && doc?.lines.length)
         return sheet(
           'Выйти из документа?',
           primary('draft', 'Сохранить в черновики', 'FileText') +
-            btn('root:docs', 'Выйти без сохранения') +
+            btn('discardChanges', 'Выйти без сохранения') +
             goLink('shut', 'Продолжить работу'),
         )
       if (route === 'editor') doc = null
       return back()
+    case 'discardChanges':
+      if (route === 'editor') return root('docs')
+      return
     case 'root':
       if (route === 'editor' && doc?.lines.length) return doAction('back')
       selecting = false
@@ -2341,6 +2483,7 @@ function doAction(value) {
       codeFor = s
       return go('edit', -1)
     case 'part':
+      if (route === 'catalog' && canEdit() && !product(n)?.equipment) return go('edit', n)
       scanMode = ''
       return pick(n)
     case 'minus':
@@ -2404,15 +2547,27 @@ function doAction(value) {
         form(
           'filter',
           sel(
-            'sort',
-            'Сортировка',
+            'group',
+            'Группа',
             [
-              ['name', 'По названию'],
-              ['qty', 'Сначала мало'],
-              ['new', 'Сначала новые'],
+              'Все',
+              ...db.groups.filter((g) => {
+                const stores = db.folderInfo?.[g]?.stores
+                return g !== 'Экипировка' && (aggregate() || !stores || stores.includes(db.wh))
+              }),
             ],
-            sort,
+            group,
           ) +
+            sel(
+              'sort',
+              'Сортировка',
+              [
+                ['name', 'По названию'],
+                ['qty', 'Сначала мало'],
+                ['new', 'Сначала новые'],
+              ],
+              sort,
+            ) +
             sel(
               'view',
               'Показать',
@@ -2580,7 +2735,12 @@ function manage(a, s, n, d) {
       record('Черновик · ' + types[doc.k][0])
       return root('docs')
     case 'discard':
-      return confirmSheet('Отменить ввод?', 'Новые изменения не сохранятся.', 'root:docs', 'Отменить ввод')
+      return confirmSheet(
+        'Отменить ввод?',
+        'Новые изменения не сохранятся.',
+        'discardChanges',
+        'Отменить ввод',
+      )
     case 'docTools':
       if (!admin() || !d) return deny()
       return sheet(
@@ -2788,8 +2948,7 @@ function manage(a, s, n, d) {
               ],
               pref.suffix || 'Enter',
             ) +
-            sel('mode', 'Источник', ['Камера', 'Внешний сканер'], pref.mode) +
-            sel('framing', 'Размер рамки', ['Обычная', 'Широкая', 'Узкая'], pref.framing),
+            sel('mode', 'Источник', ['Камера', 'Внешний сканер'], pref.mode),
         ),
       )
     case 'snapshot':
@@ -2944,6 +3103,7 @@ document.addEventListener('submit', (e) => {
     case 'filter':
       delete pref['goodsSort' + role]
       sort = f.sort
+      group = f.group
       view = f.view
       break
     case 'bulk':
@@ -2979,9 +3139,12 @@ document.addEventListener('submit', (e) => {
       if (+f.amount <= 0 || round(+f.amount) !== +f.amount)
         return fail('Введите сумму больше нуля с точностью до копейки.')
       if (pref.closed && f.date <= pref.closed) return fail('Этот период уже закрыт директором.')
-      if ($('#billPhoto').files.length && $('#billPreview').hidden) return fail('Дождитесь загрузки чека.')
+      if (billLoading) return fail('Дождитесь загрузки вложений.')
       const wh = Number(f.wh)
-      db.expenses.unshift({ ...f, wh, amount: +f.amount, photo: $('#billPreview').getAttribute('src') || '' })
+      if (!db.places[wh] || db.placeInfo?.[wh]?.hidden) return fail('Выберите действующий склад.')
+      if (!f.name || !expenseKinds().includes(f.cat) || !f.date || f.date > day())
+        return fail('Проверьте название, категорию и дату.')
+      db.expenses.unshift({ ...f, wh, amount: +f.amount, attachments: billFiles.slice() })
       record('Затраты · ' + esc(db.places[wh]) + ' · ' + money(f.amount))
       group = 'Все'
       if (wh !== db.wh) {
@@ -3044,7 +3207,11 @@ document.addEventListener('input', (e) => {
       syncDoc()
       return refresh()
     }
-    if (t.name === 'party' && $('[name=discount]')) $('[name=discount]').value = db.parties[t.value].discount
+    if (t.name === 'party' && route === 'editor' && t.closest('main')) {
+      t.removeAttribute('aria-invalid')
+      doc.discount = partnerType(doc.k) === 'Покупатель' ? db.parties[t.value]?.discount || 0 : 0
+      if ($('main [name=discount]')) $('main [name=discount]').value = doc.discount
+    }
     syncDoc()
   }
   if (t.id === 'search') {
@@ -3081,7 +3248,8 @@ document.addEventListener('change', async (e) => {
     k = t.dataset.tog,
     v = t.checked
   if (k) {
-    if (k.startsWith('auto')) pref['asked' + role] = true
+    if (k === 'auto' + role) pref['asked' + role] = true
+    if (k === 'grid') pref['catalog' + role + 'mode'] = v ? 2 : 0
     if (k.startsWith('show_')) {
       pref[k] = v
       updateFieldVisibility()

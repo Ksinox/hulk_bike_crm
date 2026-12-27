@@ -1753,14 +1753,14 @@ input[type='file']::file-selector-button {
   text-align: center;
   gap: 0;
   line-height: 1.23;
-  font-size: clamp(14px, 4.18cqw, 22px);
+  font-size: clamp(14px, 4.36cqw, 22px);
   font-weight: 460;
   letter-spacing: -0.02em;
   padding: 6px;
   overflow-wrap: anywhere;
 }
 .launch > .ico:first-child {
-  width: clamp(31px, 10.46cqw, 54px);
+  width: clamp(31px, 10.85cqw, 56px);
   height: auto;
   margin-bottom: clamp(4px, 1.1cqw, 7px);
 }
@@ -1777,7 +1777,7 @@ input[type='file']::file-selector-button {
 }
 .minor .launch > .ico:first-child {
   margin: 0;
-  width: clamp(23px, 6.6cqw, 35px);
+  width: clamp(23px, 7.3cqw, 38px);
 }
 .minor .launch :is(span, small) {
   display: none;

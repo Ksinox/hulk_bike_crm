@@ -205,6 +205,13 @@ function nestedAction(a, n) {
       return saveCategory()
     case 'cancelKind':
       return closeExpensePanel()
+    case 'removeBill':
+      billFiles.splice(n, 1)
+      return refreshBill()
+    case 'dropBill':
+      return shut()
+    case 'resumeBill':
+      return resumeBill()
     case 'expenseView': {
       if (!canCost()) return deny()
       const x = db.expenses[n]
@@ -215,7 +222,9 @@ function nestedAction(a, n) {
           ['Склад', esc(db.places[x.wh])],
           ['Категория', esc(x.cat)],
           ['Сумма', money(x.amount)],
-        ]) + (x.photo ? '<img style="max-width:100%" alt="Чек" src="' + esc(x.photo) + '">' : ''),
+        ]) +
+          billList(x.attachments || []) +
+          (x.photo ? '<img style="max-width:100%" alt="Чек" src="' + esc(x.photo) + '">' : ''),
       )
     }
     case 'chooseTags':
@@ -268,8 +277,10 @@ function nestedAction(a, n) {
       return sheet(
         'Внешний вид',
         card(
-          toggle('grid', 'Плитки с фотографиями') +
+          toggle('grid', 'Плитки с фотографиями', 'Каталог товаров', !!pref['catalog' + role + 'mode']) +
             toggle('hideZero', 'Скрывать нулевые остатки') +
+            toggle('foldHeaders', 'Свернуть свойства документа', 'При создании прихода и расхода') +
+            toggle('showTotals', 'Показывать итоги в документах', '', pref.showTotals !== false) +
             row(
               'minPalette',
               'Цвет остатка ниже минимума',
@@ -296,7 +307,13 @@ function nestedAction(a, n) {
               'Весовой штрихкод',
               'Префикс 20, пять цифр артикула, пять цифр веса в граммах.',
             ) +
-            row('delay', 'Сканер и пауза между кодами', '', 'Clock3', pref.delay + ' с'),
+            row('delay', 'Используемый тип сканера', pref.mode || 'Камера', 'ScanBarcode') +
+            scanRange('delay', 'Пауза между кодами, сек.', 0, 5, 1) +
+            toggle('autoFlash', 'Включать фонарик', 'Если камера поддерживает вспышку') +
+            scanRange('frameWidth', 'Ширина видоискателя, %', 50, 95, 93) +
+            scanRange('frameHeight', 'Высота видоискателя, %', 20, 80, 77) +
+            scanRange('codeSize', 'Минимальная ширина штрихкода, %', 20, 80, 50) +
+            toggle('checkSize', 'Проверять размер штрихкода'),
         ),
       )
     default:
@@ -376,13 +393,18 @@ async function saveLines(d, ext) {
       const blob = new Blob(['\uFEFF', rows.map((line) => line.map(quote).join(';')).join('\r\n')], {
         type: 'text/csv;charset=utf-8',
       })
+      if (window.WarehousePreview) {
+        window.WarehousePreview.exportFile(fileName, '\uFEFF' + (await blob.text()), 'text/csv', false)
+        shut()
+        return
+      }
       const link = document.createElement('a')
       link.href = URL.createObjectURL(blob)
       link.download = fileName
       link.click()
       setTimeout(() => URL.revokeObjectURL(link.href), 30000)
     } else
-      await writeExcel(
+      await saveSpreadsheet(
         rows.map((line) =>
           line.map((value) => ({ value, type: typeof value === 'number' ? Number : String })),
         ),
@@ -396,34 +418,151 @@ async function saveLines(d, ext) {
 const expenseKinds = () => [
   ...new Set(['Другое', ...(db.expenseKinds || []), ...db.expenses.map((x) => x.cat)]),
 ]
-function expenseForm() {
-  if (!canCost()) return deny()
-  sheet(
-    'Добавить затраты',
-    form(
-      'expenses',
-      '<div class="expenseRow">' +
-        inp('date', 'Дата', day(), '', 'date', 'max="' + day() + '" required') +
-        '<div class="flex">' +
-        number('amount', 'Сумма, ₽') +
-        icon('moneyCalc', 'Calculator', 'Калькулятор') +
-        '</div></div>' +
-        '<div class="flex"><div class="grow">' +
-        sel('cat', 'Категория', expenseKinds(), group) +
-        '</div>' +
-        icon('newKind', 'Plus', 'Новая категория') +
-        '</div>' +
-        inp('name', 'Название', '', '', 'text', required) +
-        sel(
-          'wh',
-          'Склад',
-          options(db.places).filter(([w]) => !db.placeInfo?.[w]?.hidden),
-          db.wh,
-        ) +
-        '<label>Прикрепить чек<input id="billPhoto" type="file" accept="image/*"></label><img hidden alt="Чек" id="billPreview" style="max-height:160px;max-width:100%;object-fit:contain">',
-    ),
+
+let billFiles = [],
+  billLoading = false
+function billList(files, edit = false) {
+  return (
+    files
+      .map(
+        (f, i) =>
+          '<div class="billFile">' +
+          (f.src.startsWith('data:image/') ? '<img alt="" src="' + esc(f.src) + '">' : I('FileText')) +
+          '<a download="' +
+          esc(f.name) +
+          '" href="' +
+          esc(f.src) +
+          '">' +
+          esc(f.name) +
+          '</a>' +
+          (edit ? icon('removeBill:' + i, 'X', 'Убрать ' + f.name) : '') +
+          '</div>',
+      )
+      .join('') || (edit ? '<p>Нет прикреплённых файлов</p>' : '')
   )
 }
+function refreshBill() {
+  $('#billFiles').innerHTML = billList(billFiles, true)
+}
+function dismissLayer() {
+  if ($('#cashPad') || $('#kindForm')) return closeExpensePanel()
+  const f = $('dialog [data-form="expenses"]')
+  if (!f) return shut()
+  if ($('#closeBill')) return resumeBill()
+  f.hidden = true
+  f.insertAdjacentHTML(
+    'beforebegin',
+    '<div id="closeBill" class="stack"><h3>Закрыть без сохранения?</h3>' +
+      actionRow(btn('resumeBill', 'Отмена') + primary('dropBill', 'Закрыть')) +
+      '</div>',
+  )
+  $('dialog .error').textContent = ''
+  $('dialog [data-a="resumeBill"]').focus()
+}
+function resumeBill() {
+  $('#closeBill').remove()
+  $('dialog form').hidden = false
+}
+document.addEventListener(
+  'cancel',
+  (e) => {
+    if (e.target.tagName !== 'DIALOG') return
+    e.preventDefault()
+    dismissLayer()
+  },
+  true,
+)
+function expenseForm() {
+  if (!canCost()) return deny()
+  billFiles = []
+  billLoading = false
+  const chooser = (ic, label, attrs) =>
+    '<label class="billPick" title="' +
+    label +
+    '">' +
+    I(ic, 23) +
+    '<input type="file" aria-label="' +
+    label +
+    '" ' +
+    attrs +
+    '></label>'
+  sheet(
+    'Добавление затрат',
+    '<form class="form" data-form="expenses">' +
+      '<div class="expenseRow">' +
+      inp('date', 'Дата', day(), '', 'date', 'max="' + day() + '" required') +
+      '<div class="flex">' +
+      number('amount', 'Сумма, ₽') +
+      icon('moneyCalc', 'Calculator', 'Калькулятор') +
+      '</div></div>' +
+      '<div class="flex"><div class="grow">' +
+      sel('cat', 'Категория', expenseKinds(), group) +
+      '</div>' +
+      icon('newKind', 'Plus', 'Новая категория') +
+      '</div>' +
+      inp('name', 'Наименование', '', '', 'text', required) +
+      sel(
+        'wh',
+        'Склад',
+        options(db.places).filter(([w]) => !db.placeInfo?.[w]?.hidden),
+        db.wh,
+      ) +
+      '<div class="billLabel">Прикреплённые файлы</div><div class="billButtons">' +
+      chooser('Images', 'Выбрать фото', 'id="billPhoto" multiple accept="image/jpeg,image/png,image/webp"') +
+      chooser('Camera', 'Снять чек', 'capture="environment" accept="image/*"') +
+      chooser(
+        'Paperclip',
+        'Прикрепить файл',
+        'multiple accept="application/pdf,image/jpeg,image/png,image/webp"',
+      ) +
+      '</div><div id="billFiles" aria-live="polite"></div></form>',
+  )
+  const top = $('dialog .top')
+  top.innerHTML =
+    icon('shut', 'ArrowLeft', 'Назад') +
+    '<h2 class="grow">Добавление затрат</h2><button class="icbtn" form="billEdit" aria-label="Сохранить" type="submit">' +
+    I('Check') +
+    '</button>'
+  $('dialog form').id = 'billEdit'
+  refreshBill()
+  $('dialog [name=amount]').focus()
+}
+document.addEventListener('change', async (e) => {
+  const input = e.target,
+    form = input.closest('#billEdit')
+  if (!form || !input.closest('.billPick')) return
+  const files = [...input.files]
+  input.value = ''
+  if (!files.length || billLoading) return
+  if (files.reduce((a, f) => a + f.size, 0) + billFiles.reduce((a, f) => a + f.bytes, 0) > 1500000)
+    return fail('Для макета выберите файлы общим размером до 1,5 МБ.')
+  if (files.some((f) => !['image/png', 'image/jpeg', 'image/webp', 'application/pdf'].includes(f.type)))
+    return fail('Можно приложить PDF, PNG, JPEG или WebP.')
+  billLoading = true
+  try {
+    const values = await Promise.all(
+      files.map(
+        (f) =>
+          new Promise((resolve, reject) => {
+            const reader = new FileReader()
+            reader.onload = () => resolve({ name: f.name, src: reader.result, bytes: f.size })
+            reader.onerror = reject
+            reader.readAsDataURL(f)
+          }),
+      ),
+    )
+    if (form.isConnected) {
+      billFiles.push(...values)
+      $('dialog .error').textContent = ''
+      refreshBill()
+    }
+  } catch {
+    if (form.isConnected) fail('Не удалось прочитать файл. Выберите его ещё раз.')
+  } finally {
+    if (form.isConnected) billLoading = false
+  }
+})
+
 function expenseCategory() {
   const form = $('dialog [data-form="expenses"]')
   if (!form) return
@@ -586,26 +725,6 @@ function cashPad() {
   show()
   panel.querySelector('[data-key="C"]').focus()
 }
-document.addEventListener('change', (e) => {
-  if (e.target.id !== 'billPhoto') return
-  const img = $('#billPreview'),
-    f = e.target.files[0]
-  img.hidden = true
-  img.removeAttribute('src')
-  if (!f) return
-  if (f.size > 700000 || !/^image\/(png|jpeg|webp)$/.test(f.type)) {
-    e.target.value = ''
-    return fail('Выберите PNG, JPEG или WebP до 700 КБ.')
-  }
-  const reader = new FileReader()
-  reader.onload = () => {
-    if (e.target.files[0] === f) {
-      img.src = reader.result
-      img.hidden = false
-    }
-  }
-  reader.readAsDataURL(f)
-})
 function storeForm(w = -1) {
   if (!dir()) return deny()
   const info = db.placeInfo?.[w]

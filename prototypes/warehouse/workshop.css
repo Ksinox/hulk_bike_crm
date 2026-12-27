@@ -161,6 +161,541 @@
     padding-inline: 10px;
   }
 }
+dialog:has(#billEdit) {
+  margin: auto;
+  width: min(100%, 520px);
+  border-radius: 18px;
+}
+dialog:has(#billEdit) .top {
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 8px 10px;
+}
+dialog:has(#billEdit) .top .icbtn {
+  background: transparent;
+}
+dialog:has(#billEdit) .top [type='submit'] {
+  color: var(--blue);
+}
+dialog:has(#billEdit) .top h2 {
+  font-size: 18px;
+  letter-spacing: -0.02em;
+}
+dialog:has(#billEdit[hidden]) .top [type='submit'] {
+  visibility: hidden;
+}
+dialog:has(#billEdit) #cashPad {
+  width: min(360px, 100%);
+  margin: auto;
+}
+dialog:has(#billEdit) .error:not(:empty) {
+  position: sticky;
+  bottom: 0;
+  background: #fff0ee;
+  padding: 10px;
+}
+dialog:has(#billEdit) .pad {
+  padding: 18px 14px max(16px, env(safe-area-inset-bottom));
+}
+#billEdit {
+  gap: 18px;
+}
+#billEdit [data-a] {
+  flex-shrink: 0;
+  color: var(--blue);
+  background: var(--soft);
+}
+#billEdit .expenseRow {
+  grid-template-columns: minmax(124px, 1fr) minmax(0, 1.18fr);
+}
+#billEdit .expenseRow .flex {
+  gap: 4px;
+}
+#billEdit .expenseRow .flex label {
+  flex: 1;
+}
+#billEdit label:not(.billPick),
+.docHeader .pad label,
+.billLabel {
+  color: #51627a;
+  font-size: 13px;
+  font-weight: 500;
+  gap: 0;
+  min-width: 0;
+}
+#billEdit label input,
+#billEdit label select,
+.docHeader label input:not([type='file']),
+.docHeader label select {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 4px 0;
+  background: white;
+  box-shadow: none;
+  border: 0;
+  border-bottom: 1px solid #cdd7e3;
+  border-radius: 0;
+  font-size: 16px;
+  color: #101d31;
+}
+#billEdit label input:focus,
+#billEdit label select:focus,
+.docHeader label input:focus,
+.docHeader label select:focus {
+  border-bottom: 2px solid var(--blue);
+}
+.billButtons {
+  display: flex;
+  justify-content: space-evenly;
+}
+#billEdit .billPick,
+.docClip {
+  position: relative;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  background: var(--blue);
+  color: white;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  overflow: hidden;
+}
+.billPick:focus-within,
+.docClip:focus-within {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+#billEdit .billPick input,
+.docClip input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  height: 100%;
+}
+#billFiles p {
+  text-align: center;
+  margin: 48px 0;
+  color: #526078;
+}
+.billFile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-block: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.billFile img {
+  width: 52px;
+  height: 52px;
+  border-radius: 7px;
+  object-fit: cover;
+}
+.billFile a {
+  color: var(--blue);
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  dialog:has(#billEdit) {
+    height: 100dvh;
+    max-height: 100dvh;
+    width: 100%;
+    border-radius: 0;
+    padding-top: env(safe-area-inset-top);
+    animation: none;
+  }
+}
+.docLine {
+  display: grid;
+  align-items: end;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px;
+}
+.docLine.docDate {
+  grid-template-columns: 1fr 1fr;
+}
+.docLine .docClip {
+  color: var(--blue);
+  background: var(--soft);
+  border-radius: 12px;
+}
+.docHeader .pad.stack {
+  gap: 10px;
+  padding: 8px 14px 14px;
+}
+.docHeader .docDate small {
+  display: flex;
+  align-items: center;
+  font-size: 16px;
+  height: 40px;
+  color: inherit;
+  border-bottom: 1px solid #cdd7e3;
+}
+.docHeader label input[type='date'] {
+  text-align: left;
+}
+.docHeader .docExtras {
+  padding: 0 6px;
+  font-size: 14px;
+  background: none;
+  color: var(--blue);
+  min-height: 42px;
+}
+dialog:has([data-form='line']) {
+  margin: auto;
+  border-radius: 14px;
+  width: min(460px, calc(100% - 24px));
+}
+dialog:has([data-form='line'])::backdrop {
+  backdrop-filter: none;
+  background: #0d152b91;
+}
+dialog:has([data-form='line']) .top {
+  padding: 8px 14px 4px;
+  border: 0;
+}
+dialog:has([data-form='line']) .pad {
+  padding: 6px 14px 14px;
+}
+dialog:has([data-form='line']) .pad > .line {
+  padding: 0;
+  border: 0;
+}
+dialog:has(.docActions) .top {
+  border: none;
+}
+
+.docActions h3 {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: #58657a;
+  margin: 5px 0;
+}
+.docActions .card {
+  border: none;
+  border-radius: 0;
+}
+.docActions .line {
+  padding: 8px 1px;
+  border: none;
+  min-height: 61px;
+}
+.docActions .line .tile {
+  margin-right: 4px;
+}
+.docActions .line .tile svg {
+  width: 23px;
+  height: 23px;
+}
+.docActions .group + .group {
+  margin-top: 12px;
+}
+.docActions .line .end {
+  color: #52617a;
+}
+.docActions .line > .ico:last-child {
+  display: none;
+}
+
+.docLayout .startLines {
+  height: clamp(112px, calc(100dvh - 602px), 285px);
+  gap: 10px;
+}
+.docLayout .startLines svg {
+  width: 53px;
+  height: 53px;
+}
+.docLayout .docHeader .line[data-a='properties'] {
+  min-height: 48px;
+  padding: 8px 14px;
+}
+.docLayout .docHeader .pad.stack {
+  padding: 6px 14px 14px;
+  gap: 8px;
+}
+.docHeader select[aria-invalid='true'] {
+  border-bottom-color: #b22332;
+}
+.docVolumes {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  line-height: 1.35;
+  min-width: 0;
+}
+.footline .docVolumes b {
+  white-space: nowrap;
+}
+dialog.settingPage,
+dialog:has(#partyEdit) {
+  margin: auto;
+  border-radius: 16px;
+  width: min(520px, 100%);
+  background: var(--bg);
+}
+dialog.settingPage .top,
+dialog:has(#partyEdit) .top {
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 8px 12px;
+}
+dialog.settingPage .top .icbtn,
+dialog:has(#partyEdit) .top .icbtn {
+  background: transparent;
+}
+dialog.settingPage .top h2,
+dialog:has(#partyEdit) .top h2 {
+  font-size: 18px;
+}
+dialog.settingPage .line {
+  padding: 12px;
+  min-height: 55px;
+  gap: 10px;
+}
+dialog.settingPage .line b {
+  font-weight: 500;
+  font-size: 15px;
+}
+dialog.settingPage .card {
+  border: none;
+  border-radius: 16px;
+}
+dialog.settingPage .line input[type='checkbox'] {
+  flex-shrink: 0;
+}
+dialog.settingPage label.scanRange {
+  padding: 12px;
+  display: grid;
+  gap: 0;
+  border-top: 1px solid var(--line);
+  font-size: 15px;
+  color: var(--ink);
+  font-weight: 500;
+}
+.scanRange span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.scanRange output {
+  color: var(--blue);
+}
+.scanRange input[type='range'] {
+  accent-color: var(--blue);
+  background: transparent;
+  width: 100%;
+  padding: 0;
+  min-height: 36px;
+  border: none;
+  cursor: pointer;
+}
+dialog:has(#partyEdit) {
+  background: white;
+}
+#partyEdit {
+  gap: 16px;
+}
+#partyEdit input,
+#partyEdit select {
+  border: 0;
+  border-bottom: 1px solid #cdd7e3;
+  border-radius: 0;
+  min-height: 40px;
+  padding: 4px 0;
+  background: white;
+  box-shadow: none;
+}
+#partyEdit label {
+  gap: 0;
+}
+#partyEdit input:focus {
+  border-bottom: 2px solid var(--blue);
+}
+@media (max-width: 600px) {
+  dialog.settingPage,
+  dialog:has(#partyEdit) {
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    padding-top: env(safe-area-inset-top);
+    width: 100%;
+    border-radius: 0;
+    animation: none;
+  }
+}
+
+dialog:has(.drawerBody)::backdrop,
+dialog:has(.holdActions)::backdrop,
+dialog:has(.sortRows)::backdrop {
+  backdrop-filter: none;
+  background: #09112494;
+}
+dialog:has(.actionPopup),
+dialog:has(.holdActions),
+dialog:has(.sortRows) {
+  animation: none;
+  border-radius: 14px;
+  margin: auto;
+  width: min(440px, calc(100% - 24px));
+  max-height: calc(100dvh - 26px - env(safe-area-inset-bottom) - env(safe-area-inset-top));
+}
+dialog:has(.actionPopup) {
+  margin: 0;
+  inset: calc(14px + env(safe-area-inset-top)) 6px auto auto;
+  width: min(258px, calc(100% - 28px));
+  border-radius: 8px;
+  box-shadow:
+    0 6px 24px #13244733,
+    0 1px 5px #13244721;
+}
+dialog:has(.actionPopup)::backdrop {
+  background: transparent;
+  backdrop-filter: none;
+}
+dialog:has(.actionPopup, .holdActions) .top {
+  display: none;
+}
+dialog:has(.actionPopup, .holdActions) .pad {
+  padding: 6px 0;
+}
+.actionPopup button,
+.holdActions button {
+  width: 100%;
+  justify-content: flex-start;
+  min-height: 47px;
+  padding: 8px 14px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.28;
+  text-align: left;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  gap: 12px;
+}
+.actionPopup button svg {
+  color: var(--blue);
+}
+.actionPopup button:is(:hover, :active, :focus-visible),
+.holdActions button:is(:hover, :active, :focus-visible) {
+  background: var(--soft);
+}
+dialog:has(.sortRows) .pad {
+  padding: 0 10px 6px;
+  gap: 0;
+}
+.sortField {
+  min-height: 60px;
+  user-select: none;
+  position: relative;
+  font-size: 15px;
+  padding-inline-start: 5px;
+}
+.sortField .handle {
+  touch-action: none;
+  cursor: grab;
+  color: var(--blue);
+}
+.sortField .handle:active {
+  cursor: grabbing;
+}
+.sortField.sorting {
+  background: var(--soft);
+}
+.beforeRow {
+  box-shadow: inset 0 3px var(--blue);
+}
+.afterRow {
+  box-shadow: inset 0 -3px var(--blue);
+}
+dialog .applySort {
+  align-self: flex-end;
+  background: white;
+  color: var(--blue);
+  min-width: 72px;
+  position: sticky;
+  bottom: 0;
+}
+@media (max-width: 365px) {
+  .sortField {
+    font-size: 13px;
+  }
+  .sortField .icbtn {
+    width: 42px;
+    min-width: 42px;
+  }
+  .sortField .grow {
+    hyphens: auto;
+  }
+}
+@media (max-width: 600px) {
+  dialog:has(.drawerBody) {
+    width: min(72%, 328px);
+  }
+  dialog:has(.drawerBody) .pad {
+    padding-inline: 0;
+    padding-top: 0;
+  }
+  dialog:has(.drawerBody) .top {
+    padding: 12px 10px 8px 18px;
+  }
+  .drawerItem {
+    padding-inline: 15px;
+    gap: 18px;
+    min-height: 48px;
+  }
+  .terminal .face > .icbtn[data-a^='actions:'] {
+    position: absolute;
+    right: 2px;
+    clip-path: inset(100%);
+    pointer-events: none;
+  }
+  .terminal .face:focus-within > .icbtn[data-a^='actions:'] {
+    position: static;
+    clip-path: none;
+    pointer-events: auto;
+  }
+}
+.itemEdit #tagDisplay:empty,
+.itemEdit #productColumns:empty {
+  display: none;
+}
+.itemEdit .stockRow strong {
+  font-size: 19px;
+}
+.itemEdit .stockRow .icbtn {
+  background: transparent;
+  color: var(--blue);
+  border: 1.5px solid var(--blue);
+  border-radius: 13px;
+}
+.itemEdit .stockRow .icbtn[data-a='quick:sale'] {
+  color: #087899;
+  border-color: currentColor;
+}
+.itemEdit .stockRow .icbtn:active {
+  background: var(--soft);
+}
+.itemEdit .stockRow .icbtn svg {
+  width: 25px;
+  height: 25px;
+}
+.itemEdit .setupHint {
+  padding: 6px 5px 0;
+}
+.itemEdit .setupHint .openFields {
+  font-size: 15px;
+}
+.itemEdit .photoPick {
+  border: 2px dashed #c4cfdf;
+  border-radius: 4px;
+}
 
 .itemEdit .itemField {
   position: relative;
@@ -257,9 +792,51 @@ dialog:has([data-form='quickStock']) .top .icbtn {
   display: none;
 }
 dialog:has([data-form='quickStock']) .pad {
-  padding-bottom: 12px;
+  padding-block: 4px 0;
+}
+[data-form='quickStock'] {
+  gap: 10px;
+}
+.quickPrices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.quickDate {
+  position: relative;
+}
+.quickDate span {
+  display: none;
+}
+@media (pointer: coarse) {
+  .quickDate span {
+    display: flex;
+    align-items: center;
+    position: absolute;
+    inset: 3px 28px 3px 3px;
+    pointer-events: none;
+    color: var(--ink);
+    background: white;
+    padding-left: 9px;
+    font-size: 15px;
+    font-weight: 500;
+  }
+  .quickDate input:not(:focus) {
+    -webkit-text-fill-color: transparent;
+  }
+  .quickDate input:focus + span {
+    display: none;
+  }
+}
+dialog:has([data-form='quickStock']) {
+  scroll-padding-block: 62px 78px;
 }
 dialog:has([data-form='quickStock']) .quickEnd {
+  position: sticky;
+  bottom: 0;
+  background: white;
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
   display: flex;
   justify-content: flex-end;
   align-items: center;
@@ -276,6 +853,7 @@ dialog:has([data-form='quickStock']) .quickEnd {
 }
 #quickProps input,
 #quickProps select {
+  margin-top: 0;
   min-height: 42px;
 }
 @media (max-width: 359px) {

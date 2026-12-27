@@ -159,7 +159,8 @@ function warehouseMenu() {
   sheet(
     'Халк Байк',
     '<div class="drawerBody">' +
-      (route !== 'home' ? btn('root:home', 'Главный экран', 'Home', 'drawerItem') + '<hr>' : '') +
+      btn('root:home', 'Главное меню', 'Home', 'drawerItem') +
+      '<hr>' +
       rows.join('<hr>') +
       (admin() ? btn('more', 'Все разделы', 'LayoutGrid', 'drawerItem') : '') +
       '<hr>' +
@@ -252,22 +253,31 @@ function operationMenu() {
     ['Заказы', ['order', 'quote']],
   ]
   sheet(
-    'Новая операция',
-    sections
-      .map(([t, keys]) => {
-        const allowed = keys.filter(permit)
-        return allowed.length
-          ? block(
-              t,
-              allowed
-                .map((k) =>
-                  row('new:' + k, types[k][0], captions[k], types[k][1], '', k === 'inc' ? 'good' : ''),
-                )
-                .join(''),
-            )
-          : ''
-      })
-      .join(''),
+    'Добавить документ',
+    '<div class="docActions">' +
+      sections
+        .map(([t, keys]) => {
+          const allowed = keys.filter(permit)
+          return allowed.length
+            ? block(
+                t,
+                allowed
+                  .map((k) =>
+                    row(
+                      'new:' + k,
+                      k === 'sale' ? 'Расход' : types[k][0],
+                      captions[k],
+                      types[k][1],
+                      I('Plus', 18),
+                      k === 'inc' ? 'good' : '',
+                    ),
+                  )
+                  .join(''),
+              )
+            : ''
+        })
+        .join('') +
+      '</div>',
   )
 }
 function movement(p) {
@@ -313,21 +323,28 @@ function movement(p) {
       ),
   )
 }
-function actionsFor(p) {
+function actionsFor(p, held = false) {
   const k = ':' + p.id
   sheet(
     esc(p.name),
-    card(
-      row('movement' + k, 'Движение товара', esc(p.sku), 'History') +
-        row('where' + k, 'Наличие на складах', itemQty(p) + ' здесь', 'Warehouse') +
-        (canEdit()
-          ? row('regroup' + k, 'Переместить в группу', esc(p.cat), 'Folder') +
-            row('edit' + k, 'Изменить товар', '', 'Pencil')
-          : '') +
-        (permit('kit') ? row('composition' + k, 'Состав комплекта', '', 'Boxes') : '') +
-        row('label' + k, 'Этикетка', '', 'Barcode') +
-        (dir() ? row('shelve' + k, 'В архив', 'История останется в документах', 'Archive') : ''),
-    ),
+    held
+      ? '<div class="holdActions">' +
+          (canEdit() ? btn('regroup' + k, 'Переместить в группу') : '') +
+          btn('movement' + k, 'Движения товара') +
+          btn('where' + k, 'Наличие на складах') +
+          (dir() ? btn('shelve' + k, 'В архив') : '') +
+          '</div>'
+      : card(
+          row('movement' + k, 'Движение товара', esc(p.sku), 'History') +
+            row('where' + k, 'Наличие на складах', itemQty(p) + ' здесь', 'Warehouse') +
+            (canEdit()
+              ? row('regroup' + k, 'Переместить в группу', esc(p.cat), 'Folder') +
+                row('edit' + k, 'Изменить товар', '', 'Pencil')
+              : '') +
+            (permit('kit') ? row('composition' + k, 'Состав комплекта', '', 'Boxes') : '') +
+            row('label' + k, 'Этикетка', '', 'Barcode') +
+            (dir() ? row('shelve' + k, 'В архив', 'История останется в документах', 'Archive') : ''),
+        ),
   )
 }
 function catalogEntry(p) {
@@ -378,7 +395,7 @@ document.addEventListener('pointerdown', (e) => {
     if (touch !== t || !el.isConnected) return
     swallow = el
     touch = null
-    actionsFor(product(+el.dataset.item))
+    actionsFor(product(+el.dataset.item), true)
   }, 520)
 })
 document.addEventListener('pointermove', (e) => {

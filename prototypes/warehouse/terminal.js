@@ -88,14 +88,19 @@ const goodsTotal = () => {
   const units = new Set(items.filter((p) => stock(p) > 0).map((p) => p.unit))
   return units.size === 1
     ? 'Кол-во: ' + num(items.reduce((q, p) => q + stock(p), 0)) + ' ' + [...units][0]
-    : 'Позиций: ' + items.length
+    : units.size
+      ? Array.from(
+          units,
+          (u) => num(items.filter((p) => p.unit === u).reduce((a, p) => a + stock(p), 0)) + ' ' + u,
+        ).join(' · ')
+      : 'Кол-во: 0'
 }
 function goodsEntry(p) {
   const meta = [
     setting('sku') && esc(p.sku),
     setting('code') && p.code && '<span class="codeNum">' + I('Barcode', 15) + esc(p.code) + '</span>',
     setting('tags') && pref.show_tags !== false && p.tags && tagsHTML(p.tags),
-    setting('fit', false) && esc(p.fit || ''),
+    setting('fit', false) && esc(p.note || ''),
   ].filter(Boolean)
   const right = selecting
     ? I(checked.has(p.id) ? 'CircleCheck' : 'CirclePlus', 23)
@@ -314,7 +319,7 @@ function sortList(first) {
         ['name', 'Наименование'],
         ['code', 'Штрихкод'],
         ['qty', 'Количество'],
-        ['fit', 'Описание'],
+        ['note', 'Описание'],
         ...(canCost() ? [['buy', 'Приходная цена']] : []),
         ...(cashVisible('sale') ? [['sell', 'Расходная цена']] : []),
         ['sku', 'Артикул'],
@@ -324,11 +329,19 @@ function sortList(first) {
         ['id', 'Номер'],
         ['volume', 'Количество'],
       ]
+  const ids = fields.map(([id]) => id)
+  if (first) {
+    const order = pref[key + 'Order'] || sortDraft.map(([id]) => id)
+    sortOrder = Array.from(new Set([...order, ...ids])).filter((id) => ids.includes(id))
+  }
   const rows = fields
+    .sort(([a], [b]) => sortOrder.indexOf(a) - sortOrder.indexOf(b))
     .map(([k, t]) => {
       const i = sortDraft.findIndex((z) => z[0] === k)
       return (
-        '<div class="sortField"><span class="grow">' +
+        '<div class="sortField" data-key="' +
+        k +
+        '"><span class="grow">' +
         t +
         '</span>' +
         [
@@ -346,12 +359,18 @@ function sortList(first) {
             ),
           )
           .join('') +
-        btn('priority:' + k, i === -1 ? '–' : String(i + 1), '', 'icbtn', t + ' · повысить приоритет') +
+        btn('priority:' + k, '', 'GripVertical', 'icbtn handle', t + ' · переместить вверх или вниз') +
         '</div>'
       )
     })
     .join('')
-  sheet('Сортировка', rows + primary('acceptSort', 'Готово', 'Check'))
+  sheet(
+    'Сортировка',
+    '<div class="sortRows">' + rows + '</div>' + btn('acceptSort', 'ОК', '', 'btn applySort'),
+  )
+  $$('.sortField .icbtn:not(.handle)').forEach((b) =>
+    b.setAttribute('aria-pressed', b.classList.contains('picked')),
+  )
 }
 
 const ledgers = {
@@ -743,7 +762,6 @@ function listMenu() {
         ['listPrefs', 'Настройки списка', 'SlidersHorizontal'],
         ['minView', pref.showMin ? 'Скрыть мин. остаток' : 'Показать мин. остаток', 'Eye'],
         ['toggleFolders', setting('hideFolders', false) ? 'Показать группы' : 'Скрыть группы', 'Folder'],
-        ['folderList', 'Группы товаров', 'Layers'],
         ['printList', 'Печать', 'Printer'],
       ]
     : route === 'expenses'
@@ -761,14 +779,9 @@ function listMenu() {
             'ClipboardList',
           ],
         ]
-  sheet(
+  actionPopup(
     goods ? 'Товары' : route === 'expenses' ? 'Затраты' : 'Документы',
-    card(
-      [...options, ['guide', 'Справка', 'CircleHelp']]
-        .filter(Boolean)
-        .map(([a, t, i]) => row(a, t, '', i))
-        .join(''),
-    ),
+    options.concat([['guide', 'Справка', 'CircleHelp']]),
   )
 }
 function exportList(print, selected) {
@@ -863,17 +876,16 @@ function terminalAction(a, s, n, d) {
       $('dialog [data-a="sortField:' + s + '"]')?.focus()
       return
     }
-    case 'priority': {
-      const i = sortDraft.findIndex((z) => z[0] === s)
-      if (i < 0) sortDraft.unshift([s, 1])
-      if (i > 0) sortDraft.splice(i - 1, 0, ...sortDraft.splice(i, 1))
-      return sortList(false)
-    }
-    case 'acceptSort':
-      pref[(['catalog', 'choose'].includes(route) ? 'goods' : 'docs') + 'Sort' + role] = sortDraft
+    case 'priority':
+      return reorderSort(s, sortOrder.indexOf(s) - 1)
+    case 'acceptSort': {
+      const key = (['catalog', 'choose'].includes(route) ? 'goods' : 'docs') + 'Sort' + role
+      pref[key + 'Order'] = sortOrder.slice()
+      pref[key] = sortOrder.flatMap((k) => sortDraft.filter(([id]) => id === k))
       sort = 'name'
       save()
       return refresh()
+    }
     case 'selectDocs':
       docSelection = docSelection ? null : new Set()
       return refresh()
@@ -906,20 +918,6 @@ function terminalAction(a, s, n, d) {
       pref[route + role + 'hideFolders'] = !setting('hideFolders', false)
       save()
       return refresh()
-    case 'folderList':
-      return sheet(
-        'Группы товаров',
-        card(
-          db.groups
-            .map((g, i) =>
-              g === 'Экипировка' ||
-              (!aggregate() && db.folderInfo?.[g]?.stores && !db.folderInfo[g].stores.includes(db.wh))
-                ? ''
-                : row('folderOpen:' + i, esc(g), '', 'Folder'),
-            )
-            .join(''),
-        ),
-      )
     case 'folderOpen':
       group = db.groups[n]
       query = ''
@@ -1082,8 +1080,8 @@ function terminalScene(key) {
   }
   if (['whConfirm', 'whProps', 'chooseGoods', 'qGoods', 'calculatorGoods'].includes(key)) {
     newDoc('sale')
-    if (key === 'whProps') doAction('properties')
-    else if (key !== 'whConfirm') {
+    if (key === 'whConfirm') doAction('properties')
+    else if (key !== 'whProps') {
       doAction('additems')
       if (key !== 'chooseGoods') doAction('line:0')
       if (key === 'calculatorGoods') doAction('moneyCalc')
@@ -1135,13 +1133,14 @@ function secondaryScreen(body, d) {
     '<div class="page secondaryPage" data-route="' +
     route +
     '"><header>' +
-    icon('back', 'ArrowLeft', 'Назад') +
+    (route === 'setup' ? icon('drawer', 'Menu', 'Меню') : icon('back', 'ArrowLeft', 'Назад')) +
     '<div class="grow"><h1>' +
     name +
     '</h1>' +
     sub +
     '</div>' +
     extra +
+    (route === 'setup' ? icon('guide', 'CircleHelp', 'Справка') : '') +
     '</header>' +
     (db.offline ? btn('online', 'Нет связи · Восстановить', 'WifiOff', 'offline') : '') +
     '<div class="body">' +
@@ -1160,12 +1159,110 @@ document.addEventListener('keydown', (e) => {
     !$('.terminal,.secondaryPage')
   )
     return
+  e.preventDefault()
+  terminalBack(true)
+})
+function terminalBack(keyboard = false) {
   if (searchIn === route || (query && route === 'catalog')) return doAction('findList')
   if (route === 'catalog' && (selecting || copyMode)) return doAction(selecting ? 'multi' : 'cloneMode')
   if (docSelection && ['docs', 'orders'].includes(route)) return doAction('selectDocs')
-  if (route === 'catalog') {
-    reveal()
-    return
-  }
+  if (route === 'catalog' && (keyboard || $('.gesture.open'))) return reveal()
   doAction('back')
+}
+function actionPopup(title, entries) {
+  sheet(
+    title,
+    '<div class="actionPopup">' +
+      entries
+        .filter(Boolean)
+        .map(([a, t, i]) => btn(a, esc(t), i, 'optionAction'))
+        .join('') +
+      '</div>',
+  )
+}
+let sortOrder = [],
+  draggingSort
+function reorderSort(key, index) {
+  const from = sortOrder.indexOf(key)
+  if (from < 0 || index < 0 || index >= sortOrder.length || from === index) return
+  sortOrder.splice(index, 0, ...sortOrder.splice(from, 1))
+  const host = $('.sortRows')
+  const focus = host.querySelector('[data-key="' + key + '"] .handle')
+  for (const id of sortOrder) host.append(host.querySelector('[data-key="' + id + '"]'))
+  focus.focus({ preventScroll: true })
+  focus.scrollIntoView({ block: 'nearest' })
+}
+document.addEventListener('keydown', (e) => {
+  const handle = e.target.closest('.sortRows .handle')
+  if (!handle || !['ArrowUp', 'ArrowDown'].includes(e.key)) return
+  e.preventDefault()
+  const key = handle.parentElement.dataset.key
+  reorderSort(key, sortOrder.indexOf(key) + (e.key === 'ArrowDown' ? 1 : -1))
+})
+document.addEventListener('pointerdown', (e) => {
+  const handle = e.target.closest('.sortRows .handle')
+  if (!handle || e.button !== 0 || !e.isPrimary) return
+  handle.setPointerCapture(e.pointerId)
+  draggingSort = { handle, id: e.pointerId, start: e.clientY, key: handle.parentElement.dataset.key }
+})
+document.addEventListener('pointermove', (e) => {
+  const drag = draggingSort
+  if (!drag || drag.id !== e.pointerId || (Math.abs(e.clientY - drag.start) < 5 && !drag.moved)) return
+  drag.moved = true
+  const rows = $$('.sortRows .sortField')
+  const panel = $('dialog')
+  const box = panel.getBoundingClientRect()
+  if (e.clientY > box.bottom - 64) panel.scrollTop += 14
+  if (e.clientY < box.top + 64) panel.scrollTop -= 14
+  const y = e.clientY
+  let nearest = Infinity
+  for (const [i, row] of rows.entries()) {
+    const b = row.getBoundingClientRect()
+    const distance = Math.abs(y - b.top - b.height / 2)
+    if (distance < nearest) {
+      nearest = distance
+      drag.to = i
+    }
+    row.classList.remove('beforeRow', 'afterRow')
+  }
+  const from = sortOrder.indexOf(drag.key)
+  if (from !== drag.to) rows[drag.to]?.classList.add(drag.to < from ? 'beforeRow' : 'afterRow')
+  drag.handle.parentElement.classList.add('sorting')
+})
+function finishSort(e) {
+  const drag = draggingSort
+  if (!drag || drag.id !== e.pointerId) return
+  draggingSort = null
+  if (!drag.moved) return
+  for (const row of $$('.sortField')) row.classList.remove('sorting', 'afterRow', 'beforeRow')
+  if (e.type === 'pointerup' && drag.handle.isConnected) {
+    const blockClick = (ev) => {
+      if (ev.detail && ev.target.closest('.sortRows')) {
+        ev.stopImmediatePropagation()
+        ev.preventDefault()
+      }
+    }
+    document.addEventListener('click', blockClick, true)
+    setTimeout(() => document.removeEventListener('click', blockClick, true), 140)
+    if (drag.to !== undefined) reorderSort(drag.key, drag.to)
+  }
+}
+document.addEventListener('pointerup', finishSort)
+document.addEventListener('pointercancel', finishSort)
+let onBackdrop = false
+document.addEventListener(
+  'pointerdown',
+  (event) => {
+    onBackdrop = event.target.tagName === 'DIALOG'
+  },
+  true,
+)
+document.addEventListener('click', (e) => {
+  if (!onBackdrop) return
+  onBackdrop = false
+  const dialog = e.target
+  if (dialog.tagName !== 'DIALOG' || !dialog.querySelector('.actionPopup,.holdActions,.drawerBody,.sortRows'))
+    return
+  const b = dialog.getBoundingClientRect()
+  if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) shut()
 })
