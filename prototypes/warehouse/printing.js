@@ -534,7 +534,10 @@ function pfFormAction(a, s, n) {
           row('pfEdit:' + n, 'Редактировать', '', 'Pencil') +
             row('pfCopy:' + n, 'Создать копию', '', 'Copy') +
             row('pfSend:' + n, 'Отправить', '', 'Share2') +
-            row('pfDownload:' + n, 'Сохранить шаблон', '', 'Download') +
+            row('pfDownload:' + n, 'Сохранить шаблон', 'Халк Байк · JSON', 'Download') +
+            (canFiles() && (!pfSource || pfSource.k === 'sale')
+              ? row('pfExternal:' + n, 'Экспорт для StoDo', 'Расход · PF', 'FileText')
+              : '') +
             row('pfDel:' + n, 'Удалить', '', 'Trash2'),
         ),
       )
@@ -621,6 +624,9 @@ function pfFormAction(a, s, n) {
       record('Печатная форма · ' + pfDraft.name)
       return back()
     }
+    case 'pfExternal':
+      if (!canFiles() || (pfSource && pfSource.k !== 'sale')) return deny()
+      return writeStockForm(all[n])
     case 'pfDownload':
       return pfShare(
         all[n].name + '.json',
@@ -715,6 +721,149 @@ function pfNormalize(schema, src) {
 }
 // Шаблоны, выгруженные через «Отправить → Сохранить» из StoDo Simple 2.1.54.
 class FormIssue extends Error {}
+const stockFormKeys = {
+  viDocNum: 'id',
+  viDescription: 'note',
+  viBarcodeImageCode128: 'barcode',
+  viRequisite: 'contact',
+  viCustomer: 'buyer',
+  viRequisiteAddress: 'address',
+  viRequisitePhone: 'tel',
+  viRequisiteInn: 'tax',
+  viRequisiteEmail: 'email',
+  viRequisiteBank: 'bank',
+  viPrintDateTime: 'now',
+  viDiscount: 'discount',
+  viCustomerAddress: 'party_address',
+  viCustomerPhone: 'party_tel',
+  viCustomerEmail: 'party_email',
+  viDocPayed: 'paid',
+  viDocPending: 'debt',
+  viDate: 'date',
+  viRequisiteName: 'company',
+  viSourceStore: 'wh',
+  viCustomerName: 'party',
+  viRowNum: 'num',
+  viName: 'name',
+  viBarcode: 'code',
+  viQuantity: 'q',
+  viPrice: 'price',
+  viSumma: 'sum',
+  viSumQuantity: 'units',
+  viSumSumma: 'total',
+  viLogo: 'logo',
+}
+
+// Передаём только структуру шаблона, без карточек, сумм и контактов документа.
+function writeStockForm(f) {
+  const name = f.name.trim()
+  const grid = f.view === 'Карточки'
+  const tape = f.paper === 'Лента термопринтера'
+  const custom = f.paper === 'Пользовательский'
+  const align = (k) => ({ left: 'taLeft', right: 'taRight', center: 'taCenter' })[k]
+  const keys = Object.fromEntries(Object.entries(stockFormKeys).map(([v, k]) => [k, v]))
+  let sort = 0
+  const warnings = new Set()
+  if (!grid && f.grid === 'Горизонтальные')
+    warnings.add('Горизонтальные линии заменятся на таблицу без линий.')
+  const values = (part, section) =>
+    f[part].map((x) => {
+      const text = ['text', 'title'].includes(x.key)
+      const key = text ? 'viNone' : keys[x.key]
+      if (!key || (x.key === 'barcode' && x.format !== 'CODE128'))
+        throw new FormIssue(
+          'Поле «' +
+            (pfNames(part === 'body')[x.key] || x.key) +
+            '» не поддерживается для PF. Сохраните шаблон Халк Байк в JSON.',
+        )
+      if (part === 'body' && grid && x.caption) warnings.add('Подписи полей на этикетках могут отличаться.')
+      if (x.key === 'title') warnings.add('Заголовок будет «Расходная накладная».')
+      return {
+        printSection: 'ps' + section,
+        printValueType: text ? 'pvCustom' : 'pvPredefined',
+        valueId: key,
+        value: text ? x.text : '',
+        caption: x.key === 'title' ? 'Расходная накладная' : x.caption,
+        fontSizeValue: x.size,
+        boldFont: x.bold,
+        textAlignment: align(x.align),
+        captionFontSizeValue: x.cSize,
+        captionBoldFont: x.cBold,
+        captionTextAlignment: align(x.cAlign),
+        width: part === 'body' ? x.width : 0,
+        widthMm: 0,
+        height: 0,
+        heightMm: 0,
+        wrapText: x.wrap,
+        useFixedHeight: false,
+        useTotal: x.totals,
+        showValueUnderBarcode: x.showCode,
+        sort: ++sort,
+        sortType: {
+          'не сортировать': 'stNone',
+          'по возрастанию': 'stAscending',
+          'по убыванию': 'stDescending',
+        }[x.sort],
+      }
+    })
+  try {
+    const error = pfError(f)
+    if (error) throw new FormIssue(error)
+    const obj = {
+      version: 14,
+      layoutVersion: (grid && f.separate) || tape ? 0 : 1,
+      docType: 2,
+      name,
+      builtIn: false,
+      title: '',
+      pageSize: tape ? 'CUSTOM' : custom ? 'USER_DEFINED' : f.paper,
+      pageWidth: f.w,
+      pageHeight: f.h,
+      printDevice: 'pdPdf',
+      formOrientation: f.orientation === 'Альбомная' ? 'poAlbum' : 'poPortrait',
+      headerColumnCount: 1,
+      footerColumnCount: 1,
+      pageMarginLeft: f.left,
+      pageMarginRight: f.right,
+      pageMarginTop: f.top,
+      pageMarginBottom: f.bottom,
+      printPageNumber: f.pages,
+      pageNumberTextAlignment: align(f.align),
+      printPageBoldFont: f.bold,
+      pageNumberFontSizeValue: f.size,
+      printViewType: grid ? 'pvtGrid' : 'pvtTable',
+      printCardByCount: f.byCount,
+      printOnSeparatePage: f.separate,
+      gridViewSize: f.columns,
+      printDataGrid: !grid && f.grid === 'Сетка',
+      tableStyle: 'ptsGrid',
+      zebraRows: f.zebra,
+      repeatHeader: f.repeatHead,
+      repeatFooter: f.repeatFoot,
+      headerValues: values('head', 'Header'),
+      bodyValues: values('body', 'Body'),
+      footerValues: values('foot', 'Footer'),
+    }
+    const payload = JSON.stringify(obj)
+    if (new Blob([payload]).size > 500000) throw new FormIssue('Размер формы превышает 500 КБ.')
+    const check = readStockForm(JSON.parse(payload))
+    for (const section of ['head', 'body', 'foot'])
+      for (const x of check[section]) pfNormalize(pfField('text'), x)
+    const filename = name.replace(/[\\/:*?"<>|]/g, '-') + '.pf'
+    sheet(
+      'Шаблон для StoDo',
+      card(row('', esc(filename), 'Расход · PDF', 'FileText')) +
+        [...warnings].map((w) => note(w)).join('') +
+        primary('pfWrite', 'Сохранить PF', 'Download'),
+    )
+    $('dialog [data-a=pfWrite]').onclick = (event) => {
+      event.stopPropagation()
+      if (canFiles()) pfShare(filename, payload, 'application/json', false)
+    }
+  } catch (e) {
+    fail(e instanceof FormIssue ? e.message : 'Проверьте параметры формы. Экспорт отменён.')
+  }
+}
 function readStockForm(src) {
   if (src.version !== 14 || ![0, 1].includes(src.layoutVersion))
     throw new FormIssue('Поддерживается формат StoDo .pf версии 14, разметка 0 или 1.')
@@ -764,38 +913,7 @@ function readStockForm(src) {
     const n = src['pageMargin' + side]
     f[side.toLowerCase()] = n === -1 ? (src.pageSize === 'CUSTOM' || src.printOnSeparatePage ? 2 : 10) : n
   }
-  const keys = {
-    viDocNum: 'id',
-    viDescription: 'note',
-    viBarcodeImageCode128: 'barcode',
-    viRequisite: 'contact',
-    viCustomer: 'buyer',
-    viRequisiteAddress: 'address',
-    viRequisitePhone: 'tel',
-    viRequisiteInn: 'tax',
-    viRequisiteEmail: 'email',
-    viRequisiteBank: 'bank',
-    viPrintDateTime: 'now',
-    viDiscount: 'discount',
-    viCustomerAddress: 'party_address',
-    viCustomerPhone: 'party_tel',
-    viCustomerEmail: 'party_email',
-    viDocPayed: 'paid',
-    viDocPending: 'debt',
-    viDate: 'date',
-    viRequisiteName: 'company',
-    viSourceStore: 'wh',
-    viCustomerName: 'party',
-    viRowNum: 'num',
-    viName: 'name',
-    viBarcode: 'code',
-    viQuantity: 'q',
-    viPrice: 'price',
-    viSumma: 'sum',
-    viSumQuantity: 'units',
-    viSumSumma: 'total',
-    viLogo: 'logo',
-  }
+  const keys = stockFormKeys
   for (const [part, section] of [
     ['head', 'Header'],
     ['body', 'Body'],
