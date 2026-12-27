@@ -445,6 +445,22 @@ function refreshBill() {
   $('#billFiles').innerHTML = billList(billFiles, true)
 }
 function dismissLayer() {
+  if (modal === 'kitConfirm') return kitAction('kitBuild')
+  if (modal === 'kitNew') return kitAction('kitPick')
+  if (['kitCount', 'kitEdit', 'kitPick'].includes(modal)) return showComposition()
+  if (modal === 'kitView') {
+    if (JSON.stringify(product(kitId).kit || []) !== JSON.stringify(composition)) {
+      return sheet(
+        'Сохранить состав?',
+        kitHeading(product(kitId)) +
+          primary('kitSave', 'Сохранить состав', 'Check') +
+          goLink('kitDiscard', 'Выйти без сохранения'),
+        'kitLeave',
+      )
+    }
+    if (route === 'docs') return chooseKit()
+  }
+  if (modal === 'kitLeave') return showComposition()
   if ($('#cashPad') || $('#kindForm')) return closeExpensePanel()
   const f = $('dialog [data-form="expenses"]')
   if (!f) return shut()

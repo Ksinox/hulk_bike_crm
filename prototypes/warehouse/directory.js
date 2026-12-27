@@ -219,6 +219,8 @@ const lineDelta = (d, l) =>
 let composition, kitId
 function openComposition(i) {
   if (!canEdit() || !canCost() || !active().includes(product(i))) return deny()
+  kitPreview = null
+  kitCount = 1
   kitId = i
   composition = structuredClone(product(i).kit || [])
   showComposition()
@@ -228,18 +230,95 @@ function canJoin(i, seen = new Set()) {
   seen.add(i)
   return (product(i)?.kit || []).every((x) => canJoin(x.p, new Set(seen)))
 }
+let kitCount = 1
+function kitCapacity() {
+  if (!composition.length || aggregate()) return 0
+  return Math.min(
+    ...composition.map((l) => {
+      const p = product(l.p)
+      return active().includes(p) && validQty(p, l.q) ? Math.floor((stock(p) + 1e-8) / l.q) : 0
+    }),
+  )
+}
+function kitHeading(kit) {
+  return (
+    '<div class="kitHeading">' +
+    art(kit) +
+    '<div class="grow"><b>' +
+    esc(kit.name) +
+    '</b><small>' +
+    esc(warehouse()) +
+    '</small></div></div>'
+  )
+}
+function kitRequirements(q) {
+  const capacity = kitCapacity()
+  return (
+    '<div class="kitCapacity">Можно собрать <strong>' +
+    num(capacity) +
+    ' компл.</strong></div>' +
+    composition
+      .map((l) => {
+        const p = product(l.p),
+          need = roundQty(l.q * q),
+          missing = roundQty(need - stock(p))
+        return row(
+          '',
+          esc(p.name),
+          'Нужно ' + itemQty(p, need) + ' · есть ' + itemQty(p),
+          art(p),
+          missing > 0 ? '<b class="kitShort">Не хватает<br>' + itemQty(p, missing) + '</b>' : I('Check', 20),
+        )
+      })
+      .join('')
+  )
+}
+function kitAvailability() {
+  const input = $('[data-form=kitCount] [name=q]')
+  if (!input) return
+  const q = Number(input.value)
+  const valid = Number.isInteger(q) && q > 0 && q <= 999999
+  $('#kitNeeds').innerHTML = valid ? kitRequirements(q) : note('Укажите целое число от 1 до 999 999.', 'bad')
+  $('[data-form=kitCount] [type=submit]').disabled = !valid || q > kitCapacity()
+  $('dialog .error').textContent = ''
+}
+document.addEventListener('input', (e) => {
+  if (e.target.matches('[data-form=kitCount] [name=q]')) kitAvailability()
+  if (e.target.id === 'kitFilter') {
+    const search = e.target.value.trim().toLowerCase()
+    let found = 0
+    for (const line of $('dialog .kitPicker .line')) {
+      const p = product(+line.dataset.a.split(':')[1])
+      const match = [p.name, p.code, p.alt, p.sku].join(' ').toLowerCase().includes(search)
+      line.hidden = !match
+      if (match) found++
+    }
+    $('#kitEmpty').hidden = found > 0
+  }
+})
+function kitSearch(items, action, summary) {
+  return (
+    '<input id="kitFilter" type="search" aria-label="Поиск товара" placeholder="Название, артикул или штрихкод">' +
+    '<div class="kitPicker">' +
+    items.map((p) => row(action + ':' + p.id, esc(p.name), summary(p), art(p), itemQty(p))).join('') +
+    '<p id="kitEmpty" ' +
+    (items.length ? 'hidden' : '') +
+    '>Подходящих товаров нет</p></div>'
+  )
+}
 function showComposition() {
   const kit = product(kitId)
   sheet(
     'Состав комплекта',
-    headline(esc(kit.name), itemQty(kit, 1)) +
+    kitHeading(kit) +
+      (composition.length ? headline('На один комплект') : '') +
       card(
         composition
           .map((l) =>
             row(
               'kitLine:' + l.p,
               esc(product(l.p).name),
-              esc(product(l.p).sku),
+              'На складе ' + itemQty(product(l.p)),
               art(product(l.p)),
               itemQty(product(l.p), l.q),
             ),
@@ -247,10 +326,11 @@ function showComposition() {
           .join('') || empty('Добавьте компоненты', '', '', 'Boxes'),
       ) +
       btn('kitPick', 'Добавить компонент', 'Plus', 'btn white') +
-      actionRow(
-        btn('kitSave', 'Сохранить') +
-          (composition.length ? primary('kitBuild', 'Собрать', 'PackageCheck') : ''),
-      ),
+      '<div class="kitFooter">' +
+      btn('kitSave', 'Сохранить состав', 'Check', 'btn white') +
+      (composition.length ? primary('kitBuild', 'Собрать', 'PackageCheck') : '') +
+      '</div>',
+    'kitView',
   )
 }
 function kitAction(a, n) {
@@ -261,13 +341,15 @@ function kitAction(a, n) {
     case 'kitPick':
       return sheet(
         'Выберите компонент',
-        card(
-          active()
-            .filter((p) => canJoin(p.id) && !composition.some((x) => x.p === p.id))
-            .map((p) => partRow(p, 'kitLine'))
-            .join('') || empty('Нет доступных компонентов'),
-        ) + goLink('kitView', 'К составу'),
+        kitSearch(
+          active().filter((p) => canJoin(p.id) && !composition.some((x) => x.p === p.id)),
+          'kitLine',
+          (p) => esc(p.sku),
+        ),
+        'kitPick',
       )
+    case 'kitDiscard':
+      return route === 'docs' ? chooseKit() : shut()
     case 'kitView':
       return showComposition()
     case 'kitLine': {
@@ -281,10 +363,11 @@ function kitAction(a, n) {
           '<input type="hidden" name="p" value="' +
             n +
             '">' +
-            countButtons('q', 'На один комплект, ' + esc(p.unit), line?.q ?? 1, 0.001, 999999,true),
+            countButtons('q', 'На один комплект, ' + esc(p.unit), line?.q ?? 1, 0.001, 999999, true),
         ) +
           (line ? goLink('kitDrop:' + n, 'Убрать компонент') : '') +
           goLink('kitView', 'К составу'),
+        line ? 'kitEdit' : 'kitNew',
       )
     }
     case 'kitDrop':
@@ -293,20 +376,42 @@ function kitAction(a, n) {
     case 'kitSave':
       product(kitId).kit = structuredClone(composition)
       record('Состав комплекта · ' + product(kitId).name)
+      if (route === 'edit') {
+        shut()
+        const badge = $('main [data-a="composition:' + kitId + '"] .end')
+        if (badge) badge.textContent = String(composition.length)
+        return toast('Состав сохранён')
+      }
       return refresh()
     case 'kitBuild':
       if (aggregate()) return chooseWarehouse('kit', () => kitAction('kitBuild'))
-      return sheet(
+      sheet(
         'Сборка комплекта',
-        headline(esc(product(kitId).name), esc(warehouse())) +
-          form('kitCount', countButtons('q', 'Количество комплектов', 1,1,999999,true), 'Проверить') +
-          goLink('kitView', 'К составу'),
+        kitHeading(product(kitId)) +
+          form(
+            'kitCount',
+            countButtons('q', 'Количество комплектов', kitCount, 1, 999999, true) +
+              '<div id="kitNeeds"></div>',
+            'Проверить',
+          ) +
+          goLink('kitView', 'Изменить состав'),
+        'kitCount',
       )
+      return kitAvailability()
     case 'kitConfirm': {
-      if (!kitPreview || aggregate() || kitPreview.wh !== db.wh) return deny()
+      if (
+        !kitPreview ||
+        modal !== 'kitConfirm' ||
+        aggregate() ||
+        kitPreview.wh !== db.wh ||
+        kitPreview.lines[0].p !== kitId
+      )
+        return deny()
+      if (kitCapacity() < kitPreview.lines[0].q) return fail('Остаток изменился. Проверьте состав ещё раз.')
       doc = kitPreview
       post()
       if (doc === kitPreview) doc = null
+      else kitPreview = null
       return
     }
   }
@@ -333,6 +438,7 @@ function kitForm(k, f) {
     !composition.length
   )
     return fail('Укажите целое количество комплектов.')
+  kitCount = q
   const lines = [{ p: kitId, q, output: true }, ...composition.map((l) => ({ p: l.p, q: roundQty(q * l.q) }))]
   for (const l of lines) {
     const p = product(l.p)
@@ -372,6 +478,7 @@ function kitForm(k, f) {
       ) +
       primary('kitConfirm', 'Собрать · ' + q, 'Check') +
       goLink('kitBuild', 'Изменить количество'),
+    'kitConfirm',
   )
 }
 let kitPreview

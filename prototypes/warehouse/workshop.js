@@ -120,21 +120,14 @@ function chooseKit() {
   if (aggregate()) return chooseWarehouse('kit', chooseKit)
   sheet(
     'Сборка комплекта',
-    card(
+    kitSearch(
       active()
         .slice()
-        .sort((a, b) => Number(!!b.kit?.length) - Number(!!a.kit?.length))
-        .map((p) =>
-          row(
-            'composition:' + p.id,
-            esc(p.name),
-            p.kit?.length ? 'Компонентов · ' + p.kit.length : 'Указать состав',
-            art(p),
-            itemQty(p),
-          ),
-        )
-        .join('') || empty('Нет товаров'),
+        .sort((a, b) => Number(!!b.kit?.length) - Number(!!a.kit?.length)),
+      'composition',
+      (p) => (p.kit?.length ? 'Компонентов · ' + p.kit.length : 'Указать состав'),
     ) + btn('edit', 'Новый товар', 'Plus'),
+    'kitChoose',
   )
 }
 function workAction(a, s, n) {

@@ -159,25 +159,33 @@ const out = path.resolve(process.argv[2])
       await act('docs')
       await shot('docsAll')
       for (const fraction of [0, 0.6, 1, 0, 1]) {
-        await f.$eval('.terminal .body', async (list, fraction) => {
-          list.scrollTop = list.scrollHeight * fraction
-          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-          let bottom = -Infinity
-          for (const day of list.querySelectorAll('.docDay')) {
-            const heading = day.querySelector('.dayBand')
-            if (heading.getBoundingClientRect().top + 0.1 < bottom) throw Error('Дата перекрывает предыдущую запись')
-            bottom = heading.getBoundingClientRect().bottom
-            for (const line of day.querySelectorAll('.docEntry button')) {
-              const box = line.getBoundingClientRect()
-              if (box.top + 0.1 < bottom || !line.querySelector('small').innerText.startsWith(heading.innerText))
-                throw Error('Документ пересекается с датой или попал в чужой день')
-              bottom = box.bottom
+        await f.$eval(
+          '.terminal .body',
+          async (list, fraction) => {
+            list.scrollTop = list.scrollHeight * fraction
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+            let bottom = -Infinity
+            for (const day of list.querySelectorAll('.docDay')) {
+              const heading = day.querySelector('.dayBand')
+              if (heading.getBoundingClientRect().top + 0.1 < bottom)
+                throw Error('Дата перекрывает предыдущую запись')
+              bottom = heading.getBoundingClientRect().bottom
+              for (const line of day.querySelectorAll('.docEntry button')) {
+                const box = line.getBoundingClientRect()
+                if (
+                  box.top + 0.1 < bottom ||
+                  !line.querySelector('small').innerText.startsWith(heading.innerText)
+                )
+                  throw Error('Документ пересекается с датой или попал в чужой день')
+                bottom = box.bottom
+              }
             }
-          }
-        }, fraction)
+          },
+          fraction,
+        )
       }
       await shot('docsBottom')
-      await f.$eval('.terminal .body',list => list.scrollTop=0)
+      await f.$eval('.terminal .body', (list) => (list.scrollTop = 0))
       await act('doc:129')
       await act('return')
       await act('line:0')
@@ -265,10 +273,25 @@ const out = path.resolve(process.argv[2])
       await submit()
       await shot('kit')
       await act('kitBuild')
-      await val('q', 10)
+      const kitQty = async (value) =>
+        f.$eval(
+          'dialog [name=q]',
+          (input, value) => {
+            input.value = value
+            input.dispatchEvent(new Event('input', { bubbles: true }))
+          },
+          value,
+        )
+      await kitQty(10)
+      assert.match(await txt(), /Не хватает/)
+      assert.ok(await f.$('dialog [type=submit]:disabled'))
+      await shot('kitShort')
+      await kitQty(2)
       await submit()
-      assert.match(await txt(), /Проверьте остаток/)
-      await val('q', 1)
+      await page.keyboard.press('Escape')
+      await f.waitForSelector('dialog [data-form=kitCount]')
+      assert.equal(await f.$eval('dialog [name=q]', (el) => el.value), '2')
+      await kitQty(1)
       await submit()
       await act('kitConfirm')
       const assembled = await saved()

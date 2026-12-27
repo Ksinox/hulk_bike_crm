@@ -161,6 +161,84 @@
     padding-inline: 10px;
   }
 }
+/* Состав и выпуск. Верхняя строка всегда обозначает готовый товар. */
+.kitHeading,
+.kitCapacity,
+.kitFooter {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.kitHeading {
+  overflow-wrap: anywhere;
+}
+.kitHeading small {
+  margin-top: 4px;
+}
+.kitFooter {
+  position: sticky;
+  bottom: 0;
+  background: white;
+  padding: 12px 0 max(12px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  gap: 8px;
+}
+.kitFooter .btn {
+  flex: 1 1 0;
+  min-height: 48px;
+  font-size: 14px;
+  padding: 10px 6px;
+  white-space: normal;
+}
+.kitCapacity {
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.kitCapacity strong {
+  color: #174dc9;
+}
+.kitPicker .line[hidden],
+#kitEmpty[hidden] {
+  display: none;
+}
+#kitEmpty {
+  padding: 24px 0;
+  color: var(--muted);
+  text-align: center;
+}
+.kitPicker .line,
+#kitNeeds .line {
+  position: static;
+  padding-inline: 0;
+  gap: 10px;
+}
+#kitNeeds .end {
+  max-width: 38%;
+}
+#kitNeeds .end .ico {
+  color: #138461;
+}
+#kitNeeds .kitShort {
+  color: #b32830;
+  font-size: 13px;
+}
+.kitPicker .line:focus-visible {
+  outline-offset: -3px;
+}
+dialog:has(.kitFooter) .pad {
+  padding-bottom: 0;
+}
+dialog:has(.kitFooter) {
+  scroll-padding-bottom: 85px;
+}
+dialog:has(.kitPicker) .pad {
+  gap: 8px;
+}
+dialog:has(.kitPicker) #kitFilter {
+  margin-bottom: 4px;
+}
+
 dialog:has(#billEdit) {
   margin: auto;
   width: min(100%, 520px);
