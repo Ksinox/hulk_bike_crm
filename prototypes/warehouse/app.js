@@ -25,7 +25,7 @@ const box = (s) => `<div class="card pad stack">${s}</div>`
 const headline = (s, r = '') => `<div class="between"><h3>${s}</h3>${r}</div>`
 const title = (t, sub = '', right = '') =>
   `<div class="title"><div><h1>${t}</h1>${sub ? `<small>${sub}</small>` : ''}</div>${right}</div>`
-const money = (n) => Number(n).toLocaleString('ru-RU', { maximumFractionDigits: 2 }) + ' ₽'
+const money = (n) => formatValue(n, 'screen')
 const num = (n) => (+n).toLocaleString('ru-RU', { maximumFractionDigits: 3 })
 const round = (n) => Math.round((n + Number.EPSILON) * 100) / 100
 const day = (delta = 0) => {
@@ -1255,7 +1255,7 @@ function addLine(i, srcId=doc?.origin) {
           (src ? bill([['Цена по документу',money(src.price)]]) : priced(k) && cashVisible(k)
             ? number(
                 'price',
-                'Цена за единицу, ₽',
+                currencyLabel('Цена за единицу'),
                 old?.price ?? (partnerType(k) === 'Поставщик' ? p.buy : linePrice(p, doc.tariff || 0)),
               )
             : '') +
@@ -1383,7 +1383,7 @@ function editorPage() {
       ? box(
           (d.origin ? (d.discount ? bill([['Скидка',num(d.discount)+'%']]) : '') : number('discount', 'Скидка, %', d.discount, 0, 100)) +
             (payable(k)
-              ? number('paid', 'Уже оплачено, ₽', d.paid) + goLink('payall', 'Оплатить полностью')
+              ? number('paid', currencyLabel('Уже оплачено'), d.paid) + goLink('payall', 'Оплатить полностью')
               : '') +
             `<div id="docsum"></div>`,
         )
@@ -1955,12 +1955,12 @@ function reports() {
   if ((!canCost() && ['profits', 'spend'].includes(report)) || (!cashVisible('sale') && report === 'sales'))
     report = 'turn'
   rowsOut = [
-    ['Дата', 'Документ', 'Сумма, ₽', 'Позиций'],
+    ['Дата', 'Документ', currencyLabel('Сумма', true), 'Позиций'],
     ...data.map((d) => [d.date, docLabel(d), priced(d.k) && cashVisible(d.k) ? d.total : '', d.lines.length]),
   ]
   if (report === 'profits')
     rowsOut = [
-      ['Показатель', 'Сумма, ₽'],
+      ['Показатель', currencyLabel('Сумма', true)],
       ['Продажи за вычетом возвратов', rev],
       ['Себестоимость', cost],
       ['Затраты', spend],
@@ -1989,12 +1989,12 @@ function reports() {
       .map((p) => partRow(p))
       .join('')
     rowsOut = goodsRows()
-    if (canCost()) rowsOut.forEach((r, i) => r.push(i ? costOnHand(active()[i - 1]) : 'Стоимость остатка, ₽'))
+    if (canCost()) rowsOut.forEach((r, i) => r.push(i ? costOnHand(active()[i - 1]) : currencyLabel('Стоимость остатка', true)))
   }
   if (report === 'spend') {
     head = box(headline('Всего', money(spend)))
     list = expenses.map((e) => row('', esc(e.name), date(e.date), 'Wallet', money(e.amount))).join('')
-    rowsOut = [['Дата', 'Затраты', 'Сумма, ₽'], ...expenses.map((e) => [e.date, e.name, e.amount])]
+    rowsOut = [['Дата', 'Затраты', currencyLabel('Сумма', true)], ...expenses.map((e) => [e.date, e.name, e.amount])]
   }
   if (report === 'turn' || report === 'mechanic') {
     const totals = Object.keys(types)
@@ -2096,7 +2096,7 @@ async function download(k, customTable) {
             ]),
           ]
         : k === 'price'
-          ? [['Товар', 'Артикул', 'Цена, ₽'], ...rateItems().map((p) => [p.name, p.sku, sell(p, priceKey)])]
+          ? [['Товар', 'Артикул', currencyLabel('Цена', true)], ...rateItems().map((p) => [p.name, p.sku, sell(p, priceKey)])]
           : k === 'template'
             ? [
                 ['Название', 'Артикул', 'Штрихкод', 'Группа'],
@@ -2518,6 +2518,7 @@ function doAction(value) {
   if (['pinTime', 'pinEdit', 'pinRemove'].includes(a)) return pinSetup(a)
   if (a === 'contactLink') return contactLink(s)
   if (a === 'takeContact') return takeContact()
+  if (a === 'currencyPrefs') return currencyPrefs()
   if (a === 'priceRule') return priceRules()
   if (plAction(a, s, n) !== false) return
   if (pfFormAction(a, s, n) !== false) return
@@ -2856,7 +2857,7 @@ function doAction(value) {
                 'Группа',
                 db.groups.filter((x) => x !== 'Экипировка'),
               )
-            : number('sell', 'Цена за единицу, ₽'),
+            : number('sell', currencyLabel('Цена за единицу')),
         ),
       )
     default:
@@ -3271,6 +3272,7 @@ document.addEventListener('submit', (e) => {
     save()
     return refresh()
   }
+  if (k === 'moneyPrefs') return saveCurrency(formEl)
   if (k === 'priceRule') return savePriceRule(f)
   if (plSubmit(k, f) !== false) return
   if (k === 'pfLine' || k === 'pfEdit') return doAction(k === 'pfLine' ? 'pfKeep' : 'pfSave')

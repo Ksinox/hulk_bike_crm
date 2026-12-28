@@ -488,7 +488,7 @@ function expenseForm() {
       '<div class="expenseRow">' +
       inp('date', 'Дата', day(), '', 'date', 'max="' + day() + '" required') +
       '<div class="flex">' +
-      number('amount', 'Сумма, ₽') +
+      number('amount', currencyLabel('Сумма')) +
       icon('moneyCalc', 'Calculator', 'Калькулятор') +
       '</div></div>' +
       '<div class="flex"><div class="grow">' +

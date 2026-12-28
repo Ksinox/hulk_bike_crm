@@ -92,7 +92,7 @@ function priceRules() {
     $('#saleHint').innerHTML =
       note(
         rule === 'factor'
-          ? 'При закупке за 1 000 ₽ цена продажи составит ' + money(round(1000 * fields.factor.value)) + '.'
+          ? 'При закупке за ' + money(1000) + ' цена продажи составит ' + money(round(1000 * fields.factor.value)) + '.'
           : rule === 'recent'
             ? 'Запоминаем розничные продажи с момента включения отдельно для каждого склада. До первой продажи берём цену товара.'
             : 'Цена берётся из карточки товара.',
@@ -164,7 +164,7 @@ function rateSourceSheet() {
               I(i < 0 ? 'FileText' : i ? 'Copy' : 'Tags', 20) +
               '<span class="grow">' +
               esc(title) +
-              (i < 0 ? '<small>Все цены будут 0 ₽</small>' : '') +
+              (i < 0 ? '<small>Все цены будут ' + money(0) + '</small>' : '') +
               '</span>' +
               I('Check', 20) +
               '</button>',
@@ -275,7 +275,7 @@ function priceList() {
                   ? 'Последняя цена продажи'
                   : 'Из карточки товара',
               'Tags',
-            ),
+            ) + row('currencyPrefs', 'Валюта', formatValue(1250, 'screen'), 'Banknote'),
           )
         : '')
     )
@@ -400,7 +400,7 @@ function extraAction(a, s, n) {
       sheet(
         'Изменить цену',
         row('', esc(product(n).name), esc(tariffs()[priceKey]), art(product(n))) +
-          form('rate', number('value', 'Цена продажи, ₽', sell(product(n), priceKey))),
+          form('rate', number('value', currencyLabel('Цена продажи'), sell(product(n), priceKey))),
       )
       break
     case 'chart':
@@ -493,7 +493,7 @@ function graph(data, kind) {
   }
   const arr = Object.entries(values).sort((a, b) => b[1] - a[1])
   const max = Math.max(1, ...arr.map((a) => Math.abs(a[1])))
-  rowsOut = [['Разрез', 'Сумма, ₽'], ...arr.map(([k, v]) => [k, round(v)])]
+  rowsOut = [['Разрез', currencyLabel('Сумма', true)], ...arr.map(([k, v]) => [k, round(v)])]
   return arr.length
     ? box(
         headline(reportNames[kind], money(sum(arr, (x) => x[1]))) +

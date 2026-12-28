@@ -1204,7 +1204,7 @@ function pfBuild(f, d) {
   const visible = (x) =>
     (show || !['unitsPrice', 'total', 'paid', 'debt', 'discount', 'otherDebts'].includes(x.key)) &&
     !(d.k === 'kit' && (x.key === 'party' || x.key === 'buyer' || x.key.startsWith('party_')))
-  const amount = (v) => (pref.printCurrency === false ? num(round(v || 0)) : money(v || 0))
+  const amount = (v) => formatValue(v || 0, 'print')
   const meta = {
     ...Object.fromEntries(columnList('docs').map((x) => [x.id, docFieldSummary(d, x.id)])),
     title:

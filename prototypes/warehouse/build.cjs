@@ -42,7 +42,7 @@ const js = pkg('esbuild').buildSync({
     contents:
       read('app.js') +
       '\n' +
-      read('appearance.js') + '\n' + read('pictures.js') + '\n' +
+      read('currency.js') + '\n' + read('appearance.js') + '\n' + read('pictures.js') + '\n' +
       read('reader.js') + '\n' +
       read('editor-tools.js') + '\n' + read('inventory-check.js') + '\n' + read('return-picker.js') + '\n' + read('returns.js') + '\n' + read('document-payments.js') + '\n' + read('archive.js') + '\n' + read('backup.js') + '\n' +
       read('extra.js') +

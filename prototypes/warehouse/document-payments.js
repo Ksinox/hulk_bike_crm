@@ -112,7 +112,7 @@ function paymentDialog(d, a, i) {
     ]) +
       form(
         'payment',
-        number('v', 'Сумма, ₽', x?.v ?? limit, 0, limit) +
+        number('v', currencyLabel('Сумма'), x?.v ?? limit, 0, limit) +
           inp(
             'date',
             'Дата',

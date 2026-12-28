@@ -594,7 +594,7 @@
   }
 }
 
-dialog .form[data-form='listPrefs'] .line {
+dialog .form:is([data-form='listPrefs'],[data-form='moneyPrefs']) .line {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -605,7 +605,7 @@ dialog .form[data-form='listPrefs'] .line {
 dialog .form[data-form='listPrefs'] {
   gap: 3px;
 }
-dialog .form[data-form='listPrefs'] .line .grow {
+dialog .form:is([data-form='listPrefs'],[data-form='moneyPrefs']) .line .grow {
   font-size: 14px;
   font-weight: 510;
 }

@@ -217,7 +217,7 @@ function profitPage() {
     settings = plPrefs()
   const cols = settings.fields.filter((k) => plKeys.includes(k))
   rowsOut = [
-    ['Месяц · ' + plYear, ...cols.map((k) => plNames[k] + ', ₽')],
+    ['Месяц · ' + plYear, ...cols.map((k) => currencyLabel(plNames[k], true))],
     ...[...rows, totals].map((r) => [r.month, ...cols.map((k) => (r[k] == null ? '' : r[k] / 100))]),
   ]
   if (!settings.month) {
@@ -228,7 +228,7 @@ function profitPage() {
     cols
       .map(
         (k) =>
-          '<td class="' + (r[k] < 0 ? 'bad' : '') + '">' + (r[k] == null ? '—' : num(r[k] / 100)) + '</td>',
+          '<td class="' + (r[k] < 0 ? 'bad' : '') + '">' + (r[k] == null ? '—' : formatValue(r[k] / 100, 'number')) + '</td>',
       )
       .join('')
   const body =
@@ -236,7 +236,7 @@ function profitPage() {
     btn('plChoose', plYear + ' г.', 'CalendarDays', 'btn') +
     '<span>' +
     esc(warehouse()) +
-    ' · ₽</span></div>' +
+    (pref.screenCurrency === false ? '' : ' · ' + currencyUnit()) + '</span></div>' +
     (modeChart
       ? plGraph(rows, settings)
       : '<div class="plScroll" tabindex="0" role="region" aria-label="Отчёт по месяцам"><table><thead><tr>' +

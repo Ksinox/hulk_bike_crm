@@ -86,8 +86,8 @@ function productEditor(p) {
     sel('unit', 'Единица', unitNames(), p.unit) +
     '</div>' +
     (pref.minCard !== false ? countButtons('min', 'Мин. остаток', p.min || 0, 0, 999999) : '') +
-    (canCost() ? number('buy', 'Закупка, ₽', p.buy) : '') +
-    (cashVisible('sale') ? number('sell', 'Продажа, ₽', p.sell) : '') +
+    (canCost() ? number('buy', currencyLabel('Закупка'), p.buy) : '') +
+    (cashVisible('sale') ? number('sell', currencyLabel('Продажа'), p.sell) : '') +
     inp('alt', 'Дополнительные коды', p.alt, 'Через запятую') +
     inp('place', 'Ячейка', p.place) +
     inp('fit', 'Подходит для', p.fit) +
@@ -225,8 +225,8 @@ function openQuick(k) {
       inp('note', 'Примечание') +
       columnInputs('docs', { k }) +
       '<div class="quickPrices">' +
-      number('price', 'Цена за ед., ₽', price) +
-      number('paid', 'Оплачено, ₽', 0) +
+      number('price', currencyLabel('Цена за ед.'), price) +
+      number('paid', currencyLabel('Оплачено'), 0) +
       '</div>' +
       '</div><div id="quickTotal"></div><div class="quickEnd"><div id="quickDue" aria-live="polite"></div>' +
       goLink('shut', 'Отмена') +

@@ -51,7 +51,7 @@ function generalStock() {
         toggle(
           'printCurrency',
           'Показывать валюту',
-          'Знак ₽ после сумм на печати',
+          'Пример на печати · ' + formatValue(1250, 'print', {...pref,printCurrency:true}),
           pref.printCurrency !== false,
         ),
       ) +

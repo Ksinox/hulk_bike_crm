@@ -555,7 +555,7 @@ function ledgerReport() {
         entries.push([x.date, x.name, -x.amount, 'expenseView:' + i, x.cat, db.places[x.wh]])
     entries.sort((a, b) => b[0].localeCompare(a[0]))
     table = [
-      ['Дата', report === 'transactions' ? 'Основание и способ' : 'Операция', 'Сумма, ₽'],
+      ['Дата', report === 'transactions' ? 'Основание и способ' : 'Операция', currencyLabel('Сумма', true)],
       ...entries.map((x) => [x[0], report === 'transactions' ? [x[1], x[4], x[5]].join(' · ') : x[1], x[2]]),
     ]
     links = entries.map((x) => x[3])
@@ -564,7 +564,7 @@ function ledgerReport() {
   } else if (['buyersDebt', 'supplierDebt'].includes(report)) {
     const lines = docs.filter((d) => debt(d) > 0 && d.k === (report === 'buyersDebt' ? 'sale' : 'inc'))
     table = [
-      ['Контрагент', 'Документ', 'Осталось, ₽'],
+      ['Контрагент', 'Документ', currencyLabel('Осталось', true)],
       ...lines.map((d) => [db.parties[d.party]?.name || '—', docNumber(d), debt(d)]),
     ]
     links = lines.map((d) => 'doc:' + d.id)
@@ -582,7 +582,7 @@ function ledgerReport() {
     links = ds.map((d) => 'doc:' + d.id)
   } else {
     const buy = report === 'buyItems'
-    table = [buy ? ['Товар', 'Количество', 'Закупки, ₽'] : ['Товар', 'Приход', 'Расход']]
+    table = [buy ? ['Товар', 'Количество', currencyLabel('Закупки', true)] : ['Товар', 'Приход', 'Расход']]
     for (const p of db.items) {
       let incoming = 0,
         outgoing = 0,
@@ -820,14 +820,14 @@ function exportList(print, selected) {
     ]
   else if (route === 'expenses')
     table = [
-      ['Затраты', 'Категория', 'Дата', 'Сумма, ₽'],
+      ['Затраты', 'Категория', 'Дата', currencyLabel('Сумма', true)],
       ...shownExpenses.map((x) => [x.name, x.cat, x.date, x.amount]),
     ]
   else {
     const docs = selected ? myDocs().filter((d) => docSelection?.has(d.id)) : shownDocs
     if (!docs.length) return toast('Выберите документы')
     table = [
-      ['Дата', 'Документ', 'Склад', 'Количество', 'Сумма, ₽', 'Статус', ...exportColumns('docs')],
+      ['Дата', 'Документ', 'Склад', 'Количество', currencyLabel('Сумма', true), 'Статус', ...exportColumns('docs')],
       ...docs.map((d) => [
         d.date,
         docLabel(d),
