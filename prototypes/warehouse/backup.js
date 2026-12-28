@@ -184,6 +184,7 @@ async function copyAction(action, id) {
       'nextCopy',
       'mayStock',
       'negativeSale',
+      'defaultPaid',
       'canFiles',
       'price',
       'canCount',

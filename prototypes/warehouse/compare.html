@@ -132,7 +132,7 @@ function run(){
 function show(i){
  current=Math.max(0,Math.min(pages.length-1,i))
  const [pic,scene,role,title,a,b]=pages[current]
- const diagram=pic.startsWith('intro')||['kitSteps','listValues','docRules','priceSource','kitTree','rateDesk','optionColor'].includes(pic)
+ const diagram=pic.startsWith('intro')||['statusDefault','payList','payNew','payFix'].includes(pic)||['kitSteps','listValues','docRules','priceSource','kitTree','rateDesk','optionColor'].includes(pic)
  $('#original h2 small').textContent=diagram?'Схема из APK':'Снимок Android'
  $('.notes b').textContent=diagram?'StoDo · схема REA':'StoDo · Android'
  $('#left').textContent=diagram?'StoDo · схема':'StoDo · снимок'

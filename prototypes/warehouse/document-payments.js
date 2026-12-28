@@ -59,14 +59,15 @@ function paymentList(d) {
   shell(
     title('Платежи', esc(docLabel(d))) +
       box(
-        headline(
-          debt(d) ? 'Осталось оплатить' : 'Оплачено полностью',
-          debt(d) ? '<strong>' + money(debt(d)) + '</strong>' : I('CircleCheck'),
-        ) +
-          bill([
-            ['Сумма документа', money(d.total)],
-            ['Оплачено', money(d.paid)],
-          ]),
+        '<div class="paidBalance">' +
+          (debt(d)
+            ? 'Осталось оплатить<strong>' + money(debt(d)) + '</strong>'
+            : '<strong class="good">' + I('CircleCheck') + ' Оплачено полностью</strong>') +
+          '<div><span>Сумма документа<b>' +
+          money(d.total) +
+          '</b></span><span>Оплачено<b>' +
+          money(d.paid) +
+          '</b></span></div></div>',
       ) +
       (rows ? card(rows) : '<div class="note">Платежей пока нет</div>'),
     debt(d) ? primary('payment', 'Добавить платёж', 'Plus') : '',
@@ -205,4 +206,109 @@ function submitDocPayment(d, f, remove) {
   db.log = events
   refresh()
   toast(remove ? 'Платёж удалён' : x ? 'Платёж изменён' : 'Платёж записан')
+}
+
+// Значение копируется в новый документ. У старых документов и черновиков
+// собственная сумма. Изменение настройки не создаёт платежей в истории.
+function startFullyPaid(k) {
+  return pref.defaultPaid === true && (k === 'inc' || k === 'sale') && permit(k) && cashVisible(k)
+}
+function paymentDefaultSheet() {
+  if (!dir()) return deny()
+  sheet(
+    'Статус нового документа',
+    form(
+      'defaultPaid',
+      '<fieldset class="defaultPayment"><legend>Приходы и продажи</legend>' +
+        [
+          ['no', 'Не оплачен', 'Сумму оплаты вводит сотрудник.'],
+          ['yes', 'Оплачен', 'Вся сумма подставляется с учётом скидки.'],
+        ]
+          .map(
+            ([value, label, hint]) =>
+              '<label><input type="radio" name="initial" value="' +
+              value +
+              '" ' +
+              ((pref.defaultPaid === true) === (value === 'yes') ? 'checked' : '') +
+              '><span>' +
+              label +
+              '<small>' +
+              hint +
+              '</small></span></label>',
+          )
+          .join('') +
+        '</fieldset>' +
+        '<div class="dueExample" aria-live="polite"></div>' +
+        '<small class="muted">Перед проведением можно изменить сумму. Старые документы и черновики сохранят свои оплаты.</small>',
+      'Сохранить',
+    ),
+    'defaultPaid',
+  )
+  const f = $('dialog [data-form=defaultPaid]')
+  f.onchange = () => {
+    const full = f.elements.initial.value === 'yes'
+    $('.dueExample').innerHTML = bill([
+      ['Пример продажи', money(1500)],
+      ['В оплату', money(full ? 1500 : 0)],
+      ['Долг покупателя', money(full ? 0 : 1500), full ? '' : 'warn'],
+    ])
+  }
+  f.onchange()
+}
+function savePaymentDefault(value) {
+  if (!dir() || modal !== 'defaultPaid' || !['yes', 'no'].includes(value)) return deny()
+  const full = value === 'yes'
+  if (full !== (pref.defaultPaid === true)) {
+    const next = { ...pref, defaultPaid: full }
+    const event = {
+      who: user(),
+      t: 'Статус новых приходов и продаж · ' + (full ? 'Оплачен' : 'Не оплачен'),
+      at: date(day()) + ' · ' + time(),
+    }
+    const log = [event, ...db.log]
+    try {
+      localStorage.setItem('hb-stock-model-v1', JSON.stringify({ ...db, settings: next, log }))
+    } catch {
+      return fail('Не удалось сохранить настройку. Освободите место и повторите.')
+    }
+    db.settings = pref = next
+    db.log = log
+  }
+  refresh()
+}
+function paidInput(d) {
+  return (
+    '<div class="paymentInput">' +
+    number('paid', currencyLabel('Уже оплачено'), d.paid) +
+    '<div class="paymentChoices" role="group" aria-label="Заполнить сумму оплаты">' +
+    btn('paynone', 'Без оплаты') +
+    btn('payall', 'Вся сумма') +
+    '</div></div>'
+  )
+}
+function setPaidMode(full) {
+  if (route !== 'editor' || !doc || !payable(doc.k) || !cashVisible(doc.k)) return deny()
+  const input = $('main [name=paid]')
+  if (!input) return
+  doc.fullPayment = full
+  input.value = full ? total(doc) : 0
+  syncDoc()
+}
+function syncPaidInput(d) {
+  const field = $('main [name=paid]')
+  if (!field) return
+  if (d.fullPayment === true && payable(d.k) && cashVisible(d.k)) {
+    d.paid = d.total
+    field.value = d.paid
+  }
+  const bad =
+    field.value === '' ||
+    !Number.isFinite(d.paid) ||
+    round(d.paid) !== d.paid ||
+    d.paid > d.total ||
+    d.paid < 0
+  field.setAttribute('aria-invalid', String(bad))
+  $('main [data-a=payall]').setAttribute('aria-pressed', String(!bad && d.fullPayment === true))
+  $('main [data-a=paynone]').setAttribute('aria-pressed', String(!bad && !d.paid && !d.fullPayment))
+  return bad
 }

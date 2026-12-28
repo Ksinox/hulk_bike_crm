@@ -51,6 +51,7 @@ function checkStockData(data, external = false) {
       !array(data.settings),
   )
   archiveAssert(data.settings.qtyDigits==null || (Number.isInteger(data.settings.qtyDigits) && data.settings.qtyDigits>=0 && data.settings.qtyDigits<=10))
+  archiveAssert(data.settings.defaultPaid==null || typeof data.settings.defaultPaid==='boolean')
   archiveAssert(data.settings.negativeSale==null || typeof data.settings.negativeSale==='boolean')
   if (data.sequenceStart != null)
     archiveAssert(
@@ -342,6 +343,7 @@ async function readArchive(input) {
       for (const k of [
         'mayStock',
         'negativeSale',
+        'defaultPaid',
         'canFiles',
         'price',
         'canCount',
@@ -572,6 +574,7 @@ async function runReset(kind) {
       for (const k of [
         'mayStock',
         'negativeSale',
+        'defaultPaid',
         'canFiles',
         'price',
         'canCount',

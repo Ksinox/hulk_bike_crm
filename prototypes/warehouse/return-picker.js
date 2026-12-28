@@ -102,9 +102,12 @@ function drawPool() {
     rows = pool.filter(matchReturn)
   const selected = returnMark?.size ? pool.filter((x) => returnMark.has(x.key)) : rows
   const count = volumeLabel([{ lines: selected.map((x) => ({ p: x.l.p, q: x.available })) }])
-  const totalAmount = round(
-    selected.reduce((a, x) => a + x.available * x.l.price * (1 - x.base.discount / 100), 0),
-  )
+  const groups = new Map()
+  for (const x of selected) {
+    const rate = x.base.discount || 0
+    groups.set(rate, (groups.get(rate) || 0) + x.available * x.l.price)
+  }
+  const totalAmount = sum([...groups], ([rate,gross])=>discountedAmount(gross,rate))
   $('#retTotals').textContent = count + ' · ' + money(totalAmount)
   $('#retList').innerHTML =
     rows

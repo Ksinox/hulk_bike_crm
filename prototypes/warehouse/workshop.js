@@ -232,6 +232,7 @@ function openQuick(k) {
       goLink('shut', 'Отмена') +
       '<button type="submit" class="btn primary">ОК</button></div></form>',
   )
+  if(startFullyPaid(k)) $('[data-form=quickStock] [name=paid]').dataset.auto='yes'
   if (pref.foldHeaders) workAction('quickProps')
   updateQuick()
 }
@@ -239,23 +240,25 @@ function updateQuick() {
   const f = $('[data-form=quickStock]').elements,
     p = editData() || product(id),
     q = Number(f.q.value),
-    total = round(q * Number(f.price.value)),
-    paid = round(+f.paid.value)
+    total = round(q * Number(f.price.value))
   $('.quickDate span').textContent = f.date.value.split('-').reverse().join('.') || 'Выберите дату'
   const sale = f.kind.value === 'sale',
     party = f.party.value === '' ? -1 : +f.party.value
   const tariff = sale ? assignedRate(db.wh, party) : 0
   const discount = sale ? customerDiscount(party) : 0
-  const due = round(total * (1 - discount / 100))
+  const due = discountedAmount(q * round(+f.price.value),discount)
+  if(f.paid.dataset.auto==='yes')f.paid.value=due
+  const paid=+f.paid.value
   const missingPrice = tariff && !(Number(f.price.value) > 0)
-  const bad = !enteredQty(p, q) || q > Number(f.q.max) || missingPrice || paid > due
+  const invalidPaid=f.paid.value===''||!Number.isFinite(paid)||paid<0||round(paid)!==paid
+  const bad = !enteredQty(p, q) || q > Number(f.q.max) || missingPrice || paid > due || invalidPaid
   $('#quickDue').innerHTML =
     !bad && (total || paid) ? '<small>К оплате</small><strong>' + money(due - paid) + '</strong>' : ''
   $('#quickTotal').innerHTML = bad
     ? note(
         missingPrice
           ? 'В этом прайс-листе нет цены. Укажите её для документа.'
-          : paid > due
+          : invalidPaid ? 'Введите сумму оплаты в рублях и копейках.' : paid > due
             ? 'Оплачено больше суммы документа.'
             : q > Number(f.q.max)
               ? 'На складе только ' + num(f.q.max)
@@ -277,6 +280,7 @@ document.addEventListener('input', (e) => {
   const quick = e.target.closest('[data-form=quickStock]')
   if (!quick) return
   const f = quick.elements
+  if(e.target.name==='paid')delete f.paid.dataset.auto
   if (e.target.name === 'price') f.price.dataset.manual = 'yes'
   if (e.target.name === 'party' && f.kind.value === 'sale' && !f.price.dataset.manual) {
     const t = assignedRate(db.wh, e.target.value === '' ? -1 : +e.target.value)
@@ -326,8 +330,8 @@ function saveQuickProduct(p, f) {
     ),
     discount,
     lines: [{ p: p.id, q, price, buy: p.buy }],
-    total: round(q * price * (1 - discount / 100)),
-    paid: round(+f.paid),
+    total: discountedAmount(q * price,discount),
+    paid: +f.paid,
     who: role,
     time: time(),
     id: db.next,

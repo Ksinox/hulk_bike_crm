@@ -246,7 +246,16 @@ for(const [key,file,title,source,task] of [
   pairs[key]='learn-orig'+file
   pages.push([key,key,2,title,source,task])
 }
-const gateFiles={kitSteps:'uOps1580',kitTree:'uOps1580',docRules:'wDocNew1590',listValues:'wTryColor1590',optionColor:'wTryColor1590',priceSource:'wPricing1590',rateDesk:'wPricing1590'}
+for(const [key,file,title,source,task] of [
+['statusDefault','reaStatus','Оплата нового документа','В коде сборки 385 для нового документа есть два варианта. Вид диалога восстановлен по ресурсам.','Выберите статус и проверьте, как изменятся оплата и долг в примере.'],
+['payList','reaPending','Платежи по документу','В разметке StoDo есть остаток долга, сумма документа, оплаченная часть и список платежей. Пример с учебными суммами.','Откройте платёж или добавьте новый. Проверьте сумму долга после изменения.'],
+['payNew','reaPayment','Внести часть оплаты','В форме StoDo есть дата, сумма и примечание. Ввод суммы использует CalcEditPriceView.','Нажмите калькулятор и разделите остаток на два. После записи проверьте историю.'],
+['payFix','reaPaymentEdit','Изменить платёж','Схема формы на основе XML. Точный порядок редактирования в оригинале пока не проверен.','Введите другую сумму и укажите причину. Изменить и удалить платёж может директор.']
+]){
+  pairs[key]=file
+  pages.push([key,key,2,title,source,task])
+}
+const gateFiles={statusDefault:'wPricing1590',kitSteps:'uOps1580',kitTree:'uOps1580',docRules:'wDocNew1590',listValues:'wTryColor1590',optionColor:'wTryColor1590',priceSource:'wPricing1590',rateDesk:'wPricing1590'}
 const gates=Object.fromEntries(Object.entries(gateFiles).flatMap(([k,name])=>{
  const f=path.join(out,'audit',name+'.png')
  return fs.existsSync(f)?[[k,fs.readFileSync(f).toString('base64')]]:[]

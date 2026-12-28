@@ -277,7 +277,8 @@ function priceList() {
                   ? 'Последняя цена продажи'
                   : 'Из карточки товара',
               'Tags',
-            ) + row('currencyPrefs', 'Валюта', formatValue(1250, 'screen'), 'Banknote'),
+            ) + row('defaultPaid','Статус нового документа',pref.defaultPaid?'Оплачен':'Не оплачен','Wallet')+
+            row('currencyPrefs', 'Валюта', formatValue(1250, 'screen'), 'Banknote'),
           )
         : '')
     )
@@ -466,10 +467,24 @@ function extraForm(k, f) {
   }
   refresh()
 }
+// Делим итог документа между строками до фильтрации по группам. Разницу
+// от округления учитываем в накопленной доле, чтобы не потерять копейку.
+function reportAmounts(d) {
+  const gross = d.lines.reduce((a,l)=>a+l.q*l.price,0)
+  let amount=0,allocated=0
+  return d.lines.map((l,i)=>{
+    amount+=l.q*l.price
+    const next=i===d.lines.length-1 ? minor(d.total) : gross ? Math.round(minor(d.total)*amount/gross) : 0
+    const net=(next-allocated)/100
+    allocated=next
+    return {...l,net}
+  })
+}
 function graph(data, kind) {
   const values = {}
   for (const d of data) {
-    for (const l of d.lines) {
+    const lines=kind==='items' && group!=='Все' ? d.lines : reportAmounts(d)
+    for (const l of lines) {
       const key =
         kind === 'daily'
           ? date(d.date)
@@ -478,7 +493,7 @@ function graph(data, kind) {
             : ['clients', 'vendors'].includes(kind)
               ? db.parties[d.party].name
               : product(l.p).name
-      const val = l.q * l.price * (1 - d.discount / 100) * (['back', 'vendor'].includes(d.k) ? -1 : 1)
+      const val = l.net * (['back', 'vendor'].includes(d.k) ? -1 : 1)
       values[key] = (values[key] || 0) + val
     }
   }

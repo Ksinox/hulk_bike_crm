@@ -80,3 +80,123 @@ dialog:has([data-form='payment']) #cashPad output:focus-visible {
     font-size: 15px;
   }
 }
+
+.defaultPayment {
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+.defaultPayment legend {
+  color: var(--muted);
+  font-size: 14px;
+  padding-bottom: 6px;
+}
+.form .defaultPayment label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 16px;
+  padding-block: 14px;
+}
+.form .defaultPayment label + label {
+  border-top: 1px solid var(--line);
+}
+.form .defaultPayment input {
+  flex: 0 0 22px;
+  width: 22px;
+  min-height: 0;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--blue);
+}
+.defaultPayment small,
+[data-form='defaultPaid'] small {
+  display: block;
+  line-height: 1.45;
+  font-size: 14px;
+  font-weight: 450;
+  margin-top: 4px;
+  color: var(--muted);
+}
+.dueExample {
+  padding: 6px 14px;
+  background: var(--bg);
+  border-radius: 14px;
+}
+.paymentChoices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 8px;
+}
+.paymentChoices .btn {
+  background: var(--bg);
+  border-radius: 12px;
+  min-height: 44px;
+  padding-inline: 6px;
+  font-size: 14px;
+  border: none;
+}
+.paymentChoices .btn[aria-pressed='true'] {
+  color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 35%, transparent);
+}
+.paymentInput [aria-invalid='true'] {
+  border-color: #d5364d;
+}
+
+.paidBalance {
+  text-align: center;
+  font-size: 14px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.paidBalance > strong {
+  display: block;
+  font-size: 26px;
+  line-height: 1.3;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  margin-top: 4px;
+}
+.paidBalance > strong.good {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 18px;
+}
+.paidBalance > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  margin-top: 14px;
+  font-size: 13px;
+}
+.paidBalance span + span {
+  border-left: 1px solid var(--line);
+}
+.paidBalance b {
+  overflow-wrap: anywhere;
+  display: block;
+  font-size: 16px;
+  margin-top: 4px;
+  color: var(--ink);
+}
+#docPaidState:not(:empty) {
+  flex-basis: 100%;
+  color: var(--blue);
+  font-size: 13px;
+  font-weight: 600;
+}
+#docPaidState:empty {
+  display: none;
+}
+.priceUnits {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}

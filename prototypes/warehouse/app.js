@@ -1188,7 +1188,9 @@ function storeProduct(f, quick = null) {
 const findDoc = (i) => db.docs.find((d) => d.id === Number(i))
 const order = (k) => k === 'order' || k === 'quote'
 const priced = (k) => payable(k) || order(k)
-const total = (d) => round(sum(d.lines, (l) => l.q * l.price) * (1 - d.discount / 100))
+// Во всех формах сначала округляем стоимость товаров, затем применяем скидку.
+const discountedAmount = (value, discount = 0) => round(round(value) * (1 - discount / 100))
+const total = (d) => discountedAmount(sum(d.lines, (l) => l.q * l.price), d.discount)
 const partnerOptions = (k) =>
   db.parties.flatMap((p, i) => (!p.hidden && p.kind === partnerType(k) ? [[i, p.name]] : []))
 const options = (arr) => arr.map((t, i) => [i, t])
@@ -1211,6 +1213,7 @@ function newDoc(k, p = null) {
     note: '',
     ref: '',
     paid: 0,
+    ...(startFullyPaid(k) ? {fullPayment:true} : {}),
     lines: [],
     who: role,
   }
@@ -1281,9 +1284,9 @@ function calcLine() {
   $('#calc').innerHTML = ok
     ? bill([
         !order(k) && [after<0?'Остаток уйдёт в минус':'Останется', itemQty(p, after),after<0?'bad':''],
-        returnOrigin ? ['К возврату',money(v * sourceRow(doc,part).price * (1-findDoc(returnOrigin).discount/100))] : f.elements.price && [
+        returnOrigin ? ['К возврату',money(discountedAmount(v * sourceRow(doc,part).price, findDoc(returnOrigin).discount))] : f.elements.price && [
           doc.discount ? 'Со скидкой ' + num(doc.discount) + '%' : 'Сумма',
-          money(round(v * f.elements.price.value * (1 - doc.discount / 100))),
+          money(discountedAmount(v * f.elements.price.value, doc.discount)),
         ],
       ])
     : note(
@@ -1384,7 +1387,7 @@ function editorPage() {
       ? box(
           (d.origin ? (d.discount ? bill([['Скидка',num(d.discount)+'%']]) : '') : number('discount', 'Скидка, %', d.discount, 0, 100)) +
             (payable(k)
-              ? number('paid', currencyLabel('Уже оплачено'), d.paid) + goLink('payall', 'Оплатить полностью')
+              ? paidInput(d)
               : '') +
             `<div id="docsum"></div>`,
         )
@@ -1406,6 +1409,7 @@ function editorPage() {
             ? d.lines.length + ' поз. · ' : '') +
           esc(volumeLabel([d])) +
           (priced(k) && cashVisible(k) ? ' · <b id="docAmount">' + money(total(d)) + '</b>' : '') +
+          (payable(k) && cashVisible(k) ? '<small id="docPaidState"></small>' : '')+
           '</span>',
     '',
     'back',
@@ -1422,9 +1426,12 @@ function syncDoc() {
     if (el) doc[n] = ['party', 'to', 'paid', 'discount'].includes(n) ? Number(el.value) : el.value.trim()
   }
   doc.total = total(doc)
+  const invalidPaid=syncPaidInput(doc)
   if ($('#docAmount')) $('#docAmount').textContent = money(doc.total)
+  if ($('#docPaidState')) $('#docPaidState').textContent = invalidPaid ? 'Проверьте оплату' :
+    doc.total && doc.paid ? (doc.paid===doc.total ? 'Оплачено' : 'Частично') : ''
   if ($('#docsum'))
-    $('#docsum').innerHTML = bill([
+    $('#docsum').innerHTML = invalidPaid ? note(doc.paid>doc.total ? 'Можно оплатить до '+money(doc.total) : 'Введите сумму от нуля до '+money(doc.total)+'.','warn') : bill([
       ['Итого', money(doc.total)],
       payable(doc.k) && ['Останется оплатить', money(doc.total - doc.paid)],
     ])
@@ -1466,6 +1473,11 @@ function validate(d) {
 }
 function verify() {
   syncDoc()
+  const payment=$('main [name=paid]')
+  if(payment?.getAttribute('aria-invalid')==='true'){
+    payment.focus()
+    return
+  }
   if(!checkNumber())return
   if (priced(doc.k) && !partnerOptions(doc.k).some(([i]) => i === doc.party)) {
     doc.folded = false
@@ -1487,6 +1499,7 @@ function verify() {
       priced(d.k) && [partnerType(d.k), esc(db.parties[d.party].name)],
       d.tariff && cashVisible(d.k) && ['Прайс-лист', esc(tariffs()[d.tariff])],
       priced(d.k) && cashVisible(d.k) && ['Сумма', money(d.total)],
+      payable(d.k) && cashVisible(d.k) && ['Оплачено', money(d.paid)],
       payable(d.k) && cashVisible(d.k) && ['К оплате', money(debt(d))],
     ]) +
       (d.k==='count'&&d.lines.some(l=>l.q===0&&l.before>0)?note('При проведении обнулится остаток по следующим позициям · '+d.lines.filter(l=>l.q===0&&l.before>0).length,'warn'):'')+
@@ -1537,15 +1550,34 @@ function post() {
   if (db.offline) return fail('Нет связи. Вернитесь к документу и сохраните черновик.')
   let e = validate(doc)
   if (e) return fail(e)
-  if (!apply(doc)) return fail('Проверьте доступный остаток.')
+  // Документ, оплата и остатки сохраняются вместе. При отказе записи
+  // возвращаем исходную модель и оставляем экран проверки открытым.
+  const before = db
+  db = structuredClone(before)
+  pref = db.settings
+  const d = { ...structuredClone(doc), id: db.next, time: time(), who: role }
+  if (!apply(d)) {
+    db = before
+    pref = db.settings
+    return fail('Проверьте доступный остаток.')
+  }
   locked = true
-  const d = { ...doc, id: db.next++, time: time(), who: role }
+  db.next++
+  delete d.fullPayment
   db.docs.unshift(stampDocument(d))
   if (['sale', 'quote'].includes(d.k)) d.tariffTitle = tariffs()[d.tariff || 0]
   if (d.k === 'kit') product(d.lines[0].p).kit = structuredClone(d.recipe)
   if (d.source) Object.assign(findDoc(d.source),{fulfilled:d.id, changedAt:d.changedAt})
   if (d.temp) db.drafts = db.drafts.filter((x) => x.temp !== d.temp)
-  record(docLabel(d))
+  db.log.unshift({who:user(),t:docLabel(d),at:date(day())+' · '+time()})
+  try{
+    localStorage.setItem('hb-stock-model-v1',JSON.stringify(db))
+  } catch{
+    db=before
+    pref=db.settings
+    locked=false
+    return fail('Не удалось сохранить документ. Остатки и оплата не изменились. Освободите место и повторите.')
+  }
   root(order(d.k) ? 'orders' : 'docs')
   go('doc', d.id)
   locked = false
@@ -1950,12 +1982,13 @@ function reports() {
   if (['daily', 'monthly', 'items', 'clients', 'vendors'].includes(report))
     data = report === 'vendors' ? ds.filter((d) => !d.opening && ['inc', 'vendor'].includes(d.k)) : sales
   if (report === 'items' && group !== 'Все')
-    data = data
-      .map((d) => ({ ...d, lines: d.lines.filter((l) => belongsToFolder(product(l.p).cat,group)) }))
-      .filter((d) => d.lines.length)
+    data = data.map(d => {
+      const lines = reportAmounts(d).filter(l => belongsToFolder(product(l.p).cat,group))
+      return {...d, lines, total:sum(lines,l=>l.net)}
+    }).filter(d=>d.lines.length)
   let head = '',
     list = data
-      .map((d) => (report === 'items' && group !== 'Все' ? docRow({ ...d, total: total(d) }) : docRow(d)))
+      .map((d) => docRow(d))
       .join('')
   if ((!canCost() && ['profits', 'spend'].includes(report)) || (!cashVisible('sale') && report === 'sales'))
     report = 'turn'
@@ -2572,6 +2605,7 @@ function doAction(value) {
   if (a === 'takeContact') return takeContact()
   if (a === 'expandKit') return expandKit(s)
   if (a === 'currencyPrefs') return currencyPrefs()
+  if (a === 'defaultPaid') return paymentDefaultSheet()
   if (a === 'priceRule') return priceRules()
   if (plAction(a, s, n) !== false) return
   if (pfFormAction(a, s, n) !== false) return
@@ -2987,9 +3021,9 @@ function manage(a, s, n, d) {
       newDoc('order')
       doc.lines = low().map((p) => ({ p: p.id, q: roundQty(p.min - stock(p)), price: p.buy, buy: p.buy }))
       return refresh()
+    case 'paynone':
     case 'payall':
-      $('main [name=paid]').value = total(doc)
-      return syncDoc()
+      return setPaidMode(a==='payall')
     case 'verify':
       return verify()
     case 'post':
@@ -3047,6 +3081,7 @@ function manage(a, s, n, d) {
         discount: d.discount || 0,
         lines: d.lines.map((l) => ({ p: l.p, q: l.q, price: l.price, buy: product(l.p).buy, ...documentLineFields(d, l) })),
         note: 'Копия документа ' + docNumber(d),
+        fullPayment:false,
         paid: 0,
         ref: '',
       })
@@ -3306,6 +3341,7 @@ document.addEventListener('submit', (e) => {
   if ([...formEl.elements].some((x) => x.required && !x.value.trim()))
     return fail('Заполните обязательные поля.')
   if (['pinEdit', 'pinTime', 'pinRemove'].includes(k)) return pinSubmit(k, f, formEl)
+  if(k==='defaultPaid')return savePaymentDefault(f.initial)
   if (k==='payment'||k==='payRemove') return submitDocPayment(d,f,k==='payRemove')
   if(k==='stockReset')return runReset(modal.split(':')[1])
   if(k==='lookMode' && catalogModes[+f.mode]){
@@ -3513,6 +3549,7 @@ document.addEventListener('input', (e) => {
   if (t.id === 'qty') checkQty()
   if (t.closest('[data-form="line"]')) calcLine()
   if (route === 'editor' && t.closest('main')) {
+    if(t.name==='paid') doc.fullPayment=false
     if(t.name==='serial'){
       if(t.value.trim()===String(upcomingNumber(doc.k)).padStart(6,'0'))delete doc.customNo
       else doc.customNo=t.value.trim()
@@ -3941,6 +3978,19 @@ window.demo = (key, r = 0) => {
   }
   if (!admin() && key === 'issued') return go('doc', 128)
   if (admin()) {
+    if (window.frameElement?.hasAttribute('data-comparison') && dir()) {
+      if(key==='statusDefault'){
+        go('prices')
+        return paymentDefaultSheet()
+      }
+      if(['payList','payNew','payFix'].includes(key)){
+        go('doc',127)
+        doAction('payHistory')
+        if(key==='payNew')doAction('payment')
+        if(key==='payFix')doAction('payEdit:0')
+        return
+      }
+    }
     if (key === 'incomingdoc' || key === 'paydoc') {
       go('doc', 127)
       if (key === 'paydoc' && debt(findDoc(127)) && canCost()) doAction('payment')
@@ -3962,6 +4012,7 @@ window.demo = (key, r = 0) => {
       newDoc('inc')
       doc.lines = [{ p: 0, q: 5, price: 220, buy: 220 }]
       doc.ref = 'НК-180'
+      doc.fullPayment = false
       doc.paid = 500
       refresh()
       return verify()

@@ -121,7 +121,7 @@ function editLines(d) {
       const count = setting('unit', false) ? itemQty(p, l.q) : num(l.q)
       let value = d.k === 'count' ? num(l.before) + ' → ' + count : count
       if (setting('amount') && priced(d.k) && cashVisible(d.k)) {
-        hint.push(count + ' × ' + money(l.price))
+        hint.push('<span class="priceUnits">' + count + ' × ' + money(l.price) + '</span>')
         value = money(round(l.q * l.price))
       } else if (setting('amount', false) && d.k === 'count' && canCost() && l.q !== l.before) {
         hint.push('Разница ' + money(round((l.q - l.before) * l.buy)))

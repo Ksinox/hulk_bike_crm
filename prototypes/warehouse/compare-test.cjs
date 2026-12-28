@@ -59,6 +59,10 @@ const out = path.resolve(process.argv[2])
         if (width === 1376) console.log(i + 1, state.text.replace(/\s+/g, ' ').slice(0, 66))
         const sample = await page.evaluate(() => document.querySelector('iframe').dataset.comparison)
         const find = {
+          statusDefault:'Статус нового документа',
+          payList:'Осталось оплатить',
+          payNew:'Записать оплату',
+          payFix:'Причина изменения',
           qtyControl:'Знаков после запятой',
           qtyAllow:'Разрешить отрицательный остаток',
           qtyZero:'CR7-Test',
