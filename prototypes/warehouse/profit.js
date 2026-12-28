@@ -45,12 +45,12 @@ function profitYearPicker() {
   )
 }
 function plMovement(d) {
-  if (d.k === 'move' && aggregate()) return 0
+  if (d.k === 'move' && aggregate()) return -deficitCost(d)
   return d.lines.reduce((t, l) => {
     const delta = lineDelta(d, l)
     const basis = l.basis ?? minor(Math.abs(delta) * l.buy)
     return t + (d.k === 'move' && d.to === db.wh ? 1 : Math.sign(delta)) * basis
-  }, 0)
+  }, 0) - deficitCost(d)
 }
 function profitData() {
   const rows = plMonths.map((month, i) => ({
@@ -75,6 +75,7 @@ function profitData() {
     if (!r) continue
     r.movement += plMovement(d)
     r.docs.push(d)
+    r.cost+=deficitCost(d)
     if (d.k === 'inc' || d.k === 'vendor') r.purchases += (d.k === 'inc' ? 1 : -1) * minor(d.total)
     if (d.k === 'sale' || d.k === 'back') {
       const sign = d.k === 'sale' ? 1 : -1
@@ -117,6 +118,7 @@ function plDetail(r) {
     bill([
       ['Продажи за вычетом возвратов', plCash(r.sales)],
       ['Себестоимость продаж', plCash(r.cost)],
+      r.docs.some(d=>deficitCost(d)) && ['В том числе разница при закрытии минуса', plCash(r.docs.reduce((a,d)=>a+deficitCost(d),0))],
       ['Валовая прибыль', plCash(r.gross)],
       ['Затраты', plCash(r.expenses)],
       ['Чистая прибыль', plCash(r.net), r.net < 0 ? 'bad' : 'good'],

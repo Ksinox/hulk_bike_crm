@@ -82,9 +82,9 @@ function launchSymbol(k, fallback) {
 function boardHtml(data, wide, editing = false) {
   const choices = shortcuts()
   const items = active()
-  const units = new Set(items.filter((p) => stock(p) > 0).map((p) => p.unit))
+  const units = new Set(items.filter((p) => stock(p) !== 0).map((p) => p.unit))
   const notes = {
-    catalog: units.size > 1 ? items.length + ' поз.' : num(sum(items, (p) => stock(p))),
+    catalog: units.size > 1 ? items.length + ' поз.' : qtyText(roundQty(items.reduce((a,p)=>a+stock(p),0)),[...units][0]),
     docs:
       myDocs().filter((d) => !order(d.k)).length +
       (db.drafts || []).filter((d) => inStore(d.wh) && permit(d.k) && !order(d.k)).length,
@@ -585,7 +585,7 @@ function runAction(a, s, n) {
             row('codeOptions', 'Штрихкод', '', 'Barcode') +
             (dir()?toggle('uniqueGroups','Уникальные имена групп','Запретить одинаковые названия во всех папках',pref.uniqueGroups!==false):'') +
             row('units', 'Единицы измерения', '', 'Ruler', esc(pref.unit || 'шт.')) +
-            '<label class="line"><b class="grow">Знаков после запятой в количестве</b><select style="width:68px" id="qtyDigits">' + [0,1,2,3].map(d=>'<option '+(d===(pref.qtyDigits??3)?'selected':'')+'>'+d+'</option>').join('') + '</select></label>' +
+            row('quantityPrefs', 'Количество', '', 'Settings', 'Знаков · '+stockDigits()) +
             Object.entries(optionalFields)
               .map(([k, t]) => toggle('show_' + k, t, '', pref['show_' + k] !== false))
               .join(''),

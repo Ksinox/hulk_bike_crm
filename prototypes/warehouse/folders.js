@@ -122,7 +122,7 @@ function folderList() {
         const x = folderData(k),
           i = db.groups.indexOf(k),
           stat = inventory.get(k)
-        const sum = stat?.units.size > 1 ? stat.count + ' поз.' : num(stat?.q || 0)
+        const sum = stat?.units.size > 1 ? stat.count + ' поз.' : qtyText(stat?.q || 0,stat?.units.values().next().value)
         const button = row(
           'folderOpen:' + i,
           esc(folderName(k)),

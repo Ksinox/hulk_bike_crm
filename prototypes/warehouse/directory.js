@@ -240,7 +240,7 @@ function kitCapacity() {
   return Math.min(
     ...composition.map((l) => {
       const p = product(l.p)
-      return active().includes(p) && validQty(p, l.q) ? Math.floor((stock(p) + 1e-8) / l.q) : 0
+      return active().includes(p) && validQty(p, l.q) ? Math.floor(roundQty(Math.max(0,stock(p)) / l.q)) : 0
     }),
   )
 }
@@ -605,7 +605,7 @@ function kitAction(a, n) {
           '<input type="hidden" name="p" value="' +
             n +
             '">' +
-            countButtons('q', 'На один комплект, ' + esc(p.unit), line?.q ?? 1, 0.001, 999999, true),
+            countButtons('q', 'На один комплект, ' + esc(p.unit), line?.q ?? 1, 1e-10, 999999, true),
         ) +
           (line ? goLink('kitDrop:' + n, 'Убрать компонент') : '') +
           goLink('kitView', 'К составу'),
@@ -685,7 +685,7 @@ function kitForm(k, f) {
   const q = Number(f.q)
   if (k === 'kitQuantity') {
     const p = product(+f.p)
-    if (!active().includes(p) || !canJoin(+f.p) || !validQty(p, q))
+    if (!active().includes(p) || !canJoin(+f.p) || !enteredQty(p, q))
       return fail('Проверьте количество и единицу измерения.')
     const old = composition.find((l) => l.p === p.id)
     if (old) old.q = q

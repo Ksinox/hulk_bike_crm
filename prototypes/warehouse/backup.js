@@ -183,6 +183,7 @@ async function copyAction(action, id) {
       'copyTime',
       'nextCopy',
       'mayStock',
+      'negativeSale',
       'canFiles',
       'price',
       'canCount',

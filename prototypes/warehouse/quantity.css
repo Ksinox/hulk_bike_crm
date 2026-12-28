@@ -1,0 +1,38 @@
+.stockQuantity .line {
+  padding: 10px 0;
+  gap: 16px;
+}
+.stockQuantity .line select {
+  min-width: 76px;
+  width: auto;
+  min-height: 44px;
+}
+.stockQuantity .line small {
+  display: block;
+  white-space: normal;
+  line-height: 1.45;
+  color: var(--muted);
+  margin-top: 5px;
+}
+.stockQuantity .line .grow {
+  white-space: normal;
+  overflow: visible;
+}
+.stockQuantity .between {
+  background: var(--bg);
+  border-radius: 14px;
+  padding: 12px;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+.stockQuantity .between strong {
+  color: var(--blue);
+  font-variant-numeric: tabular-nums;
+}
+.stockQuantity .option {
+  flex: none;
+}
+.stockQuantity .line + .between {
+  margin-top: -6px;
+}

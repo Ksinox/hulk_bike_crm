@@ -60,7 +60,7 @@ const js = pkg('esbuild').buildSync({
       read('columns.js') +
       '\n' +
       read('printing.js') + '\n' + read('device.js') +
-      '\n' + read('excel-images.js') + '\n' + read('exchange.js') + '\n' + read('intro.js') + '\n' + read('onboarding.js') + '\nbootStock()',
+      '\n' + read('excel-images.js') + '\n' + read('exchange.js') + '\n' + read('quantity.js')+'\n'+read('intro.js') + '\n' + read('onboarding.js') + '\nbootStock()',
     resolveDir: __dirname,
     sourcefile: 'warehouse.js',
   },
@@ -79,7 +79,7 @@ const src =
   require('./appearance.cjs')(read('style.css') +
   read('terminal.css') + read('external-reader.css') +
   read('workshop.css') + read('goods-search.css') +
-  read('printing.css') +read('profit.css') + read('device.css')+read('onboarding.css')+read('intro.css') + read('exchange.css'))+read('appearance.css')+
+  read('printing.css') +read('profit.css') + read('device.css')+read('onboarding.css')+read('intro.css')+read('quantity.css') + read('exchange.css'))+read('appearance.css')+
   '</style><body><main></main><dialog></dialog><div id="toast" role="status"></div><script>window.logo=' +
   JSON.stringify(logo) +
   ';window.IC=' +

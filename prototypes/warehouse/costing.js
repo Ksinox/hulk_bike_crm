@@ -8,6 +8,7 @@ function costOnHand(p) {
 }
 function costOf(p, w, q) {
   const have = stock(p, w)
+  if(have>0 && q>have) return stockValue(p,w)+minor(roundQty(q-have)*p.buy)
   return have > 0 && q <= have ? Math.round((stockValue(p, w) * q) / have) : minor(q * p.buy)
 }
 const lineBasis = (l) => l.basis ?? minor(l.q * l.buy)
@@ -73,7 +74,7 @@ function applyBasis(d, sign) {
     }
     l.basis = amount
     if (l.q > 0) l.buy = amount / (100 * l.q)
-    const tracked = db.valuation?.[stockKey(p, wh)] != null
+    const tracked = db.valuation?.[stockKey(p, wh)] != null || (d.k==='sale'&&stock(p,wh)<l.q)
     if ((tracked || d.k === 'inc' || source) && delta) add(p, wh, Math.sign(delta) * amount)
     if (d.k === 'move' && (tracked || db.valuation?.[stockKey(p, d.to)] != null)) add(p, d.to, amount)
   }
@@ -83,7 +84,11 @@ function applyBasis(d, sign) {
     output.buy = output.basis / (100 * output.q)
     add(product(output.p), wh, output.basis)
   }
-  if (changes.some((x) => x.after < 0 || !Number.isSafeInteger(x.after))) return false
+  for (const x of changes) {
+    if(!Number.isSafeInteger(x.after))return false
+    const delta=roundQty(d.lines.filter(l=>l.p===x.p).reduce((a,l)=>a+lineDelta(d,l),0))
+    if(!closeStockGap(x, x.w===wh?delta:-delta)) return false
+  }
   if (changes.length) {
     db.valuation ??= {}
     for (const x of changes) db.valuation[stockKey(product(x.p), x.w)] = x.after

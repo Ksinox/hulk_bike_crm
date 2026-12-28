@@ -85,13 +85,13 @@ function queryField(ph) {
 const setting = (key, defaultValue = true) => pref[route + role + key] ?? defaultValue
 const goodsTotal = () => {
   const items = route === 'catalog' && view==='all' && !query ? active().filter(p => belongsToFolder(p.cat,group) && (aggregate() || folderVisible(p.cat))) : filtered()
-  const units = new Set(items.filter((p) => stock(p) > 0).map((p) => p.unit))
+  const units = new Set(items.filter((p) => stock(p) !== 0).map((p) => p.unit))
   return units.size === 1
-    ? 'Кол-во: ' + num(items.reduce((q, p) => q + stock(p), 0)) + ' ' + [...units][0]
+    ? 'Кол-во: ' + qtyText(roundQty(items.reduce((q, p) => q + stock(p), 0)),[...units][0]) + ' ' + [...units][0]
     : units.size
       ? Array.from(
           units,
-          (u) => num(items.filter((p) => p.unit === u).reduce((a, p) => a + stock(p), 0)) + ' ' + u,
+          (u) => qtyText(roundQty(items.filter((p) => p.unit === u).reduce((a, p) => a + stock(p), 0)),u) + ' ' + u,
         ).join(' · ')
       : 'Кол-во: 0'
 }
@@ -104,7 +104,7 @@ function goodsEntry(p) {
   ].filter(Boolean)
   const right = selecting
     ? I(checked.has(p.id) ? 'CircleCheck' : 'CirclePlus', 23)
-    : (stock(p)<p.min ? '<strong class="qtyTone" style="--label:'+safeColor(pref.minColor||'#ba3444')+'">' : '<strong>') +
+    : (stock(p)<0 || stock(p)<p.min ? '<strong class="qtyTone" style="--label:'+safeColor(pref.minColor||'#ba3444')+'">' : '<strong>') +
       itemQty(p) +
       '</strong>' +
       (pref.showMin

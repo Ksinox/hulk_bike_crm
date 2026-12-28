@@ -26,7 +26,7 @@ const headline = (s, r = '') => `<div class="between"><h3>${s}</h3>${r}</div>`
 const title = (t, sub = '', right = '') =>
   `<div class="title"><div><h1>${t}</h1>${sub ? `<small>${sub}</small>` : ''}</div>${right}</div>`
 const money = (n) => formatValue(n, 'screen')
-const num = (n) => (+n).toLocaleString('ru-RU', { maximumFractionDigits: 3 })
+const num = (n) => (+n).toLocaleString('ru-RU', { maximumFractionDigits: 10 })
 const round = (n) => Math.round((n + Number.EPSILON) * 100) / 100
 const day = (delta = 0) => {
   let d = new Date()
@@ -439,7 +439,7 @@ const stock = (p, w) =>
     : p.stock[w ?? db.wh] || 0
 const available = (p, w = db.wh) =>
   stock(p, w) - db.cart.filter((l) => l.p === p.id && l.wh === w).reduce((s, l) => s + l.q, 0)
-const itemQty = (p, q = stock(p)) => `${num(q)} ${esc(p.unit)}`
+const itemQty = (p, q = stock(p)) => `${qtyText(q,p.unit)} ${esc(p.unit)}`
 const active = () =>
   db.items.filter((p) => !p.hidden && !p.equipment && (aggregate() || !p.only || p.only.includes(db.wh)))
 const low = () => active().filter((p) => stock(p) < p.min)
@@ -475,7 +475,7 @@ const partRow = (p, a = 'part', right = null) =>
     esc(p.sku) + ' · ' + esc(p.place) + (p.tags && pref.show_tags !== false ? '<br>' + tagsHTML(p.tags) : ''),
     art(p),
     right ??
-      `<strong style="${pref.showMin && stock(p) < p.min && pref.minColor ? 'color:' + safeColor(pref.minColor) : ''}" class="${!stock(p) ? 'bad' : p.min > stock(p) && pref.showMin ? 'warn' : ''}">${itemQty(p)}</strong>${p.equipment ? `<small>Выдано ${p.issued}</small>` : p.min > stock(p) && pref.showMin ? `<small>${stock(p) ? 'Мин. ' + num(p.min) : 'Нет в наличии'}</small>` : ''}`,
+      `<strong style="${pref.showMin && stock(p) < p.min && pref.minColor ? 'color:' + safeColor(pref.minColor) : ''}" class="${stock(p)<=0 ? 'bad' : p.min > stock(p) && pref.showMin ? 'warn' : ''}">${itemQty(p)}</strong>${p.equipment ? `<small>Выдано ${p.issued}</small>` : p.min > stock(p) && pref.showMin ? `<small>${stock(p) ? 'Мин. ' + num(p.min) : 'Нет в наличии'}</small>` : ''}`,
   )
 function docNumber(d) {
   return '№' + (d.customNo ?? String(d.serialNo ?? d.id).padStart(6, '0'))
@@ -781,7 +781,7 @@ function pick(i, q = 1) {
     if (doc.k === 'count') return
     formEl.elements.q.value = q
     calcLine()
-    if (batch && (pref['auto' + role] ?? pref.auto) && !formEl.querySelector('[type=submit]').disabled)
+    if (batch && !(doc.k==='sale' && q>stock(p,doc.wh)) && (pref['auto' + role] ?? pref.auto) && !formEl.querySelector('[type=submit]').disabled)
       formEl.requestSubmit()
     return
   }
@@ -789,11 +789,11 @@ function pick(i, q = 1) {
   part = p.id
   qty = q
   const max = available(p)
-  if (q > max && max > 0 && p.unit !== 'шт.' && p.unit !== 'компл.') q = qty = max
+  if (q > max && max > 0 && !wholeUnits(p.unit)) q = qty = max
   if (max <= 0) {
     sheet(
-      stock(p) ? 'Уже в наборе' : 'Нет на складе',
-      `${row('', esc(p.name), esc(p.sku), art(p))}${stock(p) ? note('Весь доступный остаток уже в вашем наборе.') + primary('basket', 'Проверить набор') : note('Забрать эту деталь здесь нельзя.', 'warn') + bill(db.places.map((n, j) => [esc(n), itemQty(p, stock(p, j))])) + primary('catalog', 'Найти другую деталь')}`,
+      stock(p) > 0 ? 'Уже в наборе' : 'Нет на складе',
+      `${row('', esc(p.name), esc(p.sku), art(p))}${stock(p)>0 ? note('Весь доступный остаток уже в вашем наборе.') + primary('basket', 'Проверить набор') : note('Забрать эту деталь здесь нельзя.', 'warn') + bill(db.places.map((n, j) => [esc(n), itemQty(p, stock(p, j))])) + primary('catalog', 'Найти другую деталь')}`,
     )
     return
   }
@@ -823,14 +823,13 @@ function checkQty() {
     ? v > max
       ? 'Можно взять только ' + itemQty(p, max)
       : 'Укажите ' +
-        (p.unit === 'шт.' || p.unit === 'компл.' ? 'целое количество от 1' : 'количество больше нуля. Знаков после запятой до ' + (pref.qtyDigits ?? 3))
+        (wholeUnits(p.unit) ? 'целое количество от 1' : 'количество больше нуля. Знаков после запятой до ' + (pref.qtyDigits ?? 3))
     : ''
   if ($('#after')) $('#after b').textContent = good ? itemQty(p, max - v) : '—'
   if (modal === 'qty') b.innerHTML = I('Plus') + ' Добавить' + (good ? ' ' + itemQty(p, v) : '')
 }
 function enteredQty(p, v) {
-  const scale = 10 ** (pref.qtyDigits ?? 3)
-  return validQty(p, v) && Math.abs(v * scale - Math.round(v * scale)) < 0.00001
+  return validQty(p, v) && qtyScaleOK(v,stockDigits())
 }
 function validQty(p, v) {
   return (
@@ -839,7 +838,7 @@ function validQty(p, v) {
     v <= 999999 &&
     (p.unit === 'шт.' || p.unit === 'компл.'
       ? Number.isInteger(v)
-      : Math.abs(v * 1000 - Math.round(v * 1000)) < 0.00001)
+      : qtyScaleOK(v,10))
   )
 }
 function putCart(p, q) {
@@ -848,7 +847,7 @@ function putCart(p, q) {
   else db.cart.push({ p: p.id, q, wh: db.wh })
   save()
 }
-const roundQty = (n) => Math.round(n * 1000) / 1000
+const roundQty = (n) => Number(n.toFixed(10))
 function basket(review = false) {
   const ok = db.cart.every((l) => l.q <= stock(product(l.p)) && l.wh === db.wh)
   const items = db.cart.map((l) => {
@@ -1018,7 +1017,7 @@ function filtered() {
         (view === 'all' ||
           (view === 'fav' && pref.stars.includes(p.id)) ||
           (view === 'low' && stock(p) < p.min) ||
-          (view === 'empty' && !stock(p)) ||
+          (view === 'empty' && stock(p)<=0) ||
           (view === 'expiry' && expires().includes(p))) &&
         matches(p),
     )
@@ -1228,15 +1227,15 @@ function addLine(i, srcId=doc?.origin) {
   const src = sourceRow(doc,i)
   if((doc.returnPool||srcId) && !src)return toast('Этого товара нет в исходном документе')
   const prev = stock(p, doc.wh)
-  const maxQty=srcId?sourceLimit(doc,i):issue?prev:999999
+  const maxQty=srcId?sourceLimit(doc,i):issue&&!allowDeficit(k)?prev:999999
   if(srcId && !maxQty)return toast('Нет доступного количества для возврата')
-  if (issue && !prev)
+  if (issue && prev<=0 && !allowDeficit(k))
     return sheet(
       'Недостаточно товара',
-      row('', esc(p.name), 'Нет на этом складе', art(p)) + primary('shut', 'Выбрать другой товар'),
+      row('', esc(p.name), prev<0?'Остаток · '+itemQty(p,prev):'Нет на этом складе', art(p)) + primary('shut', 'Выбрать другой товар'),
     )
   part = i
-  const q = old?.q ?? (k === 'count' ? prev : doc.returnPool ? maxQty : Math.min(maxQty, 1))
+  const q = old?.q ?? (k === 'count' ? Math.max(prev,0) : doc.returnPool ? maxQty : Math.min(maxQty, 1))
   sheet(
     esc(p.name),
     row('', esc(p.sku), srcId?'Можно вернуть':esc(p.place), art(p), `<b>${itemQty(p, srcId?maxQty:prev)}</b>`) +
@@ -1246,7 +1245,7 @@ function addLine(i, srcId=doc?.origin) {
           'q',
           (k === 'count' ? 'По факту' : 'Количество') + ', ' + esc(p.unit),
           q,
-          k === 'count' ? 0 : 0.001,
+          k === 'count' ? 0 : 1e-10,
           maxQty,
           true,
         ) +
@@ -1277,19 +1276,23 @@ function calcLine() {
     ['sale', 'quote'].includes(k) && doc.tariff && f.elements.price && !(Number(f.elements.price.value) > 0)
   const exceeds=returnOrigin && v>sourceLimit(doc,part)
   const ok =
-    !exceeds && !missingPrice && f.elements.q.value !== '' && ((k === 'count' && v === 0) || enteredQty(p, v)) && after >= 0
+    !exceeds && !missingPrice && f.elements.q.value !== '' && ((k === 'count' && v === 0) || enteredQty(p, v)) && enoughGoods(k,p,v+otherQty,doc.wh)
   f.querySelector('[type=submit]').disabled = !ok
   $('#calc').innerHTML = ok
     ? bill([
-        !order(k) && ['Останется', itemQty(p, after)],
-        returnOrigin ? ['К возврату',money(v * sourceRow(doc,part).price * (1-findDoc(returnOrigin).discount/100))] : f.elements.price && ['Сумма', money(v * f.elements.price.value)],
+        !order(k) && [after<0?'Остаток уйдёт в минус':'Останется', itemQty(p, after),after<0?'bad':''],
+        returnOrigin ? ['К возврату',money(v * sourceRow(doc,part).price * (1-findDoc(returnOrigin).discount/100))] : f.elements.price && [
+          doc.discount ? 'Со скидкой ' + num(doc.discount) + '%' : 'Сумма',
+          money(round(v * f.elements.price.value * (1 - doc.discount / 100))),
+        ],
       ])
     : note(
         exceeds ? 'Можно вернуть до '+itemQty(p,sourceLimit(doc,part)) : missingPrice
           ? 'В этом прайс-листе нет цены. Укажите её для документа.'
-          : after < 0
+          : after < 0 && !allowDeficit(k)
             ? 'Доступно только ' + itemQty(p)
-            : 'Проверьте количество. Знаков после запятой до ' + (pref.qtyDigits ?? 3) + '. Для штук и комплектов введите целое число.',
+            : wholeUnits(p.unit)|| !stockDigits() ? 'Введите целое количество.' :
+            'Проверьте количество. Допустимо знаков после запятой — ' + stockDigits() + '.',
         'bad',
       )
 }
@@ -1457,7 +1460,7 @@ function validate(d) {
     const p = product(l.p)
     if (d.k === 'count' && l.before !== stock(p))
       return 'Остаток изменился. Уточните факт по позиции «' + p.name + '».'
-    if (!(((d.k === 'count' || (d.k === 'inc' && d.opening)) && l.q === 0) || validQty(p, l.q)) || (types[d.k][2] < 0 && l.q > stock(p)))
+    if (!(((d.k === 'count' || (d.k === 'inc' && d.opening)) && l.q === 0) || validQty(p, l.q)) || !enoughGoods(d.k,p,l.q,d.wh))
       return 'Проверьте количество · ' + p.name
   }
 }
@@ -1499,11 +1502,13 @@ function verify() {
               esc(p.name),
               order(d.k) ? esc(p.sku) : 'Сейчас ' + itemQty(p),
               art(p),
-              `<b>${itemQty(p, order(d.k) || d.k === 'count' ? l.q : stock(p) + types[d.k][2] * l.q)}</b>`,
+              `<b class="${!order(d.k)&&roundQty(stock(p)+lineDelta(d,l))<0?'bad':''}">${itemQty(p, order(d.k) ? l.q : roundQty(stock(p)+lineDelta(d,l)))}</b>`,
             )
           })
           .join(''),
       ) +
+      (d.k==='sale'&&d.lines.some(l=>stock(product(l.p),d.wh)<l.q)
+        ? note('После продажи на складе будет отрицательный остаток. Проверьте количество и склад.', 'warn') : '') +
       primary('post', order(d.k) ? 'Оформить заказ' : 'Провести документ', 'Check') +
       goLink('shut', 'К редактированию'),
   )
@@ -1514,8 +1519,8 @@ function apply(d, sign = 1) {
     const p = product(l.p)
     if (p.hidden && delta(l) !== 0) return false
     if (
-      stock(p, d.wh) + sign * delta(l) < -1e-6 ||
-      (d.k === 'move' && stock(p, d.to) - sign * delta(l) < -1e-6)
+      !stockChangeAllowed(d,p,d.wh,sign*delta(l),sign) ||
+      (d.k === 'move' && !stockChangeAllowed(d,p,d.to,-sign*delta(l),sign))
     )
       return false
   }
@@ -1627,6 +1632,7 @@ function documentPage(d) {
           d.tariffTitle && cashVisible(k) && ['Прайс-лист', esc(d.tariffTitle)],
           d.ref && [esc(pref.docField), esc(d.ref)],
           ...(admin() ? columnPairs('docs', d) : []),
+          !d.cancel && canCost() && deficitCost(d)!==0 && ['Разница при закрытии минуса',money(deficitCost(d)/100)],
           d.note && ['Комментарий', esc(d.note)],
           d.cancel && ['Отмена', esc(d.cancel)],
         ]),
@@ -1931,7 +1937,7 @@ function reports() {
     expenses = db.expenses.filter((x) => x.date >= start && x.date <= end && inStore(x.wh))
   const signed = (d) => (d.k === 'back' ? -1 : 1),
     rev = sum(sales, (d) => signed(d) * d.total),
-    cost = sum(sales, (d) => signed(d) * sum(d.lines, (l) => lineBasis(l) / 100)),
+    cost = round(sum(sales, (d) => signed(d) * lotTotal(d) / 100) + sum(ds,d=>deficitCost(d)/100)),
     spend = sum(expenses, (x) => x.amount)
   let data =
     report === 'mechanic'
@@ -2338,7 +2344,7 @@ function scanned(code) {
     !admin() &&
     !db.cart.some((l) => l.p === p.id) &&
     available(p) >= q &&
-    validQty(p, q)
+    enteredQty(p, q)
   ) {
     putCart(p, q)
     refresh()
@@ -2596,6 +2602,7 @@ function doAction(value) {
   )
     return runAction(a, s, n)
   switch (a) {
+    case 'quantityPrefs': return quantitySheet()
     case 'scannerOption':
       return readerChoice(s)
     case 'setScanner':
@@ -3359,7 +3366,7 @@ document.addEventListener('submit', (e) => {
       if (
         !((doc.k === 'count' && f.q !== '' && +f.q === 0) || enteredQty(p, +f.q)) ||
         (returnOrigin && +f.q > sourceLimit(doc,part)) ||
-        (types[doc.k][2] < 0 && +f.q > stock(p, doc.wh))
+        !enoughGoods(doc.k,p,+f.q,doc.wh)
       )
         return fail('Проверьте количество и доступный остаток.')
       if(doc.returnPool)bindReturnBase(findDoc(returnOrigin))
@@ -3582,10 +3589,17 @@ document.addEventListener('change', async (e) => {
     k = t.dataset.tog,
     v = t.checked
   if (t.id === 'qtyDigits' && canEdit()) {
+    if(!Number.isInteger(+t.value)||+t.value<0||+t.value>10)return
     pref.qtyDigits = Number(t.value)
+    if($('#qtySample'))$('#qtySample').textContent=qtySample()
     return save()
   }
   if (k) {
+    if(k==='negativeSale'){
+      if(!dir() || modal!=='quantity')return deny()
+      pref.negativeSale=v
+      return record('Отрицательный остаток при продаже · '+(v?'разрешён':'запрещён'))
+    }
     if (k === 'uniqueGroups' && !dir()) return deny()
     if (k === 'periodActive') return changeLock(t)
     if (k.startsWith('decode_') && !v && !$('dialog [data-tog^="decode_"]:checked')) {
@@ -3801,7 +3815,7 @@ window.demo = (key, r = 0) => {
     }
     return
   }
-  if (admin() && window.frameElement?.hasAttribute('data-comparison') && lookupScene(key)) return
+  if (admin() && window.frameElement?.hasAttribute('data-comparison') && (quantityScene(key)||lookupScene(key))) return
   if (admin() && pfScene(key)) return
   if (admin() && workshopScene(key)) return
   if (admin() && terminalScene(key)) return

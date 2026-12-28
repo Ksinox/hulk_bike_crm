@@ -50,6 +50,8 @@ function checkStockData(data, external = false) {
       typeof data.settings === 'object' &&
       !array(data.settings),
   )
+  archiveAssert(data.settings.qtyDigits==null || (Number.isInteger(data.settings.qtyDigits) && data.settings.qtyDigits>=0 && data.settings.qtyDigits<=10))
+  archiveAssert(data.settings.negativeSale==null || typeof data.settings.negativeSale==='boolean')
   if (data.sequenceStart != null)
     archiveAssert(
       Number.isSafeInteger(data.sequenceStart) && data.sequenceStart > 0 && data.sequenceStart <= data.next,
@@ -116,7 +118,7 @@ function checkStockData(data, external = false) {
         txt(p.unit) &&
         array(p.stock) &&
         p.stock.length === places.length &&
-        p.stock.every(num) &&
+        p.stock.every((q,w)=>num(q)||validSavedDeficit(data,p,w,q)) &&
         num(p.buy) &&
         num(p.sell),
       'Проверьте карточки и остатки товаров.',
@@ -339,6 +341,7 @@ async function readArchive(input) {
       summary = note('Копия от ' + snapshotTitle(value.id)) + archiveSummary(copy)
       for (const k of [
         'mayStock',
+        'negativeSale',
         'canFiles',
         'price',
         'canCount',
@@ -568,6 +571,7 @@ async function runReset(kind) {
     if (all)
       for (const k of [
         'mayStock',
+        'negativeSale',
         'canFiles',
         'price',
         'canCount',

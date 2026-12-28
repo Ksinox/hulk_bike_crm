@@ -141,7 +141,7 @@ function workAction(a, s, n) {
       min = Number(el.dataset.min),
       max = Number(el.max)
     let next = roundQty(v + (a === 'upCount' ? 1 : -1))
-    if (next < min) next = v > 0 && v < 1 && min > 0 ? v : min === 0.001 ? Math.min(max, 1) : min
+    if (next < min) next = v > 0 && v < 1 && min > 0 ? v : min > 0 && min < 1 ? Math.min(max, 1) : min
     if (v === next && a === 'downCount') return toast('Дальше уменьшить нельзя')
     el.value = Math.min(max, next)
     el.dispatchEvent(new Event('input', { bubbles: true }))
@@ -199,8 +199,8 @@ function openQuick(k) {
   }
   if (aggregate()) return chooseWarehouse(k, () => openQuick(k))
   const inc = k === 'inc',
-    max = inc ? 999999 : old ? stock(old) : 0
-  if (!max) return fail('На складе нет этого товара.')
+    max = inc || allowDeficit(k) ? 999999 : old ? stock(old) : 0
+  if (max<=0) return fail('На складе нет этого товара.')
   const tariff = inc ? 0 : assignedRate(db.wh)
   const price = inc ? (data || old).buy || 0 : quickSalePrice(old, data, tariff)
   sheet(
@@ -208,7 +208,7 @@ function openQuick(k) {
     '<form class="form" data-form="quickStock"><input type="hidden" name="kind" value="' +
       k +
       '">' +
-      countButtons('q', 'Количество', Math.min(1, max), 0.001, max, true) +
+      countButtons('q', 'Количество', Math.min(1, max), 1e-10, max, true) +
       '<button type="button" class="quickProps" data-a="quickProps" aria-expanded="true">Свойства документа' +
       I('ChevronDown') +
       '</button><div class="stack" id="quickProps">' +
@@ -248,7 +248,7 @@ function updateQuick() {
   const discount = sale ? customerDiscount(party) : 0
   const due = round(total * (1 - discount / 100))
   const missingPrice = tariff && !(Number(f.price.value) > 0)
-  const bad = !validQty(p, q) || q > Number(f.q.max) || missingPrice || paid > due
+  const bad = !enteredQty(p, q) || q > Number(f.q.max) || missingPrice || paid > due
   $('#quickDue').innerHTML =
     !bad && (total || paid) ? '<small>К оплате</small><strong>' + money(due - paid) + '</strong>' : ''
   $('#quickTotal').innerHTML = bad
@@ -270,6 +270,7 @@ function updateQuick() {
           paid && ['Оплачено', money(paid)],
         ])
       : ''
+  if(!bad && sale) $('#quickTotal').insertAdjacentHTML('beforeend',negativeHint(p,roundQty((product(id)?stock(product(id)):0)-q)))
   $('[data-form=quickStock] [type=submit]').disabled = bad
 }
 document.addEventListener('input', (e) => {
@@ -304,7 +305,7 @@ function saveQuickProduct(p, f) {
   )
     return deny()
   if (db.offline) return fail('Нет связи. Документ не создан.')
-  if (!validQty(p, q) || !Number.isFinite(price) || price < 0 || !f.date || f.date > day())
+  if (!enteredQty(p, q) || !Number.isFinite(price) || price < 0 || !f.date || f.date > day())
     return fail('Проверьте количество, цену и дату.')
   if (f.party !== '' && !partnerOptions(k).some(([i]) => i === +f.party)) return fail('Выберите контрагента.')
   const tariff = k === 'sale' ? assignedRate(db.wh, f.party === '' ? -1 : +f.party) : 0

@@ -59,6 +59,14 @@ const out = path.resolve(process.argv[2])
         if (width === 1376) console.log(i + 1, state.text.replace(/\s+/g, ' ').slice(0, 66))
         const sample = await page.evaluate(() => document.querySelector('iframe').dataset.comparison)
         const find = {
+          qtyControl:'Знаков после запятой',
+          qtyAllow:'Разрешить отрицательный остаток',
+          qtyZero:'CR7-Test',
+          qtyNegative:'-1 шт.',
+          qtyBlocked:'Недостаточно товара',
+          qtyPrecision:'1,2345678901',
+          qtyFraction:'CR7-Test',
+          qtyStock:'0,1234567891',
           intro0: 'Что есть на складе',
           intro1: 'Как меняется остаток',
           intro2: 'Цены и прибыль',

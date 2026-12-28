@@ -105,7 +105,7 @@ function lessonBody() {
           )
           .join('') +
         '<label>Знаков после запятой в количестве<select id="lessonDigits">' +
-        [0, 1, 2, 3]
+        Array.from({ length: 11 }, (_, i) => i)
           .map((d) => '<option ' + (d === lesson.digits ? 'selected' : '') + '>' + d + '</option>')
           .join('') +
         '</select></label></div>'
