@@ -285,8 +285,11 @@ async function loadExchange(el) {
       b.csv = await file.text()
       b.names = ['CSV']
     } else if (/\.xlsx$/i.test(file.name)) {
-      b.pictures = await xlReadPhotos(file)
-      b.names = await readExcel.readSheetNames(file)
+      // Читаем все листы и изображения из одной версии книги, даже если исходник меняется.
+      b.file = new File([await file.arrayBuffer()], file.name, { type: file.type })
+      if (!bookActive(b)) return
+      b.pictures = await xlReadPhotos(b.file)
+      b.names = await readExcel.readSheetNames(b.file)
     } else throw Error('Выберите XLSX или CSV.')
     if (!b.names.length) throw Error('Нет листов.')
     if (!bookActive(b)) return
@@ -295,7 +298,9 @@ async function loadExchange(el) {
   } catch (err) {
     if (bookActive(b)) {
       $('.xlReading')?.remove()
-      fail(err.message || 'Не удалось прочитать файл.')
+      if (err.name === 'NotReadableError' || err.name === 'NotFoundError') {
+        fail('Файл недоступен. Дождитесь окончания загрузки и выберите файл ещё раз.')
+      } else fail(err.message || 'Не удалось прочитать файл.')
     }
   }
 }

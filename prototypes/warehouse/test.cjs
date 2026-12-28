@@ -215,12 +215,15 @@ const out = path.resolve(process.argv[2])
       downloadPath: target,
       eventsEnabled: true,
     })
+    let completed = false
     cdp.on('Browser.downloadProgress', (x) => {
+      if (x.state === 'completed') completed = true
       if (x.state !== 'inProgress') console.log(x.state, x.receivedBytes)
     })
     await act('export:template')
-    for (let i = 0; i < 150 && !fs.readdirSync(target).find((x) => x.endsWith('.xlsx')); i++)
+    for (let i = 0; i < 150 && !completed; i++)
       await new Promise((r) => setTimeout(r, 100))
+    assert.ok(completed, 'Браузер не закончил скачивание шаблона')
     const template = fs.readdirSync(target).find((x) => x.endsWith('.xlsx'))
     assert.ok(template, 'Файл не получен ' + (await read()).slice(-180))
     await (await f.$('#xlsx')).uploadFile(path.join(target, template))
