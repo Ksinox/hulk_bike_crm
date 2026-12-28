@@ -13,11 +13,14 @@ public class Warehouse extends Activity {
         @Override public boolean onCreate() { return true; }
         private java.io.File photo(Uri uri) {
             String name = uri.getLastPathSegment();
-            if (name == null || !name.matches("photo-[a-f0-9-]{36}[.]jpg") || uri.getPathSegments().size() != 1)
+            if (name == null || !name.matches(CACHE_NAME) || uri.getPathSegments().size() != 1)
                 throw new IllegalArgumentException();
             return new java.io.File(getContext().getCacheDir(), name);
         }
-        @Override public String getType(Uri uri) { return "image/jpeg"; }
+        @Override public String getType(Uri uri) {
+            String name=photo(uri).getName();
+            return name.endsWith(".pdf")?"application/pdf":name.endsWith(".xlsx")?XLS:"image/jpeg";
+        }
         @Override public android.os.ParcelFileDescriptor openFile(Uri uri, String mode) throws java.io.FileNotFoundException {
             if (!"r".equals(mode)) throw new java.io.FileNotFoundException();
             return android.os.ParcelFileDescriptor.open(photo(uri), android.os.ParcelFileDescriptor.MODE_READ_ONLY);
@@ -25,7 +28,7 @@ public class Warehouse extends Activity {
         @Override public android.database.Cursor query(Uri uri, String[] columns, String where, String[] args, String order) {
             java.io.File f = photo(uri);
             android.database.MatrixCursor c = new android.database.MatrixCursor(new String[]{"_display_name","_size"});
-            c.addRow(new Object[]{"Фото.jpg", f.length()});
+            c.addRow(new Object[]{f.getName().endsWith(".jpg")?"Фото.jpg":uri.getQueryParameter("name"), f.length()});
             return c;
         }
         @Override public Uri insert(Uri uri, android.content.ContentValues values) { throw new UnsupportedOperationException(); }
@@ -58,6 +61,122 @@ public class Warehouse extends Activity {
             }});
         }
     }
+    // Сохраняем файлы по одному. В памяти находится только один готовый PDF.
+    private static final String XLS = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    private static final int PICK_JOURNAL = 206;
+    private static final String CACHE_NAME = "(photo-[a-f0-9-]{36}[.]jpg|batch-[a-f0-9-]{36}[.](pdf|xlsx))";
+    private Uri lastFolder;
+    private Batch batch;
+    private void message(String text) {
+        android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show();
+    }
+    private final class Batch {
+        final org.json.JSONArray files;
+        final boolean sharing;
+        final int width;
+        final String mime;
+        final java.util.ArrayList<Uri> streams = new java.util.ArrayList<>();
+        int index;
+        Uri folder;
+        Batch(String json,int w,boolean share) throws Exception {
+            files=new org.json.JSONArray(json);
+            width=w;
+            sharing=share;
+            mime=w==0?XLS:"application/pdf";
+            if(files.length()==0 || w<0 || w>5000)throw new IllegalArgumentException();
+            for(int i=0;i<files.length();i++){
+                org.json.JSONObject row=files.getJSONObject(i);
+                String name=row.getString("name");
+                if(!name.endsWith(width==0?".xlsx":".pdf") || name.contains("/") || name.contains("\\")
+                    || name.length()>140 || row.getString("data").isEmpty())throw new IllegalArgumentException();
+            }
+        }
+        void begin(){
+            if(sharing){next();return;}
+            if(lastFolder==null){pick();return;}
+            new android.app.AlertDialog.Builder(Warehouse.this)
+                .setTitle("Куда сохранить документы?")
+                .setMessage(Uri.decode(lastFolder.getLastPathSegment()))
+                .setPositiveButton("В эту папку",new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){use(lastFolder);}})
+                .setNegativeButton("В другую",new android.content.DialogInterface.OnClickListener(){public void onClick(android.content.DialogInterface d,int w){pick();}})
+                .setOnCancelListener(new android.content.DialogInterface.OnCancelListener(){public void onCancel(android.content.DialogInterface d){batch=null;}}).show();
+        }
+        void pick(){
+            try {
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION),PICK_JOURNAL);
+            }catch(RuntimeException e){fail();}
+        }
+        void use(Uri uri){
+            try {
+                folder=android.provider.DocumentsContract.buildDocumentUriUsingTree(uri,
+                    android.provider.DocumentsContract.getTreeDocumentId(uri));
+                lastFolder=uri;
+                next();
+            } catch(RuntimeException e){fail();}
+        }
+        void fail(){
+            if(batch!=this)return;
+            batch=null;
+            if(!sharing)lastFolder=null;
+            message(sharing?"Не удалось подготовить файлы":"Выгрузка остановлена. Сохранено "+index+" из "+files.length());
+        }
+        void next(){
+            if(batch!=this || isDestroyed())return;
+            if(index==files.length()){
+                try {
+                    if(sharing)send();
+                    else message("Сохранено файлов: "+index);
+                    batch=null;
+                }catch(RuntimeException e){fail();}
+                return;
+            }
+            org.json.JSONObject row=files.optJSONObject(index);
+            if(width>0)makePdf(row.optString("name"),row.optString("data"),width);
+            else write(null);
+        }
+        void write(final byte[] pdf){
+            final org.json.JSONObject row=files.optJSONObject(index);
+            final String name=row.optString("name");
+            new Thread(new Runnable(){public void run(){
+                try{
+                    byte[] data=pdf!=null ? pdf : android.util.Base64.decode(row.getString("data"),android.util.Base64.DEFAULT);
+                    if(sharing){
+                        String key="batch-"+java.util.UUID.randomUUID()+(width==0?".xlsx":".pdf");
+                        java.io.File[] old=getCacheDir().listFiles();
+                        if(old!=null && index==0)for(java.io.File f:old)
+                            if(f.getName().matches(CACHE_NAME) && f.lastModified()<System.currentTimeMillis()-86400000L) f.delete();
+                        try(java.io.OutputStream dest=new java.io.FileOutputStream(new java.io.File(getCacheDir(),key))){
+                            dest.write(data);
+                        }
+                        streams.add(Uri.parse("content://"+getPackageName()+".photos/"+key)
+                            .buildUpon().appendQueryParameter("name",name).build());
+                    }else{
+                        Uri target=android.provider.DocumentsContract.createDocument(getContentResolver(),folder,mime,name);
+                        if(target==null)throw new java.io.IOException();
+                        try(java.io.OutputStream dest=getContentResolver().openOutputStream(target)){
+                            dest.write(data);
+                        }catch(Exception e){
+                            try{android.provider.DocumentsContract.deleteDocument(getContentResolver(),target);}catch(Exception ignored){}
+                            throw e;
+                        }
+                    }
+                    runOnUiThread(new Runnable(){public void run(){index++;next();}});
+                }catch(Exception e){runOnUiThread(new Runnable(){public void run(){fail();}});}
+            }},"JournalFile").start();
+        }
+        void send(){
+            Intent intent=new Intent(streams.size()==1?Intent.ACTION_SEND:Intent.ACTION_SEND_MULTIPLE).setType(mime);
+            if(streams.size()==1)intent.putExtra(Intent.EXTRA_STREAM,streams.get(0));
+            else intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM,streams);
+            android.content.ClipData clip=android.content.ClipData.newRawUri("Документы",streams.get(0));
+            for(int i=1;i<streams.size();i++)clip.addItem(new android.content.ClipData.Item(streams.get(i)));
+            intent.setClipData(clip);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(intent,"Отправить документы"));
+        }
+    }
+
     private byte[] exportData;
     private WebView web;
     private static final String HOME = "file:///android_asset/index.html";
@@ -98,6 +217,7 @@ public class Warehouse extends Activity {
     }
     private void pdfError() {
         closePdfView();
+        if(batch!=null){batch.fail();return;}
         android.widget.Toast.makeText(this, "Не удалось создать PDF. Проверьте размер страницы.", android.widget.Toast.LENGTH_LONG).show();
     }
     private void makePdf(final String name, String html, int sheetWidth) {
@@ -196,6 +316,11 @@ public class Warehouse extends Activity {
                                 java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();
                                 doc.writeTo(bytes);
                                 closePdfView();
+                                if(batch!=null){
+                                    batch.write(bytes.toByteArray());
+                                    doc.close();
+                                    return;
+                                }
                                 Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
                                 save.setType("application/pdf").putExtra(Intent.EXTRA_TITLE,name);
                                 exportData=bytes.toByteArray();
@@ -335,8 +460,19 @@ public class Warehouse extends Activity {
                     }
                 }});
             }
+            @JavascriptInterface public void batchFiles(final String json, final int width, final boolean share) {
+                try{
+                    final Batch job=new Batch(json,width,share);
+                    runOnUiThread(new Runnable(){public void run(){
+                        if(!HOME.equals(web.getUrl()) || isDestroyed())return;
+                        if(batch!=null || pdfView!=null || exportData!=null){message("Дождитесь окончания выгрузки");return;}
+                        batch=job;
+                        batch.begin();
+                    }});
+                }catch(Exception e){runOnUiThread(new Runnable(){public void run(){message("Проверьте документы перед выгрузкой");}});}
+            }
             @JavascriptInterface public void savePdf(final String name, final String html, final int sheetWidth) {
-                runOnUiThread(new Runnable(){ public void run(){ makePdf(name,html,sheetWidth); }});
+                runOnUiThread(new Runnable(){ public void run(){ if(batch==null) makePdf(name,html,sheetWidth); else message("Дождитесь окончания выгрузки"); }});
             }
             @JavascriptInterface public void exportFile(final String name, final String data, final String type, final boolean share) {
                 if ("image/jpeg".equals(type) && share) { sharePhoto(data); return; }
@@ -357,7 +493,7 @@ public class Warehouse extends Activity {
                             return;
                         }
                     }
-                    if (exportData != null) return;
+                    if (exportData != null || batch!=null) return;
                     exportData = bytes;
                     Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
                     // Для application/json DocumentsUI дописывает .json к уже готовому имени .pf.
@@ -382,6 +518,11 @@ public class Warehouse extends Activity {
     }
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if(request==PICK_JOURNAL && batch!=null){
+            if(result==RESULT_OK && data!=null && data.getData()!=null)batch.use(data.getData());
+            else batch=null;
+            return;
+        }
         if (request == 3 && result == RESULT_OK && data != null && data.getData() != null) {
             Uri selected = data.getData();
             if (!android.provider.ContactsContract.AUTHORITY.equals(selected.getAuthority())) return;

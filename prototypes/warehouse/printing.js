@@ -865,8 +865,10 @@ function pfFormAction(a, s, n) {
     case 'pfSaveDoc':
     case 'pfView': {
       const f = n === -1 && pfSource?.k === 'count' ? pfCountSheet() : all[n]
+      let output
       try {
-        pfOutput = pfBuild(f, pfSource)
+        output = buildPrintSelection(f, pfSource)
+        pfOutput = output.html
       } catch (e) {
         return fail(e.message)
       }
@@ -877,6 +879,7 @@ function pfFormAction(a, s, n) {
         return printPage(pfOutput)
       }
       if (a === 'pfView') return go('pfPreview')
+      if (output.files) return sendPrintBatch(output.files,f,a==='pfShare')
       if (a === 'pfSaveDoc' && window.WarehousePreview?.savePdf) {
         shut()
         const suffix =

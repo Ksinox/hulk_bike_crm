@@ -927,10 +927,18 @@ function terminalAction(a, s, n, d) {
     case 'batchRemove':
       return confirmBatchRemove()
     case 'printSelected':
+      return startBatchPrint()
+    case 'exportSelected':
+      return startBatchExcel()
+    case 'batchSend':
+    case 'batchSave':
+      return batchExcel(a==='batchSend')
+    case 'batchList':
+    case 'batchTable':
+      return exportList(a==='batchList',true)
     case 'printList':
     case 'exportCurrent':
-    case 'exportSelected':
-      return exportList(a.startsWith('print'), a.endsWith('Selected'))
+      return exportList(a==='printList',false)
     case 'filterMenu':
       return sheet(
         'Тип документа',
