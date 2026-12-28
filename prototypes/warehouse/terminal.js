@@ -4,6 +4,7 @@ let pendingStore,
   copyMode = false,
   docSelection = null,
   journalCriteria = {},
+  journalScroll = new Map(),
   shownDrafts = [],
   shownDocs = [],
   sortDraft = []
@@ -187,6 +188,7 @@ function journalFilters() {
     '<div class="between"><b>Период</b>'+goLink('resetJournal','Сбросить')+'</div>'+fields+kinds,'Применить'))
 }
 function applyJournal(next) {
+  journalScroll.clear()
   journalCriteria = next
   docSelection?.clear()
   render()
@@ -199,6 +201,36 @@ function journalTags() {
   return '<div class="journalTags">'+btn('journalFilters',tags.map(t=>'<span>'+t+'</span>').join(''),'','journalTagSet')+icon('resetJournal','X','Сбросить фильтры')+'</div>'
 }
 
+const journalParents = { vendor: 'inc', back: 'sale' }
+const journalChildren = { inc: 'vendor', sale: 'back' }
+
+function journalSubtabs(parent) {
+  const returns = journalChildren[parent]
+  if (!returns) return ''
+  return '<div class="journalSubtabs" role="group" aria-label="Вид операции">' +
+    [parent, returns].map(k =>
+      '<button data-a="journalKind:' + k + '" aria-pressed="' + (group === k) + '">' +
+      (k === parent ? operationLabels[k] : types[k][0]) + '</button>'
+    ).join('') + '</div>'
+}
+function journalNew(orders) {
+  if (group === 'Все')
+    return (orders ? '' : fab('neworder', 'ClipboardList', 'Добавить заказ', 'subAction')) +
+      fab(orders ? 'neworder' : 'operations', 'Plus', orders ? 'Добавить заказ' : 'Добавить документ')
+  const kind = group === 'inc' ? 'order' : group === 'sale' ? 'quote' : null
+  return (kind && permit(kind) ? fab('new:' + kind, 'ClipboardList', types[kind][0], 'subAction') : '') +
+    (permit(group) ? fab('new:' + group, 'Plus', types[group][0]) : '')
+}
+function journalSwitch(kind, sub) {
+  journalScroll.set(group,$('.terminal .body').scrollTop)
+  if (kind !== group) {
+    docSelection = null
+    group = kind
+  }
+  render(journalScroll.get(group) || 0)
+  const target = sub ? '.journalSubtabs [aria-pressed=true]' : '.docFilters .on'
+  $(target)?.focus({ preventScroll: true })
+}
 function documentsScreen(ds, drafts, orders) {
   shownDrafts = docSelection ? [] : drafts
   shownDocs = ds.slice().sort((a, b) => compareFields(a, b, 'docs'))
@@ -250,16 +282,17 @@ function documentsScreen(ds, drafts, orders) {
         '</section>',
     )
     .join('')
+  const parent = journalParents[group] || group
   const tabs = filter(
     [
       ['Все', 'Все'],
       ...(orders
         ? ['order', 'quote']
-        : ['inc', 'sale', 'count', 'back', 'vendor', 'move', 'loss', 'issue', 'kit']
+        : ['inc', 'sale', 'count', 'move', 'loss', 'issue', 'kit']
       ).map((k) => [k, k === 'inc' ? 'Приходные' : k === 'sale' ? 'Расходные' : types[k][0]]),
     ],
     'group',
-    group,
+    parent,
   )
   const temp = shownDrafts
     .map((d) =>
@@ -280,8 +313,7 @@ function documentsScreen(ds, drafts, orders) {
   const actions = docSelection
     ? (canFiles() ? fab('exportSelected', 'Download', 'Скачать выбранные', 'subAction') : '') +
       fab('printSelected', 'Printer', 'Распечатать выбранные')
-    : (orders ? '' : fab('neworder', 'ClipboardList', 'Добавить заказ', 'subAction')) +
-      fab(orders ? 'neworder' : 'operations', 'Plus', orders ? 'Добавить заказ' : 'Добавить документ')
+    : journalNew(orders)
   terminal(
     docSelection ? 'Выбрать документы' : orders ? 'Заказы' : 'Документы',
     docSelection
@@ -296,7 +328,7 @@ function documentsScreen(ds, drafts, orders) {
     '<div class="docFilters">' +
       tabs +
       icon('filterMenu', 'ChevronDown', 'Все типы документов') +
-      '</div>' + queryField('Номер, товар или контрагент') + journalTags(),
+      '</div>' + journalSubtabs(parent) + queryField('Номер, товар или контрагент') + journalTags(),
     docSelection ? 'selectDocs' : '',
   )
 }
@@ -818,6 +850,10 @@ let shownExpenses = [],
   cloneSource = null
 function terminalAction(a, s, n, d) {
   switch (a) {
+    case 'group':
+    case 'journalKind':
+      if (!['docs','orders'].includes(route)) return false
+      return journalSwitch(s, a === 'journalKind')
     case 'journalFilters':
       return journalFilters()
     case 'resetJournal':
@@ -1016,6 +1052,10 @@ const terminalScenes = {
   copyOpen: ['catalog', 'cloneMode', 'duplicateItem:0'],
   tGroup: ['catalog', 'folderAdd'],
   journalAll: ['docs'],
+  incJournal: ['docs','group:inc'],
+  saleJournal: ['docs','group:sale'],
+  vendorJournal: ['docs','group:inc','journalKind:vendor'],
+  buyerJournal: ['docs','group:sale','journalKind:back'],
   journalSort: ['docs', 'sortList'],
   dSort: ['docs', 'listPrefs'],
   dSelect: ['docs', 'selectDocs'],

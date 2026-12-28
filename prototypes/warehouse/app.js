@@ -619,10 +619,11 @@ function stop() {
 }
 function go(next, nextId = 0, replace = false) {
   if (next === 'home') resetTerminal()
-  if (!replace && route !== next) trail.push({ route, id, y: $('.body')?.scrollTop || 0, q: query, g: group, journalCriteria, scannedRate })
+  if (!replace && route !== next) trail.push({ route, id, y: $('.body')?.scrollTop || 0, q: query, g: group, journalCriteria, journalScroll, scannedRate })
   scannedRate = false
   route = next
   journalCriteria = {}
+  journalScroll = new Map()
   id = nextId
   query = ''
   group = 'Все'
@@ -645,6 +646,7 @@ function back() {
   id = item.id
   scannedRate = !!item.scannedRate
   journalCriteria = item.journalCriteria || {}
+  journalScroll = item.journalScroll || new Map()
   query = item.q
   group = item.g
   render(item.y)
@@ -2278,8 +2280,13 @@ function render(y = 0) {
     positionRatePath()
     if (!$('#paper')) for (const button of $$('[data-a="export:price"],[data-a="print"]')) button.disabled = true
   }
-  for (const t of $$('.filter .on'))
-    t.parentNode.scrollLeft = Math.max(0, t.offsetLeft - t.parentNode.offsetLeft - 30)
+  for (const t of $$('.filter .on')) {
+    if (t.closest('.docFilters')) {
+      const rail = t.parentNode
+      const end = t.offsetLeft + t.offsetWidth
+      rail.scrollLeft = end <= rail.clientWidth - 16 ? 0 : t.offsetLeft - (rail.clientWidth - t.offsetWidth) / 2
+    } else t.parentNode.scrollLeft = Math.max(0, t.offsetLeft - t.parentNode.offsetLeft - 30)
+  }
 }
 
 function denied() {
@@ -2683,7 +2690,14 @@ function doAction(value) {
       if (route==='folder') { shut(); return back() }
       return
     case 'discardChanges':
-      if (route === 'editor') return root('docs')
+      if (route === 'editor') {
+        if (['docs', 'orders'].includes(trail.at(-1)?.route)) {
+          shut()
+          doc = null
+          return back()
+        }
+        return root('docs')
+      }
       return
     case 'root':
       if (route === 'editor' && doc?.lines.length) return doAction('back')
@@ -2992,7 +3006,7 @@ function manage(a, s, n, d) {
     case 'new':
       if (s === 'kit') return chooseKit()
       if (sourceKind(s) && permit(s)) {
-        if(aggregate())return chooseWarehouse(s,()=>doAction(value))
+        if(aggregate())return chooseWarehouse(s,()=>doAction('new:'+s))
         newDoc(s)
         doc.returnPool=true
         doc.folded=true
@@ -3583,6 +3597,7 @@ document.addEventListener('input', (e) => {
   }
   if (t.id === 'search') {
     query = t.value
+    if (route === 'docs' || route === 'orders') journalScroll.clear()
     if (route === 'prices' && id) return updateRateRows()
     if ($('#retList'))return drawPool()
     if ($('#returnMatches'))return drawReturnRows()

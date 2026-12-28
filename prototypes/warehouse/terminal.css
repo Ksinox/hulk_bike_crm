@@ -730,3 +730,24 @@ dialog .pad:has(#cashPad) > [data-a='delline'] {
 @media(max-width:350px) {
   .journalRange { grid-template-columns:1fr; }
 }
+
+.journalSubtabs {
+  display:flex;
+  flex:none;
+  border-bottom:1px solid var(--line);
+}
+.journalSubtabs button {
+  flex:1;
+  background:transparent;
+  min-height:44px;
+  padding:6px 8px;
+  color:var(--muted);
+  font-size:14px;
+  font-weight:550;
+  line-height:1.2;
+}
+.journalSubtabs button[aria-pressed=true] {
+  box-shadow:inset 0 -2px var(--blue);
+  color:var(--blue);
+}
+.journalSubtabs button:focus-visible {outline-offset:-3px}
