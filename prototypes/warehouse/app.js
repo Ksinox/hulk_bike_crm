@@ -1252,6 +1252,7 @@ function addLine(i) {
                 old?.price ?? (partnerType(k) === 'Поставщик' ? p.buy : linePrice(p, doc.tariff || 0)),
               )
             : '') +
+          columnInputs('docs', { k, ...documentLineFields(doc, old) }) +
           `<div id="calc"></div>`,
         old ? 'Сохранить' : 'Добавить в документ',
       ) +
@@ -1303,7 +1304,7 @@ function lineRows(d, edit = false) {
           : d.k === 'count'
             ? `По учёту ${itemQty(p, l.before)} · факт ${itemQty(p, l.q)}`
             : esc(p.sku) +
-              (!d.opening && priced(d.k) && cashVisible(d.k) ? ' · ' + itemQty(p, l.q) + ' × ' + money(l.price) : '')) + (modifiedDate(l) ? '<span class="changedAt">Изм. ' + modifiedDate(l) + '</span>' : ''),
+              (!d.opening && priced(d.k) && cashVisible(d.k) ? ' · ' + itemQty(p, l.q) + ' × ' + money(l.price) : '')) + lineFieldText(d, l) + (modifiedDate(l) ? '<span class="changedAt">Изм. ' + modifiedDate(l) + '</span>' : ''),
         art(p),
         `<b>${!d.opening && priced(d.k) && cashVisible(d.k) ? money(l.q * l.price) : d.k === 'count' ? itemQty(p, l.q - l.before) : itemQty(p, l.q)}</b>`,
       )
@@ -2941,7 +2942,7 @@ function manage(a, s, n, d) {
       Object.assign(doc, {
         party: d.party,
         discount: d.discount || 0,
-        lines: d.lines.map((l) => ({ p: l.p, q: l.q, price: l.price, buy: product(l.p).buy })),
+        lines: d.lines.map((l) => ({ p: l.p, q: l.q, price: l.price, buy: product(l.p).buy, ...documentLineFields(d, l) })),
         note: 'Копия документа ' + docNumber(d),
         paid: 0,
         ref: '',
@@ -2952,7 +2953,11 @@ function manage(a, s, n, d) {
       if (d.opening) return deny()
       let k = a === 'return' ? (d.k === 'sale' ? 'back' : 'vendor') : d.k === 'order' ? 'inc' : 'sale'
       if (!permit(k)) return deny()
-      let ls = d.lines.map((l) => ({ ...l, q: remaining(d, l) })).filter((l) => l.q > 0)
+      let ls = d.lines.map((l) => {
+        const copy = { ...l, q: remaining(d, l) }
+        for (const x of db.columns || []) if (x.scope === 'docs') delete copy[x.id]
+        return Object.assign(copy, documentLineFields(d, l, k))
+      }).filter((l) => l.q > 0)
       if (!ls.length) return toast('Все позиции уже возвращены')
       if (!sourceWarehouse(d)) return
       const sourceId = id
@@ -3272,6 +3277,11 @@ document.addEventListener('submit', (e) => {
         ),
         manualPrice: f.price != null && +f.price !== linePrice(p, doc.tariff),
         buy: p.buy,
+      }
+      for (const x of columnList('docs')) {
+        if (!x.enabled || !columnAllowed(x, doc.k) || !Object.hasOwn(f, x.id)) continue
+        const value = f[x.id].trim()
+        if (value !== (doc[x.id] ?? '') || old?.[x.id] !== undefined) l[x.id] = value
       }
       l.changedAt = new Date().toISOString()
       if (old) Object.assign(old, l)

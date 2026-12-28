@@ -2,13 +2,35 @@
 const columnList = (scope, archived = false) =>
   (db.columns || []).filter((x) => x.scope === scope && !!x.archived === archived)
 const columnAllowed = (x, k) => x.scope === 'goods' || x.docs.includes(k)
+// Поле в шапке задаёт общее значение. Отдельная строка может его переопределить, в том числе очистить.
+function documentLineFields(d, line, kind = d.k) {
+  return Object.fromEntries(
+    columnList('docs')
+      .filter((x) => columnAllowed(x, kind) && columnAllowed(x, d.k))
+      .map((x) => [x.id, line?.[x.id] ?? d[x.id] ?? '']),
+  )
+}
+function lineFieldText(d, line) {
+  if (!admin()) return ''
+  const values = documentLineFields(d, line)
+  const fields = columnList('docs')
+    .filter((x) => x.enabled && values[x.id] !== undefined && String(values[x.id]) !== '')
+    .map((x) => esc(x.name) + ' · ' + esc(values[x.id]))
+  return fields.length ? '<span class="lineFields">' + fields.join(' · ') + '</span>' : ''
+}
+function docFieldSummary(d, id) {
+  if (!d.lines?.length) return d[id] ?? ''
+  return [...new Set(d.lines.map((l) => l[id] ?? d[id] ?? '').filter((v) => v !== ''))].join(' · ')
+}
 const exportColumns = (scope, obj) =>
   columnList(scope)
     .filter((x) => x.excel && x.enabled)
     .map((x) => {
       if (!obj) return x.name
-      const v = obj[x.id]
-      return v !== undefined && v !== '' && x.kind === 'Число' ? Number(v) : (v ?? '')
+      const v = scope === 'docs' && obj.lines ? docFieldSummary(obj, x.id) : obj[x.id]
+      return v !== undefined && v !== '' && x.kind === 'Число' && Number.isFinite(Number(v))
+        ? Number(v)
+        : (v ?? '')
     })
 const columnPairs = (scope, obj) =>
   columnList(scope)

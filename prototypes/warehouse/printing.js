@@ -72,7 +72,7 @@ const pfMeta = {
   total: 'Сумма итого',
 }
 function pfNames(body) {
-  const keys = columnList(body ? 'goods' : 'docs').map((x) => [x.id, x.name])
+  const keys = [...(body ? columnList('goods') : []), ...columnList('docs')].map((x) => [x.id, x.name])
   return { ...(body ? pfBody : pfMeta), ...Object.fromEntries(keys) }
 }
 const pfParts = { head: 'Шапка формы', body: 'Табличная часть формы', foot: 'Подвал формы' }
@@ -1188,7 +1188,7 @@ function pfBuild(f, d) {
     !(d.k === 'kit' && (x.key === 'party' || x.key === 'buyer' || x.key.startsWith('party_')))
   const amount = (v) => (pref.printCurrency === false ? num(round(v || 0)) : money(v || 0))
   const meta = {
-    ...Object.fromEntries(columnList('docs').map((x) => [x.id, d[x.id] ?? ''])),
+    ...Object.fromEntries(columnList('docs').map((x) => [x.id, docFieldSummary(d, x.id)])),
     title:
       (d.k === 'sale' ? 'Расходная накладная' : d.k === 'inc' ? 'Приходная накладная' : types[d.k][0]) +
       (d.cancel ? ' · Отменён' : ''),
@@ -1248,6 +1248,7 @@ function pfBuild(f, d) {
     const p = product(l.p)
     return {
       ...p,
+      ...documentLineFields(d, l),
       num: i + 1,
       q: d.k === 'kit' ? lineDelta(d, l) : l.q,
       price: l.price,

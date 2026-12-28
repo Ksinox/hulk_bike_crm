@@ -337,7 +337,7 @@ async function saveLines(d, ext) {
         d.k === 'kit' ? lineDelta(d, l) : l.q,
         ...(d.k === 'kit' ? [l.output ? 'Выпуск' : 'Списание', d.cancel ? 'Отменён' : 'Проведён'] : []),
         ...(show ? [l.price, d.discount || 0] : []),
-        ...exportColumns('docs', d),
+        ...exportColumns('docs', documentLineFields(d, l)),
         ...exportColumns('goods', p),
       ]
     }),
