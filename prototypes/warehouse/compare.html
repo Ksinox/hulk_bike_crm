@@ -122,6 +122,25 @@ function run(){
    }else if(['ops','quick'].includes(scene)){
      win.demo(scene==='ops'?'docs':'home',2)
      press(scene==='ops'?'operations':'quick')
+   }else if(['newBuyerJournal','newVendorJournal'].includes(scene)){
+     win.demo('home',2)
+     press('docs')
+     const incoming=scene==='newVendorJournal'
+     press(incoming?'group:inc':'group:sale')
+     press(incoming?'journalKind:vendor':'journalKind:back')
+     press(incoming?'new:vendor':'new:back')
+   }else if(['multiCheck','multiSheet','multiPrint','multiAction','multiDelete'].includes(scene)){
+     if(scene==='multiDelete'){
+       win.demo('docPending',2)
+       for(const a of ['resetJournal','findList','terminalMenu','selectDocs','markDraft:164','markDoc:127'])press(a)
+     }else{
+       win.demo('home',2)
+       for(const a of ['docs','group:inc','terminalMenu','selectDocs','markDoc:127','markDoc:122'])press(a)
+     }
+     if(scene==='multiSheet')press('exportSelected')
+     if(scene==='multiPrint'||scene==='multiAction')press('printSelected')
+     if(scene==='multiAction')press('pfOpen:0')
+     if(scene==='multiDelete')press('batchRemove')
    }else win.demo(scene,role)
  }
  // Каждая сцена изолирована от сохранённых данных отдельного макета.

@@ -66,6 +66,17 @@ const out = path.resolve(process.argv[2])
           docPeriod:'Период',
           docOnly:'Приход',
           docPending:'TEST-164',
+          incJournal:"Приходные",
+          vendorJournal:"Возврат поставщику",
+          newVendorJournal:"Свойства документа",
+          saleJournal:"Расходные",
+          buyerJournal:"Возврат покупателя",
+          newBuyerJournal:"Свойства документа",
+          multiCheck:"Выбрано: 2",
+          multiSheet:"Отдельный файл",
+          multiPrint:"Выберите шаблон",
+          multiAction:"Открыть",
+          multiDelete:"TEST-164",
           qtyControl:'Знаков после запятой',
           qtyAllow:'Разрешить отрицательный остаток',
           qtyZero:'CR7-Test',
@@ -91,6 +102,23 @@ const out = path.resolve(process.argv[2])
         if (state.overflow > 1) errors.push('overflow ' + width + ' ' + i)
         if (i === 7 || i === 10) await screen('page' + i + '-' + width)
         if (i === 7 && !state.text.includes('2 шт')) errors.push('qty')
+        if (sample === 'multiDelete') {
+          const frame = page.frames().find((item) => item.parentFrame() === page.mainFrame())
+          await frame.type('[name=why]', 'Проверка отмены')
+          // В макете телефон масштабируется через transform. Нажимаем по видимому центру кнопки.
+          const { x, y } = await page.$eval('iframe', (screen) => {
+            const box = screen.getBoundingClientRect()
+            const button = screen.contentDocument.querySelector('dialog[open] [type=submit]').getBoundingClientRect()
+            return {
+              x: box.left + (button.x + button.width / 2) * box.width / screen.offsetWidth,
+              y: box.top + (button.y + button.height / 2) * box.height / screen.offsetHeight,
+            }
+          })
+          if (width === 390) await page.touchscreen.tap(x, y)
+          else await page.mouse.click(x, y)
+          await frame.waitForFunction(() => !document.querySelector('dialog[open]'), { timeout: 5000 })
+          assert.doesNotMatch(await frame.evaluate(() => document.body.innerText), /TEST-164|000127/)
+        }
         if (i === 10 && !state.text.includes('10 шт')) errors.push('balance ' + state.text.slice(0, 100))
         if (i === 10 && (!/\+12 шт/.test(state.text) || !/-2 шт/.test(state.text)))
           errors.push('movements ' + state.text)
