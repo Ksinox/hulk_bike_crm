@@ -119,13 +119,7 @@ function commitBinding(formEl, apply) {
     return fail('Выберите действующий прайс-лист.')
   if (pending && tariffs().some((n) => n.toLowerCase() === pending.name.toLowerCase()))
     return fail('Это название прайс-листа уже занято.')
-  const before = db,
-    oldQuery = query,
-    oldGroup = group
-  try {
-    db = structuredClone(before)
-    pref = db.settings
-    const log = (t) => db.log.unshift({ who: user(), t, at: date(day()) + ' · ' + time() })
+  return commitDirectory((log) => {
     if (pending) {
       index = (db.rates ??= []).push(pending)
       log('Создан прайс-лист · ' + pending.name)
@@ -137,13 +131,24 @@ function commitBinding(formEl, apply) {
           ? ' · Прайс-лист · ' + (index === -1 ? 'Как на складе' : tariffs()[index])
           : ''),
     )
+  }, 'Не удалось сохранить карточку. Прайс-лист и назначение не изменились.')
+}
+function commitDirectory(apply, message) {
+  const before = db,
+    oldQuery = query,
+    oldGroup = group
+  try {
+    db = structuredClone(before)
+    pref = db.settings
+    const log = (t) => db.log.unshift({ who: user(), t, at: date(day()) + ' · ' + time() })
+    apply(log)
     localStorage.setItem('hb-stock-model-v1', JSON.stringify(db))
   } catch {
     query = oldQuery
     group = oldGroup
     db = before
     pref = db.settings
-    return fail('Не удалось сохранить карточку. Прайс-лист и назначение не изменились.')
+    return fail(message)
   }
   refresh()
   return true

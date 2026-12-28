@@ -1755,37 +1755,7 @@ function secondary() {
         )
       break
     case 'stock':
-      body =
-        title('Склады', '', dir() ? add : '') +
-        card(
-          db.places
-            .map((n, w) => {
-              const info = db.placeInfo?.[w]
-              if (info?.hidden && !dir()) return ''
-              const mark =
-                '<span class="mark" style="background:' +
-                safeColor(info?.color) +
-                '">' +
-                I('Warehouse') +
-                '</span>'
-              const qty = db.items.filter((p) => stock(p, w) > 0 && !p.equipment).length
-              return (
-                '<div class="flex">' +
-                row(
-                  info?.hidden ? 'storeForm:' + w : 'wh:' + w,
-                  esc(n),
-                  (info?.hidden ? 'Скрыт' : qty + ' позиций в наличии') + rateBadge(db.storeTariffs?.[w]),
-                  mark,
-                  w === db.wh ? I('Check') : '',
-                ) +
-                (dir() ? icon('storeForm:' + w, 'Pencil', 'Изменить склад') : '') +
-                '</div>'
-              )
-            })
-            .join(''),
-        )
-      footer = primary('new:move', 'Переместить товары', 'ArrowLeftRight')
-      break
+      return warehouseDirectory()
     case 'people':
       return directory()
     case 'who': {
@@ -2597,6 +2567,7 @@ function doAction(value) {
   if (route === 'editor' && doc) syncDoc()
   if (overlay.open) return
   if (a==='discardBound' && $('dialog .discardBinding')) return shut()
+  if (storeAction(a,n)!==false) return
   if (lookupAction(a, n) !== false) return
   if(['invMissing','invOpen','invAll','invPick','invAppend'].includes(a))return inventoryCheck(a,n)
   if(a==='removeRow'&&route==='editor'&&doc?.lines[n])return removeEditorLine(n)

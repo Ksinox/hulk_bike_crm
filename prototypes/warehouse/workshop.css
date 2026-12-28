@@ -1604,3 +1604,11 @@ dialog .picCanvas canvas{width:100%;height:auto;max-height:none}
   color:#1648b5;
 }
 .rateBadge span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+
+.storeRows .storeMark {display:grid;place-items:center;min-width:28px}
+.storeRows .face .line {min-height:64px}
+.storeRows .line b {font-weight:550;overflow-wrap:anywhere}
+.storeRows .line > svg:last-child {display:none}
+.storeRows .rateSwipe.open .face .line {padding-left:16px}
+.storeRows .rateSwipe .behind {background:white;border-left:1px solid var(--line)}
+.btn.storeDanger {background:#bb263b;color:white}

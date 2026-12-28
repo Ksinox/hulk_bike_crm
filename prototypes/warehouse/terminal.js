@@ -1206,7 +1206,7 @@ function terminalBack(keyboard = false) {
   if (searchIn === route || (query && route === 'catalog')) return doAction('findList')
   if (route === 'catalog' && (selecting || copyMode)) return doAction(selecting ? 'multi' : 'cloneMode')
   if (docSelection && ['docs', 'orders'].includes(route)) return doAction('selectDocs')
-  if (route === 'prices' && $('.gesture.open')) return reveal()
+  if (['stock','prices'].includes(route) && $('.gesture.open')) return reveal()
   if (route === 'catalog' && $('.gesture.open')) return reveal()
   if (route === 'catalog' && folderParent()) return openFolder(db.groups.indexOf(folderData(group).parent))
   if (route === 'catalog' && keyboard) return reveal()

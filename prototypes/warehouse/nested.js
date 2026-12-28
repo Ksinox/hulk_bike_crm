@@ -783,6 +783,7 @@ function updateStore(f,formEl) {
     } else db.places[w] = f.name
     ;(db.placeInfo ??= {})[w] = { color: safeColor(f.color), hidden: Boolean(f.hidden) }
     if(index!==undefined) (db.storeTariffs??={})[w]=index
+    if (route === 'stock' && !f.name.toLowerCase().includes(query.trim().toLowerCase())) query = ''
     return 'Склад · '+ f.name
   })
 }
