@@ -41,7 +41,7 @@ function chooseWarehouse(k, fn) {
 function terminal(title, tools, body, fabs = '', summary = '', tabs = '', exit = '') {
   const controls = exit ? icon(exit, 'ArrowLeft', 'Назад') : icon('drawer', 'Menu', 'Меню')
   const label = '<strong>' + esc(title) + '</strong>'
-  const location = exit
+  const location = exit && route!=='partyDocs'
     ? '<div class="launchPlace">' +
       label +
       (route === 'edit' ? '<span><span>' + esc(warehouse()) + '</span></span>' : '') +

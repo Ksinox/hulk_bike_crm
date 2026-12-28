@@ -596,7 +596,9 @@ function sheet(t, html, m = '') {
       icon('shut', 'ArrowLeft', 'Назад') +
       '<h2 class="grow">' +
       t +
-      '</h2><button class="icbtn" form="' + editor.id + '" aria-label="Сохранить" type="submit">' +
+      '</h2>' +
+      (editor.id==='partyEdit' ? icon('partyHistory','History','Документы контрагента') : '') +
+      '<button class="icbtn" form="' + editor.id + '" aria-label="Сохранить" type="submit">' +
       I('Check') +
       '</button>'
   }
@@ -652,6 +654,7 @@ function back() {
   query = item.q
   group = item.g
   render(item.y)
+  if (item.partyHost) resumeParty(item.partyHost)
   if (route === 'doc' && item.openedKitRows?.length && permit('kit')) {
     item.openedKitRows.forEach(expandKit)
     const pane = $('.body')
@@ -1756,6 +1759,8 @@ function secondary() {
       break
     case 'stock':
       return warehouseDirectory()
+    case 'partyDocs':
+      return partyDocuments()
     case 'people':
       return directory()
     case 'who': {
@@ -1771,16 +1776,13 @@ function secondary() {
             p.bank && ['Реквизиты', esc(p.bank)],
             p.kind === 'Покупатель' && cashVisible('sale') && (p.tariff!=null || assignedRate(db.wh,id)) &&
               ['Прайс-лист', p.tariff==null ? 'Как на складе' : esc(tariffs()[p.tariff])],
-            ['Скидка', p.discount + '%'],
+            p.kind==='Покупатель' && ['Скидка', p.discount + '%'],
             p.note && ['Комментарий', esc(p.note)],
           ]),
         ) +
         block(
           'Документы',
-          myDocs()
-            .filter((d) => priced(d.k) && d.party === id)
-            .map(docRow)
-            .join('') || noRows(),
+          partyStatement(id).docs.map(docRow).join('') || noRows(),
         )
       break
     }
@@ -2513,7 +2515,7 @@ function confirmSheet(t, s, a, caption) {
 }
 function partyForm(p = {}) {
   sheet(
-    p.name ? 'Изменить контрагента' : p.kind === 'Покупатель' ? 'Добавить покупателя' : 'Добавить поставщика',
+    p.name ? (p.kind==='Покупатель' ? 'Данные покупателя' : 'Данные поставщика') : p.kind === 'Покупатель' ? 'Добавить покупателя' : 'Добавить поставщика',
     form(
       'party',
       contactRow(
@@ -2527,7 +2529,7 @@ function partyForm(p = {}) {
             : sel('kind', 'Тип', ['Поставщик', 'Покупатель'], p.kind)) +
         (p.kind === 'Покупатель' || (!p.name && !['Покупатель','Поставщик'].includes(group))
           ? bindingField(true,p.tariff ?? -1) : '') +
-        number('discount', 'Скидка, %', p.discount || 0, 0, 100) +
+        (p.kind==='Поставщик' && (p.name || group==='Поставщик') ? '' : number('discount', 'Скидка, %', p.discount || 0, 0, 100)) +
         contactRow(
           inp('address', 'Адрес', p.address),
           icon('contactLink:geo', 'MapPin', 'Показать на карте'),
@@ -2540,7 +2542,7 @@ function partyForm(p = {}) {
           inp('tel', 'Телефон', p.tel, '', 'tel'),
           icon('contactLink:sms', 'MessageSquare', 'Написать SMS') +
             icon('contactLink:tel', 'Phone', 'Набрать номер') +
-            icon('contactLink:copy', 'Copy', 'Копировать номер'),
+            phoneChannels(),
         ) +
         inp('tax', 'ИНН', p.tax) +
         inp('bank', 'Банковские реквизиты', p.bank) +
@@ -2550,6 +2552,7 @@ function partyForm(p = {}) {
         '></label>',
     ),
   )
+  $('#partyEdit').partyIndex = db.parties.indexOf(p)
 }
 function create(k) {
   if (k === 'people') return partyForm({ kind: group === 'Покупатель' ? 'Покупатель' : 'Поставщик' })
@@ -2567,6 +2570,7 @@ function doAction(value) {
   if (route === 'editor' && doc) syncDoc()
   if (overlay.open) return
   if (a==='discardBound' && $('dialog .discardBinding')) return shut()
+  if (partyJournalAction(a,n)!==false) return
   if (storeAction(a,n)!==false) return
   if (lookupAction(a, n) !== false) return
   if(['invMissing','invOpen','invAll','invPick','invAppend'].includes(a))return inventoryCheck(a,n)
@@ -2587,6 +2591,8 @@ function doAction(value) {
   if (a.startsWith('xl')) return xlAction(a, s, n)
   if (a.startsWith('lesson')) return lessonAction(a, n)
   if (['pinTime', 'pinEdit', 'pinRemove'].includes(a)) return pinSetup(a)
+  if (a === 'contactChannels') return showContactChannels()
+  if (a === 'quickContact' && route==='people')return contactLink(args[0],Number(args[1]))
   if (a === 'contactLink') return contactLink(s)
   if (a === 'takeContact') return takeContact()
   if (a === 'expandKit') return expandKit(s)
@@ -2721,7 +2727,7 @@ function doAction(value) {
       allStores = n === -1
       if (!allStores) db.wh = n
       save()
-      return ['catalog', 'docs', 'orders', 'reportHub', 'expenses'].includes(route) ? refresh() : root()
+      return ['catalog', 'docs', 'orders', 'reportHub', 'expenses','partyDocs','people'].includes(route) ? refresh() : root()
     case 'scan':
     case 'docscan':
       scanMode = route === 'prices' && id ? 'rate' :
@@ -3445,32 +3451,34 @@ document.addEventListener('submit', (e) => {
       selecting = false
       checked.clear()
       break
-    case 'party':
-      if (!admin()) return deny()
+    case 'party': {
+      const current = formEl.partyIndex
+      if (!admin() || !Number.isInteger(current) || (current!==-1 && !db.parties[current])) return deny()
       f.hidden = f.hidden === 'on'
       if (
-        route === 'who' &&
+        current !== -1 &&
         f.hidden &&
-        !db.parties[id].hidden &&
-        !db.parties.some((p, i) => i !== id && !p.hidden && p.kind === db.parties[id].kind)
+        !db.parties[current].hidden &&
+        !db.parties.some((p, i) => i !== current && !p.hidden && p.kind === db.parties[current].kind)
       )
         return fail('Сначала добавьте ещё одного контрагента этого типа.')
       delete f.binding
       return commitBinding(formEl, index => {
-        const party = route === 'who' ? db.parties[id] : {}
-        Object.assign(party, f, { discount: +f.discount })
+        const party = current!==-1 ? db.parties[current] : {}
+        Object.assign(party, f, { discount: +(f.discount ?? party.discount ?? 0) })
         if (index!==undefined && party.kind==='Покупатель') {
           if (index<0) delete party.tariff
           else party.tariff=index
         }
-        if (route!=='who') db.parties.push(party)
+        if (current===-1) db.parties.push(party)
         if (route==='people') {
-          query=''
+          if(current===-1 || !partyKeys.some(k=>String(party[k]||'').toLowerCase().includes(query.trim().toLowerCase()))) query=''
           pref['people' + role + 'archive']=f.hidden
-          if(group!=='Все')group=f.kind
+          if(group!=='Все')group=party.kind
         }
         return 'Контрагент · '+f.name
       })
+    }
     case 'unit':
       return saveUnit(f)
     case 'storeInfo':
@@ -3782,6 +3790,7 @@ window.demo = (key, r = 0) => {
     if (key === 'priceSource') doAction('addprice')
     return
   }
+  if (dir() && window.frameElement?.hasAttribute('data-comparison') && partyScene(key)) return
   if (dir() && window.frameElement?.hasAttribute('data-comparison') &&
     ['priceBuyer','priceStoreEdit','priceClose','storeSwipe','storeGuard'].includes(key)) {
     if (key.startsWith('price')) {

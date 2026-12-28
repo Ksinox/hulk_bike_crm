@@ -24,6 +24,16 @@ function rateBadge(index) {
   )
 }
 function initBoundForm(formEl) {
+  const discount = formEl.elements.discount
+  const type = formEl.elements.kind
+  if (discount && type) {
+    const showDiscount = () => {
+      discount.disabled = type.value !== 'Покупатель'
+      discount.closest('label').hidden = discount.disabled
+    }
+    type.addEventListener('change', showDiscount)
+    showDiscount()
+  }
   const selector = formEl.elements.binding
   if (selector) {
     const kind = formEl.elements.kind
@@ -83,6 +93,7 @@ function discardBoundForm() {
   if (prompt) {
     prompt.remove()
     editor.hidden = false
+    dialog.querySelector('[data-a=partyHistory]')?.removeAttribute('disabled')
     dialog.querySelector('[type=submit]').disabled = false
     dialog.scrollTop = editor.lastY
     editor.querySelector('[name=name]').focus({ preventScroll: true })
@@ -91,6 +102,7 @@ function discardBoundForm() {
   if (editor.initial === JSON.stringify([...new FormData(editor)])) return false
   editor.lastY = dialog.scrollTop
   editor.hidden = true
+  dialog.querySelector('[data-a=partyHistory]')?.setAttribute('disabled', '')
   dialog.querySelector('[type=submit]').disabled = true
   editor.insertAdjacentHTML(
     'beforebegin',

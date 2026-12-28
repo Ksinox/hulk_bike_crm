@@ -42,15 +42,10 @@ function directory() {
         .filter(([k]) => setting(k, k === 'tel') && p[k])
         .map(([k]) => esc(p[k]))
         .join('<br>')
-      const amount = setting('pending', false)
-        ? sum(
-            myDocs().filter((d) => d.party === i && cashVisible(d.k)),
-            debt,
-          )
-        : 0
+      const amount = setting('pending', false) && canSeePartyMoney(p) ? partyStatement(i).balance : 0
       return (
         '<div class="contactLine">' +
-        row('who:' + i, esc(p.name), info + rateBadge(p.tariff), 'Contact', amount ? money(amount) : '') +
+        row('changeContact:' + i, esc(p.name), info + rateBadge(p.tariff), 'Contact', amount ? money(amount) : '') +
         icon('partyActions:' + i, 'EllipsisVertical', 'Действия · ' + p.name) +
         '</div>'
       )
@@ -99,8 +94,12 @@ function partyActions(i) {
   sheet(
     esc(p.name),
     card(
-      row('who:' + i, 'Информация', '', 'Contact') +
-        row('changeContact:' + i, 'Изменить', '', 'Pencil') +
+      row('partyHistory:' + i, 'Документы контрагента', '', 'History') +
+        row('quickContact:mailto:'+i,'Отправить письмо','','Mail') +
+        row('quickContact:sms:'+i,'Отправить SMS','','MessageSquare') +
+        row('quickContact:tel:'+i,'Позвонить','','Phone') +
+        row('quickContact:wa:'+i,'WhatsApp','','MessageCircle') +
+        row('who:' + i, 'Информация', '', 'Contact') +
         row('hideContact:' + i, p.hidden ? 'Показать' : 'Скрыть', '', p.hidden ? 'Eye' : 'EyeOff'),
     ),
   )
@@ -145,7 +144,7 @@ function directoryAction(a, n) {
     case 'partyActions':
       return partyActions(n)
     case 'changeContact':
-      go('who', n)
+      if(!db.parties[n])return deny()
       return partyForm(db.parties[n])
     case 'hideContact': {
       const p = db.parties[n]

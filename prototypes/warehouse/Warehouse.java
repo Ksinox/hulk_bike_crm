@@ -433,6 +433,17 @@ public class Warehouse extends Activity {
                 runOnUiThread(new Runnable() { public void run() {
                     String action;
                     Uri uri;
+                    if ("wa".equals(mode) || "business".equals(mode)) {
+                        if (value == null || !value.matches("[1-9][0-9]{6,14}")) return;
+                        boolean business = "business".equals(mode);
+                        Intent chat = new Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/" + value))
+                            .setPackage(business ? "com.whatsapp.w4b" : "com.whatsapp");
+                        try { startActivity(chat); }
+                        catch (android.content.ActivityNotFoundException ex) {
+                            message(business ? "Установите WhatsApp Business" : "Установите WhatsApp");
+                        }
+                        return;
+                    }
                     if ("tel".equals(mode) || "sms".equals(mode)) {
                         if (!value.matches("[+]?[0-9]{3,15}")) return;
                         action = "tel".equals(mode) ? Intent.ACTION_DIAL : Intent.ACTION_SENDTO;

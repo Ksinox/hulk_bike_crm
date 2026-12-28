@@ -1,0 +1,163 @@
+.terminal[data-route='partyDocs'] .footline {
+  display: block;
+  min-height: 0;
+  border-top: 1px solid var(--line);
+  padding: 8px 16px max(12px, env(safe-area-inset-bottom));
+}
+.partyBalance > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 6px 0;
+  gap: 4px 12px;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+.partyBalance b {
+  color: var(--ink);
+  margin-left: auto;
+}
+.partyBalance > div:last-child {
+  border-top: 1px solid var(--line);
+  font-size: 16px;
+  font-weight: 650;
+}
+.partyDocName {
+  font-weight: 620;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+  padding: 12px 16px;
+  background: var(--bg);
+}
+.terminal[data-route='partyDocs'] .line .grow {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.terminal[data-route='partyDocs'] .line .end {
+  max-width: 45%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.terminal[data-route='partyDocs'] .line .end small {
+  font-size: 13px;
+}
+.terminal[data-route='partyDocs'] .line > .ico:last-child {
+  display: none;
+}
+.terminal[data-route='partyDocs'] .launchPlace strong {
+  font-size: 16px;
+  white-space: normal;
+  overflow-wrap: normal;
+}
+.terminal[data-route='partyDocs'] .launchPlace > span {
+  max-width: 100%;
+  margin-top: 3px;
+}
+@media (max-width: 359px) {
+  .terminal[data-route='partyDocs'] .launchHead {
+    padding-inline: 6px;
+    gap: 0;
+  }
+  .terminal[data-route='partyDocs'] .launchPlace strong {
+    font-size: 14px;
+  }
+  .terminal[data-route='partyDocs'] .line {
+    padding-inline: 10px;
+    gap: 8px;
+  }
+  dialog:has(#partyEdit) .top {
+    gap: 4px;
+    padding-inline: 8px;
+  }
+  dialog:has(#partyEdit) .top h2 {
+    font-size: 16px;
+    overflow-wrap: normal;
+  }
+}
+.partyTable {
+  overflow: auto;
+  max-height: 58dvh;
+  min-width: 0;
+}
+.partyTable table {
+  border-collapse: collapse;
+  font-size: 14px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.partyTable td,
+.partyTable th {
+  text-align: left;
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.partyTable th {
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+}
+.contactChannels {
+  position: fixed;
+  margin: 0;
+  inset: auto;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: white;
+  box-shadow: 0 6px 28px #122c5030;
+  width: min(248px, calc(100vw - 24px));
+  overflow: auto;
+  max-height: 72dvh;
+}
+.contactChannels button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  min-height: 48px;
+  width: 100%;
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 15px;
+  color: inherit;
+}
+.contactChannels button:is(:hover, :focus-visible) {
+  background: var(--bg);
+}
+.contactChannels svg {
+  color: var(--blue);
+}
+#partyEdit label[hidden] {
+  display: none;
+}
+.contactChannels button {
+  background: transparent;
+}
+.contactChannels button:focus-visible {
+  outline-offset: -3px;
+}
+.stockDark .contactChannels,
+.stockDark .partyTable th {
+  background: #162334;
+  color: #f4f7ff;
+}
+.stockDark .contactChannels button:is(:hover, :focus-visible) {
+  background: #273956;
+}
+.terminal[data-route='partyDocs'] .partyBalance {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.terminal[data-route='partyDocs'] .line .end b {
+  font-variant-numeric: tabular-nums;
+}
+.terminal[data-route='partyDocs'] .line b {
+  font-weight: 550;
+}
+.terminal[data-route='partyDocs'] .line .grow small {
+  line-height: 1.35;
+}
+.terminal[data-route='partyDocs'] .line .grow small + small {
+  margin-top: 3px;
+}

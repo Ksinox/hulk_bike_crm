@@ -222,35 +222,97 @@ window.stockContact = (name = '', tel = '') => {
 function contactRow(field, actions) {
   return '<div class="contactRow">' + field + actions + '</div>'
 }
-async function contactLink(mode) {
-  const el = $('#partyEdit')
-  if (!admin() || !el || !['geo', 'mailto', 'tel', 'sms', 'copy'].includes(mode)) return
-  const target = el.elements[mode === 'geo' ? 'address' : mode === 'mailto' ? 'email' : 'tel']
-  let value = target.value.trim()
-  if (!value || !target.reportValidity()) {
-    target.focus()
+function showContactChannels() {
+  const editor = $('dialog[open] #partyEdit:not([hidden])')
+  if (!admin() || !editor) return
+  const toggle = editor.querySelector('[data-a=contactChannels]')
+  const menu = editor.querySelector('.contactChannels')
+  if (menu.matches(':popover-open')) return menu.hidePopover()
+  menu.ontoggle = () => toggle.setAttribute('aria-expanded', String(menu.matches(':popover-open')))
+  menu.showPopover()
+  const b = toggle.getBoundingClientRect()
+  menu.style.left =
+    Math.max(12, Math.min(innerWidth - menu.offsetWidth - 12, b.right - menu.offsetWidth)) + 'px'
+  menu.style.top =
+    Math.max(
+      8,
+      Math.min(
+        innerHeight - menu.offsetHeight - 8,
+        b.bottom + menu.offsetHeight + 12 <= innerHeight ? b.bottom + 4 : b.top - menu.offsetHeight - 4,
+      ),
+    ) + 'px'
+  menu.querySelector('button').focus({ preventScroll: true })
+}
+function phoneChannels() {
+  return (
+    '<button class="icbtn" type="button" aria-controls="contactChannels" aria-label="Другие способы связи" aria-expanded="false" data-a="contactChannels">' +
+    I('EllipsisVertical') +
+    '</button>' +
+    '<div popover="auto" class="contactChannels" id="contactChannels">' +
+    btn('contactLink:wa', 'WhatsApp', 'MessageCircle', 'contactOption') +
+    btn('contactLink:business', 'WhatsApp Business', 'Briefcase', 'contactOption') +
+    btn('contactLink:copy', 'Копировать номер', 'Copy', 'contactOption') +
+    '</div>'
+  )
+}
+async function contactLink(mode, partyIndex) {
+  const editor = $('dialog[open] #partyEdit:not([hidden])')
+  const party = route === 'people' && partyIndex != null ? db.parties[partyIndex] : null
+  if (
+    !admin() ||
+    (!party && !editor) ||
+    !['geo', 'mailto', 'tel', 'sms', 'copy', 'wa', 'business'].includes(mode)
+  )
     return
+  const key = mode === 'geo' ? 'address' : mode === 'mailto' ? 'email' : 'tel'
+  const field = editor?.elements[key]
+  const menu = editor?.querySelector('.contactChannels:popover-open')
+  menu?.hidePopover()
+  const button = editor?.querySelector('[data-a=contactChannels]')
+  if (menu) button?.focus({ preventScroll: true })
+  const warn = (msg) => {
+    if (field) field.focus()
+    fail(msg)
   }
+  let value = String(party ? party[key] || '' : field.value).trim()
+  if (!value)
+    return warn(
+      key === 'address'
+        ? 'Укажите адрес.'
+        : key === 'email'
+          ? 'Укажите электронную почту.'
+          : 'Укажите номер телефона.',
+    )
+  if (key === 'email' && !/^[^@\s?&]+@[^@\s?&]+$/.test(value)) return warn('Проверьте электронную почту.')
   if (mode === 'copy') {
     try {
       await navigator.clipboard.writeText(value)
       toast('Номер скопирован')
     } catch {
-      target.select()
+      field?.select()
     }
     return
   }
-  if (['tel', 'sms'].includes(mode)) {
+  const messenger = mode === 'wa' || mode === 'business'
+  if (key === 'tel') {
     value = value.replace(/[\s()-]/g, '')
-    if (!/^\+?\d{3,15}$/.test(value)) {
-      target.focus()
-      return fail('Проверьте номер телефона.')
+    if (!/^\+?\d{3,15}$/.test(value)) return warn('Проверьте номер телефона.')
+    if (messenger) {
+      if (/^8\d{10}$/.test(value)) value = '7' + value.slice(1)
+      value = value.replace(/^\+/, '')
+      if (!/^[1-9]\d{6,14}$/.test(value)) return warn('Укажите телефон с кодом страны.')
     }
   }
+  if (editor) editor.closest('dialog').querySelector('.error').textContent = ''
   if (window.WarehousePreview?.contactAction) return window.WarehousePreview.contactAction(mode, value)
-  const href =
+  if (messenger) {
+    if (mode === 'business')
+      return warn('Для выбора WhatsApp Business откройте карточку в приложении Android.')
+    window.open('https://wa.me/' + value, '_blank', 'noopener,noreferrer')
+    return
+  }
+  location.href =
     mode === 'geo'
       ? 'geo:0,0?q=' + encodeURIComponent(value)
       : mode + ':' + (mode === 'mailto' ? encodeURIComponent(value).replace('%40', '@') : value)
-  location.href = href
 }
