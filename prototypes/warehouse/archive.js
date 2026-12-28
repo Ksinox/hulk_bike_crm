@@ -50,6 +50,10 @@ function checkStockData(data, external = false) {
       typeof data.settings === 'object' &&
       !array(data.settings),
   )
+  if (data.sequenceStart != null)
+    archiveAssert(
+      Number.isSafeInteger(data.sequenceStart) && data.sequenceStart > 0 && data.sequenceStart <= data.next,
+    )
   const { items, places, docs, settings } = data,
     ids = new Set()
   const store = (i) => Number.isInteger(i) && i >= 0 && i < places.length
@@ -120,6 +124,7 @@ function checkStockData(data, external = false) {
       Number.isSafeInteger(d.id) && d.id > 0 && d.id < data.next && !ids.has(d.id),
       'Проверьте нумерацию документов.',
     )
+    if (d.serialNo != null) archiveAssert(Number.isSafeInteger(d.serialNo) && d.serialNo > 0)
     ids.add(d.id)
     archiveAssert(num(d.total) && num(d.paid) && d.paid <= d.total, 'Проверьте суммы документов и оплат.')
   }
@@ -368,6 +373,137 @@ async function applyArchive() {
     toast(isAlbum ? 'Фотографии восстановлены' : 'Склад восстановлен')
   } catch {
     fail('Данные не изменены. Проверьте свободное место.')
+  } finally {
+    snapshotJob = false
+  }
+}
+
+// Номер для человека задаётся отдельно. Связи с оплатами и возвратами остаются на неизменном id.
+function upcomingNumber(kind) {
+  if (!db.sequenceStart) return db.next
+  return 1 + db.docs.filter((d) => d.k === kind && d.id >= db.sequenceStart).length
+}
+function resetScreen(kind) {
+  if (!dir() || snapshotJob || overlay.open) return deny()
+  if (kind === 'numbers' && route === 'setup') {
+    return sheet(
+      'Сбросить нумерацию?',
+      note(
+        'Следующий документ каждого вида получит №000001. Старые номера сохранятся и могут повториться.',
+        'warn',
+      ) +
+        primary('runReset:numbers', 'Начать с первого номера', 'RotateCcw') +
+        goLink('shut', 'Отмена'),
+      'stockReset:numbers',
+    )
+  }
+  if (!['documents', 'base'].includes(kind) || route !== 'backup') return deny()
+  const all = kind === 'base'
+  sheet(
+    all ? 'Очистить учебный склад?' : 'Удалить документы?',
+    archiveSummary(db) +
+      note(
+        all
+          ? 'Будут удалены все учебные товары, склады, документы и справочники. Останется один пустой склад.'
+          : 'Удалятся документы, заказы, затраты и черновики. Остатки товаров станут нулевыми. Карточки, фото и справочники сохранятся.',
+        'warn',
+      ) +
+      note('Перед очисткой создадим копию для отмены. Рабочая CRM не изменится.') +
+      form(
+        'stockReset',
+        '<label class="stockConfirm"><input type="checkbox" name="confirm" required>Подтверждаю удаление</label>',
+        all ? 'Очистить склад' : 'Удалить документы',
+      ) +
+      goLink('shut', 'Отмена'),
+    'stockReset:' + kind,
+  )
+}
+async function runReset(kind) {
+  if (!dir() || overlay.open || snapshotJob || modal !== 'stockReset:' + kind) return
+  if (kind === 'numbers' && route === 'setup') {
+    const next = {
+      ...db,
+      sequenceStart: db.next,
+      log: [{ who: user(), t: 'Сброшена нумерация документов', at: date(day()) + ' · ' + time() }, ...db.log],
+    }
+    try {
+      localStorage.setItem('hb-stock-model-v1', JSON.stringify(next))
+    } catch {
+      return fail('Нумерация не изменена. Проверьте свободное место.')
+    }
+    db = next
+    generalStock()
+    return toast('Новые номера начнутся с 000001')
+  }
+  if (!archiveAllowed() || !['base', 'documents'].includes(kind) || !$('dialog [name=confirm]:checked'))
+    return
+  const before = db,
+    check = $('dialog [name=confirm]'),
+    current = JSON.stringify(db)
+  snapshotJob = true
+  try {
+    await createStockCopy('undo')
+    if (
+      !archiveAllowed() ||
+      !check.isConnected ||
+      !check.checked ||
+      before !== db ||
+      current !== JSON.stringify(before)
+    )
+      return
+    const all = kind === 'base'
+    const next = all
+      ? {
+          items: [],
+          groups: ['Без группы'],
+          places: ['Основной склад'],
+          wh: 0,
+          parties: [],
+          settings: { ...seed().settings, trained: true },
+          offline: db.offline,
+          next: db.next,
+        }
+      : structuredClone(db)
+    if (all)
+      for (const k of [
+        'mayStock',
+        'canFiles',
+        'price',
+        'canCount',
+        'cost',
+        'copyEvery',
+        'nextCopy',
+        'copyTime',
+      ])
+        next.settings[k] = pref[k]
+    else for (const item of next.items) if (!item.equipment) item.stock.fill(0)
+    Object.assign(next, {
+      cart: [],
+      job: '',
+      memo: '',
+      docs: [],
+      drafts: [],
+      expenses: [],
+      valuation: {},
+      sequenceStart: db.next,
+      log: [
+        {
+          who: user(),
+          t: all ? 'Очищен учебный склад' : 'Удалены документы и обнулены остатки товаров',
+          at: date(day()) + ' · ' + time(),
+        },
+      ],
+    })
+    checkStockData(next)
+    localStorage.setItem('hb-stock-model-v1', JSON.stringify(next))
+    db = next
+    pref = db.settings
+    priceKey = 0
+    allStores = false
+    root()
+    toast('Для отмены откройте резервные копии')
+  } catch {
+    fail('Очистка отменена. Не удалось завершить сохранение.')
   } finally {
     snapshotJob = false
   }

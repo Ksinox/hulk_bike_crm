@@ -759,7 +759,7 @@ function pfFormAction(a, s, n) {
       if (a === 'pfSaveDoc' && window.WarehousePreview?.savePdf) {
         shut()
         const suffix =
-          pfSource.date.split('-').reverse().join('') + '_' + String(pfSource.id).padStart(6, '0')
+          pfSource.date.split('-').reverse().join('') + '_' + docNumber(pfSource).slice(1)
         toast('Подготовка PDF…')
         return window.WarehousePreview.savePdf(
           f.name + '_' + suffix + '.pdf',
@@ -1192,7 +1192,7 @@ function pfBuild(f, d) {
     title:
       (d.k === 'sale' ? 'Расходная накладная' : d.k === 'inc' ? 'Приходная накладная' : types[d.k][0]) +
       (d.cancel ? ' · Отменён' : ''),
-    id: String(d.id).padStart(6, '0'),
+    id: docNumber(d).slice(1),
     date: d.date.split('-').reverse().join('.'),
     wh: db.places[d.wh],
     party: client.name || d.job,

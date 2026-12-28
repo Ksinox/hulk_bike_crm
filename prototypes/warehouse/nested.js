@@ -343,7 +343,7 @@ async function saveLines(d, ext) {
     }),
   ]
   try {
-    const fileName = 'Документ-' + d.id + '.' + ext
+    const fileName = 'Документ-' + docNumber(d).slice(1) + '.' + ext
     if (ext === 'csv') {
       const quote = (v) =>
         typeof v === 'number'

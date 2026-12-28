@@ -53,6 +53,15 @@ function backupScreen() {
     archiveRows() +
     headline('На этом устройстве') +
     '<div id="copyRows" aria-live="polite"></div>' +
+    block(
+      'Очистка учебной базы',
+      row(
+        'askReset:documents',
+        'Удалить только документы',
+        'Обнулить остатки, сохранить справочники',
+        'FileText',
+      ) + row('askReset:base', 'Удалить все данные', 'Начать с пустого склада', 'Trash2'),
+    ) +
     btn('reset', 'Вернуть примеры', 'RefreshCw', 'link')
   )
 }

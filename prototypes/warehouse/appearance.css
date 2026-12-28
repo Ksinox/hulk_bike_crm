@@ -96,3 +96,24 @@
     color: #9aaece;
   }
 }
+
+.form[data-form='stockReset'] label.stockConfirm {
+  display: flex;
+  align-items: center;
+  flex-direction: row;
+  gap: 12px;
+  min-height: 48px;
+  font-size: 15px;
+  cursor: pointer;
+}
+.form[data-form='stockReset'] .stockConfirm input[type='checkbox'] {
+  width: 23px;
+  min-height: 23px;
+  height: 23px;
+  flex: none;
+  accent-color: var(--blue);
+  margin: 0;
+}
+.form[data-form='stockReset']:invalid button[type='submit'] {
+  opacity: .46;
+}

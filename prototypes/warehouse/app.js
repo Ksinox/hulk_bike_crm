@@ -478,7 +478,7 @@ const partRow = (p, a = 'part', right = null) =>
       `<strong style="${pref.showMin && stock(p) < p.min && pref.minColor ? 'color:' + safeColor(pref.minColor) : ''}" class="${!stock(p) ? 'bad' : p.min > stock(p) && pref.showMin ? 'warn' : ''}">${itemQty(p)}</strong>${p.equipment ? `<small>Выдано ${p.issued}</small>` : p.min > stock(p) && pref.showMin ? `<small>${stock(p) ? 'Мин. ' + num(p.min) : 'Нет в наличии'}</small>` : ''}`,
   )
 function docNumber(d) {
-  return '№' + String(d.id).padStart(6, '0')
+  return '№' + String(d.serialNo ?? d.id).padStart(6, '0')
 }
 function docLabel(d) {
   return (d.k === 'sale' ? 'Расход' : types[d.k][0]) + ' ' + docNumber(d)
@@ -740,7 +740,7 @@ function scanPage() {
   shell(
     `${title(scanMode === 'doc' ? 'Добавить товар' : admin() ? 'Найти товар' : 'Сканирование')}${scanner(true)}
  ${!admin() || scanMode === 'doc' ? btn('batch', batch ? 'Пакетный режим включён' : 'Пакетное сканирование', 'Layers', batch ? 'btn primary' : 'btn white') : ''}
- ${!admin() && db.cart.length ? basketSummary() : ''}${headline('Проверить другой код')}${card([1, 2, 4].map((i) => partRow(product(i), 'sample')).join('') + row('unknown', 'Неизвестный штрихкод', '4600000000000', 'Barcode'))}`,
+ ${!admin() && db.cart.length ? basketSummary() : ''}${headline('Проверить другой код')}${card([1, 2, 4].map(product).filter((p) => p?.code && active().includes(p)).map((p) => partRow(p, 'sample')).join('') + row('unknown', 'Неизвестный штрихкод', '4600000000000', 'Barcode'))}`,
     btn('manual', 'Ввести код', 'Keyboard', 'btn') +
       primary(
         scanMode === 'doc' ? 'back' : admin() ? 'catalog' : 'basket',
@@ -1039,7 +1039,9 @@ function results() {
   const products = filtered()
   return products.length
     ? `<div class="catalog ${route === 'catalog' && setting('mode', 0) ? 'gridmode' : 'card'}${products.length > 48 ? ' manyGoods' : ''}">${products.map(catalogEntry).join('')}</div>`
-    : box(noMatch())
+    : route === 'catalog' && !active().length && !query
+      ? box(empty('На складе пока нет товаров', canEdit() ? 'Создайте первую карточку товара.' : 'Товары появятся после добавления на склад.', canEdit() ? goLink('edit', 'Создать товар') : '', 'Package'))
+      : box(noMatch())
 }
 function catalog() {
   checkMinimum()
@@ -1328,7 +1330,7 @@ function editorPage() {
     '<div class="docLine docDate">' +
     inp('date', 'Дата', d.date, '', 'date', `max="${day()}" required`) +
     '<label>№<small>' +
-    String(db.next).padStart(6, '0') +
+    String(upcomingNumber(k)).padStart(6, '0') +
     '</small></label></div>' +
     (priced(k)
       ? sel(
@@ -1544,7 +1546,7 @@ function journal() {
     (d) =>
       order(d.k) === orders &&
       (!query ||
-        [d.id, d.job, d.note, d.ref, staff[d.who], types[d.k][0], ...d.lines.map((l) => product(l.p).name)]
+        [docNumber(d), d.job, d.note, d.ref, staff[d.who], types[d.k][0], db.parties[d.party]?.name, ...d.lines.map((l) => product(l.p).name)]
           .join(' ')
           .toLowerCase()
           .includes(query.toLowerCase())) &&
@@ -2472,6 +2474,8 @@ function doAction(value) {
   if (route === 'editor' && doc) syncDoc()
   if (overlay.open) return
   if (['arcCheck','arcSave','arcPhotos','arcLoad','arcReadPhotos','arcApply'].includes(a)) return stockArchiveAction(a)
+  if (a==='askReset')return resetScreen(s)
+  if (a==='runReset' && s==='numbers')return runReset(s)
   if (a.startsWith('look')) return appearanceAction(a,s,n)
   if (a.startsWith('picG')) return galleryAction(a,n)
   if (a.startsWith('xl')) return xlAction(a, s, n)
@@ -3207,6 +3211,7 @@ document.addEventListener('submit', (e) => {
   if ([...formEl.elements].some((x) => x.required && !x.value.trim()))
     return fail('Заполните обязательные поля.')
   if (['pinEdit', 'pinTime', 'pinRemove'].includes(k)) return pinSubmit(k, f, formEl)
+  if(k==='stockReset')return runReset(modal.split(':')[1])
   if(k==='lookMode' && catalogModes[+f.mode]){
     pref['catalog'+role+'mode']=+f.mode
     save()

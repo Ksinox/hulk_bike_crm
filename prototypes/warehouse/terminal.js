@@ -304,7 +304,7 @@ function compareFields(a, b, kind) {
           ['id', -1],
         ]
       : [['name', 1]])
-  const get = (p, k) => (k === 'qty' ? stock(p) : k === 'volume' ? volume(p) : (p[k] ?? ''))
+  const get = (p, k) => (k === 'qty' ? stock(p) : k === 'volume' ? volume(p) : k === 'id' && kind==='docs'?p.serialNo??p.id:(p[k] ?? ''))
   for (const [k, dir] of by) {
     const x = get(a, k),
       y = get(b, k)

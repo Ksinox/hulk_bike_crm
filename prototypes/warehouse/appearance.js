@@ -135,6 +135,7 @@ function appearanceAction(a, s, n) {
   }
 }
 function stampDocument(d) {
+  if (d.id && db.sequenceStart) d.serialNo = upcomingNumber(d.k)
   const at = new Date().toISOString()
   d.changedAt = at
   for (const l of d.lines) l.changedAt ??= at
