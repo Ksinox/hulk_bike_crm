@@ -111,6 +111,7 @@ function checkStockData(data, external = false) {
       Object.hasOwn(types, d.k) && store(d.wh) && array(d.lines) && /^\d{4}-\d{2}-\d{2}$/.test(d.date),
       'Проверьте тип, склад и дату документа.',
     )
+    if (d.customNo != null) archiveAssert(customNumberValid(d.customNo), 'Проверьте номер документа.')
     if (d.k === 'move') archiveAssert(store(d.to) && d.wh !== d.to)
     for (const l of d.lines)
       archiveAssert(
@@ -390,9 +391,70 @@ async function applyArchive() {
 }
 
 // Номер для человека задаётся отдельно. Связи с оплатами и возвратами остаются на неизменном id.
-function upcomingNumber(kind) {
-  if (!db.sequenceStart) return db.next
-  return 1 + db.docs.filter((d) => d.k === kind && d.id >= db.sequenceStart).length
+const serialKey = (value) =>
+  String(value)
+    .trim()
+    .toUpperCase()
+    .replace(/^0+(?=[0-9]+$)/, '')
+function sameSeries(d, kind) {
+  return d.k === kind && d.id >= (db.sequenceStart || 1)
+}
+function upcomingNumber(kind, id = db.next) {
+  const serials = db.docs.filter((d) => sameSeries(d, kind))
+  let next = db.sequenceStart
+    ? 1 + serials.filter((d) => !d.customNo).length
+    : id - db.docs.filter((d) => d.customNo).length
+  const used = new Set(serials.map((d) => serialKey(docNumber(d).slice(1))))
+  while (used.has(String(next))) next++
+  return next
+}
+function customNumberValid(value) {
+  return typeof value === 'string' && /^[\p{L}\p{N}][\p{L}\p{N} ._/-]{0,31}$/u.test(value)
+}
+function serialIssue(d) {
+  if (d.customNo === undefined) return ''
+  if (!customNumberValid(d.customNo)) return 'Введите номер до 32 знаков. Начните с буквы или цифры.'
+  const equal = (x) => serialKey(docNumber(x).slice(1)) === serialKey(d.customNo)
+  if (
+    db.docs.some((x) => sameSeries(x, d.k) && equal(x)) ||
+    db.drafts?.some((x) => x.temp !== d.temp && x.k === d.k && x.customNo && equal(x))
+  )
+    return 'Этот номер уже занят. Введите другой номер.'
+  return ''
+}
+function numberInput(d) {
+  const value = d.customNo ?? String(upcomingNumber(d.k)).padStart(6, '0')
+  const issue = serialIssue(d)
+  return (
+    inp(
+      'serial',
+      '№ документа',
+      value,
+      'Номер',
+      'text',
+      'autocomplete="off" maxlength="32" aria-describedby="serialError" aria-invalid="' + !!issue + '"',
+    ) +
+    '<span ' +
+    (issue ? '' : 'hidden') +
+    ' id="serialError" role="alert">' +
+    esc(issue) +
+    '</span>'
+  )
+}
+function checkNumber() {
+  const issue = serialIssue(doc)
+  if (!issue) return true
+  if ($('dialog').open) shut()
+  if (doc.folded) {
+    doc.folded = false
+    refresh()
+  }
+  const field = $('main [name=serial]')
+  if (field) {
+    field.focus()
+    field.setAttribute('aria-invalid', 'true')
+  }
+  return false
 }
 function resetScreen(kind) {
   if (!dir() || snapshotJob || overlay.open) return deny()

@@ -237,7 +237,7 @@ function documentsScreen(ds, drafts, orders) {
     .map((d) =>
       row(
         'resume:' + d.temp,
-        types[d.k][0] + ' · Черновик',
+        types[d.k][0] + (d.customNo ? ' ' + docNumber(d) : '') + ' · Черновик',
         esc(db.places[d.wh]) + ' · ' + date(d.date),
         'Pencil',
         esc(volumeLabel([d])),
@@ -304,7 +304,7 @@ function compareFields(a, b, kind) {
           ['id', -1],
         ]
       : [['name', 1]])
-  const get = (p, k) => (k === 'qty' ? stock(p) : k === 'volume' ? volume(p) : k === 'id' && kind==='docs'?p.serialNo??p.id:(p[k] ?? ''))
+  const get = (p, k) => (k === 'qty' ? stock(p) : k === 'volume' ? volume(p) : k === 'id' && kind==='docs'?docNumber(p).slice(1):(p[k] ?? ''))
   for (const [k, dir] of by) {
     const x = get(a, k),
       y = get(b, k)

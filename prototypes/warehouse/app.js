@@ -478,7 +478,7 @@ const partRow = (p, a = 'part', right = null) =>
       `<strong style="${pref.showMin && stock(p) < p.min && pref.minColor ? 'color:' + safeColor(pref.minColor) : ''}" class="${!stock(p) ? 'bad' : p.min > stock(p) && pref.showMin ? 'warn' : ''}">${itemQty(p)}</strong>${p.equipment ? `<small>Выдано ${p.issued}</small>` : p.min > stock(p) && pref.showMin ? `<small>${stock(p) ? 'Мин. ' + num(p.min) : 'Нет в наличии'}</small>` : ''}`,
   )
 function docNumber(d) {
-  return '№' + String(d.serialNo ?? d.id).padStart(6, '0')
+  return '№' + (d.customNo ?? String(d.serialNo ?? d.id).padStart(6, '0'))
 }
 function docLabel(d) {
   return (d.k === 'sale' ? 'Расход' : types[d.k][0]) + ' ' + docNumber(d)
@@ -1331,9 +1331,8 @@ function editorPage() {
     '>' +
     '<div class="docLine docDate">' +
     inp('date', 'Дата', d.date, '', 'date', `max="${day()}" required`) +
-    '<label>№<small>' +
-    String(upcomingNumber(k)).padStart(6, '0') +
-    '</small></label></div>' +
+    numberInput(d) +
+    '</div>' +
     (priced(k)
       ? sel(
           'party',
@@ -1426,6 +1425,7 @@ function syncDoc() {
     ])
 }
 function validate(d) {
+  if(serialIssue(d))return serialIssue(d)
   if (d.k === 'move' && d.to === d.wh) return 'Укажите склад назначения.'
   if (!d.lines.length) return 'Добавьте хотя бы один товар.'
   if (!permit(d.k)) return 'Нет доступа к операции.'
@@ -1440,7 +1440,7 @@ function validate(d) {
     for (let l of d.lines) {
       const src = base.lines.find((b) => b.p === l.p)
       if (!src || remaining(base, src) < l.q)
-        return 'Нельзя вернуть больше, чем осталось по документу №' + base.id
+        return 'Нельзя вернуть больше, чем осталось по документу ' + docNumber(base)
     }
   }
   if (d.tariff && ['sale', 'quote'].includes(d.k)) {
@@ -1460,6 +1460,7 @@ function validate(d) {
 }
 function verify() {
   syncDoc()
+  if(!checkNumber())return
   if (priced(doc.k) && !partnerOptions(doc.k).some(([i]) => i === doc.party)) {
     doc.folded = false
     refresh()
@@ -1472,7 +1473,7 @@ function verify() {
   if (e) return fail(e)
   const d = doc
   sheet(
-    types[d.k][0],
+    types[d.k][0] + (d.customNo ? ' ' + docNumber(d) : ''),
     bill([
       ['Дата', date(d.date)],
       ['Склад', esc(warehouse())],
@@ -1660,7 +1661,7 @@ function documentPage(d) {
     ) +
       `<div id="paper" class="stack">${body}</div>` +
       (d.fulfilled
-        ? card(row('doc:' + d.fulfilled, 'Открыть документ №' + d.fulfilled, '', 'FileText'))
+        ? card(row('doc:' + d.fulfilled, 'Открыть документ ' + docNumber(findDoc(d.fulfilled)), '', 'FileText'))
         : '') +
       (!d.cancel && dir() && !d.fulfilled ? goLink('undo', 'Отменить документ') : '') +
       (d.cancel
@@ -2897,6 +2898,7 @@ function manage(a, s, n, d) {
       doc = structuredClone(db.drafts.find((x) => x.temp === n))
       return go('editor')
     case 'draft':
+      if(!checkNumber())return
       stampDocument(doc)
       doc.temp ??= Date.now()
       db.drafts = [structuredClone(doc), ...(db.drafts || []).filter((x) => x.temp !== doc.temp)]
@@ -2961,16 +2963,14 @@ function manage(a, s, n, d) {
       }).filter((l) => l.q > 0)
       if (!ls.length) return toast('Все позиции уже возвращены')
       if (!sourceWarehouse(d)) return
-      const sourceId = id
       newDoc(k)
       Object.assign(doc, {
         lines: ls,
         party: d.party,
         discount: d.discount,
-        note: 'По документу №' + sourceId,
+        note: 'По документу ' + docNumber(d),
         [a === 'convert' ? 'source' : 'origin']: d.id,
       })
-      doc.note = 'По документу ' + docNumber(d)
       return refresh()
     }
     case 'payment':
@@ -3203,6 +3203,9 @@ document.addEventListener('click', (e) => {
   let b = e.target.closest('button[data-a]')
   if (b && !b.disabled) doAction(b.dataset.a)
 })
+document.addEventListener('focusin', e=>{
+  if(e.target.matches('main [name=serial]'))e.target.select()
+})
 document.addEventListener('submit', (e) => {
   e.preventDefault()
   const formEl = e.target,
@@ -3417,6 +3420,15 @@ document.addEventListener('input', (e) => {
   if (t.id === 'qty') checkQty()
   if (t.closest('[data-form="line"]')) calcLine()
   if (route === 'editor' && t.closest('main')) {
+    if(t.name==='serial'){
+      if(t.value.trim()===String(upcomingNumber(doc.k)).padStart(6,'0'))delete doc.customNo
+      else doc.customNo=t.value.trim()
+      const issue=serialIssue(doc)
+      const error=$('#serialError')
+      error.textContent=issue
+      error.hidden=!issue
+      t.setAttribute('aria-invalid',String(!!issue))
+    }
     if (t.name === 'tariff') {
       setRate(doc, +t.value)
       doc.manualTariff = true

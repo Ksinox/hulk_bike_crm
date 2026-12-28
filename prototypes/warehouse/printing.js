@@ -759,7 +759,7 @@ function pfFormAction(a, s, n) {
       if (a === 'pfSaveDoc' && window.WarehousePreview?.savePdf) {
         shut()
         const suffix =
-          pfSource.date.split('-').reverse().join('') + '_' + docNumber(pfSource).slice(1)
+          pfSource.date.split('-').reverse().join('') + '_' + docNumber(pfSource).slice(1).replaceAll('/','-')
         toast('Подготовка PDF…')
         return window.WarehousePreview.savePdf(
           f.name + '_' + suffix + '.pdf',

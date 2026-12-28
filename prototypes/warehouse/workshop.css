@@ -542,6 +542,14 @@ dialog:has(#billEdit) .pad {
 .docHeader label input:focus,
 .docHeader label select:focus {
   border-bottom: 2px solid var(--blue);
+  outline:none;
+}
+.docHeader .docDate input[aria-invalid='true'] {
+  border-bottom: 2px solid #b22434;
+}
+.docHeader .docDate label:focus-within { color:var(--blue) }
+@media (forced-colors:active) {
+  .docHeader .pad label :focus, #billEdit label :focus { outline:2px solid Highlight; }
 }
 .billButtons {
   display: flex;
@@ -613,8 +621,10 @@ dialog:has(#billEdit) .pad {
   gap: 14px;
 }
 .docLine.docDate {
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
+.docDate label {min-width:0}
+#serialError { grid-column:1/-1;color:#b22434;font-size:14px }
 .docLine .docClip {
   color: var(--blue);
   background: var(--soft);

@@ -4,6 +4,13 @@ const path = require('node:path'),
 const out = path.resolve(process.argv[2])
 const pairs = [
   [
+    'serial',
+    'Номер прихода',
+    'orderNumberQA',
+    'hSerialIn',
+    'Ввели TEST-164 в обоих приложениях. В StoDo следующему приходу предложен №000004. В макете дата показана в формате системы Android.',
+  ],
+  [
     'home',
     'Главный экран',
     'homeExcel',
@@ -29,7 +36,7 @@ const pairs = [
     'Реквизиты заказа',
     'tipsOrderDraft',
     'hGuideProps',
-    'У StoDo можно ввести номер, в макете он пока присваивается автоматически.',
+    'В обоих приложениях номер документа можно изменить вручную.',
   ],
   [
     'search-guide',
