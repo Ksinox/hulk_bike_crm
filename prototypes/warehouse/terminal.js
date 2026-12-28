@@ -298,7 +298,7 @@ function expensesScreen(xs) {
 function compareFields(a, b, kind) {
   const by =
     pref[kind + 'Sort' + role] ||
-    (kind === 'docs'
+    (kind === 'missing' ? [['name',1],['code',1]] : kind === 'docs'
       ? [
           ['date', -1],
           ['id', -1],
@@ -314,13 +314,13 @@ function compareFields(a, b, kind) {
   return 0
 }
 function sortList(first) {
-  const goods = ['catalog', 'choose'].includes(route)
-  const key = (goods ? 'goods' : 'docs') + 'Sort' + role
+  const goods = ['catalog','choose','missing'].includes(route)
+  const key = (route==='missing'?'missing':goods?'goods':'docs')+'Sort'+role
   if (first)
     sortDraft = structuredClone(
       pref[key] ||
         (goods
-          ? [['name', 1]]
+          ? route==='missing'?[['name',1],['code',1]]:[['name', 1]]
           : [
               ['date', -1],
               ['id', -1],
@@ -860,6 +860,7 @@ function terminalAction(a, s, n, d) {
       return sheet(
         types[doc.k][0],
         card(
+          (doc.k==='count'?row('invMissing','Отсутствующие товары','','Eye')+row('countall','Добавить весь склад','Подставить остатки по учёту','ListChecks'):'')+
           (doc.returnPool&&!doc.lines.length?row('retSources','Выбрать исходный документ','','FileText'):'')+
           (['inc','count'].includes(doc.k) && exchangeAllowed(doc.k)?row('xlOpen:'+doc.k, 'Импорт из Excel', '', 'Upload'):'')+
           row('draft', 'Сохранить в черновики', '', 'FileText') + row('discard', 'Отменить ввод', '', 'X'),
@@ -903,7 +904,7 @@ function terminalAction(a, s, n, d) {
     case 'priority':
       return reorderSort(s, sortOrder.indexOf(s) === 0 ? 1 : sortOrder.indexOf(s) - 1)
     case 'acceptSort': {
-      const key = (['catalog', 'choose'].includes(route) ? 'goods' : 'docs') + 'Sort' + role
+      const key = (route==='missing'?'missing':['catalog', 'choose'].includes(route) ? 'goods' : 'docs') + 'Sort' + role
       pref[key + 'Order'] = sortOrder.slice()
       pref[key] = sortOrder.flatMap((k) => sortDraft.filter(([id]) => id === k))
       sort = 'name'

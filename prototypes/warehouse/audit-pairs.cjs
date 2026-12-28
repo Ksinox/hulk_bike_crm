@@ -4,6 +4,48 @@ const path = require('node:path'),
 const out = path.resolve(process.argv[2])
 const pairs = [
   [
+    'inventory-new',
+    'Инвентаризация',
+    'invNew',
+    'hInvNew',
+    'Свойства свернуты. Кнопка «+» добавляет товар, другие действия находятся в меню.',
+  ],
+  [
+    'inventory-missing',
+    'Не пересчитанные товары',
+    'invWarn',
+    'hInvWarn',
+    'При первом открытии показано предупреждение. Его можно отключить для своей роли.',
+  ],
+  [
+    'inventory-list',
+    'Отсутствующие товары',
+    'invList',
+    'hInvList',
+    'Список исключает уже добавленные позиции. На обоих устройствах у гайки М6 15 шт., у болта М6 остаток 0.',
+  ],
+  [
+    'inventory-select',
+    'Выбор позиции',
+    'invSel',
+    'hInvSel',
+    'Одинаковая гайка выбрана в обоих приложениях. В макете кнопка заранее сообщает, что фактический остаток станет нулевым.',
+  ],
+  [
+    'inventory-sort',
+    'Порядок товаров',
+    'invSort',
+    'hInvSort',
+    'Можно переставить критерии за ручку и менять направление сортировки. Выбор сохраняется.',
+  ],
+  [
+    'inventory-zero',
+    'Нулевой остаток',
+    'invAdded',
+    'hInvAdded',
+    'Проверили на болте М6. В макете до проведения можно исправить количество и увидеть результат проверки.',
+  ],
+  [
     'return-start',
     'Возврат от покупателя',
     'ReturnAct1',
@@ -223,7 +265,7 @@ const html = `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="v
 <script>const all=${JSON.stringify(available)}, sel=document.querySelector('select'),pics=document.querySelectorAll('img')
 all.forEach((v,i)=>sel.add(new Option((i+1)+' / '+all.length+' · '+v[1],v[0])))
 function show(){let i=Math.max(0,all.findIndex(v=>v[0]===location.hash.slice(1)));sel.selectedIndex=i;prev.disabled=i===0;next.disabled=i===all.length-1;document.querySelector('p').textContent=all[i][4];pics.forEach((el,k)=>el.parentNode.href=el.src='audit/learn-'+(k?'':'orig')+all[i][2+k]+'.png')}
-sel.onchange=()=>location.hash=sel.value;prev.onclick=()=>location.hash=all[sel.selectedIndex-1][0];next.onclick=()=>location.hash=all[sel.selectedIndex+1][0];window.onhashchange=show;window.onkeydown=e=>{if(e.target===sel)return;if(e.key==='ArrowRight')next.click();if(e.key==='ArrowLeft')prev.click()};show()</script></html>`
+function visit(i){if(!all[i])return;location.hash=all[i][0];show()}sel.onchange=()=>visit(sel.selectedIndex);prev.onclick=()=>visit(sel.selectedIndex-1);next.onclick=()=>visit(sel.selectedIndex+1);window.onhashchange=()=>{if(sel.value!==location.hash.slice(1))show()};window.onkeydown=e=>{if(e.target===sel)return;if(e.key==='ArrowRight')next.click();if(e.key==='ArrowLeft')prev.click()};show()</script></html>`
 const f = path.join(out, 'Сопоставление.html')
 fs.writeFileSync(f, html)
 ;(async () => {

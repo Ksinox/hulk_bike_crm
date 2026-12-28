@@ -1426,10 +1426,15 @@ dialog .actions.imageTools .icbtn[aria-pressed=true]{background:#194cdc;color:wh
 
 .returnBag {position:relative;display:flex}
 .returnBag b {position:absolute;top:0;right:0;pointer-events:none;background:var(--blue);color:white;border-radius:20px;min-width:18px;line-height:18px;font-size:11px;text-align:center}
-.terminal #retList .retMarked {background:#e8f0ff;color:var(--blue)}
+.terminal :is(#retList,#unseenItems) .retMarked {background:#e8f0ff;color:var(--blue)}
 .terminal #retList .line>.ico:last-child {display:none}
 .terminal[data-route=returnPool] .termQuery .search {min-width:0;flex:1}
 .terminal[data-route=returnPool] .termQuery .search input {min-width:0}
 .terminal #retList .line>.grow {min-width:0}
 .terminal #retList .line>.end {max-width:38%;overflow-wrap:anywhere}
 .terminal #retList .line>.end b {font-size:15px}
+
+.terminal[data-route=missing] .floatActions {width:100%}
+.terminal #unseenItems .line>.ico:last-child {display:none}
+.terminal[data-route=missing] .launchPlace strong {white-space:normal;line-height:1.15}
+.terminal[data-route=missing] .footline {padding-bottom:max(12px,env(safe-area-inset-bottom))}

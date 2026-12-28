@@ -1206,7 +1206,7 @@ function newDoc(k, p = null) {
     k,
     ...(['sale', 'quote'].includes(k) ? { tariff: assignedRate(db.wh) } : {}),
     date: day(),
-    folded: pref.foldHeaders === true && ['inc', 'sale', 'quote', 'order', 'back', 'vendor'].includes(k),
+    folded: k==='count'||pref.foldHeaders === true && ['inc', 'sale', 'quote', 'order', 'back', 'vendor'].includes(k),
     wh: db.wh,
     to: db.places.findIndex((_, i) => i !== db.wh && !db.placeInfo?.[i]?.hidden),
     party,
@@ -1311,11 +1311,11 @@ function lineRows(d, edit = false) {
               ? 'Собрано'
               : 'Списано'
           : l.sourceDoc ? esc(docNumber(findDoc(l.sourceDoc)))+' · '+itemQty(p,l.q)+' × '+money(l.price) : d.k === 'count'
-            ? `По учёту ${itemQty(p, l.before)} · факт ${itemQty(p, l.q)}`
+            ? esc(p.sku||p.code)
             : esc(p.sku) +
               (!d.opening && priced(d.k) && cashVisible(d.k) ? ' · ' + itemQty(p, l.q) + ' × ' + money(l.price) : '')) + lineFieldText(d, l) + (modifiedDate(l) ? '<span class="changedAt">Изм. ' + modifiedDate(l) + '</span>' : ''),
         art(p),
-        `<b>${!d.opening && priced(d.k) && cashVisible(d.k) ? money(l.q * l.price) : d.k === 'count' ? itemQty(p, l.q - l.before) : itemQty(p, l.q)}</b>`,
+        `<b>${!d.opening && priced(d.k) && cashVisible(d.k) ? money(l.q * l.price) : d.k === 'count' ? num(l.before)+' → '+itemQty(p, l.q) : itemQty(p, l.q)}</b>`,
       )
       return edit?swipeEditorRow(index,html):html
     })
@@ -1377,10 +1377,6 @@ function editorPage() {
     columnInputs('docs', d) +
     '</div></div>'
   const rows =
-    (k === 'count'
-      ? note('Укажите реальное количество. Остальные позиции не изменятся.') +
-        goLink('countall', 'Добавить весь склад')
-      : '') +
     (d.lines.length
       ? card(lineRows(d, true))
       : btn('additems', '<span>Добавьте товары</span>', 'PackageOpen', 'startLines')) +
@@ -1491,6 +1487,7 @@ function verify() {
       priced(d.k) && cashVisible(d.k) && ['Сумма', money(d.total)],
       payable(d.k) && cashVisible(d.k) && ['К оплате', money(debt(d))],
     ]) +
+      (d.k==='count'&&d.lines.some(l=>l.q===0&&l.before>0)?note('При проведении обнулится остаток по следующим позициям · '+d.lines.filter(l=>l.q===0&&l.before>0).length,'warn'):'')+
       (order(d.k)
         ? note('Заказ не меняет остатки до отгрузки или приёмки.')
         : headline('Остатки после операции')) +
@@ -2193,6 +2190,9 @@ function render(y = 0) {
     case 'orders':
       journal()
       break
+    case 'missing':
+      inventoryMissing()
+      break
     case 'returnPool':
       returnPool()
       break
@@ -2498,6 +2498,7 @@ function doAction(value) {
     d = findDoc(id)
   if (route === 'editor' && doc) syncDoc()
   if (overlay.open) return
+  if(['invMissing','invOpen','invAll','invPick','invAppend'].includes(a))return inventoryCheck(a,n)
   if(a==='removeRow'&&route==='editor'&&doc?.lines[n])return removeEditorLine(n)
   if(a==='retEdit'&&route==='editor'&&doc?.lines[n])return addLine(doc.lines[n].p,doc.lines[n].sourceDoc)
   if(a==='retSources'&&doc?.returnPool&&!doc.lines.length)return go('returnSources',doc.k==='back'?1:2)
@@ -2918,6 +2919,7 @@ function manage(a, s, n, d) {
     case 'delline':
       return removeEditorLine(doc.lines.findIndex(l=>originLine(doc,l,returnOrigin,part)))
     case 'countall':
+      if(doc?.k!=='count'||!permit('count'))return deny()
       for (let p of active())
         if (!doc.lines.some((l) => l.p === p.id))
           doc.lines.push({ p: p.id, before: stock(p), q: stock(p), price: 0, buy: p.buy })
