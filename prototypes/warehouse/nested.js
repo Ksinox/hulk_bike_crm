@@ -313,7 +313,7 @@ function printContacts() {
 }
 async function saveLines(d, ext) {
   const show = priced(d.k) && cashVisible(d.k)
-  const rows = [
+  const rows = mapExportFields([
     [
       'Документ',
       'Дата',
@@ -341,7 +341,7 @@ async function saveLines(d, ext) {
         ...exportColumns('goods', p),
       ]
     }),
-  ]
+  ],'docs','goods')
   try {
     const fileName = 'Документ-' + docNumber(d).slice(1).replaceAll('/','-') + '.' + ext
     if (ext === 'csv') {

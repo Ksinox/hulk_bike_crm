@@ -2083,7 +2083,7 @@ async function download(k, customTable) {
   if (!canFiles())return deny()
   if(k==='items' && pref.excelMap)customTable=xlTable(active())
   if(k==='template' && pref.excelMap)customTable=xlTable([{name:'Гайка М6',sku:'MT006',code:'4600000000000',cat:'Ходовая',unit:'шт.',stock:db.places.map(()=>1)}])
-  const table =
+  let table =
     customTable ??
     (k === 'report'
       ? rowsOut
@@ -2105,6 +2105,7 @@ async function download(k, customTable) {
                 ['Гайка М6', 'MT006', '4600000000000', 'Ходовая'],
               ]
             : goodsRows())
+  if(k==='docs'&&!customTable)table=mapExportFields(table,'docs')
   try {
     if(pref.excelCSV&&['template','items','список'].includes(k))return xlExport(table,'Склад-'+k+'-'+day())
     const rows = table.map((line) => line.map((v) => ({ value: v, type: typeof v === 'number' ? Number : String })))

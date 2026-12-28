@@ -283,7 +283,14 @@ function columnsMenu(scope) {
               row(
                 'column:' + x.id,
                 esc(x.name),
-                x.kind + (x.enabled ? '' : ' · Скрыто') + (x.excel ? ' · Excel' : ''),
+                x.kind +
+                  (x.enabled ? '' : ' · Скрыто') +
+                  (x.excel
+                    ? ' · Excel' +
+                      (excelDefaults().includes(x.id)
+                        ? ' ' + excelLetters(excelDefaults().indexOf(x.id))
+                        : '')
+                    : ''),
                 'ListFilter',
               ) +
               (columnList(scope).length > 1 ? fieldHandle(x.name) : '') +
@@ -348,6 +355,7 @@ function archiveField(key, action) {
     )
     return
   }
+  if (!restoring) saveFieldExcel(field.id, 'off', false)
   field.archived = !restoring
   record((restoring ? 'Восстановлено поле · ' : 'Поле в архиве · ') + field.name)
   columnsMenu(field.scope)
@@ -399,7 +407,7 @@ function columnEditor(key) {
               )
               .join('') +
             '</div>') +
-        pfSwitch('excel', 'Столбец Excel', { excel: old?.excel ?? true }) +
+        fieldExcelControl(old) +
         pfSwitch('enabled', 'Показывать поле', { enabled: old?.enabled ?? true }),
     ),
     'columnEdit:' + scope,
@@ -467,9 +475,10 @@ function saveColumn(f) {
       }),
     ),
     docs,
-    excel: !!f.excel,
+    excel: f.excel !== 'off',
     enabled: !!f.enabled,
   }
+  if (!saveFieldExcel(column.id, f.excel, column.enabled)) return fail('Этот столбец занят. Выберите другой.')
   if (old) Object.assign(old, column)
   else all.push(column)
   record('Настроено поле · ' + name)
@@ -483,3 +492,75 @@ document.addEventListener('change', (e) => {
   if (e.target.closest('[data-form=columnSave]') && e.target.name === 'kind' && $('#fieldValues'))
     $('#fieldValues').hidden = e.target.value !== 'Список значений'
 })
+
+// Карточка поля и экран обмена используют одну карту столбцов.
+function fieldExcelControl(field) {
+  const pos = field ? excelDefaults().indexOf(field.id) : -1
+  const options = [
+    ['off', 'Не выгружать'],
+    ['auto', 'Автоматически · в конец'],
+  ]
+  const fields = exchangeFields()
+  const map = excelDefaults()
+  const list = Array.from({ length: 256 }, (_, i) => {
+    const occupied = map[i] && map[i] !== field?.id
+    const l = excelLetters(i)
+    return (
+      '<option value="' +
+      i +
+      '" ' +
+      (i === pos ? 'selected ' : '') +
+      (occupied ? 'disabled' : '') +
+      '>' +
+      l +
+      (occupied ? ' · ' + esc(fields[map[i]] || 'Занят') : '') +
+      '</option>'
+    )
+  }).join('')
+  return sel('excel', 'Столбец Excel', options, field?.excel === false ? 'off' : 'auto').replace(
+    '</select>',
+    list + '</select>',
+  )
+}
+function saveFieldExcel(id, position, enabled) {
+  const map = [...excelDefaults()]
+  const old = map.indexOf(id)
+  if (!enabled || position === 'off' || position === 'auto') position = -1
+  else {
+    position = Number(position)
+    if (
+      !Number.isInteger(position) ||
+      position < 0 ||
+      position > 255 ||
+      (map[position] && map[position] !== id)
+    )
+      return false
+  }
+  if (old === position) return true
+  if (old >= 0) map[old] = ''
+  if (position >= 0) map[position] = id
+  while (!map.at(-1) && map.length) map.pop()
+  pref.excelMap = Array.from(map, (x) => x || '')
+  return true
+}
+// Выделяем заданные столбцы под доп. поля, не затирая обязательные реквизиты.
+function mapExportFields(rows, ...scopes) {
+  const fields = scopes.flatMap((scope) => columnList(scope).filter((f) => f.excel && f.enabled))
+  const first = rows[0].length - fields.length
+  const slots = [],
+    fixed = new Set()
+  fields.forEach((f, i) => {
+    const to = excelDefaults().indexOf(f.id)
+    if (to < 0) return
+    slots[to] = first + i
+    fixed.add(first + i)
+  })
+  if (!fixed.size) return rows
+  let k = 0
+  for (let i = 0; i < rows[0].length; i++) {
+    if (fixed.has(i)) continue
+    while (slots[k] != null) k++
+    slots[k++] = i
+  }
+  return rows.map((row) => Array.from(slots, (i) => (i == null ? '' : row[i])))
+}

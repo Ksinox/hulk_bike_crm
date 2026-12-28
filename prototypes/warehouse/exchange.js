@@ -20,9 +20,9 @@ const exchangeFields = () => ({
   ...(canCost() ? { buy: 'Цена закупки' } : {}),
   ...(cashVisible('sale') ? { sell: 'Цена продажи' } : {}),
   ...Object.fromEntries(
-    columnList('goods')
+    [...columnList('goods'),...columnList('docs')]
       .filter((x) => x.excel && x.enabled)
-      .map((x) => [x.id, x.name]),
+      .map((x) => [x.id, x.scope==='docs'?'Документ · '+x.name:x.name]),
   ),
 })
 const excelDefaults = () => pref.excelMap || ['name', 'code', 'q']
@@ -680,7 +680,21 @@ function xlPlan() {
       error('Учётное количество изменилось. Проверьте остаток на складе')
       continue
     }
-    if (q > 0 || kind === 'count' || !editing) lines.push({ p: p.id, before: stock(p), q, price, buy: p.buy })
+    const line={ p: p.id, before: stock(p), q, price, buy: p.buy }
+    for (const col of columnList('docs')) {
+      const v=data[col.id]
+      if (!v || !col.excel || !col.enabled) continue
+      if (!columnAllowed(col,kind)) {
+        error('Поле «'+col.name+'» отключено для этого документа')
+        continue
+      }
+      if ((col.kind==='Число'&&!Number.isFinite(numCell(v))) || (col.kind==='Дата'&&(!/^\d{4}-\d{2}-\d{2}$/.test(v)||isNaN(Date.parse(v))||new Date(v).toISOString().slice(0,10)!==v))) {
+        error('Проверьте поле «'+col.name+'»')
+        continue
+      }
+      line[col.id]=col.kind==='Число'?String(numCell(v)):v
+    }
+    if (q > 0 || kind === 'count' || !editing) lines.push(line)
   }
   if (kind === 'inc' && !editing && lines.some((l) => l.price > 0)) {
     for (let j = lines.length - 1; j >= 0; j--) if (lines[j].q === 0) lines.splice(j, 1)

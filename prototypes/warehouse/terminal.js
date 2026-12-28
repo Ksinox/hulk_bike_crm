@@ -838,7 +838,7 @@ function exportList(print, selected) {
   if (print)
     return printTable(route === 'catalog' ? 'Товары' : route === 'expenses' ? 'Затраты' : 'Документы', table)
   if (!canFiles()) return deny()
-  return download('список', table)
+  return download('список', route==='expenses'?table:mapExportFields(table,route==='catalog'?'goods':'docs'))
 }
 let shownExpenses = [],
   cloneSource = null
