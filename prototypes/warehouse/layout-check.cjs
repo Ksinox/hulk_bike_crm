@@ -32,11 +32,19 @@ const out = path.resolve(process.argv[2])
     }
     await page.setViewport({width:1150,height:912})
     await page.goto(url.pathToFileURL(path.join(out,'Сравнение.html')).href+'#kitSteps')
-    for (const key of ['kitSteps','listValues','docRules','priceSource','receiptForm','quantityField','qrEdit','barEdit','photoEdit','logoEdit','optionColor','rateDesk','kitTree']){
-      const index=['kitSteps','listValues','docRules','priceSource','receiptForm','quantityField','qrEdit','barEdit','photoEdit','logoEdit','optionColor','rateDesk','kitTree'].indexOf(key)+144
+    const additions=['statusDefault','payList','payNew','payFix']
+    const cases=process.argv.includes('--payments')?additions:['kitSteps','listValues','docRules','priceSource','receiptForm','quantityField','qrEdit','barEdit','photoEdit','logoEdit','optionColor','rateDesk','kitTree',...additions]
+    for (const key of cases){
+      const index=await page.evaluate(k=>pages.findIndex(row=>row[0]===k),key)
+      assert(index>=0,key)
       await page.select('#pick',String(index))
       await page.waitForFunction(()=>document.querySelector('#shot').naturalWidth===540 && document.querySelector('iframe').contentDocument?.querySelector('main')?.innerText.length>4)
       await page.evaluate(()=>document.querySelector('iframe').contentDocument.fonts.ready)
+      await page.evaluate(()=>Promise.all(document.querySelector('iframe').contentDocument.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{}))))
+      if(additions.includes(key)){
+        assert.equal(await page.$eval('#original h2 small',el=>el.textContent),'Схема из APK')
+        assert.equal(await page.$eval('iframe',el=>el.dataset.comparison),key)
+      }
       console.log(key,await page.evaluate(()=>document.querySelector('iframe').contentDocument.body.innerText.slice(-74)))
       await page.screenshot({path:path.join(audit,key+'-screen.png')})
     }
