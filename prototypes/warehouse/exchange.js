@@ -1,3 +1,29 @@
+// StoDo 385 указывает A1 даже у заполненных листов. Считаем диапазон по ячейкам
+// в копии для чтения, сохраняя пустые столбцы и нумерацию строк исходника.
+async function workbookCopy(file) {
+  const data = new Uint8Array(await file.arrayBuffer())
+  let size=0, changed=false
+  const files=unzipSync(data,{filter:e=>{
+    size+=e.originalSize
+    if(size>32*1024*1024)throw Error('Слишком большой объём распакованных данных.')
+    return true
+  }})
+  for(const path of Object.keys(files)){
+    if(!/^xl\/worksheets\/[^/]+\.xml$/i.test(path))continue
+    const xml=strFromU8(files[path])
+    if(/<!DOCTYPE/i.test(xml))throw Error('Недопустимый формат XML.')
+    let maxRow=0,maxCol=0
+    for(const [,letters,index] of xml.matchAll(/<(?:\w+:)?c\s[^>]*?\br=["']([A-Z]+)(\d+)["']/g)){
+      const col=[...letters].reduce((n,c)=>26*n+c.charCodeAt(0)-64,0)
+      maxRow=Math.max(maxRow,Number(index))
+      maxCol=Math.max(maxCol,col)
+    }
+    if(maxRow>1500||maxCol>256)throw Error('Лимит файла — 1500 строк и 256 столбцов.')
+    const next=xml.replace(/(<(?:\w+:)?dimension\s[^>]*?\bref=)["'][^"']*["']/,(_,start)=>start+'"A1:'+excelLetters(Math.max(0,maxCol-1))+Math.max(1,maxRow)+'"')
+    if(next!==xml){files[path]=strToU8(next);changed=true}
+  }
+  return new File([changed?zipSync(files,{level:0}):data],file.name,{type:file.type})
+}
 // Предпросмотр файла хранит только черновик. До явного подтверждения база не меняется.
 let book = null
 const excelLetters = (n) =>
@@ -286,7 +312,7 @@ async function loadExchange(el) {
       b.names = ['CSV']
     } else if (/\.xlsx$/i.test(file.name)) {
       // Читаем все листы и изображения из одной версии книги, даже если исходник меняется.
-      b.file = new File([await file.arrayBuffer()], file.name, { type: file.type })
+      b.file = await workbookCopy(file)
       if (!bookActive(b)) return
       b.pictures = await xlReadPhotos(b.file)
       b.names = await readExcel.readSheetNames(b.file)

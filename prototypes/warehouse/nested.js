@@ -408,6 +408,7 @@ function refreshBill() {
   $('#billFiles').innerHTML = billList(billFiles, true)
 }
 function dismissLayer() {
+  if (addressBack()) return
   const channels=$('dialog .contactChannels:popover-open')
   if(channels)return channels.hidePopover()
   if ($('dialog').bindingHost) return resumeBoundForm()

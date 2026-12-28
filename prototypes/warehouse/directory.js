@@ -6,19 +6,8 @@ const partyFields = [
   ['note', 'Примечание'],
   ['pending', 'Задолженность'],
 ]
-const partyColumns = [
-  'Название',
-  'Тип',
-  'Телефон',
-  'Адрес',
-  'Эл. почта',
-  'ИНН',
-  'Банковские реквизиты',
-  'Примечание',
-]
 const partyKeys = ['name', 'kind', 'tel', 'address', 'email', 'tax', 'bank', 'note']
-let directoryRows = [],
-  pendingContacts = []
+let directoryRows = []
 const inPartyList = () => route === 'people' || route === 'partyPick'
 function directory() {
   const picking = route === 'partyPick'
@@ -107,39 +96,6 @@ function partyActions(i) {
     ),
   )
 }
-async function loadPeople(el) {
-  const file = el.files[0]
-  if (!file || !canFiles()) return
-  const target = $('#confirmContacts')
-  target.disabled = true
-  pendingContacts = []
-  try {
-    if (file.size > 5 * 1024 * 1024) throw Error()
-    const [h, ...rows] = await readExcel(file)
-    if (!el.isConnected || file !== el.files[0]) return
-    if (!h || h[0] !== 'Название' || h[1] !== 'Тип')
-      return fail('Скачайте шаблон и оставьте первую строку без изменений.')
-    const seen = new Set(db.parties.map((p) => p.kind + '|' + p.name.toLowerCase()))
-    for (const row of rows) {
-      const p = Object.fromEntries(partyKeys.map((k, i) => [k, String(row[i] ?? '').trim()]))
-      const key = p.kind + '|' + p.name.toLowerCase()
-      if (route === 'partyPick' && p.kind !== group) continue
-      if (!p.name || !['Поставщик', 'Покупатель'].includes(p.kind) || seen.has(key) || p.name.length > 90)
-        continue
-      seen.add(key)
-      pendingContacts.push({ ...p, discount: 0 })
-    }
-    $('dialog .error').textContent = ''
-    $('#partyPreview').textContent =
-      'К добавлению ' + pendingContacts.length + ' · пропущено ' + (rows.length - pendingContacts.length)
-    target.disabled = !pendingContacts.length
-  } catch {
-    if (el.isConnected) fail('Проверьте файл Excel. Размер до 5 МБ.')
-  }
-}
-document.addEventListener('change', (e) => {
-  if (e.target.id === 'contactsFile') loadPeople(e.target)
-})
 function directoryAction(a, n) {
   if (!admin()) return false
   switch (a) {
@@ -186,31 +142,9 @@ function directoryAction(a, n) {
         ),
       )
     case 'exportPeople':
-      if (!canFiles()) return deny()
-      shut()
-      return download('контрагенты', [
-        partyColumns,
-        ...directoryRows.map((p) => partyKeys.map((k) => p[k] || '')),
-      ])
-    case 'templatePeople':
-      if (!canFiles()) return deny()
-      return download('шаблон-контрагентов', [partyColumns])
     case 'importPeople':
-      if (!canFiles()) return deny()
-      pendingContacts = []
-      return sheet(
-        'Импорт из Excel',
-        goLink('templatePeople', 'Скачать шаблон') +
-          '<label>Файл Excel<input type="file" id="contactsFile" accept=".xlsx"></label><p id="partyPreview"></p><button id="confirmContacts" class="btn primary" data-a="applyPeople" disabled>Добавить</button>',
-      )
-    case 'applyPeople':
-      if (!canFiles() || !pendingContacts.length) return deny()
-      db.parties.push(...pendingContacts)
-      record('Добавлено контрагентов · ' + pendingContacts.length)
-      pendingContacts = []
-      query = ''
-      if (route !== 'partyPick') group = 'Все'
-      return render()
+      if (!canFiles() || !inPartyList()) return deny()
+      return openAddressBook(a === 'importPeople')
   }
   return false
 }

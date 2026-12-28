@@ -53,7 +53,7 @@ const js = pkg('esbuild').buildSync({
       '\n' +
       read('document-output.js') + '\n' + read('document-batch.js') + '\n' + read('terminal.js') +
       '\n' +
-      read('reorder.js') + '\n' + read('profit.js') + '\n' + read('costing.js') + '\n' + read('party-picker.js') + '\n' + read('party-journal.js') + '\n' + read('party-actions.js') + '\n' + read('directory.js') +
+      read('reorder.js') + '\n' + read('profit.js') + '\n' + read('costing.js') + '\n' + read('party-picker.js') + '\n' + read('party-journal.js') + '\n' + read('party-exchange.js') + '\n' + read('party-actions.js') + '\n' + read('directory.js') +
       '\n' +
       read('workshop.js') +
       '\n' +

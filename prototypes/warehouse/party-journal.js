@@ -42,7 +42,7 @@ function partyJournal(index) {
     refresh()
   }
   if (host) trail.at(-1).partyHost = host
-  if(trail.at(-1)?.route === 'partyPick') trail.at(-1).partyDraft = doc
+  if (trail.at(-1)?.route === 'partyPick') trail.at(-1).partyDraft = doc
 }
 function resumeParty(host) {
   if (!host || !admin() || host.role !== role) return
@@ -150,52 +150,66 @@ function partyTable() {
   ]
 }
 async function partyExport(mode) {
-  const table = partyTable()
+  return exportContactTable(partyTable(), mode, 'Документы контрагента', partyFileName, 'partySave')
+}
+async function exportContactTable(table, mode, title, filename, action, keepOpen = false) {
+  const journal = action === 'partySave'
+  const bookOwner = addressBook
   if (mode === 'preview') {
     const [head, ...rows] = table
     const cells = (vs, tag) =>
       '<tr>' + vs.map((v) => '<' + tag + '>' + esc(String(v)) + '</' + tag + '>').join('') + '</tr>'
     return sheet(
-      'Документы контрагента',
+      title,
       '<div class="partyTable" tabindex="0"><table><thead>' +
         cells(head, 'th') +
         '</thead><tbody>' +
         rows.map((v) => cells(v, 'td')).join('') +
         '</tbody></table></div>' +
-        primary('partySave', 'Сохранить Excel', 'Download'),
+        primary(action, 'Сохранить Excel', 'Download'),
+      journal ? '' : 'addressTable',
     )
   }
-  const trigger = $('dialog[open] [data-a=partySave]')
+  const trigger = $('dialog[open] [data-a=' + action + ']')
   if (!trigger || trigger.disabled) return
   const owner = role
   const share = mode === 'share'
   const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
   const values = table.map((row, i) =>
     row.map((value, j) =>
-      i && j === 4
+      journal && i && j === 4
         ? { type: Date, value: new Date(value + 'T00:00:00Z'), format: 'dd.mm.yyyy' }
         : { value, type: typeof value === 'number' ? Number : String },
     ),
   )
-  $$('dialog button[data-a^=party]').forEach((x) => (x.disabled = true))
+  $$('dialog button[data-a^=' + (journal ? 'party' : 'address') + ']').forEach((x) => (x.disabled = true))
   try {
     const output = await writeExcel(values, {})
     const data = new Uint8Array(await output.arrayBuffer())
-    if (!trigger.isConnected || role !== owner || !canFiles() || route !== 'partyDocs') return
+    if (
+      !trigger.isConnected ||
+      role !== owner ||
+      !canFiles() ||
+      (journal ? route !== 'partyDocs' : !addressValid(bookOwner))
+    )
+      return
     if (share && window.WarehousePreview?.batchFiles)
       window.WarehousePreview.batchFiles(
-        JSON.stringify([{ name: partyFileName, data: batchBase64(data) }]),
+        JSON.stringify([{ name: filename, data: batchBase64(data) }]),
         0,
         true,
       )
     else if (window.WarehousePreview?.exportFile)
-      window.WarehousePreview.exportFile(partyFileName, batchBase64(data), mime, false)
-    else await giveBatch([{ name: partyFileName, data }], share, mime)
-    if (trigger.isConnected) shut()
+      window.WarehousePreview.exportFile(filename, batchBase64(data), mime, false)
+    else await giveBatch([{ name: filename, data }], share, mime)
+    if (!keepOpen && trigger.isConnected) shut()
   } catch (e) {
     if (trigger.isConnected && e.name !== 'AbortError') fail('Не удалось подготовить таблицу.')
   } finally {
-    if (trigger.isConnected) $$('dialog button[data-a^=party]').forEach((x) => (x.disabled = false))
+    if (trigger.isConnected)
+      $$('dialog button[data-a^=' + (journal ? 'party' : 'address') + ']').forEach(
+        (x) => (x.disabled = false),
+      )
   }
 }
 function partyJournalAction(a, n) {

@@ -54,7 +54,7 @@ function removeContact(i, confirm) {
   const reason = partyRemovalLock(i)
   if (reason)
     return sheet(
-      'Нельзя удалить «' + esc(p.name) + '»',
+      'Нельзя удалить ' + esc(p.name),
       note(reason, 'warn') +
         (db.docs.some((d) => priced(d.k) && d.party === i)
           ? primary('partyHistory:' + i, 'Документы контрагента', 'History')

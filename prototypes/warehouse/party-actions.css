@@ -30,3 +30,11 @@
 .partySwipe.hiddenParty .tile {
   color: #67738a;
 }
+
+.addressFileName {
+  overflow-wrap: anywhere;
+}
+dialog:has(.addressFileName) .xlSkip {
+  gap: 6px;
+  padding: 4px 0;
+}

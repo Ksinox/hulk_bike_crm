@@ -2605,6 +2605,7 @@ function doAction(value) {
   if (plAction(a, s, n) !== false) return
   if (pfFormAction(a, s, n) !== false) return
   if (workAction(a, s, n) !== false) return
+  if (addressAction(a, s, n) !== false) return
   if (directoryAction(a, n) !== false || kitAction(a, n) !== false) return
   if (terminalAction(a, s, n, d) !== false) return
   if (nestedAction(a, n) !== false) return
@@ -3364,6 +3365,11 @@ document.addEventListener('submit', (e) => {
     if(!/^[A-Z]{1,2}$/.test(value))return fail('Введите латинскую букву, например A.')
     return xlBind(f.key,[...value].reduce((n,c)=>26*n+c.charCodeAt(0)-64,0)-1)
   }
+  if (k === 'addressLetter') {
+    const value=f.letter.toUpperCase()
+    if (!/^[A-Z]{1,2}$/.test(value)) return fail('Введите латинскую букву, например A.')
+    return addressBind([...value].reduce((n,c)=>26*n+c.charCodeAt(0)-64,0)-1)
+  }
   if (k === 'xlSkip' && canFiles()) {
     if(!/^\d{1,3}$/.test(f.skip))return fail('Введите от 0 до 999 строк.')
     pref.excelSkip=Number(f.skip)
@@ -3783,7 +3789,7 @@ window.demo = (key, r = 0) => {
     if (key === 'priceSource') doAction('addprice')
     return
   }
-  if (dir() && window.frameElement?.hasAttribute('data-comparison') && (partyScene(key) || pickerScene(key))) return
+  if (dir() && window.frameElement?.hasAttribute('data-comparison') && (partyScene(key) || pickerScene(key) || contactScene(key))) return
   if (dir() && window.frameElement?.hasAttribute('data-comparison') &&
     ['priceBuyer','priceStoreEdit','priceClose','storeSwipe','storeGuard'].includes(key)) {
     if (key.startsWith('price')) {
