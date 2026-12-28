@@ -45,7 +45,7 @@ const js = pkg('esbuild').buildSync({
       read('goods-search.js') + '\n' + read('folders.js') + '\n' + read('kit-combined.js') + '\n' + read('kit-receipt.js') + '\n' + read('currency.js') + '\n' + read('appearance.js') + '\n' + read('pictures.js') + '\n' +
       read('reader.js') + '\n' + read('external-reader.js') + '\n' +
       read('editor-tools.js') + '\n' + read('inventory-check.js') + '\n' + read('return-picker.js') + '\n' + read('returns.js') + '\n' + read('document-payments.js') + '\n' + read('archive.js') + '\n' + read('backup.js') + '\n' +
-      read('extra.js') +
+      read('rate-binding.js') + '\n' + read('extra.js') +
       '\n' +
       read('warehouse-ui.js') +
       '\n' +

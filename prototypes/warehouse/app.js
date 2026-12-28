@@ -552,6 +552,7 @@ function record(t) {
   save()
 }
 function shut() {
+  delete $('dialog').bindingHost
   if(modal==='arcConfirm')stockImport=null
   if (modal === 'readProduct' || modal === 'photoCapture') stop()
   $('dialog').removeAttribute('aria-label')
@@ -586,15 +587,16 @@ function sheet(t, html, m = '') {
   if (settingsPage)
     $('dialog .top').innerHTML = icon('shut', 'ArrowLeft', 'Назад') + '<h2 class="grow">' + t + '</h2>'
   $('dialog').setAttribute('aria-label', $('dialog h2').textContent)
-  const partyEditor = $('dialog [data-form="party"]')
-  if (partyEditor) {
-    partyEditor.id = 'partyEdit'
-    partyEditor.querySelector('[type=submit]').remove()
+  const editor = $('dialog [data-form="party"],dialog [data-form="storeInfo"]')
+  if (editor) {
+    editor.id = editor.dataset.form==='party' ? 'partyEdit' : 'storeEdit'
+    editor.querySelector('[type=submit]').remove()
+    initBoundForm(editor)
     $('dialog .top').innerHTML =
       icon('shut', 'ArrowLeft', 'Назад') +
       '<h2 class="grow">' +
       t +
-      '</h2><button class="icbtn" form="partyEdit" aria-label="Сохранить" type="submit">' +
+      '</h2><button class="icbtn" form="' + editor.id + '" aria-label="Сохранить" type="submit">' +
       I('Check') +
       '</button>'
   }
@@ -1304,7 +1306,8 @@ function calcLine() {
       ])
     : note(
         exceeds ? 'Можно вернуть до '+itemQty(p,sourceLimit(doc,part)) : missingPrice
-          ? 'В этом прайс-листе нет цены. Укажите её для документа.'
+          ? doc.tariff===-2 ? 'Для новой позиции укажите цену или выберите действующий прайс-лист.' :
+            'В этом прайс-листе нет цены. Укажите её для документа.'
           : after < 0 && !allowDeficit(k)
             ? 'Доступно только ' + itemQty(p)
             : wholeUnits(p.unit)|| !stockDigits() ? 'Введите целое количество.' :
@@ -1378,7 +1381,7 @@ function editorPage() {
         )
       : '') +
     (['sale', 'quote'].includes(k) && cashVisible(k)
-      ? sel('tariff', 'Прайс-лист', options(tariffs()), d.tariff || 0)
+      ? rateSelector(d)
       : '') +
     '<div class="docLine">' +
     inp('note', k === 'loss' ? 'Причина списания' : 'Примечание', d.note, 'Добавьте комментарий') +
@@ -1510,7 +1513,7 @@ function verify() {
       ['Склад', esc(warehouse())],
       d.k === 'move' && ['Куда', esc(db.places[d.to])],
       priced(d.k) && [partnerType(d.k), esc(db.parties[d.party].name)],
-      d.tariff && cashVisible(d.k) && ['Прайс-лист', esc(tariffs()[d.tariff])],
+      d.tariff && cashVisible(d.k) && ['Прайс-лист', esc(documentRate(d))],
       priced(d.k) && cashVisible(d.k) && ['Сумма', money(d.total)],
       payable(d.k) && cashVisible(d.k) && ['Оплачено', money(d.paid)],
       payable(d.k) && cashVisible(d.k) && ['К оплате', money(debt(d))],
@@ -1578,7 +1581,7 @@ function post() {
   db.next++
   delete d.fullPayment
   db.docs.unshift(stampDocument(d))
-  if (['sale', 'quote'].includes(d.k)) d.tariffTitle = tariffs()[d.tariff || 0]
+  if (['sale', 'quote'].includes(d.k)) d.tariffTitle = documentRate(d)
   if (d.k === 'kit') product(d.lines[0].p).kit = structuredClone(d.recipe)
   if (d.source) Object.assign(findDoc(d.source),{fulfilled:d.id, changedAt:d.changedAt})
   if (d.temp) db.drafts = db.drafts.filter((x) => x.temp !== d.temp)
@@ -1771,7 +1774,7 @@ function secondary() {
                 row(
                   info?.hidden ? 'storeForm:' + w : 'wh:' + w,
                   esc(n),
-                  info?.hidden ? 'Скрыт' : qty + ' позиций в наличии',
+                  (info?.hidden ? 'Скрыт' : qty + ' позиций в наличии') + rateBadge(db.storeTariffs?.[w]),
                   mark,
                   w === db.wh ? I('Check') : '',
                 ) +
@@ -1796,6 +1799,8 @@ function secondary() {
             ['Телефон', esc(p.tel)],
             p.tax && ['ИНН', esc(p.tax)],
             p.bank && ['Реквизиты', esc(p.bank)],
+            p.kind === 'Покупатель' && cashVisible('sale') && (p.tariff!=null || assignedRate(db.wh,id)) &&
+              ['Прайс-лист', p.tariff==null ? 'Как на складе' : esc(tariffs()[p.tariff])],
             ['Скидка', p.discount + '%'],
             p.note && ['Комментарий', esc(p.note)],
           ]),
@@ -2550,6 +2555,8 @@ function partyForm(p = {}) {
           : ['Поставщик', 'Покупатель'].includes(group)
             ? '<input type="hidden" name="kind" value="' + group + '">'
             : sel('kind', 'Тип', ['Поставщик', 'Покупатель'], p.kind)) +
+        (p.kind === 'Покупатель' || (!p.name && !['Покупатель','Поставщик'].includes(group))
+          ? bindingField(true,p.tariff ?? -1) : '') +
         number('discount', 'Скидка, %', p.discount || 0, 0, 100) +
         contactRow(
           inp('address', 'Адрес', p.address),
@@ -2589,6 +2596,7 @@ function doAction(value) {
     d = findDoc(id)
   if (route === 'editor' && doc) syncDoc()
   if (overlay.open) return
+  if (a==='discardBound' && $('dialog .discardBinding')) return shut()
   if (lookupAction(a, n) !== false) return
   if(['invMissing','invOpen','invAll','invPick','invAppend'].includes(a))return inventoryCheck(a,n)
   if(a==='removeRow'&&route==='editor'&&doc?.lines[n])return removeEditorLine(n)
@@ -3093,7 +3101,8 @@ function manage(a, s, n, d) {
       Object.assign(doc, {
         party: d.party,
         discount: d.discount || 0,
-        lines: d.lines.map((l) => ({ p: l.p, q: l.q, price: l.price, buy: product(l.p).buy, ...documentLineFields(d, l) })),
+        ...sourcePricing(d),
+        lines: d.lines.map((l) => ({ p: l.p, q: l.q, price: l.price, manualPrice:!!l.manualPrice, buy: product(l.p).buy, ...documentLineFields(d, l) })),
         note: 'Копия документа ' + docNumber(d),
         fullPayment:false,
         paid: 0,
@@ -3119,6 +3128,7 @@ function manage(a, s, n, d) {
         party: d.party,
         discount: d.discount,
         note: 'По документу ' + docNumber(d),
+        ...sourcePricing(d),
         source: d.id,
       })
       return refresh()
@@ -3428,7 +3438,8 @@ document.addEventListener('submit', (e) => {
         price: Number(
           sourceRow(doc,part)?.price ?? f.price ?? old?.price ?? (partnerType(doc.k) === 'Поставщик' ? p.buy : linePrice(p, doc.tariff)),
         ),
-        manualPrice: f.price != null && +f.price !== linePrice(p, doc.tariff),
+        manualPrice: doc.tariff===-2 ? (f.price==null || +f.price===old?.price ? !!old?.manualPrice : true) :
+          f.price != null && +f.price !== linePrice(p, doc.tariff),
         buy: p.buy,
       }
       for (const x of columnList('docs')) {
@@ -3473,19 +3484,26 @@ document.addEventListener('submit', (e) => {
         !db.parties.some((p, i) => i !== id && !p.hidden && p.kind === db.parties[id].kind)
       )
         return fail('Сначала добавьте ещё одного контрагента этого типа.')
-      if (route === 'who') Object.assign(db.parties[id], f, { discount: +f.discount })
-      else db.parties.push({ ...f, discount: +f.discount })
-      record('Контрагент · ' + f.name)
-      if (route === 'people') {
-        query = ''
-        pref['people' + role + 'archive'] = f.hidden
-        if (group !== 'Все') group = f.kind
-      }
-      break
+      delete f.binding
+      return commitBinding(formEl, index => {
+        const party = route === 'who' ? db.parties[id] : {}
+        Object.assign(party, f, { discount: +f.discount })
+        if (index!==undefined && party.kind==='Покупатель') {
+          if (index<0) delete party.tariff
+          else party.tariff=index
+        }
+        if (route!=='who') db.parties.push(party)
+        if (route==='people') {
+          query=''
+          pref['people' + role + 'archive']=f.hidden
+          if(group!=='Все')group=f.kind
+        }
+        return 'Контрагент · '+f.name
+      })
     case 'unit':
       return saveUnit(f)
     case 'storeInfo':
-      return updateStore(f)
+      return updateStore(f,formEl)
     case 'expenses': {
       if (!canCost()) return deny()
       if (+f.amount <= 0 || round(+f.amount) !== +f.amount)
@@ -3560,17 +3578,12 @@ document.addEventListener('input', (e) => {
       error.hidden=!issue
       t.setAttribute('aria-invalid',String(!!issue))
     }
-    if (t.name === 'tariff') {
-      setRate(doc, +t.value)
-      doc.manualTariff = true
-      syncDoc()
-      return refresh()
-    }
+    if (t.name === 'tariff') return changeDocumentRate(+t.value)
     if (t.name === 'party' && route === 'editor' && t.closest('main')) {
       t.removeAttribute('aria-invalid')
       doc.discount = partnerType(doc.k) === 'Покупатель' ? db.parties[t.value]?.discount || 0 : 0
       if ($('main [name=discount]')) $('main [name=discount]').value = doc.discount
-      if (['sale', 'quote'].includes(doc.k) && !doc.manualTariff && !doc.source) {
+      if (['sale', 'quote'].includes(doc.k) && !doc.manualTariff) {
         const index = assignedRate(doc.wh, +t.value)
         if (index !== doc.tariff) {
           setRate(doc, index)

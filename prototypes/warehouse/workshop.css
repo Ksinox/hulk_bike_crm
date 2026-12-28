@@ -747,24 +747,24 @@ dialog:has(.docActions) .top {
   white-space: nowrap;
 }
 dialog.settingPage,
-dialog:has(#partyEdit) {
+dialog:has(#partyEdit, #storeEdit) {
   margin: auto;
   border-radius: 16px;
   width: min(520px, 100%);
   background: var(--bg);
 }
 dialog.settingPage .top,
-dialog:has(#partyEdit) .top {
+dialog:has(#partyEdit, #storeEdit) .top {
   justify-content: flex-start;
   gap: 12px;
   padding: 8px 12px;
 }
 dialog.settingPage .top .icbtn,
-dialog:has(#partyEdit) .top .icbtn {
+dialog:has(#partyEdit, #storeEdit) .top .icbtn {
   background: transparent;
 }
 dialog.settingPage .top h2,
-dialog:has(#partyEdit) .top h2 {
+dialog:has(#partyEdit, #storeEdit) .top h2 {
   font-size: 18px;
 }
 dialog.settingPage .line {
@@ -810,7 +810,7 @@ dialog.settingPage label.scanRange {
   border: none;
   cursor: pointer;
 }
-dialog:has(#partyEdit) {
+dialog:has(#partyEdit, #storeEdit) {
   background: white;
 }
 #partyEdit {
@@ -834,7 +834,7 @@ dialog:has(#partyEdit) {
 }
 @media (max-width: 600px) {
   dialog.settingPage,
-  dialog:has(#partyEdit) {
+  dialog:has(#partyEdit, #storeEdit) {
     height: 100dvh;
     max-height: 100dvh;
     margin: 0;
@@ -1543,3 +1543,64 @@ dialog .picCanvas canvas{width:100%;height:auto;max-height:none}
 .kitSnapshot[open] summary svg{transform:rotate(180deg)}
 [data-form=kitCount] [type=submit][hidden]{display:none}
 #kitNeeds > .btn{margin-top:12px}
+
+.bindRate {
+  position: relative;
+  min-width: 0;
+}
+.bindRate[hidden], #partyEdit[hidden], #storeEdit[hidden] {display: none}
+.bindRate label, #storeEdit label {min-width:0}
+.bindRate > svg {
+  color:var(--blue);
+  pointer-events:none;
+  position:absolute;
+  right:6px;
+  bottom:12px;
+}
+#storeEdit input[name=name], #storeEdit select, #partyEdit .bindRate select {
+  appearance:none;
+  width:100%;
+  min-width:0;
+  max-width:100%;
+  text-overflow:ellipsis;
+  border:0;
+  border-bottom:1px solid #cdd7e3;
+  box-shadow:none;
+  padding:4px 30px 4px 0;
+  border-radius:0;
+  background:transparent;
+  min-height:44px;
+}
+#storeEdit input[name=name]:focus, #storeEdit select:focus, #partyEdit .bindRate select:focus {
+  outline:0;
+  border-color:var(--blue);
+  box-shadow:inset 0 -1px var(--blue);
+}
+#storeEdit .line {
+  display:flex;
+  flex-direction:row;
+  align-items:center;
+  min-height:48px;
+  padding-inline:0;
+  justify-content:space-between;
+}
+#storeEdit .line input.option {width:49px; flex-shrink:0}
+#storeEdit label:has(input[type=color]) {display:flex;align-items:center;justify-content:space-between}
+#storeEdit input[type=color] {width:48px;min-height:44px;padding:0;border:0;background:transparent}
+#storeEdit input[type=color]::-webkit-color-swatch{border-radius:50%;border:1px solid var(--line)}
+#storeEdit input[type=color]::-webkit-color-swatch-wrapper{padding:3px 4px}
+.rateBadge {
+  display:flex;
+  align-items:center;
+  width:fit-content;
+  max-width:100%;
+  gap:5px;
+  border-radius:7px;
+  padding:3px 7px;
+  margin-top:5px;
+  font-size:13px;
+  font-weight:550;
+  background:#edf3ff;
+  color:#1648b5;
+}
+.rateBadge span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}

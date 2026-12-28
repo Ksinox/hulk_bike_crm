@@ -50,7 +50,7 @@ function directory() {
         : 0
       return (
         '<div class="contactLine">' +
-        row('who:' + i, esc(p.name), info, 'Contact', amount ? money(amount) : '') +
+        row('who:' + i, esc(p.name), info + rateBadge(p.tariff), 'Contact', amount ? money(amount) : '') +
         icon('partyActions:' + i, 'EllipsisVertical', 'Действия · ' + p.name) +
         '</div>'
       )

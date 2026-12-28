@@ -408,6 +408,8 @@ function refreshBill() {
   $('#billFiles').innerHTML = billList(billFiles, true)
 }
 function dismissLayer() {
+  if ($('dialog').bindingHost) return resumeBoundForm()
+  if (discardBoundForm()) return
   if(leaveAppearance())return
   if (modal?.startsWith('returnColumn:')) return columnEditor(modal.split(':')[1])
   if ($('dialog .optionPalette')) {
@@ -757,13 +759,14 @@ function storeForm(w = -1) {
         '">' +
         inp('name', 'Название', db.places[w] || '', '', 'text', required) +
         inp('color', 'Цвет склада', safeColor(info?.color), '', 'color') +
+        bindingField(false,db.storeTariffs?.[w] || 0) +
         '<label class="line"><b>Скрыть из выбора</b><input type="checkbox" class="option" name="hidden" ' +
         (info?.hidden ? 'checked' : '') +
         '></label>',
     ),
   )
 }
-function updateStore(f) {
+function updateStore(f,formEl) {
   if (!dir()) return deny()
   let w = Number(f.w)
   if (db.places.some((name, i) => i !== w && name.toLowerCase() === f.name.toLowerCase()))
@@ -773,13 +776,15 @@ function updateStore(f) {
     (w === db.wh || db.items.some((p) => stock(p, w)) || db.drafts?.some((d) => d.wh === w || d.to === w))
   )
     return fail('Сначала смените текущий склад и проверьте остатки и черновики.')
-  if (w < 0) {
-    w = db.places.push(f.name) - 1
-    db.items.forEach((p) => p.stock.push(0))
-  } else db.places[w] = f.name
-  ;(db.placeInfo ??= {})[w] = { color: safeColor(f.color), hidden: Boolean(f.hidden) }
-  record('Склад · ' + f.name)
-  refresh()
+  return commitBinding(formEl, index => {
+    if (w < 0) {
+      w = db.places.push(f.name) - 1
+      db.items.forEach((p) => p.stock.push(0))
+    } else db.places[w] = f.name
+    ;(db.placeInfo ??= {})[w] = { color: safeColor(f.color), hidden: Boolean(f.hidden) }
+    if(index!==undefined) (db.storeTariffs??={})[w]=index
+    return 'Склад · '+ f.name
+  })
 }
 
 const standardUnits = ['шт.', 'компл.', 'л', 'кг', 'м']

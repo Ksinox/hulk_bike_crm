@@ -118,7 +118,7 @@ function setRate(doc, index) {
   doc.tariff = index
   for (const l of doc.lines) {
     const p = product(l.p)
-    if (!l.manualPrice && l.price === linePrice(p, before, doc)) l.price = linePrice(p, index, doc)
+    if (!l.manualPrice && (before===-2 || l.price === linePrice(p, before, doc))) l.price = linePrice(p, index, doc)
   }
 }
 function assignedTo(i) {
@@ -145,7 +145,7 @@ function rateFolder() {
     ),
   )
 }
-function rateSourceSheet() {
+function rateSourceSheet(inCard=false) {
   const sources = tariffs()
   // Выбор источника изменяет только новые цены. Пустой список не наследует скидку.
   sheet(
@@ -173,11 +173,11 @@ function rateSourceSheet() {
           )
           .join('') +
         '</fieldset><div hidden>' +
-        sel('base', 'Взять цены из', [...options(sources), [-1, 'Пустой прайс-лист']], priceKey) +
+        sel('base', 'Взять цены из', [...options(sources), [-1, 'Пустой прайс-лист']], inCard ? 0 : priceKey) +
         '</div>' +
         number('cut', 'Скидка к источнику, %', 0, 0, 100) +
         '<output class="rateExample"></output>',
-      'Создать прайс-лист',
+      inCard ? 'Выбрать для карточки' : 'Создать прайс-лист',
     ),
   )
   const f = $('[data-form=addprice]'),
@@ -456,6 +456,7 @@ function extraForm(k, f) {
         .filter((p) => !p.hidden && !p.equipment)
         .map((p) => [p.id, +f.base === -1 ? 0 : round(sell(p, +f.base) * (1 - f.cut / 100))]),
     )
+    if ($('dialog').bindingHost) return resumeBoundForm({name:f.name,values})
     ;(db.rates ??= []).push({ name: f.name, values })
     priceKey = db.rates.length
     record('Создан прайс-лист · ' + f.name)
