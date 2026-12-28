@@ -549,6 +549,7 @@ function shut() {
   if ($('dialog').open) $('dialog').close()
   $('dialog').innerHTML = ''
   modal = ''
+  if ($('#wireCode')) queueMicrotask(wireInput)
 }
 function sheet(t, html, m = '') {
   leaveCoach(false)
@@ -557,7 +558,7 @@ function sheet(t, html, m = '') {
   $('dialog').innerHTML =
     `<div class="top between"><h2>${t}</h2>${icon('shut', 'X', 'Закрыть')}</div><div class="pad stack">${html}<div role="alert" class="error"></div></div>`
   const settingsPage =
-    route === 'setup' &&
+    (route === 'setup' || (route === 'scan' && t === 'Сканирование штрихкодов')) &&
     [
       'Общие',
       'Внешний вид',
@@ -703,13 +704,11 @@ function basketSummary() {
   return `<button class="lead full between" data-a="basket"><div style="text-align:left"><b>Набор · ${db.cart.length} поз.</b><small>${esc(db.job || 'Проверить и забрать')}</small></div>${I('ArrowRight', 22)}</button>`
 }
 function scanPage() {
+  if (pref.mode === 'Внешний сканер') return wireScreen()
   if (window.WarehousePreview) {
-    const reader = pref.mode === 'Внешний сканер'
     shell(
       title(scanMode === 'doc' ? 'Добавить товар' : admin() ? 'Найти товар' : 'Сканирование') +
-        (reader
-          ? card(row('manual', 'Внешний сканер', 'Нажмите, чтобы ввести код', 'Barcode'))
-          : '<section class="scanpiece activeScan"><div class="scene"><div class="reticle" style="inset:' +
+        ('<section class="scanpiece activeScan"><div class="scene"><div class="reticle" style="inset:' +
             (100 - (pref.frameHeight || 77)) / 2 +
             '% ' +
             (100 - (pref.frameWidth || 93)) / 2 +
@@ -738,7 +737,7 @@ function scanPage() {
     $('main header').innerHTML =
       icon('back', 'X', 'Закрыть') +
       '<b class="grow">' +
-      (reader ? 'Внешний сканер' : 'Сканирование') +
+      'Сканирование' +
       '</b>' +
       icon('scanSettings', 'Settings', 'Настройки сканера')
     return
@@ -2129,6 +2128,7 @@ function printPage(html) {
   else window.print()
 }
 function render(y = 0) {
+  if (route !== 'scan' || pref.mode !== 'Внешний сканер') wireReport = null
   useWarehouseTheme()
   leaveCoach(false)
   stop()
@@ -2614,7 +2614,7 @@ function doAction(value) {
       shut()
       return $('main [name=code]')?.focus()
     case 'readProduct':
-      if (pref.mode === 'Внешний сканер') return doAction('typeProduct')
+      if (pref.mode === 'Внешний сканер') return wireCard()
       return camera(true)
     case 'properties':
       doc.folded = !doc.folded
@@ -2703,6 +2703,8 @@ function doAction(value) {
         .applyConstraints({ advanced: [{ torch: !t.getSettings().torch }] })
         .catch(() => toast('Фонарик не поддерживается'))
     }
+    case 'wireKeyboard':
+      return wireKeyboard()
     case 'selectScan':
       return selectScanned(n)
     case 'manual':
@@ -3347,6 +3349,8 @@ document.addEventListener('submit', (e) => {
       pref.lowHours = +f.hours
       save()
       return minimumSettings()
+    case 'wireCard':
+      return applyWireCard(f.code)
     case 'manual':
       return scanned(f.code)
     case 'line': {
@@ -3551,6 +3555,10 @@ document.addEventListener('input', (e) => {
   }
 })
 document.addEventListener('keydown', (e) => {
+  if (e.target.name === 'code' && e.target.closest('.itemEdit') && e.key === 'Enter') {
+    e.preventDefault()
+    return
+  }
   if (e.target.id === 'qty' && e.key === 'Enter') {
     e.preventDefault()
     $('dialog .primary').click()

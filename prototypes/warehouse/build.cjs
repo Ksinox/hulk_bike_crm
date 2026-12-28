@@ -43,7 +43,7 @@ const js = pkg('esbuild').buildSync({
       read('app.js') +
       '\n' +
       read('folders.js') + '\n' + read('kit-receipt.js') + '\n' + read('currency.js') + '\n' + read('appearance.js') + '\n' + read('pictures.js') + '\n' +
-      read('reader.js') + '\n' +
+      read('reader.js') + '\n' + read('external-reader.js') + '\n' +
       read('editor-tools.js') + '\n' + read('inventory-check.js') + '\n' + read('return-picker.js') + '\n' + read('returns.js') + '\n' + read('document-payments.js') + '\n' + read('archive.js') + '\n' + read('backup.js') + '\n' +
       read('extra.js') +
       '\n' +
@@ -77,7 +77,7 @@ const src =
   '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>' +
   font +
   require('./appearance.cjs')(read('style.css') +
-  read('terminal.css') +
+  read('terminal.css') + read('external-reader.css') +
   read('workshop.css') +
   read('printing.css') +read('profit.css') + read('device.css')+read('onboarding.css') + read('exchange.css'))+read('appearance.css')+
   '</style><body><main></main><dialog></dialog><div id="toast" role="status"></div><script>window.logo=' +

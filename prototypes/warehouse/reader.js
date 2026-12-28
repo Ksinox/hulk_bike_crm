@@ -59,8 +59,7 @@ function stockDecoder(mode = pref.mode) {
         const rawValue = result.getText()
         if (
           !rawValue ||
-          (mode === 'Камера (ZXing)' &&
-            !selectedFormats().includes(BarcodeFormat[result.getBarcodeFormat()]))
+          (mode === 'Камера (ZXing)' && !selectedFormats().includes(BarcodeFormat[result.getBarcodeFormat()]))
         )
           return []
         const points = (result.getResultPoints() || []).filter(Boolean)
@@ -87,7 +86,7 @@ function stockDecoder(mode = pref.mode) {
 }
 if (window.WarehousePreview) document.documentElement.classList.add('androidStock')
 function useReader() {
-  if (pref.mode === 'Внешний сканер') return manual()
+  if (pref.mode === 'Внешний сканер') return $('#wireCode') ? wireInput() : manual()
   if (window.WarehousePreview) return camera()
 }
 window.pauseStockCamera = () => {
@@ -147,7 +146,7 @@ function readerSettings(y = 0) {
   const item = (k) => row('scannerOption:' + k, scanOptions[k][0], esc(selectedScan(k)[1]))
   sheet(
     'Сканирование штрихкодов',
-    block('Тип сканера', item('mode')) +
+    (route === 'scan' ? '' : block('Тип сканера', item('mode'))) +
       (pref.mode === 'Внешний сканер' ? block('Параметры сканирования', item('suffix')) : '') +
       block(
         'Пакетное сканирование',
@@ -184,13 +183,18 @@ function readerSettings(y = 0) {
               scanRange('codeSize', 'Минимальная ширина штрихкода, %', 20, 80, 50) +
               toggle('checkSize', 'Проверять размер штрихкода', 'Пропускать слишком мелкие коды'),
           )) +
-      block(
-        'Товары на вес',
-        toggle('weighted', 'Весовой штрихкод', 'Префикс 20, пять цифр артикула, пять цифр веса в граммах.'),
-      ),
+      (route === 'scan'
+        ? ''
+        : block(
+            'Товары на вес',
+            toggle(
+              'weighted',
+              'Весовой штрихкод',
+              'Префикс 20, пять цифр артикула, пять цифр веса в граммах.',
+            ),
+          )),
   )
   if (route === 'scan') {
-    $('dialog').classList.add('settingPage')
     modal = 'whileScanning'
   }
   $('dialog').scrollTop = y
@@ -232,6 +236,63 @@ function setReader(s) {
 }
 
 function readerScene(key) {
+  if (key === 'wirePolicy') {
+    go('setup')
+    doAction('codeOptions')
+    return true
+  }
+  if (['wireInput', 'wireKeys', 'wireSamples', 'wireReceipt'].includes(key)) {
+    const code = '4601111100128'
+    for (const [name, sku] of [
+      ['Болт М6', ''],
+      ['M6-166', 'M6-166'],
+    ]) {
+      db.items.push({
+        ...db.items[0],
+        id: db.items.length,
+        name,
+        sku,
+        code,
+        img: null,
+        place: '',
+        fit: '',
+        stock: db.places.map(() => 0),
+        min: 0,
+      })
+    }
+    pref.mode = 'Внешний сканер'
+    pref.wireDirect = key === 'wireKeys'
+    pref.suffix = 'Enter'
+    pref.uniqueBarcodes = false
+    if (key === 'wireReceipt') {
+      newDoc('inc')
+      pref.asked2 = true
+      pref.auto2 = false
+      doAction('docscan')
+    } else doAction('scan')
+    if (key === 'wireSamples' || key === 'wireReceipt') scanned(code)
+    return true
+  }
+  if (['treeNew', 'treeChild', 'treeOpen', 'treeMove', 'treeProtect'].includes(key)) {
+    go('catalog')
+    if (key === 'treeNew') {
+      doAction('folderAdd')
+      return true
+    }
+    const parent = db.groups.push('Moto165') - 1
+    const base = { name: 'Moto165', color: '#1976d2', all: true, stores: [], code: '', parent: '' }
+    db.folderInfo = { Moto165: base }
+    const child = db.groups.length
+    if (key !== 'treeChild') {
+      db.groups.push('Parts165')
+      db.folderInfo.Parts165 = { ...base, name: 'Parts165', color: '#245ef1', all: false, parent: 'Moto165' }
+    }
+    openFolder(key === 'treeProtect' ? -1 : parent)
+    if (key === 'treeProtect') doAction('folderRemove:' + parent)
+    if (key === 'treeChild') doAction('folderAdd')
+    if (key === 'treeMove') doAction('folderMove:' + child)
+    return true
+  }
   const choice = {
     scannerKinds: 'mode',
     readerEnd: 'suffix',
@@ -264,13 +325,13 @@ function cameraPreview(video) {
   if (video.classList.contains('picLive')) screen.classList.add('picLive')
   video.style.display = 'none'
   video.after(screen)
-  const ctx = screen.getContext('2d',{alpha:false})
+  const ctx = screen.getContext('2d', { alpha: false })
   function paint() {
     if (!video.isConnected || !screen.isConnected || stream !== video.srcObject) {
       screen.remove()
       return
     }
-    ctx.drawImage(video,0,0,screen.width,screen.height)
+    ctx.drawImage(video, 0, 0, screen.width, screen.height)
     setTimeout(paint, 66)
   }
   paint()

@@ -1,0 +1,117 @@
+.wireScreen {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  max-width: 540px;
+  margin: auto;
+  padding: 12px clamp(14px, 4vw, 25px) 0;
+}
+.wirePrompt {
+  display: grid;
+  justify-items: center;
+  gap: 20px;
+  font-size: clamp(19px, 4.6vw, 23px);
+  margin: auto 0;
+  padding-block: 14px 28px;
+}
+.wirePrompt .ico {
+  color: var(--blue);
+}
+.wireEntry {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.wireEntry input {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.wireEntry button {
+  height: 48px;
+  min-width: 44px;
+  flex: none;
+}
+.wireEntry button[hidden] {
+  display: none;
+}
+.wireInfo {
+  min-height: 44px;
+  padding-block: 10px;
+  color: var(--muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.wireModes {
+  padding: 0;
+  margin: auto 0 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+  border: 0;
+}
+.wireModes legend {
+  font-size: 14px;
+  margin-bottom: 10px;
+  color: var(--muted);
+}
+.wireModes label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 70px;
+  padding: 8px 10px;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.wireModes small {
+  display: block;
+  font-weight: 450;
+  margin-top: 3px;
+  color: var(--muted);
+}
+.wireModes input {
+  flex: none;
+  margin: 0;
+  width: 19px;
+  height: 19px;
+  min-height: 0;
+  accent-color: var(--blue);
+}
+.wireModes label:has(:checked) {
+  background: #eff5ff;
+  color: var(--blue);
+  border-color: var(--blue);
+}
+.terminal .wireDiag {
+  display: flex;
+  align-items: center;
+  padding-inline: 0;
+  cursor: pointer;
+  margin-top: 6px;
+  border: 0;
+}
+@media (max-width: 350px) {
+  .wireModes label {
+    font-size: 14px;
+    padding-inline: 7px;
+    gap: 6px;
+  }
+  .wireEntry input {
+    padding-inline: 7px;
+  }
+}
+@media (max-height: 465px) {
+  .wirePrompt {
+    display: none;
+  }
+  .wireScreen {
+    min-height: 0;
+  }
+}
