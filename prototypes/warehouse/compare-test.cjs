@@ -79,6 +79,14 @@ const out = path.resolve(process.argv[2])
           multiDelete:"TEST-164",
           kitTogether:"Сборка одним документом",
           kitResult:"Состав сборки",
+          partyQuick:'Документы контрагента',
+          partyEdit:'Данные покупателя',
+          partyPhone:'WhatsApp Business',
+          partyEmpty:'Нет документов',
+          partyHistory:'Возврат покупателя',
+          partyOrders:'Скрыть заказы',
+          partyExcel:'Выберите действие',
+          partyNet:'590',
           priceBuyer:"Прайс-лист",
           priceStoreEdit:"Изменить склад",
           priceClose:"Закрыть без сохранения?",
@@ -103,6 +111,18 @@ const out = path.resolve(process.argv[2])
           findExact: 'Ничего не найдено',
           findLocal: 'Ничего не найдено',
           findFolders: 'Parts165',
+        }
+        if (sample === 'partyHistory' || sample === 'partyNet') {
+          const journal = await page.$eval('iframe', el => {
+            const frame = el.contentDocument
+            return {
+              ids: Array.from(frame.querySelectorAll('[data-a^="doc:"]'), e => e.dataset.a),
+              totals: Array.from(frame.querySelectorAll('.partyBalance b'), el => el.textContent.replace(/[^0-9]/g, '')),
+            }
+          })
+          const net = sample === 'partyNet'
+          assert.deepEqual(journal.ids, net ? ['doc:212', 'doc:211', 'doc:210'] : ['doc:211', 'doc:210'])
+          assert.deepEqual(journal.totals, net ? ['900', '310', '590'] : ['0', '0', '0'])
         }
         if (find[sample] && !state.text.includes(find[sample]))
           errors.push(sample + ' ' + state.text.slice(0, 90))

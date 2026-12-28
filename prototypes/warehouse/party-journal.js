@@ -245,14 +245,15 @@ function partyScene(key) {
     ].includes(key)
   )
     return false
-  db.parties[1] = { name: 'HB224', kind: 'Покупатель', tel: '', discount: 0 }
+  const buyer = db.parties.length
+  db.parties.push({ name: 'HB224', kind: 'Покупатель', tel: '', discount: 0 })
   const base = db.docs[0]
   const entry = (id, k, t, total, paid, extra = {}) => ({
     ...base,
     id,
     k,
     serialNo: k === 'sale' ? 2 : 1,
-    party: 1,
+    party: buyer,
     total,
     paid,
     date: '2026-12-28',
@@ -271,11 +272,11 @@ function partyScene(key) {
   db.items[0].stock[0] = 15
   doAction('buyers')
   if (key === 'partyQuick') {
-    partyActions(1)
+    partyActions(buyer)
     return true
   }
   if (key === 'partyEmpty' || key === 'partyPhone') create('people')
-  else partyForm(db.parties[1])
+  else partyForm(db.parties[buyer])
   if (key === 'partyPhone') {
     showContactChannels()
     return true

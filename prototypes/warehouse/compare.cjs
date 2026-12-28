@@ -296,6 +296,19 @@ for (const [key,file,title,source,task] of [
   pairs[key]='learn-orig'+file
   pages.push([key,key,2,title,source,task])
 }
+for (const [key,file,title,source,task] of [
+  ['partyQuick','quick','Быстрые действия покупателя','Меню у имени открывает документы и способы связи.','Выберите документы. Для связи у учебного покупателя сначала нужно указать номер.'],
+  ['partyEdit','buyerEdit','Карточка покупателя','Нажатие на имя открывает редактирование. Часы ведут к документам.','Измените имя, откройте историю и вернитесь. Введённый текст останется в форме.'],
+  ['partyPhone','tel','Телефон и мессенджеры','У телефона два варианта WhatsApp.','В Android можно выбрать приложение. Копирование номера доступно и в браузере.'],
+  ['partyEmpty','clock2','Документы новой карточки','Журнал доступен и без сохранения контакта.','В новом журнале нет операций. Вернитесь в форму стрелкой назад.'],
+  ['partyHistory','returnSummary','Расход и возврат','На устройстве выдана одна гайка, затем покупатель вернул её по тому же расходу. Цены отключены.','Сверьте −1 и +1. Откройте возврат, затем вернитесь к журналу по стрелке.'],
+  ['partyOrders','rMenu','Заказы в журнале','Пункт в меню переключает видимость заказов.','Выберите «Скрыть заказы». Два проведённых документа останутся в списке.'],
+  ['partyExcel','export','Excel контрагента','Есть просмотр, отправка и сохранение. У файла StoDo 11 столбцов.','Откройте таблицу. Прокрутите вправо для просмотра сумм. Можно сохранить XLSX.'],
+  ['partyNet','returnSummary','Частичная оплата и возврат','Установленная версия StoDo скрывает ввод цен. Для проверки справа использованы учебные суммы.','Продажа 1 200 ₽, возврат 300 ₽. Получено 450 ₽, возвращено 140 ₽. Осталось 590 ₽. Заказ не меняет долг.'],
+]){
+ pairs[key]='learn-orig224'+file
+ pages.push([key,key,2,title,source,task])
+}
 const gateFiles={kitTogether:'learn-orig217opsAll',kitResult:'learn-orig217opsAll',statusDefault:'wPricing1590',kitSteps:'uOps1580',kitTree:'uOps1580',docRules:'wDocNew1590',listValues:'wTryColor1590',optionColor:'wTryColor1590',priceSource:'wPricing1590',rateDesk:'wPricing1590'}
 const gates=Object.fromEntries(Object.entries(gateFiles).flatMap(([k,name])=>{
  const f=path.join(out,'audit',name+'.png')
