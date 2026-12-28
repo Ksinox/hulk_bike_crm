@@ -38,7 +38,9 @@ function editorMenu() {
     doc.k === 'count' && ['invMissing', 'Отсутствующие товары', 'Eye'],
     doc.k === 'count' && ['countall', 'Добавить весь склад', 'ListChecks', 'Подставить остатки по учёту'],
     doc.returnPool && !hasRows && ['retSources', 'Выбрать исходный документ', 'FileText'],
-    hasRows && ['draftPrint', 'Печать', 'Printer'],
+    hasRows
+      ? ['draftPrint', 'Печать', 'Printer']
+      : admin() && Object.hasOwn(pfStockTypes, doc.k) && ['draftForms', 'Печатные формы', 'Printer'],
     hasRows && canFiles() && ['draftExport', 'Экспорт в Excel', 'FileSpreadsheet'],
     ['inc', 'count'].includes(doc.k) &&
       exchangeAllowed(doc.k) && ['xlOpen:' + doc.k, 'Импорт из Excel', 'Upload'],

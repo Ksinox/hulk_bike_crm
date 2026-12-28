@@ -4,6 +4,34 @@ const path = require('node:path'),
 const out = path.resolve(process.argv[2])
 const pairs = [
   [
+    'buyer-body',
+    'Возврат от покупателя',
+    '171buyerImportedFields',
+    'h171buyerBodyFinal',
+    'Слева StoDo открыл форму из Халк Байк. Покупатель и склад-отправитель сохранились.',
+  ],
+  [
+    'vendor-body',
+    'Возврат поставщику',
+    '171vendorImportedFields',
+    'h171vendorBodyFinal',
+    'Слева StoDo открыл форму из Халк Байк. Проверены поставщик и склад-получатель.',
+  ],
+  [
+    'buyer-return',
+    'Параметры возврата от покупателя',
+    '171buyerImportedTop',
+    'h171buyerFinal',
+    'Слева импортированная копия, справа исходная форма. Для копии при выгрузке использовано отдельное название.',
+  ],
+  [
+    'vendor-return',
+    'Параметры возврата поставщику',
+    '171vendorImportedTop',
+    'h171vendorFinal',
+    'Обе формы A4 с полями 10 мм и нумерацией страниц.',
+  ],
+  [
     'inventory-menu',
     'Печать инвентаризации',
     'formsCountMenu170',

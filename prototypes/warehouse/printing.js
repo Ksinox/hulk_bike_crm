@@ -23,6 +23,8 @@ const pfCatalog = [
   'Товарный чек с реквизитами · 80 мм',
   'Накладная с остатком к оплате',
   'Инвентаризация · учёт и факт',
+  'Возврат от покупателя',
+  'Возврат поставщику',
 ]
 const pfBody = {
   num: '№',
@@ -51,11 +53,13 @@ const pfPhoto = (key) => /^photo[2-9]?$/.test(key)
 const pfStockTypes = {
   count: { id: 0, flag: 'countOnly', name: 'Инвентаризация', heading: 'Инвентаризация' },
   inc: { id: 1, flag: 'incOnly', name: 'Приход', heading: 'Приходная накладная' },
+  back: { id: 5, flag: 'backOnly', name: 'Возврат от покупателя', heading: 'Возврат от покупателя' },
+  vendor: { id: 6, flag: 'vendorOnly', name: 'Возврат поставщику', heading: 'Возврат поставщику' },
   sale: { id: 2, flag: 'saleOnly', name: 'Расход', heading: 'Расходная накладная' },
 }
 function pfStockKind(id) {
   const k = Object.keys(pfStockTypes).find((key) => pfStockTypes[key].id === id)
-  if (!k) throw new FormIssue('Поддерживаются инвентаризация, приход и расход.')
+  if (!k) throw new FormIssue('Поддерживаются инвентаризация, приход, расход и возвраты покупателя и поставщику.')
   return k
 }
 const pfMeta = {
@@ -89,9 +93,19 @@ const pfMeta = {
   units: 'Количество итого',
   total: 'Сумма итого',
 }
-function pfNames(body) {
+function pfNames(body, kind) {
   const keys = [...(body ? columnList('goods') : []), ...columnList('docs')].map((x) => [x.id, x.name])
-  return { ...(body ? pfBody : pfMeta), ...Object.fromEntries(keys) }
+  const names = { ...(body ? pfBody : pfMeta), ...Object.fromEntries(keys) }
+  if (!body && ['back', 'vendor'].includes(kind)) {
+    const party = partnerType(kind)
+    names.wh = kind === 'back' ? 'Склад-отправитель' : 'Склад-получатель'
+    names.party = party + ' · Наименование'
+    names.buyer = party + ' · Все реквизиты'
+    for (const key of ['address', 'tax', 'email', 'tel', 'bank', 'note'])
+      names['party_' + key] = party + ' · ' + pfMeta[key]
+    names.company = 'Организация'
+  }
+  return names
 }
 const pfParts = { head: 'Шапка формы', body: 'Табличная часть формы', foot: 'Подвал формы' }
 const pfField = (key, caption = '', width = 15) => ({
@@ -241,6 +255,20 @@ function pfDefault(i) {
       { ...f('debt', 'Осталось к оплате'), bold: true, cBold: true },
     ]
   }
+  if (i === 7 || i === 8) {
+    const k = i === 7 ? 'back' : 'vendor'
+    form[pfStockTypes[k].flag] = true
+    form.head = [
+      { ...f('title'), bold: true, size: 16 },
+      f('id', '№ документа'), f('date', 'Дата'), f('wh', 'Склад'),
+      f('company', 'Организация'), f('party', partnerType(k)),
+    ]
+    form.foot = [
+      { ...f('total', 'Сумма возврата'), bold: true, cBold: true },
+      { ...f('text'), text: 'Передал ___________________' },
+      { ...f('text'), text: 'Принял ___________________' },
+    ]
+  }
   if (i === 6) {
     form.countOnly = true
     form.head = [f('title'), f('id', '№ документа'), f('date', 'Дата')]
@@ -265,6 +293,10 @@ let pfSource,
   pfOutput
 const pfAll = () => (db.printForms ??= [pfDefault(0)])
 function pfCaption(x, k) {
+  if (k === 'back' || k === 'vendor') {
+    if (x.key === 'company' && x.caption === 'Грузоотправитель') return 'Организация'
+    if (x.key === 'party' && x.caption === 'Контрагент') return partnerType(k)
+  }
   if (x.key === 'company' && x.caption === 'Грузоотправитель' && ['inc', 'kit'].includes(k))
     return k === 'inc' ? 'Получатель' : 'Организация'
   if (x.key === 'party' && x.caption === 'Контрагент' && k === 'inc') return 'Поставщик'
@@ -278,6 +310,9 @@ function pfMatches(f, k) {
   if (!k) return true
   const kind = pfKind(f)
   if (kind) return kind === k
+  if (k === 'back' || k === 'vendor')
+    return ![...f.head, ...f.foot].some((x) =>
+      ['party', 'buyer', 'paid', 'debt', 'total', 'discount'].includes(x.key))
   if (k !== 'count') return true
   // У старых общих форм нет типа. Накладные и чеки не подходят для пересчёта.
   return ![...f.head, ...f.foot].some((x) =>
@@ -337,8 +372,7 @@ function pfList() {
     '</div>'
   const list = pfTab
     ? pfCatalog.map((name, i) => {
-        if (pfSource?.k === 'count' && ![1, 2, 6].includes(i)) return ''
-        if (pfSource && pfSource.k !== 'count' && i === 6) return ''
+        if (!pfMatches(pfDefault(i), pfSource?.k)) return ''
         return btn('pfGet:' + i, esc(name) + I('Download'), '', 'pfGet')
       }).join('')
     : pfAll()
@@ -366,7 +400,8 @@ let pfOriginal, pfOriginalLine
 function pfEdit(i, copy = false) {
   pfIndex = copy ? -1 : i
   pfDraft = i < 0 ? pfDefault(-1) : structuredClone(pfAll()[i])
-  if (i < 0 && pfSource?.k === 'count') pfDraft.countOnly = true
+  if (i < 0 && Object.hasOwn(pfStockTypes, pfSource?.k))
+    pfDraft[pfStockTypes[pfSource.k].flag] = true
   if (copy) pfDraft.name += ' · копия'
   pfOriginal = copy ? null : JSON.stringify(pfDraft)
   go('pfEdit')
@@ -420,6 +455,17 @@ function pfStyle(f, p = '', image = false) {
   )
 }
 function pfItems(k) {
+  const kind = pfKind(pfDraft) || pfSource?.k
+  const names = pfNames(k === 'body', kind)
+  const label = (x) => (x.key === 'title' && pfStockTypes[kind]?.heading)
+    || pfCaption(x, kind) || x.text || names[x.key]
+  const detail = (x) => {
+    const source = x.key === 'text' ? 'Пользовательский'
+      : x.key === 'company' ? 'Мои реквизиты' : names[x.key]
+    const width = k === 'body' && pfDraft.view === 'Таблица' ? x.width + '%' : ''
+    const parts = [source !== label(x) && source, width].filter(Boolean)
+    return parts.length ? '<small>' + esc(parts.join(' · ')) + '</small>' : ''
+  }
   return pfDraft[k]
     .map(
       (x, i) =>
@@ -430,24 +476,13 @@ function pfItems(k) {
         '">' +
         btn(
           'pfLine:' + k + ':' + i,
-          '<span>' +
-            esc(pfCaption(x, pfSource?.k) || x.text || pfNames(k === 'body')[x.key]) +
-            '<small>' +
-            esc(
-              x.key === 'text'
-                ? 'Пользовательский'
-                : x.key === 'company'
-                  ? 'Мои реквизиты'
-                  : pfNames(k === 'body')[x.key],
-            ) +
-            (k === 'body' && pfDraft.view === 'Таблица' ? ' (' + x.width + '%)' : '') +
-            '</small></span>',
+          '<span>' + esc(label(x)) + detail(x) + '</span>',
           '',
           'grow',
         ) +
         (pfDraft[k].length > 1
           ? '<button type="button" class="plGrip" aria-label="Переместить · ' +
-            esc(pfCaption(x, pfSource?.k) || x.text || pfNames(k === 'body')[x.key]) +
+            esc(label(x)) +
             '" aria-keyshortcuts="ArrowUp ArrowDown Home End">' +
             I('GripVertical', 22) +
             '</button>'
@@ -568,7 +603,7 @@ function pfValueEditor() {
     table = body && pfDraft.view === 'Таблица',
     code = ['barcode', 'qr'].includes(x.key),
     image = x.key === 'logo' || pfPhoto(x.key)
-  const fields = pfNames(body)
+  const fields = pfNames(body, pfKind(pfDraft) || pfSource?.k)
   if (body && pfKind(pfDraft) !== 'count') delete fields.before
   const html =
     sel(
@@ -627,7 +662,7 @@ function pfInput(e) {
     x[t.name] =
       t.type === 'checkbox' ? t.checked : t.type === 'number' ? (t.value === '' ? '' : +t.value) : t.value
   if (t.name === 'key' || t.name === 'format') {
-    const label = pfNames(pfSection === 'body')[x.key]
+    const label = pfNames(pfSection === 'body', pfKind(pfDraft) || pfSource?.k)[x.key]
     x.caption = x.key === 'barcode' ? label + ' ' + pfBarFormats[x.format] : label
     if (t.name === 'key') {
       x.square = false
@@ -810,7 +845,7 @@ function pfFormAction(a, s, n) {
     case 'pfSend':
       return pfShare(all[n].name + '.json', JSON.stringify({ version: 1, form: all[n] }), 'application/json')
     case 'pfOpen':
-      if (!pfSource) return pfEdit(n)
+      if (!pfSource || pfSource.setupOnly) return pfEdit(n)
       return sheet(
         'Выберите действие',
         card(
@@ -961,7 +996,7 @@ const stockFormKeys = {
 
 // Передаём только структуру шаблона, без карточек, сумм и контактов документа.
 function writeStockForm(f) {
-  const incoming = pfForTransfer(f) === 'inc'
+  const incoming = ['inc', 'vendor'].includes(pfForTransfer(f))
   const type = pfStockTypes[pfForTransfer(f)]
   const heading = type.heading
   const name = f.name.trim()
@@ -1098,7 +1133,10 @@ function readStockForm(src) {
     throw new FormIssue('Поддерживается формат StoDo .pf версии 14, разметка 0 или 1.')
   const kind = pfStockKind(src.docType)
   if (pfSource && pfSource.k !== kind) {
-    const target = { count: 'инвентаризации', inc: 'прихода', sale: 'расхода' }[kind]
+    const target = {
+      count: 'инвентаризации', inc: 'прихода', sale: 'расхода',
+      back: 'возврата от покупателя', vendor: 'возврата поставщику',
+    }[kind]
     throw new FormIssue('Эта форма предназначена для ' + target + '. Откройте печать в соответствующем документе.')
   }
   if (src.printDevice !== 'pdPdf' || src.headerColumnCount !== 1 || src.footerColumnCount !== 1)
@@ -1300,6 +1338,7 @@ function pfBuild(f, d) {
   const withTotals = d.k !== 'kit' && fields.some((x) => x.totals && ['q', 'before', 'sum'].includes(x.key))
   if (show && Math.abs(total(d) - d.total) > 0.005)
     throw Error('Итог документа расходится с позициями. Проверьте сумму перед печатью.')
+  if (!f.body.length) throw Error('Откройте настройки формы и добавьте столбцы таблицы.')
   if (!fields.length) throw Error('Для этой операции нет доступных полей.')
   const client = db.parties[d.party] || {}
   const visible = (x) =>
@@ -1309,7 +1348,7 @@ function pfBuild(f, d) {
   const meta = {
     ...Object.fromEntries(columnList('docs').map((x) => [x.id, docFieldSummary(d, x.id)])),
     title:
-      (d.k === 'sale' ? 'Расходная накладная' : d.k === 'inc' ? 'Приходная накладная' : types[d.k][0]) +
+      (pfStockTypes[d.k]?.heading || types[d.k][0]) +
       (d.cancel ? ' · Отменён' : ''),
     id: docNumber(d).slice(1),
     date: d.date.split('-').reverse().join('.'),
@@ -1660,6 +1699,32 @@ function pfPreview() {
 }
 
 function pfScene(key) {
+  if (['buyerPrint', 'buyerTemplate', 'vendorPrint', 'vendorTemplate'].includes(key) &&
+      window.frameElement?.hasAttribute('data-comparison') && dir()) {
+    const vendor = key.startsWith('vendor')
+    const base = findDoc(vendor ? 127 : 123)
+    if (!base || !base.lines.length) return false
+    const l = base.lines[0]
+    newDoc(vendor ? 'vendor' : 'back')
+    Object.assign(doc, {
+      origin: base.id,
+      party: base.party,
+      wh: base.wh,
+      discount: base.discount,
+      note: 'По документу ' + docNumber(base),
+      lines: [{ ...l, q: 1 }],
+    })
+    doc.total = total(doc)
+    render()
+    db.printForms = [pfDefault(vendor ? 8 : 7)]
+    pfSource = draftSnapshot()
+    if (key.endsWith('Print')) pfSelect(pfSource)
+    else {
+      pfManage()
+      pfEdit(0)
+    }
+    return true
+  }
   if (['countPrint', 'countTemplate', 'countSheet', 'countPhoto', 'countHeaders'].includes(key) &&
       window.frameElement?.hasAttribute('data-comparison') && dir()) {
     newDoc('count')

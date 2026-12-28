@@ -787,6 +787,11 @@ function terminalAction(a, s, n, d) {
       return editorMenu()
     case 'draftHelp':
       return editorHelp()
+    case 'draftForms':
+      if (!admin() || route !== 'editor' || !doc || !permit(doc.k) || !Object.hasOwn(pfStockTypes, doc.k))
+        return deny()
+      pfSource = { k: doc.k, setupOnly: true }
+      return pfManage()
     case 'draftPrint': {
       const current=draftSnapshot()
       if(current)return pfSelect(current)
