@@ -255,6 +255,14 @@ for(const [key,file,title,source,task] of [
   pairs[key]=file
   pages.push([key,key,2,title,source,task])
 }
+for (const [key,file,title,source,task] of [
+  ['docPeriod','203filter','Фильтры документов','В поиске по журналу есть период и выбор типа записи.','Задайте одну дату или период и выберите тип записи.'],
+  ['docOnly','203regular','Только документы','Черновик TEST-164 исключён из списка.','Сбросьте фильтр крестиком и найдите черновик.'],
+  ['docPending','203draft','Заказы в журнале','В StoDo в выборке заказов виден черновик прихода.','Откройте TEST-164 или нажмите на фильтр, чтобы вернуться ко всем записям.']
+]){
+  pairs[key]='learn-orig'+file
+  pages.push([key,key,2,title,source,task])
+}
 const gateFiles={statusDefault:'wPricing1590',kitSteps:'uOps1580',kitTree:'uOps1580',docRules:'wDocNew1590',listValues:'wTryColor1590',optionColor:'wTryColor1590',priceSource:'wPricing1590',rateDesk:'wPricing1590'}
 const gates=Object.fromEntries(Object.entries(gateFiles).flatMap(([k,name])=>{
  const f=path.join(out,'audit',name+'.png')
