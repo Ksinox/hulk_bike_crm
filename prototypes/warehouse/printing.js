@@ -22,6 +22,7 @@ const pfCatalog = [
   'Товарный чек для POS-принтера',
   'Товарный чек с реквизитами · 80 мм',
   'Накладная с остатком к оплате',
+  'Инвентаризация · учёт и факт',
 ]
 const pfBody = {
   num: '№',
@@ -33,12 +34,29 @@ const pfBody = {
   unit: 'Единица измерения',
   q: 'Количество',
   price: 'Цена',
+  priceOut: 'Расходная цена',
   sum: 'Сумма',
   note: 'Описание',
   place: 'Ячейка',
   cat: 'Группа',
+  catPath: 'Группа и подгруппа',
+  today: 'Текущая дата',
+  now: 'Текущая дата и время',
+  before: 'Учётное количество',
   expiry: 'Срок годности',
   photo: 'Изображение',
+  ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => ['photo' + (i + 2), 'Изображение ' + (i + 2)])),
+}
+const pfPhoto = (key) => /^photo[2-9]?$/.test(key)
+const pfStockTypes = {
+  count: { id: 0, flag: 'countOnly', name: 'Инвентаризация', heading: 'Инвентаризация' },
+  inc: { id: 1, flag: 'incOnly', name: 'Приход', heading: 'Приходная накладная' },
+  sale: { id: 2, flag: 'saleOnly', name: 'Расход', heading: 'Расходная накладная' },
+}
+function pfStockKind(id) {
+  const k = Object.keys(pfStockTypes).find((key) => pfStockTypes[key].id === id)
+  if (!k) throw new FormIssue('Поддерживаются инвентаризация, приход и расход.')
+  return k
 }
 const pfMeta = {
   logo: 'Логотип',
@@ -87,12 +105,12 @@ const pfField = (key, caption = '', width = 15) => ({
   text: '',
   size: 12,
   bold: false,
-  align: ['q', 'price', 'sum', 'units', 'total'].includes(key) ? 'right' : 'left',
+  align: ['q', 'before', 'price', 'priceOut', 'sum', 'units', 'total'].includes(key) ? 'right' : 'left',
   cSize: 12,
   cBold: false,
   cAlign: 'center',
   sort: 'не сортировать',
-  totals: key === 'q' || key === 'sum',
+  totals: ['q', 'before', 'sum'].includes(key),
   wrap: true,
   showCode: true,
   format: 'CODE128',
@@ -223,6 +241,18 @@ function pfDefault(i) {
       { ...f('debt', 'Осталось к оплате'), bold: true, cBold: true },
     ]
   }
+  if (i === 6) {
+    form.countOnly = true
+    form.head = [f('title'), f('id', '№ документа'), f('date', 'Дата')]
+    form.body = [
+      f('name', 'Наименование', 30),
+      f('catPath', 'Группа', 20),
+      f('unit', 'Ед.', 10),
+      f('before', 'Учёт', 20),
+      f('q', 'Факт', 20),
+    ]
+    form.foot = [{ ...f('text'), text: 'Проверил ____________________' }]
+  }
   return form
 }
 let pfSource,
@@ -242,28 +272,35 @@ function pfCaption(x, k) {
   return x.caption
 }
 function pfKind(f) {
-  return f.incOnly ? 'inc' : f.saleOnly ? 'sale' : ''
+  return Object.keys(pfStockTypes).find((k) => f[pfStockTypes[k].flag]) || ''
 }
 function pfMatches(f, k) {
-  return !k || !pfKind(f) || pfKind(f) === k
+  if (!k) return true
+  const kind = pfKind(f)
+  if (kind) return kind === k
+  if (k !== 'count') return true
+  // У старых общих форм нет типа. Накладные и чеки не подходят для пересчёта.
+  return ![...f.head, ...f.foot].some((x) =>
+    ['paid', 'debt', 'total', 'party', 'buyer', 'discount', 'otherDebts'].includes(x.key))
 }
 function pfForTransfer(f) {
   return pfSource?.k || pfKind(f) || 'sale'
 }
 function pfCanExport(f) {
-  return canFiles() && pfMatches(f, pfSource?.k) && ['inc', 'sale'].includes(pfForTransfer(f))
+  return canFiles() && pfMatches(f, pfSource?.k) && Object.hasOwn(pfStockTypes, pfForTransfer(f))
 }
 function pfCountSheet() {
   const base = pfDefault(0)
   return {
     ...base,
     name: 'Инвентаризационная ведомость',
+    countOnly: true,
     head: base.head.filter(x => ['title','id','date','wh'].includes(x.key)),
     body: [
       pfField('name', 'Наименование', 30),
       pfField('identity', 'Артикул / код', 18),
       pfField('unit', 'Ед.', 8),
-      { ...pfField('before', 'Учёт', 14), align: 'right' },
+      { ...pfField('before', 'Учёт', 14), totals: false },
       { ...pfField('q', 'Факт', 14), totals: false },
       { ...pfField('diff', 'Разница', 16), align: 'right' },
     ],
@@ -290,7 +327,7 @@ function pfSelect(source) {
   )
 }
 function pfManage() {
-  pfTab = pfAll().length ? 0 : 1
+  pfTab = pfAll().some((f) => pfMatches(f, pfSource?.k)) ? 0 : 1
   go('pfList')
 }
 function pfList() {
@@ -299,7 +336,11 @@ function pfList() {
     ['Мои формы', 'Скачать'].map((t, i) => btn('pfTab:' + i, t, '', pfTab === i ? 'on' : '')).join('') +
     '</div>'
   const list = pfTab
-    ? pfCatalog.map((name, i) => btn('pfGet:' + i, esc(name) + I('Download'), '', 'pfGet')).join('')
+    ? pfCatalog.map((name, i) => {
+        if (pfSource?.k === 'count' && ![1, 2, 6].includes(i)) return ''
+        if (pfSource && pfSource.k !== 'count' && i === 6) return ''
+        return btn('pfGet:' + i, esc(name) + I('Download'), '', 'pfGet')
+      }).join('')
     : pfAll()
         .map((f, i) =>
           !pfMatches(f, pfSource?.k)
@@ -325,6 +366,7 @@ let pfOriginal, pfOriginalLine
 function pfEdit(i, copy = false) {
   pfIndex = copy ? -1 : i
   pfDraft = i < 0 ? pfDefault(-1) : structuredClone(pfAll()[i])
+  if (i < 0 && pfSource?.k === 'count') pfDraft.countOnly = true
   if (copy) pfDraft.name += ' · копия'
   pfOriginal = copy ? null : JSON.stringify(pfDraft)
   go('pfEdit')
@@ -414,12 +456,29 @@ function pfItems(k) {
     )
     .join('')
 }
+// Старый редактор иногда оставляет подпись предыдущего поля.
+// Показываем только точные совпадения со встроенными названиями.
+function pfCaptionIssues(f) {
+  const clean = (s) => String(s || '').trim().toLowerCase().replace(/[-‑ ]/g, '')
+  const titles = new Set(Object.values(pfBody).map(clean))
+  return f.body.filter((x) => Object.hasOwn(pfBody, x.key) &&
+    titles.has(clean(x.caption)) && clean(x.caption) !== clean(pfBody[x.key]))
+}
+function pfCaptionCheck(f) {
+  const fields = pfCaptionIssues(f)
+  if (!fields.length) return ''
+  return '<aside class="pfCaptionAlert">' +
+    '<strong>Проверьте заголовки столбцов</strong>' +
+    fields.map((x) => '<div>«' + esc(x.caption) + '» → ' + esc(pfBody[x.key]) + '</div>').join('') +
+    btn('pfFixCaptions', 'Исправить заголовки', 'Check') + '</aside>'
+}
 function pfEditor() {
   const f = pfDraft,
     custom = f.paper === 'Пользовательский',
     roll = f.paper === 'Лента термопринтера',
     cards = f.view === 'Карточки'
   const body =
+    pfCaptionCheck(f) +
     inp('name', 'Наименование', f.name, '', 'text', required) +
     sel('orientation', 'Ориентация', ['Портретная', 'Альбомная'], f.orientation) +
     sel(
@@ -508,7 +567,9 @@ function pfValueEditor() {
     body = pfSection === 'body',
     table = body && pfDraft.view === 'Таблица',
     code = ['barcode', 'qr'].includes(x.key),
-    image = ['logo', 'photo'].includes(x.key)
+    image = x.key === 'logo' || pfPhoto(x.key)
+  const fields = pfNames(body)
+  if (body && pfKind(pfDraft) !== 'count') delete fields.before
   const html =
     sel(
       'type',
@@ -517,18 +578,18 @@ function pfValueEditor() {
       x.key === 'text' ? 'Пользовательский' : 'Встроенный',
     ) +
     inp('caption', 'Наименование', pfCaption(x, pfSource?.k)) +
-    (x.key === 'logo' ? '' : pfStyle(x, 'c')) +
+    (image ? '' : pfStyle(x, 'c')) +
     (x.key === 'text'
       ? inp('text', 'Значение', x.text)
-      : sel('key', 'Значение', Object.entries(pfNames(body)), x.key)) +
+      : sel('key', 'Значение', Object.entries(fields), x.key)) +
     (x.key === 'barcode' ? sel('format', 'Тип штрихкода', Object.entries(pfBarFormats), x.format) : '') +
-    (body && !code && !image && !['q', 'price', 'sum', 'num'].includes(x.key)
+    (body && !code && !image && !['q', 'before', 'price', 'priceOut', 'sum', 'num'].includes(x.key)
       ? pfSwitch('wrap', 'Переносить текст', x)
       : '') +
-    (table && ['q', 'sum'].includes(x.key) ? pfSwitch('totals', 'Печатать итоги', x) : '') +
-    (code ? '' : pfStyle(x, '', image)) +
+    (table && ['q', 'before', 'sum'].includes(x.key) ? pfSwitch('totals', 'Печатать итоги', x) : '') +
+    (code || pfPhoto(x.key) ? '' : pfStyle(x, '', image)) +
     (table ? pfNumber('width', 'Ширина, %', x.width, 1, 100) : '') +
-    (x.key === 'photo' ? pfSwitch('square', 'Квадратная ячейка', x) : '') +
+    (pfPhoto(x.key) ? pfSwitch('square', 'Квадратная ячейка', x) : '') +
     (image && !x.square && (x.key === 'logo' || !table)
       ? pfNumber('height', 'Высота', x.height, 8, 300)
       : '') +
@@ -570,7 +631,8 @@ function pfInput(e) {
     x.caption = x.key === 'barcode' ? label + ' ' + pfBarFormats[x.format] : label
     if (t.name === 'key') {
       x.square = false
-      if (['barcode', 'qr', 'photo'].includes(x.key)) x.sort = 'не сортировать'
+      if (['barcode', 'qr'].includes(x.key) || pfPhoto(x.key)) x.sort = 'не сортировать'
+      x.totals = ['q', 'before', 'sum'].includes(x.key)
     }
   }
   if (t.name === 'paper' && !pfSizes[x.paper])
@@ -620,6 +682,12 @@ function pfFormAction(a, s, n) {
     case 'printsettings':
       pfSource = null
       return pfManage()
+    case 'pfFixCaptions':
+      if (route !== 'pfEdit' || !pfDraft) return deny()
+      for (const x of pfCaptionIssues(pfDraft)) x.caption = pfBody[x.key]
+      refresh()
+      $('.pfForm input[name=name]')?.focus({ preventScroll: true })
+      return toast('Заголовки исправлены. Сохраните форму.')
     case 'pfExitSave':
       shut()
       return doAction(route === 'pfLine' ? 'pfKeep' : 'pfSave')
@@ -656,7 +724,7 @@ function pfFormAction(a, s, n) {
               ? row(
                   'pfExternal:' + n,
                   'Экспорт для StoDo',
-                  pfForTransfer(all[n]) === 'inc' ? 'Приход · PF' : 'Расход · PF',
+                  pfStockTypes[pfForTransfer(all[n])].name + ' · PF',
                   'FileText',
                 )
               : '') +
@@ -848,6 +916,11 @@ const stockFormKeys = {
   viQrCode: 'qr',
   viSku: 'sku',
   viGroupName: 'cat',
+  viGroupPathName: 'catPath',
+  viOldQuantity: 'before',
+  viPriceOut: 'priceOut',
+  viImage: 'photo',
+  ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => ['viGalleryImage' + (i + 1), 'photo' + (i + 2)])),
   viMeasure: 'unit',
   viPrintDate: 'today',
   viCustomerBank: 'party_bank',
@@ -889,7 +962,8 @@ const stockFormKeys = {
 // Передаём только структуру шаблона, без карточек, сумм и контактов документа.
 function writeStockForm(f) {
   const incoming = pfForTransfer(f) === 'inc'
-  const heading = incoming ? 'Приходная накладная' : 'Расходная накладная'
+  const type = pfStockTypes[pfForTransfer(f)]
+  const heading = type.heading
   const name = f.name.trim()
   const grid = f.view === 'Карточки'
   const tape = f.paper === 'Лента термопринтера'
@@ -936,7 +1010,7 @@ function writeStockForm(f) {
         height: 0,
         heightMm: x.key === 'barcode' ? x.heightMm || 0 : 0,
         wrapText: x.wrap,
-        useFixedHeight: false,
+        useFixedHeight: pfPhoto(x.key) && x.square,
         useTotal: x.totals,
         showValueUnderBarcode: x.showCode,
         sort: ++sort,
@@ -953,7 +1027,7 @@ function writeStockForm(f) {
     const obj = {
       version: 14,
       layoutVersion: (grid && f.separate) || tape ? 0 : 1,
-      docType: incoming ? 1 : 2,
+      docType: type.id,
       name,
       builtIn: false,
       title: '',
@@ -990,16 +1064,30 @@ function writeStockForm(f) {
     const check = readStockForm(JSON.parse(payload))
     for (const section of ['head', 'body', 'foot'])
       for (const x of check[section]) pfNormalize(pfField('text'), x)
-    const filename = name.replace(/[\\/:*?"<>|]/g, '-') + '.pf'
     sheet(
       'Шаблон для StoDo',
-      card(row('', esc(filename), incoming ? 'Приход · PDF' : 'Расход · PDF', 'FileText')) +
+      inp('pfExportName', 'Название формы в StoDo', name, '', 'text', 'required maxlength="100"') +
+        '<small>' + type.name + ' · Если такое название уже занято, укажите другое.</small>' +
         [...warnings].map((w) => note(w)).join('') +
         primary('pfWrite', 'Сохранить PF', 'Download'),
     )
-    $('dialog [data-a=pfWrite]').onclick = (event) => {
+    const label = $('dialog [name=pfExportName]')
+    const write = $('dialog [data-a=pfWrite]')
+    label.oninput = () => { write.disabled = !label.value.trim() }
+    label.onkeydown = (e) => {
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault()
+        write.click()
+      }
+    }
+    write.onclick = (event) => {
       event.stopPropagation()
-      if (canFiles()) pfShare(filename, payload, 'application/json', false)
+      if (!pfCanExport(f) || !label.value.trim()) return
+      const title = label.value.trim()
+      const filename = title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-') + '.pf'
+      const contents = JSON.stringify({ ...obj, name: title })
+      if (new Blob([contents]).size > 500000) return fail('Размер формы превышает 500 КБ.')
+      pfShare(filename, contents, 'application/json', false)
     }
   } catch (e) {
     fail(e instanceof FormIssue ? e.message : 'Проверьте параметры формы. Экспорт отменён.')
@@ -1008,14 +1096,11 @@ function writeStockForm(f) {
 function readStockForm(src) {
   if (src.version !== 14 || ![0, 1].includes(src.layoutVersion))
     throw new FormIssue('Поддерживается формат StoDo .pf версии 14, разметка 0 или 1.')
-  if (![1, 2].includes(src.docType)) throw new FormIssue('Поддерживаются только приход и расход.')
-  const incoming = src.docType === 1
-  if (pfSource && pfSource.k !== (incoming ? 'inc' : 'sale'))
-    throw new FormIssue(
-      incoming
-        ? 'Эта форма предназначена для прихода. Откройте настройки печати приходного документа.'
-        : 'Эта форма предназначена для расхода. Откройте настройки печати расходного документа.',
-    )
+  const kind = pfStockKind(src.docType)
+  if (pfSource && pfSource.k !== kind) {
+    const target = { count: 'инвентаризации', inc: 'прихода', sale: 'расхода' }[kind]
+    throw new FormIssue('Эта форма предназначена для ' + target + '. Откройте печать в соответствующем документе.')
+  }
   if (src.printDevice !== 'pdPdf' || src.headerColumnCount !== 1 || src.footerColumnCount !== 1)
     throw new FormIssue('Поддерживается PDF с одноколоночной шапкой и подвалом.')
   function match(map, value) {
@@ -1073,13 +1158,16 @@ function readStockForm(src) {
     f[part] = fields
       .sort((a, b) => a.sort - b.sort)
       .map((x) => {
-        if (x.printSection !== 'ps' + section || x.useFixedHeight)
+        if (x.printSection !== 'ps' + section)
           throw new FormIssue('Проверьте раздел и высоту поля в исходной форме.')
         const custom = match({ pvPredefined: false, pvCustom: true }, x.printValueType)
         const format = !custom && Object.keys(pfBarIds).find((k) => pfBarIds[k] === x.valueId)
         const key = custom ? 'text' : format ? 'barcode' : match(keys, x.valueId)
+        if (x.useFixedHeight && !pfPhoto(key)) throw new FormIssue('Не поддерживается фиксированная высота этого поля.')
+        if (key === 'before' && kind !== 'count') throw new FormIssue('Учётное количество доступно только для инвентаризации.')
         return {
           ...pfField(key),
+          square: pfPhoto(key) && !!x.useFixedHeight,
           format: format || 'CODE128',
           caption: part === 'body' && src.printViewType === 'pvtGrid' ? '' : x.caption,
           text: x.value,
@@ -1142,9 +1230,11 @@ document.addEventListener('change', async (e) => {
       !(external && !f.body.length && pfError(f) === 'Добавьте поле в табличную часть формы.')
     )
       throw Error()
-    if (external ? src.docType === 1 : raw.incOnly === true) f.incOnly = true
-    if (external ? src.docType === 2 : raw.saleOnly === true) f.saleOnly = true
-    if ((f.incOnly && f.saleOnly) || !pfMatches(f, pfSource?.k))
+    const kinds = external ? [pfStockKind(src.docType)] :
+      Object.keys(pfStockTypes).filter((k) => raw[pfStockTypes[k].flag] === true)
+    if (kinds.length === 1) f[pfStockTypes[kinds[0]].flag] = true
+    if (kinds.length > 1 || !pfMatches(f, pfSource?.k) ||
+        (f.body.some((x) => x.key === 'before') && !f.countOnly))
       throw new FormIssue('Эта форма относится к другому виду документа.')
     let suffix = 1
     while (pfAll().some((t) => t.name === f.name)) f.name = raw.name + ' (' + ++suffix + ')'
@@ -1183,9 +1273,18 @@ function qrPrint(value, x) {
     '"/></svg>'
   )
 }
+function pfQuantityTotal(d, key) {
+  if (d.k === 'kit') return num(volume(d))
+  const byUnit = new Map()
+  for (const line of d.lines) {
+    const unit = product(line.p).unit
+    byUnit.set(unit, roundQty((byUnit.get(unit) || 0) + line[key]))
+  }
+  return Array.from(byUnit, ([unit, qty]) =>
+    num(qty) + (byUnit.size > 1 ? ' ' + unit : '')).join(' · ')
+}
 function pfBuild(f, d) {
-  if (f.incOnly && d.k !== 'inc') throw Error('Эта форма предназначена только для прихода.')
-  if (f.saleOnly && d.k !== 'sale') throw Error('Эта форма предназначена только для расхода.')
+  if (!pfMatches(f, d.k)) throw Error('Выберите форму для этого вида документа.')
   const show = priced(d.k) && cashVisible(d.k),
     [w, h] = pfDimensions(f),
     roll = f.paper === 'Лента термопринтера'
@@ -1196,7 +1295,9 @@ function pfBuild(f, d) {
         .map((y) => y ?? '')
         .filter(Boolean)
         .join(' · ')
-  const fields = f.body.filter((x) => show || !['price', 'sum'].includes(x.key))
+  const fields = f.body.filter((x) =>
+    x.key === 'priceOut' ? cashVisible('sale') : show || !['price', 'sum'].includes(x.key))
+  const withTotals = d.k !== 'kit' && fields.some((x) => x.totals && ['q', 'before', 'sum'].includes(x.key))
   if (show && Math.abs(total(d) - d.total) > 0.005)
     throw Error('Итог документа расходится с позициями. Проверьте сумму перед печатью.')
   if (!fields.length) throw Error('Для этой операции нет доступных полей.')
@@ -1217,7 +1318,7 @@ function pfBuild(f, d) {
     company: pref.company,
     note: d.note,
     discount: d.discount + '%',
-    units: num(volume(d)),
+    units: pfQuantityTotal(d, 'q'),
     total: amount(d.total),
     paid: amount(d.paid),
     debt: amount(debt(d)),
@@ -1266,10 +1367,14 @@ function pfBuild(f, d) {
     const p = product(l.p)
     return {
       ...p,
-      cat: folderPath(p.cat),
+      cat: folderName(p.cat),
+      catPath: folderPath(p.cat),
+      today: meta.today,
+      now: meta.now,
+      priceOut: p.sell,
       ...documentLineFields(d, l),
       num: i + 1,
-      ...(d.k === 'count' ? { identity: p.sku || p.code, before: num(l.before), diff: num(lineDelta(d, l)) } : {}),
+      ...(d.k === 'count' ? { identity: p.sku || p.code, before: l.before, diff: lineDelta(d, l) } : {}),
       q: d.k === 'kit' ? lineDelta(d, l) : l.q,
       price: l.price,
       sum: round(l.q * l.price),
@@ -1312,16 +1417,19 @@ function pfBuild(f, d) {
       if (x.widthMm || x.heightMm) svg.setAttribute('preserveAspectRatio', 'none')
       return svg.outerHTML
     }
-    if (x.key === 'photo')
-      return /^data:image\/(png|jpeg|webp);base64,/i.test(p.photo || '')
+    if (pfPhoto(x.key)) {
+      const photo = photosOf(p)[x.key === 'photo' ? 0 : Number(x.key.slice(5)) - 1]
+      return /^data:image\/(png|jpeg|webp);base64,/i.test(photo || '')
         ? '<img ' +
             (x.square
               ? 'style="width:100%;aspect-ratio:1;object-fit:contain"'
               : 'height="' + x.height + '"') +
             ' src="' +
-            esc(p.photo) +
+            esc(photo) +
             '">'
         : ''
+    }
+    if (['before', 'diff'].includes(x.key)) return esc(num(p[x.key]))
     return esc(
       x.key === 'text'
         ? x.text
@@ -1329,7 +1437,7 @@ function pfBuild(f, d) {
           ? i + 1
           : x.key === 'q'
             ? (d.k === 'kit' && p.q > 0 ? '+' : '') + num(p.q)
-            : ['sum', 'price'].includes(x.key)
+            : ['sum', 'price', 'priceOut'].includes(x.key)
               ? amount(p[x.key])
               : p[x.key],
     )
@@ -1384,7 +1492,7 @@ function pfBuild(f, d) {
           '</tr>',
       ),
     )
-    if (d.k !== 'kit' && fields.some((x) => x.totals && ['q', 'sum'].includes(x.key)))
+    if (withTotals)
       rows.push(
         '<tr>' +
           fields
@@ -1396,7 +1504,9 @@ function pfBuild(f, d) {
                 (!x.totals
                   ? ''
                   : x.key === 'q'
-                    ? meta.units
+                    ? esc(meta.units)
+                    : x.key === 'before'
+                      ? esc(pfQuantityTotal(d, 'before'))
                     : x.key === 'sum'
                       ? amount(sum(body, (x) => x.sum))
                       : '') +
@@ -1456,7 +1566,7 @@ function pfBuild(f, d) {
               '%;' +
               fmt(x, true) +
               '">' +
-              esc(x.caption) +
+              esc(x.caption).replace(/[\\/]/g, '$&<wbr>') +
               '</th>',
           )
           .join('') +
@@ -1492,10 +1602,9 @@ function pfBuild(f, d) {
       }
       if (
         !cards &&
-        d.k !== 'kit' &&
+        withTotals &&
         lo === rendered.length - 1 &&
-        lo - start > 1 &&
-        fields.some((x) => x.totals && ['q', 'sum'].includes(x.key))
+        lo - start > 1
       )
         lo--
       if (lo === start)
@@ -1551,6 +1660,40 @@ function pfPreview() {
 }
 
 function pfScene(key) {
+  if (['countPrint', 'countTemplate', 'countSheet', 'countPhoto', 'countHeaders'].includes(key) &&
+      window.frameElement?.hasAttribute('data-comparison') && dir()) {
+    newDoc('count')
+    doc.lines = active().slice(0, 3).map((p, i) => ({
+      p: p.id, before: stock(p), q: i ? stock(p) : Math.max(0, stock(p) - 1), price: 0, buy: p.buy,
+    }))
+    render()
+    if (key === 'countPrint') {
+      doAction('editMenu')
+      return true
+    }
+    const form = pfDefault(6)
+    if (key === 'countHeaders') {
+      form.body = [
+        pfField('before', 'Учётное количество'),
+        { ...pfField('photo9', 'Изображение 9'), square: true },
+        pfField('catPath', 'Группа и подгруппа'),
+        pfField('priceOut', 'Штрих-код'),
+        pfField('photo', 'Изображение'),
+        pfField('photo2', 'Штрих-код'),
+      ]
+    }
+    if (key === 'countPhoto')
+      form.body.push({ ...pfField('photo9', 'Изображение 9'), square: true })
+    db.printForms = [form]
+    pfSource = draftSnapshot()
+    pfManage()
+    if (key === 'countSheet') doAction('pfOpen:0')
+    else {
+      pfEdit(0)
+      if (key === 'countPhoto') doAction('pfLine:body:5')
+    }
+    return true
+  }
   if (
     ![
       'incomingPF',

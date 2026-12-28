@@ -4,6 +4,48 @@ const path = require('node:path'),
 const out = path.resolve(process.argv[2])
 const pairs = [
   [
+    'inventory-menu',
+    'Печать инвентаризации',
+    'formsCountMenu170',
+    'hStockCountMenu170',
+    'В Халк Байк можно проверить ведомость до проведения документа.',
+  ],
+  [
+    'inventory-top',
+    'Загруженная форма',
+    'form170Imported',
+    'hStockCountImported170',
+    'В обеих версиях открыта форма Inventory170 для инвентаризации.',
+  ],
+  [
+    'inventory-body',
+    'Поля таблицы',
+    'form170ImportedBody2',
+    'hStockCountBody170',
+    'Один шаблон в двух приложениях. Две подписи «Штрих-код» не совпадают с содержимым.',
+  ],
+  [
+    'inventory-photo',
+    'Квадратное фото',
+    'form170PhotoSquare',
+    'hStockCountPhoto170',
+    'Девятое изображение. Для печати включена квадратная ячейка.',
+  ],
+  [
+    'inventory-fix',
+    'Проверка подписей',
+    'form170ImportedBody2',
+    'hStockCountWarning170',
+    'В исходной форме две колонки подписаны «Штрих-код». Справа можно исправить обе подписи до сохранения.',
+  ],
+  [
+    'inventory-actions',
+    'Действия с ведомостью',
+    'form170Selected2',
+    'hStockCountAction170',
+    'Открытие, печать, отправка и локальное сохранение в PDF.',
+  ],
+  [
     'home-after',
     'Склад после обучения',
     'returnStock',
@@ -422,7 +464,13 @@ const pairs = [
   ['list', 'Вид каталога', 'RU3', 'lessonStatusTable', 'У каждой учебной базы свой ассортимент.'],
   ['cards', 'Размер карточек', 'RUcard', 'lessonStatusThird', 'Переключение между списком и карточками.'],
   ['excel', 'Загрузка из таблицы', 'RU4', 'lessonStatusExcel', 'Вариант с остатками создаёт приход.'],
-  ['scan', 'Проверка сканера', 'RU5', 'lessonStatusScanner', 'На Android для проверки доступны камера и внешний считыватель.'],
+  [
+    'scan',
+    'Проверка сканера',
+    'RU5',
+    'lessonStatusScanner',
+    'На Android для проверки доступны камера и внешний считыватель.',
+  ],
   [
     'guide',
     'Подсказка на главной',

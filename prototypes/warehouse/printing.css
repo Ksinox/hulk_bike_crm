@@ -220,3 +220,26 @@ form[data-form='columnSave'] textarea {
   color: #546683;
   margin-top: -8px;
 }
+.pfCaptionAlert {
+  padding: 12px 14px 4px;
+  border-radius: 14px;
+  background: #fff4dc;
+  color: #77400d;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.pfCaptionAlert strong {
+  display: block;
+  margin-bottom: 4px;
+}
+.pfCaptionAlert .btn {
+  color: inherit;
+  background: transparent;
+  padding-inline: 0;
+  min-height: 44px;
+}
+.stockDark .pfCaptionAlert {
+  background: #453018;
+  color: #ffda92;
+}
