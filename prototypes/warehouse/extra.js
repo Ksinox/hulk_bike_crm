@@ -208,27 +208,83 @@ function rateSourceSheet() {
   base.onchange = cut.oninput = refreshSample
   refreshSample()
 }
+function rateLabels(index) {
+  if (!canEdit()) return ''
+  const refs = [
+    ...db.places.flatMap((name, wh) =>
+      !db.placeInfo?.[wh]?.hidden && (db.storeTariffs?.[wh] ?? 0) === index ? [['Warehouse', name]] : [],
+    ),
+    ...db.parties.filter((p) => p.tariff === index).map((p) => ['UserRound', p.name]),
+  ]
+  return refs.length
+    ? '<span class="rateTags">' +
+        refs.map(([ic, name]) => '<span>' + I(ic, 15) + esc(name) + '</span>').join('') +
+        '</span>'
+    : ''
+}
+function rateSummary(name, index) {
+  const line = row('pricetab:' + index, esc(name), rateLabels(index), 'Tags')
+  if (!index || !canEdit()) return line
+  return (
+    '<div class="gesture rateSwipe" data-price="' +
+    index +
+    '"><div class="behind" inert>' +
+    icon('listRename:' + index, 'Pencil', 'Переименовать ' + name) +
+    icon('listDelete:' + index, 'Trash2', 'Удалить ' + name) +
+    '</div><div class="face">' +
+    line +
+    icon('listOptions:' + index, 'MoreHorizontal', 'Действия · ' + name) +
+    '</div></div>'
+  )
+}
+function rateOptions(i) {
+  if (!canEdit() || !cashVisible('sale') || !i || !tariffs()[i]) return deny()
+  sheet(
+    esc(tariffs()[i]),
+    card(
+      row('listRename:' + i, 'Переименовать', '', 'Pencil') +
+        row('rateBindings', 'Где применять', '', 'SlidersHorizontal') +
+        row('listDelete:' + i, 'Удалить прайс-лист', '', 'Trash2'),
+    ),
+  )
+}
+function openRate(index) {
+  if (route !== 'prices' || !cashVisible('sale') || !tariffs()[index]) return deny()
+  if (!id) trail.push({ route, id: 0, y: $('.body')?.scrollTop || 0, q: '', g: 'Все' })
+  priceKey = index
+  go('prices', index + 1, true)
+}
 function priceList() {
-  if (!tariffs()[priceKey]) priceKey = 0
+  const titleBar = title('Прайс-листы', '', canEdit() ? addButton('addprice') : '')
+  if (!id || !tariffs()[id - 1]) {
+    id = 0
+    return (
+      titleBar +
+      card(tariffs().map(rateSummary).join('')) +
+      (canEdit()
+        ? card(row('rateBindings', 'Где применять', 'Склады и покупатели', 'SlidersHorizontal'))
+        : '') +
+      (dir()
+        ? card(
+            row(
+              'priceRule',
+              'Расходная цена',
+              pref.saleRule === 'factor'
+                ? 'Приходная × ' + num(pref.saleFactor)
+                : pref.saleRule === 'recent'
+                  ? 'Последняя цена продажи'
+                  : 'Из карточки товара',
+              'Tags',
+            ),
+          )
+        : '')
+    )
+  }
+  priceKey = id - 1
   const name = tariffs()[priceKey]
   const visibleRates = rateItems()
   return (
-    title('Прайс-листы', '', canEdit() ? addButton('addprice') : '') +
-    (dir()
-      ? card(
-          row(
-            'priceRule',
-            'Расходная цена',
-            pref.saleRule === 'factor'
-              ? 'Приходная × ' + num(pref.saleFactor)
-              : pref.saleRule === 'recent'
-                ? 'Последняя цена продажи'
-                : 'Из карточки товара',
-            'Tags',
-          ),
-        )
-      : '') +
-    (tariffs().length > 1 ? filter(options(tariffs()), 'pricetab', priceKey) : '') +
+    titleBar +
     (canEdit() && tariffs().length > 1
       ? '<div class="priceControls">' +
         btn('rateBindings', 'Где применять', 'SlidersHorizontal', 'link') +
@@ -238,13 +294,7 @@ function priceList() {
           : '') +
         '</div>'
       : '') +
-    (priceKey && canEdit() && assignedTo(priceKey).length
-      ? '<div class="rateLinks">' +
-        assignedTo(priceKey)
-          .map((c) => btn('rateBindings', esc(c), '', 'chip'))
-          .join('') +
-        '</div>'
-      : '') +
+    (canEdit() && tariffs().length > 1 ? rateLabels(priceKey) : '') +
     '<nav aria-label="Группа товаров" class="ratePath">' +
     (group === 'Все' ? '' : btn('rateFolder:-1', 'Все группы', 'Folder', 'link') + I('ChevronRight', 16)) +
     btn('rateGroup', group === 'Все' ? 'Все группы' : esc(group), 'ChevronDown', 'link') +
@@ -271,6 +321,15 @@ function extraAction(a, s, n) {
   )
     return deny()
   switch (a) {
+    case 'listOptions':
+      rateOptions(n)
+      return true
+    case 'listRename':
+    case 'listDelete':
+      if (route !== 'prices' || id || !canEdit() || !cashVisible('sale') || !tariffs()[n] || n === 0)
+        return deny()
+      priceKey = n
+      return extraAction(a === 'listRename' ? 'rateEdit' : 'deleteRate', s, n)
     case 'rateGroup':
       return rateFolder() || true
     case 'rateFolder':
@@ -321,12 +380,17 @@ function extraAction(a, s, n) {
       for (const d of db.drafts || []) if (d.tariff > n) d.tariff--
       priceKey = 0
       record('Удалён прайс-лист · ' + name)
-      refresh()
+      if (id && trail.at(-1)?.route === 'prices') {
+        shut()
+        back()
+      } else {
+        id = 0
+        refresh()
+      }
       return true
     }
     case 'pricetab':
-      priceKey = n
-      refresh()
+      openRate(n)
       break
     case 'addprice':
       rateSourceSheet()
@@ -403,6 +467,7 @@ function extraForm(k, f) {
     ;(db.rates ??= []).push({ name: f.name, values })
     priceKey = db.rates.length
     record('Создан прайс-лист · ' + f.name)
+    return openRate(priceKey)
   } else if (k === 'rate') {
     if (priceKey) db.rates[priceKey - 1].values[part] = round(+f.value)
     else product(part).sell = round(+f.value)

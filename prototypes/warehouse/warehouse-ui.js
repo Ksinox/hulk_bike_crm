@@ -396,6 +396,7 @@ document.addEventListener('pointerdown', (e) => {
     if (touch !== t || !el.isConnected) return
     swallow = el
     touch = null
+    if (el.dataset.price) return rateOptions(+el.dataset.price)
     actionsFor(product(+el.dataset.item), true)
   }, 520)
 })
@@ -443,6 +444,7 @@ document.addEventListener('contextmenu', (e) => {
   const el = e.target.closest('.gesture')
   if (el) {
     e.preventDefault()
+    if (el.dataset.price) return rateOptions(+el.dataset.price)
     actionsFor(product(+el.dataset.item))
   }
 })

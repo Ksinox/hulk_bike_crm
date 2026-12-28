@@ -1811,7 +1811,7 @@ function secondary() {
       break
     case 'prices':
       body = priceList()
-      footer = primary('export:price', 'Скачать Excel', 'Download')
+      footer = id && canFiles() ? primary('export:price', 'Скачать Excel', 'Download') : ''
       break
     case 'labels':
       body =
@@ -3634,6 +3634,7 @@ window.demo = (key, r = 0) => {
     db.storeTariffs = { [db.wh]: 1 }
     priceKey = 1
     go('prices')
+    openRate(1)
     if (key === 'priceSource') doAction('addprice')
     return
   }

@@ -1191,6 +1191,7 @@ function terminalBack(keyboard = false) {
   if (searchIn === route || (query && route === 'catalog')) return doAction('findList')
   if (route === 'catalog' && (selecting || copyMode)) return doAction(selecting ? 'multi' : 'cloneMode')
   if (docSelection && ['docs', 'orders'].includes(route)) return doAction('selectDocs')
+  if (route === 'prices' && $('.gesture.open')) return reveal()
   if (route === 'catalog' && (keyboard || $('.gesture.open'))) return reveal()
   doAction('back')
 }

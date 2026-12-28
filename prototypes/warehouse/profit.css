@@ -80,18 +80,6 @@
 .plScroll tbody tr:hover :is(th, td) {
   background: #f0f5ff;
 }
-.rateLinks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-}
-.rateLinks .chip {
-  min-height: 44px;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
 .kitBranch {
   padding-left: 12px;
   border-left: 2px solid #dfe9ff;
@@ -356,4 +344,54 @@ dialog:has(.plFields) .stack {
 }
 .plScroll tbody tr:focus-within th:first-child {
   background: #f0f5ff;
+}
+.rateTags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.rateTags > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #325688;
+  background: #edf3ff;
+  padding: 4px 8px;
+  border-radius: 8px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.rateSwipe .behind button:last-child {
+  color: #b42636;
+}
+.rateSwipe.open .face {
+  transform: none;
+  min-height: 0;
+  width: calc(100% + var(--shift));
+  padding-right: 0;
+}
+.rateSwipe.open .face .tile,
+.rateSwipe.open .face > .icbtn {
+  display: none;
+}
+.rateSwipe.open .face .line {
+  padding-inline: 12px 4px;
+}
+.rateSwipe .behind {
+  padding-inline: 3px;
+}
+.rateSwipe .face .line {
+  min-height: 76px;
+}
+.rateSwipe .behind {
+  z-index: 1;
+  transform: translateX(100%);
+  transition: transform 0.16s ease-out;
+}
+.rateSwipe.open .behind {
+  transform: none;
 }
