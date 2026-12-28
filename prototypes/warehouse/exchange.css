@@ -24,7 +24,7 @@
   overflow-wrap: anywhere;
   white-space: normal;
   max-width: 250px;
-  min-width: 166px;
+  min-width: clamp(122px, calc((100vw - 64px) / 2), 166px);
   height: 46px;
 }
 .xlGrid th {
@@ -55,7 +55,7 @@
   justify-content: space-between;
   padding: 6px 10px;
   margin-top: 3px;
-  overflow-wrap: normal;
+  overflow-wrap: anywhere;
   text-align: left;
 }
 .xlGrid .xlMapped {

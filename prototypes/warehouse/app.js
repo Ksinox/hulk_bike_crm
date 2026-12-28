@@ -2052,7 +2052,8 @@ function goodsRows() {
 }
 async function saveSpreadsheet(rows, options) {
   if (!window.WarehousePreview) return writeExcel(rows, options)
-  const blob = await writeExcel(rows, {})
+  const { fileName, ...params } = options
+  const blob = await writeExcel(rows, params)
   const base64 = await new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onerror = reject
@@ -2094,10 +2095,8 @@ async function download(k, customTable) {
             : goodsRows())
   try {
     if(pref.excelCSV&&['template','items','список'].includes(k))return xlExport(table,'Склад-'+k+'-'+day())
-    await saveSpreadsheet(
-      table.map((line) => line.map((v) => ({ value: v, type: typeof v === 'number' ? Number : String }))),
-      { fileName: `Склад-${k}-${day()}.xlsx` },
-    )
+    const rows = table.map((line) => line.map((v) => ({ value: v, type: typeof v === 'number' ? Number : String })))
+    await saveSpreadsheet(rows, { fileName: `Склад-${k}-${day()}.xlsx`, ...await xlPhotoOptions(table,rows) })
   } catch {
     fail('Не удалось создать файл.')
   }
@@ -3221,6 +3220,12 @@ document.addEventListener('submit', (e) => {
     pref['catalog'+role+'mode']=+f.mode
     save()
     return appearance(appearanceScroll)
+  }
+  if(k==='xlImageSize' && canFiles()){
+    if(!Number.isInteger(+f.size) || +f.size<32 || +f.size>1200)return fail('Введите от 32 до 1200 пикселей.')
+    pref.xlImageSize=+f.size
+    save()
+    return refresh()
   }
   if (k === 'xlLetter') {
     const value=f.letter.toUpperCase()

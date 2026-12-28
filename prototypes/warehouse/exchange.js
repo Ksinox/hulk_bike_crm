@@ -11,6 +11,8 @@ const exchangeFields = () => ({
   note: 'Описание',
   unit: 'Единица измерения',
   wh: 'Склад',
+  ...Object.fromEntries(xlPictures.map((key, i) => [key, i ? 'Изображение ' + (i + 1) : 'Изображение'])),
+  bookQty: 'Учётное количество (инвентаризация)',
   min: 'Минимальный остаток',
   tags: 'Метки',
   place: 'Ячейка',
@@ -122,10 +124,24 @@ function xlConfig() {
       block(
         'Столбцы файла',
         Object.entries(fields)
+          .filter(([k]) => !xlPictures.includes(k))
           .map(([k, t]) =>
             row('xlField:' + k, esc(t), map.includes(k) ? excelLetters(map.indexOf(k)) : 'Не используется'),
           )
           .join(''),
+      ) +
+      block(
+        'Изображения в XLSX',
+        row('xlImageSize', 'Размер фото', '', 'Image', xlPictureSize() + ' пикс.') +
+          xlPictures
+            .map((k) =>
+              row(
+                'xlField:' + k,
+                fields[k],
+                map.includes(k) ? excelLetters(map.indexOf(k)) : 'Не используется',
+              ),
+            )
+            .join(''),
       ),
   )
 }
@@ -177,14 +193,27 @@ function xlBind(key, j) {
 function xlTable(items) {
   const keys = exchangeFields(),
     map = excelDefaults()
-  return [
+  const table = [
     map.map((k) => keys[k] || ''),
     ...items.map((p) =>
       map.map((k) =>
-        !Object.hasOwn(keys, k) ? '' : k === 'q' ? stock(p) : k === 'wh' ? warehouse() : (p[k] ?? ''),
+        !Object.hasOwn(keys, k)
+          ? ''
+          : k === 'q' || k === 'bookQty'
+            ? stock(p)
+            : k === 'wh'
+              ? warehouse()
+              : (p[k] ?? ''),
       ),
     ),
   ]
+  table.stockPhotos = items.flatMap((p, i) =>
+    photosOf(p).flatMap((src, j) => {
+      const column = map.indexOf(xlPictures[j])
+      return column === -1 ? [] : [{ src, row: i + 1, column }]
+    }),
+  )
+  return table
 }
 function xlExport(rows, filename) {
   const quote = (v) =>
@@ -247,7 +276,7 @@ async function loadExchange(el) {
   if (!file || !el.isConnected || !canFiles()) return
   if (route === 'files') book = { kind: 'goods', wh: db.wh, owner: db, actor: role }
   if (!book || !bookActive(book)) return deny()
-  let b = (book = { ...book, file, sets: {}, index: 0 })
+  let b = (book = { ...book, file, csv: undefined, pictures: [], sets: {}, index: 0 })
   el.value = ''
   $('#import').insertAdjacentHTML('beforeend', '<span class="xlReading">Чтение файла…</span>')
   try {
@@ -255,8 +284,10 @@ async function loadExchange(el) {
     if (/\.csv$/i.test(file.name)) {
       b.csv = await file.text()
       b.names = ['CSV']
-    } else if (/\.xlsx$/i.test(file.name)) b.names = await readExcel.readSheetNames(file)
-    else throw Error('Выберите XLSX или CSV.')
+    } else if (/\.xlsx$/i.test(file.name)) {
+      b.pictures = await xlReadPhotos(file)
+      b.names = await readExcel.readSheetNames(file)
+    } else throw Error('Выберите XLSX или CSV.')
     if (!b.names.length) throw Error('Нет листов.')
     if (!bookActive(b)) return
     $('.xlReading')?.remove()
@@ -308,11 +339,16 @@ async function changeSheet(j, first = false) {
         (!pref.excelMap || header.every((k, j) => k === '' || k === pref.excelMap[j]))
           ? header
           : excelDefaults()
-      const width = Math.max(0, ...rows.map((r) => r.length))
+      const photos = b.pictures[j] || new Map()
+      const width = Math.max(
+        0,
+        ...rows.map((r) => r.length),
+        ...[...photos.keys()].map((k) => Number(k.split(':')[1]) + 1),
+      )
       const map = Array.from({ length: width }, (_, i) =>
         Object.hasOwn(exchangeFields(), source[i]) ? source[i] : '',
       )
-      b.sets[j] = { rows, skip, map, x: 0 }
+      b.sets[j] = { rows, skip, map, photos, x: 0 }
     }
     b.index = j
     b.busy = false
@@ -399,7 +435,18 @@ function xlPreview() {
           '"><th>' +
           (i + 1) +
           '</th>' +
-          map.map((_, j) => '<td>' + esc(String(r[j] ?? '').slice(0, 120)) + '</td>').join('') +
+          map
+            .map(
+              (_, j) =>
+                '<td>' +
+                (state.photos.has(i + ':' + j)
+                  ? '<img width="44" height="44" style="object-fit:contain" alt="Фото товара" src="' +
+                    state.photos.get(i + ':' + j) +
+                    '">'
+                  : esc(String(r[j] ?? '').slice(0, 120))) +
+                '</td>',
+            )
+            .join('') +
           '</tr>',
       )
       .join('') +
@@ -606,6 +653,11 @@ function xlPlan() {
           error('Проверьте поле «' + col.name + '»')
         else p[col.id] = col.kind === 'Число' ? String(numCell(v)) : v
       }
+      const photos = xlPictures.map((k) => sets[index].photos.get(i + ':' + map.indexOf(k))).filter(Boolean)
+      if (photos.length) {
+        p.photo = photos[0]
+        p.gallery = photos.slice(1)
+      }
       newItems.push(p)
     }
     if (used.has(p.id) || (editing && doc.lines.some((l) => l.p === p.id))) {
@@ -622,6 +674,10 @@ function xlPlan() {
     }
     if (q !== 0 && !enteredQty(p, q)) {
       error('Проверьте количество и единицу измерения')
+      continue
+    }
+    if (kind === 'count' && data.bookQty && numCell(data.bookQty, NaN) !== stock(p)) {
+      error('Учётное количество изменилось. Проверьте остаток на складе')
       continue
     }
     if (q > 0 || kind === 'count' || !editing) lines.push({ p: p.id, before: stock(p), q, price, buy: p.buy })
@@ -753,6 +809,11 @@ function xlAction(a, s, n) {
   if (a === 'xlOpen') return xlOpen(s)
   if (a === 'xlBrowse' && route === 'xlFile' && book && bookActive(book)) return $('#xlsx').click()
   if (a === 'xlConfig') return go('xlConfig')
+  if (a === 'xlImageSize')
+    return sheet(
+      'Размер фото в Excel',
+      form('xlImageSize', number('size', 'Длинная сторона, пикс.', xlPictureSize(), 32, 1200)),
+    )
   if (a === 'xlFormat')
     return sheet(
       'Формат файла',
