@@ -619,9 +619,10 @@ function stop() {
 }
 function go(next, nextId = 0, replace = false) {
   if (next === 'home') resetTerminal()
-  if (!replace && route !== next) trail.push({ route, id, y: $('.body')?.scrollTop || 0, q: query, g: group, scannedRate })
+  if (!replace && route !== next) trail.push({ route, id, y: $('.body')?.scrollTop || 0, q: query, g: group, journalCriteria, scannedRate })
   scannedRate = false
   route = next
+  journalCriteria = {}
   id = nextId
   query = ''
   group = 'Все'
@@ -643,6 +644,7 @@ function back() {
   route = item.route
   id = item.id
   scannedRate = !!item.scannedRate
+  journalCriteria = item.journalCriteria || {}
   query = item.q
   group = item.g
   render(item.y)
@@ -706,7 +708,7 @@ function shell(body, d = '', light = false) {
     `<div class="page" data-route="${route}">${rail}${head}${db.offline ? btn('online', 'Нет связи · Восстановить', 'WifiOff', 'offline') : ''}<div class="body ${light ? 'narrow' : ''}">${body}<div class="error" role="alert"></div></div>${d ? dock(d) : `<nav class="nav">${nav.map(navbutton).join('')}</nav>`}</div>`
 }
 const search = (ph = 'Название, артикул или код') =>
-  `<div class="search">${I('Search')}<input type="search" aria-label="Найти товар" id="search" placeholder="${ph}" value="${esc(query)}">${btn('mic', '', 'Mic', '', 'Голосовой поиск')}</div>`
+  `<div class="search">${I('Search')}<input type="search" aria-label="${route==='docs'||route==='orders'?'Поиск документов':'Найти товар'}" id="search" placeholder="${ph}" value="${esc(query)}">${btn('mic', '', 'Mic', '', 'Голосовой поиск')}</div>`
 const goLink = (a, t) => btn(a, t, '', 'link')
 function scanner(open) {
   return `<section class="scanpiece"><div class="scene ${pref.framing === 'Широкая' ? 'wideframe' : pref.framing === 'Узкая' ? 'slimframe' : ''}">${scene()}<div class="reticle" style="inset:${(100 - (pref.frameHeight || 77)) / 2}% ${(100 - (pref.frameWidth || 93)) / 2}%"><i></i><i></i><i></i><i></i><div class="beam"></div></div><div class="demo">${I('Barcode', 16)}Пример · свеча NGK</div>${open ? icon('torch', 'Flashlight', 'Фонарик') : ''}</div><div class="actions">${btn('example', 'Считать пример', 'ScanBarcode', 'btn primary')}${icon('camera', 'Camera', 'Открыть камеру')}${icon('manual', 'Keyboard', 'Ввести код')}</div></section>`
@@ -1595,23 +1597,11 @@ function post() {
 function journal() {
   const hist = route === 'history',
     orders = route === 'orders'
-  const ds = myDocs().filter(
-    (d) =>
-      order(d.k) === orders &&
-      (!query ||
-        [docNumber(d), d.job, d.note, d.ref, staff[d.who], types[d.k][0], db.parties[d.party]?.name, ...d.lines.map((l) => product(l.p).name)]
-          .join(' ')
-          .toLowerCase()
-          .includes(query.toLowerCase())) &&
-      (group === 'Все' || group === d.k),
-  )
-  const drafts = (db.drafts || []).filter((d) => inStore(d.wh) && permit(d.k))
-  if (!hist)
-    return documentsScreen(
-      ds,
-      drafts.filter((d) => order(d.k) === orders),
-      orders,
-    )
+  const ds = myDocs().filter((d) => journalMatch(d))
+  if (!hist) {
+    const drafts = (db.drafts || []).filter((d) => inStore(d.wh) && permit(d.k) && journalMatch(d, true))
+    return documentsScreen(ds, drafts, orders)
+  }
   shell(
     title(
       hist ? 'Мои выдачи' : orders ? 'Заказы' : 'Документы',
@@ -3988,6 +3978,15 @@ window.demo = (key, r = 0) => {
   if (!admin() && key === 'issued') return go('doc', 128)
   if (admin()) {
     if (window.frameElement?.hasAttribute('data-comparison') && dir()) {
+      if (['docPeriod','docOnly','docPending'].includes(key)) {
+        const {id:ignore,...sample} = findDoc(127)
+        db.drafts = [{...sample, customNo:'TEST-164', temp:164, paid:0, lines:sample.lines.slice(0,1)}]
+        go('docs')
+        searchIn = 'docs'
+        applyJournal({scope:key==='docOnly'?'posted':key==='docPending'?'draft':'any'})
+        if (key==='docPeriod') journalFilters()
+        return
+      }
       if(key==='statusDefault'){
         go('prices')
         return paymentDefaultSheet()

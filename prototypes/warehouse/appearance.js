@@ -151,8 +151,8 @@ function stampDocument(d) {
   for (const l of d.lines) l.changedAt ??= at
   return d
 }
-function modifiedDate(obj) {
-  if (!modifiedVisible() || !obj.changedAt) return ''
+function modifiedDate(obj, visible = modifiedVisible()) {
+  if (!visible || !obj.changedAt) return ''
   return new Date(obj.changedAt)
     .toLocaleString('ru-RU', {
       year: 'numeric',

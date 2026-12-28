@@ -3,6 +3,8 @@ let pendingStore,
   searchIn = '',
   copyMode = false,
   docSelection = null,
+  journalCriteria = {},
+  shownDrafts = [],
   shownDocs = [],
   sortDraft = []
 function resetTerminal() {
@@ -10,6 +12,8 @@ function resetTerminal() {
   searchIn = ''
   copyMode = false
   docSelection = null
+  journalCriteria = {}
+  shownDrafts = []
   shownDocs = []
 }
 function sourceWarehouse(d) {
@@ -78,7 +82,7 @@ function queryField(ph) {
         search(ph) +
         (route === 'catalog'
           ? icon('scan', 'ScanBarcode', 'Найти по коду') + icon('filters', 'Filter', 'Фильтры')
-          : '') +
+          : ['docs','orders'].includes(route) ? icon('journalFilters','Filter','Фильтры') : '') +
         '</div>'
     : ''
 }
@@ -156,7 +160,47 @@ function volumeLabel(ds) {
     ? num(lines.reduce((q, l) => q + l.q, 0)) + ' ' + [...units][0]
     : lines.length + ' поз.'
 }
+const journalScopes = {any:'Любой', posted:'Документы', draft:'Заказы'}
+function journalMatch(d, draft = false) {
+  const { from, until, scope } = journalCriteria
+  const pending = draft || order(d.k)
+  if (route === 'orders' && !order(d.k)) return false
+  if (route === 'docs' && scope && scope !== 'any' && pending !== (scope === 'draft')) return false
+  if ((from && d.date < from) || (until && d.date > until)) return false
+  const kind = route === 'docs' ? ({order:'inc',quote:'sale'}[d.k] || d.k) : d.k
+  if (group !== 'Все' && group !== kind) return false
+  const term = query.trim().toLowerCase()
+  if (!term) return true
+  return [
+    draft && !d.customNo ? 'Черновик' : docNumber(d),
+    d.job,d.note,d.ref,staff[d.who],types[d.k][0],db.parties[d.party]?.name,
+    ...d.lines.flatMap(l=>{const p=product(l.p); return [p?.name,p?.sku,p?.code]})
+  ].join(' ').toLowerCase().includes(term)
+}
+
+function journalFilters() {
+  const {from,until,scope='any'} = journalCriteria
+  const fields = '<div class="journalRange">' + inp('from','От',from,'','date') + inp('until','По',until,'','date') + '</div>'
+  const kinds = route === 'docs' ? '<fieldset><legend>Тип</legend>'+Object.entries(journalScopes).map(([v,t])=>
+    '<label><input type="radio" name="scope" value="'+v+'" '+(scope===v?'checked':'')+'>'+t+'</label>').join('')+'</fieldset>' : ''
+  sheet('Фильтры', form('journalFilters',
+    '<div class="between"><b>Период</b>'+goLink('resetJournal','Сбросить')+'</div>'+fields+kinds,'Применить'))
+}
+function applyJournal(next) {
+  journalCriteria = next
+  docSelection?.clear()
+  render()
+  $('.termQuery [data-a="journalFilters"]')?.focus({preventScroll:true})
+}
+function journalTags() {
+  const {from,until,scope} = journalCriteria
+  const tags = [from && 'От '+localDateCaption(from),until && 'По '+localDateCaption(until),scope && scope !== 'any' && journalScopes[scope]].filter(Boolean)
+  if(!tags.length)return ''
+  return '<div class="journalTags">'+btn('journalFilters',tags.map(t=>'<span>'+t+'</span>').join(''),'','journalTagSet')+icon('resetJournal','X','Сбросить фильтры')+'</div>'
+}
+
 function documentsScreen(ds, drafts, orders) {
+  shownDrafts = docSelection ? [] : drafts
   shownDocs = ds.slice().sort((a, b) => compareFields(a, b, 'docs'))
   // При сортировке по номеру или сумме даты могут повторяться. Сохраняем порядок списка.
   const days = []
@@ -174,8 +218,7 @@ function documentsScreen(ds, drafts, orders) {
           .map((d) => {
             const details = [
               date(d.date),
-              setting('time', false) && d.time,
-              modifiedDate(d) && 'Изм. ' + modifiedDate(d),
+              modifiedDate(d,setting('changed',modifiedVisible())) && 'Изм. ' + modifiedDate(d,true),
               aggregate() && esc(db.places[d.wh]),
               d.cancel ? 'Отменён' : d.fulfilled ? 'Выполнен' : '',
             ]
@@ -218,7 +261,7 @@ function documentsScreen(ds, drafts, orders) {
     'group',
     group,
   )
-  const temp = drafts
+  const temp = shownDrafts
     .map((d) =>
       row(
         'resume:' + d.temp,
@@ -229,7 +272,11 @@ function documentsScreen(ds, drafts, orders) {
       ),
     )
     .join('')
-  const selected = docSelection && myDocs().filter((d) => docSelection.has(d.id))
+  if(docSelection){
+    const visible=new Set(shownDocs.map(d=>d.id))
+    for(const id of docSelection)if(!visible.has(id))docSelection.delete(id)
+  }
+  const selected = docSelection && shownDocs.filter((d) => docSelection.has(d.id))
   const actions = docSelection
     ? (canFiles() ? fab('exportSelected', 'Download', 'Скачать выбранные', 'subAction') : '') +
       fab('printSelected', 'Printer', 'Распечатать выбранные')
@@ -246,11 +293,10 @@ function documentsScreen(ds, drafts, orders) {
       empty('Документов нет', '', '', 'NotebookText'),
     actions,
     selected ? 'Выбрано: ' + selected.length + ' · ' + esc(volumeLabel(selected)) : '',
-    queryField('Номер, товар или контрагент') +
-      '<div class="docFilters">' +
+    '<div class="docFilters">' +
       tabs +
       icon('filterMenu', 'ChevronDown', 'Все типы документов') +
-      '</div>',
+      '</div>' + queryField('Номер, товар или контрагент') + journalTags(),
     docSelection ? 'selectDocs' : '',
   )
 }
@@ -669,7 +715,7 @@ function listPreferences() {
       ]
     : [
         ['amount', 'Суммы', false],
-        ['time', 'Время документа', false],
+        ['changed', 'Дата и время изменения', modifiedVisible()],
       ]
   const sizes = catalogChoice(setting('mode',0))
   sheet(
@@ -746,17 +792,18 @@ function exportList(print, selected) {
       ...shownExpenses.map((x) => [x.name, x.cat, x.date, x.amount]),
     ]
   else {
-    const docs = selected ? myDocs().filter((d) => docSelection?.has(d.id)) : shownDocs
+    const docs = selected ? shownDocs.filter((d) => docSelection?.has(d.id)) : [...shownDrafts, ...shownDocs]
+    const drafts = new Set(shownDrafts)
     if (!docs.length) return toast('Выберите документы')
     table = [
       ['Дата', 'Документ', 'Склад', 'Количество', currencyLabel('Сумма', true), 'Статус', ...exportColumns('docs')],
       ...docs.map((d) => [
         d.date,
-        docLabel(d),
+        drafts.has(d) && !d.customNo ? types[d.k][0] : docLabel(d),
         db.places[d.wh],
-        volume(d),
-        priced(d.k) && cashVisible(d.k) ? d.total : '',
-        d.cancel ? 'Отменён' : order(d.k) ? 'Заказ' : 'Проведён',
+        d.k==='kit' && !d.lines.length ? 0 : volume(d),
+        priced(d.k) && cashVisible(d.k) ? (drafts.has(d) ? total(d) : d.total) : '',
+        drafts.has(d) ? 'Черновик' : d.cancel ? 'Отменён' : order(d.k) ? 'Заказ' : 'Проведён',
         ...exportColumns('docs', d),
       ]),
     ]
@@ -771,6 +818,10 @@ let shownExpenses = [],
   cloneSource = null
 function terminalAction(a, s, n, d) {
   switch (a) {
+    case 'journalFilters':
+      return journalFilters()
+    case 'resetJournal':
+      return applyJournal({})
     case 'findList': {
       const open = searchIn !== route && !query
       searchIn = open ? route : ''
@@ -925,6 +976,10 @@ function terminalAction(a, s, n, d) {
   return false
 }
 function terminalForm(k, f, formEl) {
+  if(k==='journalFilters'){
+    if(f.from && f.until && f.from > f.until) return fail('Дата начала позже даты окончания. Проверьте период.')
+    return applyJournal({from:f.from,until:f.until,scope:f.scope || 'any'})
+  }
   if (k === 'folderCreate') return createFolder(f)
   if (k === 'listPrefs') {
     for (const el of formEl.querySelectorAll('input[type=checkbox]')) {

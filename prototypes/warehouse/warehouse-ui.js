@@ -86,8 +86,8 @@ function boardHtml(data, wide, editing = false) {
   const notes = {
     catalog: units.size > 1 ? items.length + ' поз.' : qtyText(roundQty(items.reduce((a,p)=>a+stock(p),0)),[...units][0]),
     docs:
-      myDocs().filter((d) => !order(d.k)).length +
-      (db.drafts || []).filter((d) => inStore(d.wh) && permit(d.k) && !order(d.k)).length,
+      myDocs().length +
+      (db.drafts || []).filter((d) => inStore(d.wh) && permit(d.k)).length,
     basket: db.cart.length || '',
     history: myDocs().length,
   }
