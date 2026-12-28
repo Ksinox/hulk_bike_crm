@@ -44,7 +44,7 @@ const js = pkg('esbuild').buildSync({
       '\n' +
       read('appearance.js') + '\n' + read('pictures.js') + '\n' +
       read('reader.js') + '\n' +
-      read('document-payments.js') + '\n' + read('archive.js') + '\n' + read('backup.js') + '\n' +
+      read('returns.js') + '\n' + read('document-payments.js') + '\n' + read('archive.js') + '\n' + read('backup.js') + '\n' +
       read('extra.js') +
       '\n' +
       read('warehouse-ui.js') +

@@ -1225,17 +1225,21 @@ function addLine(i) {
     k = doc.k,
     old = doc.lines.find((l) => l.p === i)
   const issue = types[k][2] === -1
+  const src = sourceRow(doc,i)
+  if(doc.origin && !src)return toast('Этого товара нет в исходном документе')
   const prev = stock(p, doc.wh)
+  const maxQty=doc.origin?sourceLimit(doc,i):issue?prev:999999
+  if(doc.origin && !maxQty)return toast('Нет доступного количества для возврата')
   if (issue && !prev)
     return sheet(
       'Недостаточно товара',
       row('', esc(p.name), 'Нет на этом складе', art(p)) + primary('shut', 'Выбрать другой товар'),
     )
   part = i
-  const q = old?.q ?? (k === 'count' ? prev : Math.min(issue ? prev : 1, 1))
+  const q = old?.q ?? (k === 'count' ? prev : Math.min(maxQty, 1))
   sheet(
     esc(p.name),
-    row('', esc(p.sku), esc(p.place), art(p), `<b>${itemQty(p, prev)}</b>`) +
+    row('', esc(p.sku), doc.origin?'Можно вернуть':esc(p.place), art(p), `<b>${itemQty(p, doc.origin?maxQty:prev)}</b>`) +
       form(
         'line',
         countButtons(
@@ -1243,17 +1247,17 @@ function addLine(i) {
           (k === 'count' ? 'По факту' : 'Количество') + ', ' + esc(p.unit),
           q,
           k === 'count' ? 0 : 0.001,
-          issue ? prev : 999999,
+          maxQty,
           true,
         ) +
-          (priced(k) && cashVisible(k)
+          (src ? bill([['Цена по документу',money(src.price)]]) : priced(k) && cashVisible(k)
             ? number(
                 'price',
                 'Цена за единицу, ₽',
                 old?.price ?? (partnerType(k) === 'Поставщик' ? p.buy : linePrice(p, doc.tariff || 0)),
               )
             : '') +
-          columnInputs('docs', { k, ...documentLineFields(doc, old) }) +
+          columnInputs('docs', { k, ...(src && !old?documentLineFields(findDoc(doc.origin),src,k):documentLineFields(doc, old)) }) +
           `<div id="calc"></div>`,
         old ? 'Сохранить' : 'Добавить в документ',
       ) +
@@ -1270,16 +1274,17 @@ function calcLine() {
   let after = k === 'count' ? v : roundQty(stock(p) + types[k][2] * v)
   const missingPrice =
     ['sale', 'quote'].includes(k) && doc.tariff && f.elements.price && !(Number(f.elements.price.value) > 0)
+  const exceeds=doc.origin && v>sourceLimit(doc,part)
   const ok =
-    !missingPrice && f.elements.q.value !== '' && ((k === 'count' && v === 0) || enteredQty(p, v)) && after >= 0
+    !exceeds && !missingPrice && f.elements.q.value !== '' && ((k === 'count' && v === 0) || enteredQty(p, v)) && after >= 0
   f.querySelector('[type=submit]').disabled = !ok
   $('#calc').innerHTML = ok
     ? bill([
         !order(k) && ['Останется', itemQty(p, after)],
-        f.elements.price && ['Сумма', money(v * f.elements.price.value)],
+        doc.origin ? ['К возврату',money(v * sourceRow(doc,part).price * (1-doc.discount/100))] : f.elements.price && ['Сумма', money(v * f.elements.price.value)],
       ])
     : note(
-        missingPrice
+        exceeds ? 'Можно вернуть до '+itemQty(p,sourceLimit(doc,part)) : missingPrice
           ? 'В этом прайс-листе нет цены. Укажите её для документа.'
           : after < 0
             ? 'Доступно только ' + itemQty(p)
@@ -1334,7 +1339,7 @@ function editorPage() {
     numberInput(d) +
     '</div>' +
     (priced(k)
-      ? sel(
+      ? d.origin ? bill([[partnerType(k),esc(db.parties[d.party]?.name)]]) : sel(
           'party',
           partnerType(k),
           [
@@ -1377,7 +1382,7 @@ function editorPage() {
       : btn('additems', '<span>Добавьте товары</span>', 'PackageOpen', 'startLines')) +
     (d.lines.length && priced(k) && cashVisible(k)
       ? box(
-          number('discount', 'Скидка, %', d.discount, 0, 100) +
+          (d.origin ? (d.discount ? bill([['Скидка',num(d.discount)+'%']]) : '') : number('discount', 'Скидка, %', d.discount, 0, 100)) +
             (payable(k)
               ? number('paid', 'Уже оплачено, ₽', d.paid) + goLink('payall', 'Оплатить полностью')
               : '') +
@@ -1435,11 +1440,12 @@ function validate(d) {
   if (d.source && findDoc(d.source)?.fulfilled) return 'Этот заказ уже выполнен.'
   if (d.origin) {
     const base = findDoc(d.origin)
-    if (!base || base.cancel || base.party !== d.party || base.date > d.date)
+    if (!base || base.cancel || base.opening || base.k!==sourceKind(d.k) || base.wh!==d.wh || base.party !== d.party || base.date > d.date || base.discount !== d.discount)
       return 'Проверьте дату и контрагента исходного документа.'
     for (let l of d.lines) {
       const src = base.lines.find((b) => b.p === l.p)
-      if (!src || remaining(base, src) < l.q)
+      if(!src || src.price!==l.price || d.lines.filter(x=>x.p===l.p).length!==1)return 'Проверьте позиции и цены исходного документа.'
+      if (returnLimit(base,src) < l.q)
         return 'Нельзя вернуть больше, чем осталось по документу ' + docNumber(base)
     }
   }
@@ -1629,6 +1635,7 @@ function documentPage(d) {
     ) +
     block('Товары', lineRows(d)) +
     kitLinks(d) +
+    returnLinks(d) +
     (k === 'kit' && permit('kit')
       ? card(
           row(
@@ -2183,6 +2190,12 @@ function render(y = 0) {
     case 'orders':
       journal()
       break
+    case 'returnSources':
+      returnSources()
+      break
+    case 'returnItems':
+      returnItems()
+      break
     case 'payments':
       paymentList(findDoc(id))
       break
@@ -2479,6 +2492,9 @@ function doAction(value) {
     d = findDoc(id)
   if (route === 'editor' && doc) syncDoc()
   if (overlay.open) return
+  if (a==='returnAll') return allReturnLines()
+  if (a==='returnFrom' && route==='returnSources') return startReturn(findDoc(n))
+  if (a==='directReturn' && route==='returnSources') return newDoc(s)
   if (['payment','payEdit','payRemove','payOptions','payHistory'].includes(a)) return paymentDialog(d,a,n)
   if (['arcCheck','arcSave','arcPhotos','arcLoad','arcReadPhotos','arcApply'].includes(a)) return stockArchiveAction(a)
   if (a==='askReset')return resetScreen(s)
@@ -2872,9 +2888,10 @@ function manage(a, s, n, d) {
       )
     case 'new':
       if (s === 'kit') return chooseKit()
+      if (sourceKind(s) && permit(s)) return go('returnSources',s==='back'?1:2)
       return newDoc(s)
     case 'additems':
-      return go('choose')
+      return go(doc?.origin ? 'returnItems':'choose')
     case 'editor':
       return back()
     case 'line':
@@ -2955,10 +2972,11 @@ function manage(a, s, n, d) {
         ref: '',
       })
       return refresh()
-    case 'convert':
-    case 'return': {
+    case 'return':
+      return startReturn(d)
+    case 'convert': {
       if (d.opening) return deny()
-      let k = a === 'return' ? (d.k === 'sale' ? 'back' : 'vendor') : d.k === 'order' ? 'inc' : 'sale'
+      const k = d.k === 'order' ? 'inc' : 'sale'
       if (!permit(k)) return deny()
       let ls = d.lines.map((l) => {
         const copy = { ...l, q: remaining(d, l) }
@@ -2973,7 +2991,7 @@ function manage(a, s, n, d) {
         party: d.party,
         discount: d.discount,
         note: 'По документу ' + docNumber(d),
-        [a === 'convert' ? 'source' : 'origin']: d.id,
+        source: d.id,
       })
       return refresh()
     }
@@ -3263,6 +3281,7 @@ document.addEventListener('submit', (e) => {
         old = doc.lines.find((l) => l.p === part)
       if (
         !((doc.k === 'count' && f.q !== '' && +f.q === 0) || enteredQty(p, +f.q)) ||
+        (doc.origin && +f.q > sourceLimit(doc,part)) ||
         (types[doc.k][2] < 0 && +f.q > stock(p, doc.wh))
       )
         return fail('Проверьте количество и доступный остаток.')
@@ -3271,7 +3290,7 @@ document.addEventListener('submit', (e) => {
         q: +f.q,
         before: stock(p),
         price: Number(
-          f.price ?? old?.price ?? (partnerType(doc.k) === 'Поставщик' ? p.buy : linePrice(p, doc.tariff)),
+          sourceRow(doc,part)?.price ?? f.price ?? old?.price ?? (partnerType(doc.k) === 'Поставщик' ? p.buy : linePrice(p, doc.tariff)),
         ),
         manualPrice: f.price != null && +f.price !== linePrice(p, doc.tariff),
         buy: p.buy,
@@ -3439,6 +3458,7 @@ document.addEventListener('input', (e) => {
   }
   if (t.id === 'search') {
     query = t.value
+    if ($('#returnMatches'))return drawReturnRows()
     if ($('#results')) {
       $('#results').innerHTML = results()
       if ($('#goodsTotal')) $('#goodsTotal').textContent = goodsTotal()
