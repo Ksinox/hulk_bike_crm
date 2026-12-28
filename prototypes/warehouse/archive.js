@@ -136,6 +136,7 @@ function checkStockData(data, external = false) {
       Object.hasOwn(types, d.k) && store(d.wh) && array(d.lines) && /^\d{4}-\d{2}-\d{2}$/.test(d.date),
       'Проверьте тип, склад и дату документа.',
     )
+    if (d.assembly != null) archiveAssert(validAssemblySnapshot(d, items), 'Состав сборки расходится со списанием.')
     if (d.customNo != null) archiveAssert(customNumberValid(d.customNo), 'Проверьте номер документа.')
     if (d.k === 'move') archiveAssert(store(d.to) && d.wh !== d.to)
     for (const l of d.lines)

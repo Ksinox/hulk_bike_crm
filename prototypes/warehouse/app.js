@@ -1671,6 +1671,7 @@ function documentPage(d) {
         ]),
     ) +
     block('Товары', k === 'kit' && permit(k) ? kitReceiptRows(d, String(d.id)) : lineRows(d)) +
+    kitAssemblyDetails(d) +
     kitLinks(d) +
     returnLinks(d) +
     (k === 'kit' && permit('kit')
@@ -3797,7 +3798,7 @@ window.demo = (key, r = 0) => {
     if (key === 'priceSource') doAction('addprice')
     return
   }
-  if (dir() && ['kitSteps', 'kitTree'].includes(key)) {
+  if (dir() && ['kitSteps', 'kitTree', 'kitTogether', 'kitResult'].includes(key)) {
     const parent = {
       ...product(0),
       id: db.items.length,
@@ -3828,6 +3829,16 @@ window.demo = (key, r = 0) => {
     kitAction('kitBuild')
     doAction('kitDeficit')
     if (key === 'kitTree') doAction('kitTree')
+    if (key === 'kitTogether' || key === 'kitResult') doAction('kitTogether')
+    if (key === 'kitResult' && window.frameElement?.hasAttribute('data-comparison')) {
+      doAction('kitConfirm')
+      const details = $('.kitSnapshot')
+      if (details) {
+        details.open = true
+        $('#toast').textContent = ''
+        details.scrollIntoView({block:'center'})
+      }
+    }
     return
   }
   if (dir() && ['listValues', 'optionColor'].includes(key)) {

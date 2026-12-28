@@ -178,15 +178,18 @@ dialog.settingPage .card > .pfSwitch {
   width: 34px;
   height: 34px;
 }
+.kitSnapshot > div > .kitBranch,
 #kitTree > .kitBranch {
   border-left: 0;
   padding: 0;
   margin: 0;
 }
+.kitSnapshot .kitBranch .kitBranch,
 #kitTree .kitBranch .kitBranch {
   margin-left: 9px;
   padding-left: 14px;
 }
+.kitSnapshot button.kitNode,
 #kitTree button.kitNode {
   color: #163d93;
 }
@@ -438,6 +441,10 @@ dialog.settingPage .card > .pfSwitch {
 }
 #kitNeeds .end .ico {
   color: #138461;
+}
+#kitNeeds .kitProduce {
+  color: #174dc9;
+  font-size: 13px;
 }
 #kitNeeds .kitShort {
   color: #b32830;
@@ -1510,3 +1517,29 @@ dialog .picCanvas canvas{width:100%;height:auto;max-height:none}
 .folderOther:focus-within {outline:2px solid var(--blue)}
 .folderOther input {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 .folderForm .photoPick:has(.picFrame) .picTools {display:none}
+
+.kitSnapshot {
+  border-radius: 16px;
+  background: var(--card, white);
+  padding-inline: 14px;
+}
+.kitSnapshot summary {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  min-height:46px;
+  color:var(--blue);
+  font-weight:600;
+  list-style:none;
+  cursor:pointer;
+}
+.kitSnapshot summary:focus-visible,
+.kitSnapshot button.kitNode:focus-visible {
+  outline: 2px solid #6492ff;
+  outline-offset: -2px;
+  border-radius: 10px;
+}
+.kitSnapshot summary::-webkit-details-marker{display:none}
+.kitSnapshot[open] summary svg{transform:rotate(180deg)}
+[data-form=kitCount] [type=submit][hidden]{display:none}
+#kitNeeds > .btn{margin-top:12px}

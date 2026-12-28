@@ -256,23 +256,33 @@ function kitHeading(kit, wh, count) {
     '</small></div></div>'
   )
 }
-function kitRequirements(q) {
-  const capacity = kitCapacity()
+function kitRequirements(q, capacity, plan) {
+  const requirements = composition.map(l => l.p)
+  for(const id of plan?.shortage.keys() || []) if(!requirements.includes(id)) requirements.push(id)
+  const summary = plan
+    ? plan.shortage.size
+      ? 'Не хватает деталей'
+      : 'Деталей достаточно'
+    : 'Можно собрать'
   return (
-    '<div class="kitCapacity">Можно собрать <strong>' +
-    num(capacity) +
+    '<div class="kitCapacity">' + summary + ' <strong>' +
+    (plan ? 'на ' + num(q) : num(capacity)) +
     ' компл.</strong></div>' +
-    composition
-      .map((l) => {
-        const p = product(l.p),
-          need = roundQty(l.q * q),
-          missing = roundQty(need - stock(p))
+    requirements
+      .map((id,i) => {
+        const p = product(id)
+        const direct = roundQty((composition[i]?.q || 0) * q)
+        const need = plan?.demand.get(id) ?? direct
+        const missing = plan?.shortage.get(id) ?? roundQty(need - Math.max(0, stock(p)))
         return row(
           '',
           esc(p.name),
-          '<span>Нужно ' + itemQty(p, need) + '</span> · <span>есть ' + itemQty(p) + '</span>',
+          '<span>' + (need > direct ? 'Всего нужно ' : 'Нужно ') + itemQty(p, need) + '</span> · <span>есть ' + itemQty(p) + '</span>',
           art(p),
-          missing > 0 ? '<b class="kitShort">Не хватает<br>' + itemQty(p, missing) + '</b>' : I('Check', 20),
+          missing <= 0 ? I('Check', 20)
+            : plan?.jobs.has(id)
+              ? '<b class="kitProduce">Собрать<br>' + itemQty(p, missing) + '</b>'
+              : '<b class="kitShort">Не хватает<br>' + itemQty(p, missing) + '</b>',
         )
       })
       .join('')
@@ -283,10 +293,25 @@ function kitAvailability() {
   if (!input) return
   const q = Number(input.value)
   const valid = Number.isInteger(q) && q > 0 && q <= 999999
-  $('#kitNeeds').innerHTML = valid ? kitRequirements(q) : note('Укажите целое число от 1 до 999 999.', 'bad')
-  $('[data-form=kitCount] [type=submit]').disabled = !valid || q > kitCapacity()
-  if (valid && q > kitCapacity())
-    $('#kitNeeds').insertAdjacentHTML('beforeend', goLink('kitDeficit', 'Чего не хватает', 'List'))
+  const capacity = kitCapacity()
+  const submit = $('[data-form=kitCount] [type=submit]')
+  submit.disabled = !valid || q > capacity
+  let nested
+  if (valid && q > capacity && !kitParent) {
+    try {
+      const plan = kitPlan(q)
+      if (plan.jobs.size) nested = plan
+    } catch (e) {
+      $('#kitNeeds').replaceChildren()
+      return fail(e.message)
+    }
+  }
+  $('#kitNeeds').innerHTML = valid ? kitRequirements(q, capacity, nested) : note('Укажите целое число от 1 до 999 999.', 'bad')
+  submit.hidden = !!nested
+  if (valid && q > capacity)
+    $('#kitNeeds').insertAdjacentHTML('beforeend', nested && !nested.shortage.size
+      ? primary('kitDeficit', 'Выбрать способ сборки', 'Boxes')
+      : goLink('kitDeficit', 'Чего не хватает', 'List'))
   $('dialog .error').textContent = ''
 }
 document.addEventListener('input', (e) => {
@@ -322,13 +347,16 @@ function kitSearch(items, action, summary) {
 // Вложенный набор списывается как единица. Для плана закупки раскрываем лишь недостающие наборы.
 function kitPlan(q) {
   const balances = new Map(),
+    demand = new Map(),
     shortage = new Map(),
     jobs = new Map(),
     roots = []
+  let partialBatch = false
   function need(id, count, path, branch) {
     const p = product(id)
     if (!p || path.has(id)) throw Error('Проверьте состав комплекта.')
-    const available = balances.get(id) ?? (active().includes(p) ? stock(p) : 0)
+    demand.set(id, roundQty((demand.get(id) || 0) + count))
+    const available = balances.get(id) ?? (active().includes(p) ? Math.max(0,stock(p)) : 0)
     const node = { p, count, used: Math.min(count, available), children: [] }
     branch.push(node)
     const left = roundQty(count - available)
@@ -339,14 +367,15 @@ function kitPlan(q) {
       return
     }
     const n = Math.ceil(left)
+    if (left !== n) partialBatch = true
     balances.set(id, roundQty(n - left))
     for (const l of p.kit) need(l.p, roundQty(n * l.q), new Set([...path, id]), node.children)
     jobs.set(id, (jobs.get(id) || 0) + n)
   }
   for (const l of composition) need(l.p, roundQty(q * l.q), new Set([kitId]), roots)
-  return { shortage, jobs, roots }
+  return { shortage, jobs, roots, demand, partialBatch }
 }
-function kitBranch(nodes, depth = 0) {
+function kitBranch(nodes, depth = 0, snapshot = false) {
   return (
     '<div class="' +
     (depth < 3 ? 'kitBranch' : '') +
@@ -357,7 +386,7 @@ function kitBranch(nodes, depth = 0) {
         const note = !rest
           ? 'Со склада'
           : (used ? 'Со склада ' + itemQty(p, used) + ' · ' : '') +
-            (children.length ? 'Собрать' : 'Не хватает') +
+            (children.length ? (snapshot ? 'Внутри сборки' : 'Собрать') : 'Не хватает') +
             (used ? ' ' + itemQty(p, rest) : '')
         const info =
           '<span class="grow"><b>' +
@@ -374,7 +403,7 @@ function kitBranch(nodes, depth = 0) {
           I('ChevronDown', 20) +
           info +
           '</button>' +
-          kitBranch(children, depth + 1)
+          kitBranch(children, depth + 1, snapshot)
         )
       })
       .join('') +
@@ -398,10 +427,10 @@ function kitDeficit(q = Number($('[data-form=kitCount] [name=q]')?.value)) {
       })
       .join('')
   sheet(
-    'Что нужно для сборки',
+    plan.shortage.size ? 'Что нужно для сборки' : 'Вложенные комплекты',
     kitHeading(product(kitId), undefined, q) +
       (plan.shortage.size ? block('Не хватает на ' + num(q) + ' компл.', list(plan.shortage)) : '') +
-      (plan.jobs.size ? block('Сначала соберите', list(plan.jobs)) : '') +
+      (plan.jobs.size ? block(plan.shortage.size ? 'Нужна сборка' : 'Соберём из деталей', list(plan.jobs)) : '') +
       (plan.jobs.size
         ? '<button type="button" class="kitReveal" aria-expanded="false" aria-controls="kitTree" data-a="kitTree">Состав на ' +
           num(q) +
@@ -412,18 +441,25 @@ function kitDeficit(q = Number($('[data-form=kitCount] [name=q]')?.value)) {
           '</div>'
         : '') +
       (!plan.shortage.size && plan.jobs.size && !kitParent
-        ? primary('kitNext', 'Подготовить · ' + esc(product(plan.jobs.keys().next().value).name), 'Boxes')
+        ? plan.partialBatch
+          ? note('Нужна часть готового компонента. Соберите его отдельно, чтобы остаток сохранился на складе.') +
+            primary('kitNext', 'Подготовить · ' + esc(product(plan.jobs.keys().next().value).name), 'Boxes')
+          : primary('kitTogether', 'Собрать одним документом', 'Boxes') +
+            btn('kitNext', 'Отдельно · ' + esc(product(plan.jobs.keys().next().value).name), 'Plus', 'btn white full')
         : '') +
       goLink('kitBuild', 'К количеству', 'ArrowLeft'),
     'kitDeficit',
   )
-  for (const branch of document.querySelectorAll('#kitTree [data-branch]'))
-    branch.onclick = () => {
-      const child = branch.nextElementSibling
-      child.hidden = !child.hidden
-      branch.setAttribute('aria-expanded', String(!child.hidden))
-    }
 }
+document.addEventListener('click', e => {
+  if (e.target.closest('.kitSnapshot summary')) $('#toast').textContent = ''
+  const branch = e.target.closest('[data-branch]')
+  if (!branch || !branch.closest('#kitTree,.kitSnapshot')) return
+  if (branch.closest('.kitSnapshot')) $('#toast').textContent = ''
+  const child = branch.nextElementSibling
+  child.hidden = !child.hidden
+  branch.setAttribute('aria-expanded', String(!child.hidden))
+})
 // Промежуточный выпуск — самостоятельный документ. Возвращаемся к исходному количеству и полям.
 function prepareKitPart() {
   if (modal !== 'kitDeficit' || kitParent || aggregate() || !permit('kit')) return deny()
@@ -560,6 +596,12 @@ function kitAction(a, n) {
   }
   if (!canEdit() || !canCost() || !composition || !active().includes(product(kitId))) return deny()
   switch (a) {
+    case 'kitOptions':
+      if (modal !== 'kitConfirm' || !kitPreview?.assembly) return deny()
+      return kitDeficit(kitCount)
+    case 'kitTogether':
+      if (modal !== 'kitDeficit' || kitParent || !permit('kit')) return deny()
+      return kitForm('kitTogether', {...kitValues, q:kitCount})
     case 'kitNext':
       return prepareKitPart()
     case 'kitParent':
@@ -663,7 +705,7 @@ function kitAction(a, n) {
         kitPreview.lines.slice(1).some((l) => !canJoin(l.p) || costOf(product(l.p), db.wh, l.q) !== l.basis)
       )
         return fail('Состав или стоимость изменились. Проверьте сборку ещё раз.')
-      if (kitCapacity() < kitPreview.lines[0].q) return fail('Остаток изменился. Проверьте состав ещё раз.')
+      if (kitPreview.assembly ? !checkCombinedKit(kitPreview) : kitCapacity() < kitPreview.lines[0].q) return fail('Остаток изменился. Проверьте состав ещё раз.')
       doc = kitPreview
       post()
       if (doc === kitPreview) doc = null
@@ -683,6 +725,8 @@ function kitAction(a, n) {
 function kitForm(k, f) {
   if (!canEdit() || !canCost() || !composition) return deny()
   const q = Number(f.q)
+  if (k === 'kitCount' && q > kitCapacity() && !kitParent && Number.isInteger(q) && q <= 999999)
+    return kitDeficit(q)
   if (k === 'kitQuantity') {
     const p = product(+f.p)
     if (!active().includes(p) || !canJoin(+f.p) || !enteredQty(p, q))
@@ -702,7 +746,15 @@ function kitForm(k, f) {
   )
     return fail('Укажите целое количество комплектов.')
   kitCount = q
-  const lines = [{ p: kitId, q, output: true }, ...composition.map((l) => ({ p: l.p, q: roundQty(q * l.q) }))]
+  let combined
+  if (k === 'kitTogether') {
+    try {
+      combined = combinedKitPlan(q)
+    } catch (e) {
+      return fail(e.message)
+    }
+  }
+  const lines = [{ p: kitId, q, output: true }, ...(combined?.inputs ?? composition.map((l) => ({ p: l.p, q: roundQty(q * l.q) })))]
   for (const l of lines) {
     const p = product(l.p)
     if (!active().includes(p) || !validQty(p, l.q) || (!l.output && (!canJoin(l.p) || l.q > stock(p))))
@@ -729,6 +781,7 @@ function kitForm(k, f) {
     date: day(),
     who: role,
     recipe: structuredClone(composition),
+    ...(combined ? {assembly:combined.assembly} : {}),
     ...(prepared.length ? { prepared } : {}),
   }
   for (const x of columnList('docs')) {
@@ -739,7 +792,7 @@ function kitForm(k, f) {
   }
   kitPreview = plan
   return sheet(
-    'Проверить сборку',
+    combined ? 'Сборка одним документом' : 'Проверить сборку',
     headline(esc(warehouse()), date(plan.date)) +
       card(
         lines
@@ -755,6 +808,7 @@ function kitForm(k, f) {
           })
           .join(''),
       ) +
+      kitAssemblyDetails(plan) +
       (columnPairs('docs', plan).length ? bill(columnPairs('docs', plan)) : '') +
       costSummary(plan) +
       (kitParent
@@ -765,7 +819,7 @@ function kitForm(k, f) {
           )
         : '') +
       primary('kitConfirm', 'Собрать · ' + q, 'Check') +
-      goLink('kitBuild', 'Изменить количество'),
+      (combined ? goLink('kitOptions', 'К выбору способа') : goLink('kitBuild', 'Изменить количество')),
     'kitConfirm',
   )
 }
