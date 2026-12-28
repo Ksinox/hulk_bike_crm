@@ -50,6 +50,13 @@ const out = path.resolve(process.argv[2])
       await hit('payHistory')
       await shot('list')
       await hit('payment')
+      const dateBox = await p.$eval('dialog input[type=date]', (e) => ({
+        iso: e.value,
+        display: e.nextElementSibling.textContent,
+        visible: getComputedStyle(e.nextElementSibling).display,
+      }))
+      assert.equal(dateBox.display, dateBox.iso.split('-').reverse().join('.'))
+      assert.equal(dateBox.visible, width === 1280 ? 'none' : 'flex')
       await put('comment', 'Первый перевод\nЗачислить по чеку')
       await hit('moneyCalc')
       await hit('!button[data-key="7"]')

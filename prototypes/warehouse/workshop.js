@@ -212,15 +212,7 @@ function openQuick(k) {
       '<button type="button" class="quickProps" data-a="quickProps" aria-expanded="true">Свойства документа' +
       I('ChevronDown') +
       '</button><div class="stack" id="quickProps">' +
-      '<label>Дата<span class="quickDate">' +
-      '<input type="date" name="date" value="' +
-      day() +
-      '" required max="' +
-      day() +
-      '">' +
-      '<span aria-hidden="true">' +
-      day().split('-').reverse().join('.') +
-      '</span></span></label>' +
+      inp('date','Дата',day(),'','date','required max="'+day()+'"') +
       sel('party', partnerType(k), [['', 'Не указан'], ...partnerOptions(k)], '') +
       inp('note', 'Примечание') +
       columnInputs('docs', { k }) +
@@ -241,7 +233,6 @@ function updateQuick() {
     p = editData() || product(id),
     q = Number(f.q.value),
     total = round(q * Number(f.price.value))
-  $('.quickDate span').textContent = f.date.value.split('-').reverse().join('.') || 'Выберите дату'
   const sale = f.kind.value === 'sale',
     party = f.party.value === '' ? -1 : +f.party.value
   const tariff = sale ? assignedRate(db.wh, party) : 0

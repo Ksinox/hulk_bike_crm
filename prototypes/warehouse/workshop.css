@@ -1108,31 +1108,22 @@ dialog:has([data-form='quickStock']) .pad {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
-.quickDate {
-  position: relative;
-}
-.quickDate span {
-  display: none;
-}
-@media (pointer: coarse) {
-  .quickDate span {
-    display: flex;
-    align-items: center;
-    position: absolute;
-    inset: 3px 28px 3px 3px;
-    pointer-events: none;
-    color: var(--ink);
-    background: white;
-    padding-left: 9px;
-    font-size: 15px;
-    font-weight: 500;
+.stockDate { display:block;position:relative; }
+.stockDate > span { display:none; }
+@media (pointer:coarse) {
+  .stockDate > span {
+    display:flex;
+    align-items:center;
+    position:absolute;
+    inset:2px 24px 2px 10px;
+    pointer-events:none;
+    color:var(--ink);
+    font-size:15px;
+    font-weight:500;
+    white-space:nowrap;
   }
-  .quickDate input:not(:focus) {
-    -webkit-text-fill-color: transparent;
-  }
-  .quickDate input:focus + span {
-    display: none;
-  }
+  .docHeader .stockDate > span { left:0; }
+  .stockDate input { -webkit-text-fill-color:transparent; }
 }
 dialog:has([data-form='quickStock']) {
   scroll-padding-block: 62px 78px;

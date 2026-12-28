@@ -45,8 +45,17 @@ const bill = (arr) =>
     .join('')}</div>`
 const empty = (t, s = '', extra = '', ic = 'PackageOpen') =>
   `<div class="blank">${tile(ic)}<h3>${t}</h3>${s ? `<p>${s}</p>` : ''}${extra}</div>`
-const inp = (k, l, v = '', ph = '', t = 'text', extra = '') =>
-  `<label>${l}<input name="${k}" type="${t}" value="${esc(v)}" placeholder="${esc(ph)}" ${t === 'number' ? 'inputmode="decimal" step="any" min="0"' : ''} ${extra}></label>`
+const localDateCaption = value => String(value||'').split('-').reverse().join('.') || 'Выберите дату'
+const inp = (k, l, v = '', ph = '', t = 'text', extra = '') => {
+  const field = `<input name="${k}" type="${t}" value="${esc(v)}" placeholder="${esc(ph)}" ${t === 'number' ? 'inputmode="decimal" step="any" min="0"' : ''} ${extra}>`
+  if (t !== 'date' || k !== 'date') return `<label>${l}${field}</label>`
+  return `<label>${l}<span class="stockDate">${field}<span aria-hidden="true">${esc(localDateCaption(v))}</span></span></label>`
+}
+function updateDateCaption(e) {
+  if (e.target.matches('.stockDate input')) e.target.nextElementSibling.textContent = localDateCaption(e.target.value)
+}
+document.addEventListener('input',updateDateCaption)
+document.addEventListener('change',updateDateCaption)
 const sel = (k, l, arr, v) =>
   `<label>${l}<select name="${k}">${arr
     .map((x) => {
