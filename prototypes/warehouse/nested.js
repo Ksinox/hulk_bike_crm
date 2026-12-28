@@ -321,7 +321,7 @@ async function saveLines(d, ext) {
       'Артикул',
       'Единица',
       'Количество',
-      ...(d.k === 'kit' ? ['Движение', 'Статус'] : []),
+      ...(d.k === 'kit' ? ['Движение', 'Статус'] : d.k==='count'?['По учёту','Разница']:[]),
       ...(show ? ['Цена до скидки', 'Скидка, %'] : []),
       ...exportColumns('docs'),
       ...exportColumns('goods'),
@@ -329,13 +329,13 @@ async function saveLines(d, ext) {
     ...d.lines.map((l) => {
       const p = product(l.p)
       return [
-        docLabel(d),
+        (d.previewDraft?'Черновик · ':'')+docLabel(d),
         d.date,
         p.name,
         p.sku,
         p.unit,
         d.k === 'kit' ? lineDelta(d, l) : l.q,
-        ...(d.k === 'kit' ? [l.output ? 'Выпуск' : 'Списание', d.cancel ? 'Отменён' : 'Проведён'] : []),
+        ...(d.k === 'kit' ? [l.output ? 'Выпуск' : 'Списание', d.cancel ? 'Отменён' : 'Проведён'] : d.k==='count'?[l.before,roundQty(l.q-l.before)]:[]),
         ...(show ? [l.price, d.discount || 0] : []),
         ...exportColumns('docs', documentLineFields(d, l)),
         ...exportColumns('goods', p),
@@ -343,7 +343,7 @@ async function saveLines(d, ext) {
     }),
   ],'docs','goods')
   try {
-    const fileName = 'Документ-' + docNumber(d).slice(1).replaceAll('/','-') + '.' + ext
+    const fileName = (d.previewDraft?'Черновик-':'Документ-') + docNumber(d).slice(1).replaceAll('/','-') + '.' + ext
     if (ext === 'csv') {
       const quote = (v) =>
         typeof v === 'number'

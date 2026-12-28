@@ -1295,12 +1295,12 @@ function calcLine() {
         'bad',
       )
 }
-function lineRows(d, edit = false) {
+function lineRows(d) {
   return d.lines
-    .map((l,index) => {
-      let p = product(l.p)
-      const html=row(
-        edit ? l.sourceDoc ? 'retEdit:'+index : 'line:' + p.id : '',
+    .map((l) => {
+      const p = product(l.p)
+      return row(
+        '',
         esc(p.name),
         (d.k === 'kit'
           ? d.cancel
@@ -1317,7 +1317,6 @@ function lineRows(d, edit = false) {
         art(p),
         `<b>${!d.opening && priced(d.k) && cashVisible(d.k) ? money(l.q * l.price) : d.k === 'count' ? num(l.before)+' → '+itemQty(p, l.q) : itemQty(p, l.q)}</b>`,
       )
-      return edit?swipeEditorRow(index,html):html
     })
     .join('')
 }
@@ -1378,7 +1377,7 @@ function editorPage() {
     '</div></div>'
   const rows =
     (d.lines.length
-      ? card(lineRows(d, true))
+      ? card(editLines(d))
       : btn('additems', '<span>Добавьте товары</span>', 'PackageOpen', 'startLines')) +
     (d.lines.length && priced(k) && cashVisible(k)
       ? box(
@@ -1402,6 +1401,8 @@ function editorPage() {
     pref.showTotals === false
       ? ''
       : '<span class="docVolumes">' +
+          (k === 'count' && d.lines.length && new Set(d.lines.map(l => product(l.p).unit)).size === 1
+            ? d.lines.length + ' поз. · ' : '') +
           esc(volumeLabel([d])) +
           (priced(k) && cashVisible(k) ? ' · <b id="docAmount">' + money(total(d)) + '</b>' : '') +
           '</span>',

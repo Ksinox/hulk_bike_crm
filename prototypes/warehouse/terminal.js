@@ -313,20 +313,25 @@ function compareFields(a, b, kind) {
   }
   return 0
 }
+function sortKey(){
+ return (['missing','editor'].includes(route)?route:['catalog','choose'].includes(route)?'goods':'docs')+'Sort'+role
+}
 function sortList(first) {
   const goods = ['catalog','choose','missing'].includes(route)
-  const key = (route==='missing'?'missing':goods?'goods':'docs')+'Sort'+role
+  const key=sortKey()
   if (first)
     sortDraft = structuredClone(
       pref[key] ||
-        (goods
+        (route==='editor'?[['added',1]]:goods
           ? route==='missing'?[['name',1],['code',1]]:[['name', 1]]
           : [
               ['date', -1],
               ['id', -1],
             ]),
     )
-  const fields = goods
+  const fields = route==='editor'?[
+    ['name','Наименование'],['code','Штрихкод'],['qty','Количество'],['note','Описание'],['added','Порядок добавления']
+  ]:goods
     ? [
         ['name', 'Наименование'],
         ['code', 'Штрихкод'],
@@ -343,7 +348,7 @@ function sortList(first) {
       ]
   const ids = fields.map(([id]) => id)
   if (first) {
-    const order = pref[key + 'Order'] || sortDraft.map(([id]) => id)
+    const order = pref[key + 'Order'] || (route==='editor' ? ids : sortDraft.map(([id]) => id))
     sortOrder = Array.from(new Set([...order, ...ids])).filter((id) => ids.includes(id))
   }
   const rows = fields
@@ -857,15 +862,18 @@ function terminalAction(a, s, n, d) {
       $('#search')?.focus()
       return
     case 'editMenu':
-      return sheet(
-        types[doc.k][0],
-        card(
-          (doc.k==='count'?row('invMissing','Отсутствующие товары','','Eye')+row('countall','Добавить весь склад','Подставить остатки по учёту','ListChecks'):'')+
-          (doc.returnPool&&!doc.lines.length?row('retSources','Выбрать исходный документ','','FileText'):'')+
-          (['inc','count'].includes(doc.k) && exchangeAllowed(doc.k)?row('xlOpen:'+doc.k, 'Импорт из Excel', '', 'Upload'):'')+
-          row('draft', 'Сохранить в черновики', '', 'FileText') + row('discard', 'Отменить ввод', '', 'X'),
-        ),
-      )
+      return editorMenu()
+    case 'draftHelp':
+      return editorHelp()
+    case 'draftPrint': {
+      const current=draftSnapshot()
+      if(current)return pfSelect(current)
+      return
+    }
+    case 'draftExport':
+      return exportEditor()
+    case 'draftFile':
+      return exportEditor(s)
     case 'reports':
       return go('reportHub')
     case 'terminalMenu':
@@ -904,7 +912,7 @@ function terminalAction(a, s, n, d) {
     case 'priority':
       return reorderSort(s, sortOrder.indexOf(s) === 0 ? 1 : sortOrder.indexOf(s) - 1)
     case 'acceptSort': {
-      const key = (route==='missing'?'missing':['catalog', 'choose'].includes(route) ? 'goods' : 'docs') + 'Sort' + role
+      const key=sortKey()
       pref[key + 'Order'] = sortOrder.slice()
       pref[key] = sortOrder.flatMap((k) => sortDraft.filter(([id]) => id === k))
       sort = 'name'
@@ -934,7 +942,7 @@ function terminalAction(a, s, n, d) {
         ),
       )
     case 'listPrefs':
-      return listPreferences()
+      return route==='editor'?editorSettings():listPreferences()
     case 'minView':
       pref.showMin = !pref.showMin
       save()

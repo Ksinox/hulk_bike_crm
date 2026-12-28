@@ -253,15 +253,33 @@ function pfForTransfer(f) {
 function pfCanExport(f) {
   return canFiles() && pfMatches(f, pfSource?.k) && ['inc', 'sale'].includes(pfForTransfer(f))
 }
+function pfCountSheet() {
+  const base = pfDefault(0)
+  return {
+    ...base,
+    name: 'Инвентаризационная ведомость',
+    head: base.head.filter(x => ['title','id','date','wh'].includes(x.key)),
+    body: [
+      pfField('name', 'Наименование', 30),
+      pfField('identity', 'Артикул / код', 18),
+      pfField('unit', 'Ед.', 8),
+      { ...pfField('before', 'Учёт', 14), align: 'right' },
+      { ...pfField('q', 'Факт', 14), totals: false },
+      { ...pfField('diff', 'Разница', 16), align: 'right' },
+    ],
+    foot: [{ ...pfField('text'), text: 'Проверил ____________________' }],
+  }
+}
 function pfSelect(source) {
   if (!admin()) return deny()
   pfSource = source
-  if (!pfAll().some((f) => pfMatches(f, source.k))) return pfManage()
+  if (source.k !== 'count' && !pfAll().some((f) => pfMatches(f, source.k))) return pfManage()
   const last = pref['pfLast' + role + source.k]
   const choices = pfAll()
     .map((f, i) => ({ f, i }))
     .filter(({ f }) => pfMatches(f, source.k))
-    .sort((a, b) => Number(b.f.name === last) - Number(a.f.name === last))
+  if (source.k === 'count') choices.unshift({f:pfCountSheet(), i:-1})
+  choices.sort((a, b) => Number(b.f.name === last) - Number(a.f.name === last))
   sheet(
     'Выберите шаблон печати',
     card(
@@ -743,7 +761,7 @@ function pfFormAction(a, s, n) {
     case 'pfShare':
     case 'pfSaveDoc':
     case 'pfView': {
-      const f = all[n]
+      const f = n === -1 && pfSource?.k === 'count' ? pfCountSheet() : all[n]
       try {
         pfOutput = pfBuild(f, pfSource)
       } catch (e) {
@@ -759,7 +777,7 @@ function pfFormAction(a, s, n) {
       if (a === 'pfSaveDoc' && window.WarehousePreview?.savePdf) {
         shut()
         const suffix =
-          pfSource.date.split('-').reverse().join('') + '_' + docNumber(pfSource).slice(1).replaceAll('/','-')
+          (pfSource.previewDraft?'Черновик_':'')+pfSource.date.split('-').reverse().join('') + '_' + docNumber(pfSource).slice(1).replaceAll('/','-')
         toast('Подготовка PDF…')
         return window.WarehousePreview.savePdf(
           f.name + '_' + suffix + '.pdf',
@@ -1250,6 +1268,7 @@ function pfBuild(f, d) {
       ...p,
       ...documentLineFields(d, l),
       num: i + 1,
+      ...(d.k === 'count' ? { identity: p.sku || p.code, before: num(l.before), diff: num(lineDelta(d, l)) } : {}),
       q: d.k === 'kit' ? lineDelta(d, l) : l.q,
       price: l.price,
       sum: round(l.q * l.price),
@@ -1443,6 +1462,7 @@ function pfBuild(f, d) {
         '</tr></thead><tbody>'
   const html = (from, to, n) =>
     '<section class="pfSheet">' +
+    (d.previewDraft?'<div style="font-size:10pt;text-align:center;padding:1mm 0;border-bottom:1px solid">Черновик · документ не проведён</div>':'') +
     (n === 1 || f.repeatHead ? top : '') +
     head +
     rendered.slice(from, to).join('') +
