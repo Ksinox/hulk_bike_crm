@@ -3212,7 +3212,7 @@ function manage(a, s, n, d) {
       delete pref.hideFieldSetup
       delete pref['asked' + role]
       save()
-      return sheet('Подсказки включены', note('При первом открытии товаров, документов и заказов будут видны подсказки.') + primary('periodSettings','Понятно','Check'), 'generalChild')
+      return sheet('Подсказки включены', note('Подсказки появятся в товарах, документах, заказах и списке контрагентов.') + primary('periodSettings','Понятно','Check'), 'generalChild')
     case 'adjustPicture':
       return preparePhoto()
     case 'applyPicture':

@@ -267,6 +267,8 @@ function lessonAction(a, n) {
   if (a === 'lessonRead') readLessonCode()
 }
 function resetWarehouseTips() {
+  pref.swipeGuide = true
+  pref.partyGuide = true
   pref.stockGuide = 'catalog'
   pref.docGuides = ['operations', 'properties', 'filters', 'neworder', 'convert']
 }
@@ -278,8 +280,11 @@ function leaveCoach(advance = true) {
   layer.remove()
   $('main').inert = false
   coach = null
+  if (key === 'swipe') reveal()
   if (advance) {
-    if (pref.docGuides?.includes(key)) pref.docGuides = pref.docGuides.filter((k) => k !== key)
+    if (key === 'swipe') delete pref.swipeGuide
+    else if (key === 'partyMenu') delete pref.partyGuide
+    else if (pref.docGuides?.includes(key)) pref.docGuides = pref.docGuides.filter((k) => k !== key)
     else
       pref.stockGuide = { catalog: 'edit', edit: 'waiting', folderAdd: 'terminalMenu', terminalMenu: null }[
         pref.stockGuide
@@ -287,6 +292,67 @@ function leaveCoach(advance = true) {
     save()
     trigger.focus({ preventScroll: true })
   }
+}
+function swipeLesson() {
+  if (
+    !pref.swipeGuide ||
+    route !== 'catalog' ||
+    selecting ||
+    copyMode ||
+    searchIn === route ||
+    query ||
+    setting('mode', 0)
+  )
+    return
+  const area = $('main .body')?.getBoundingClientRect()
+  if (!area) return
+  const item = $$('main .gesture[data-item],main .gesture[data-folder]').find((el) => {
+    const r = el.getBoundingClientRect()
+    return r.width && r.top >= area.top - 1 && r.bottom <= area.bottom + 1
+  })
+  const trigger = item?.querySelector('.face button')
+  if (!trigger) return
+  reveal(item)
+  const layer = document.createElement('button')
+  layer.type = 'button'
+  layer.className = 'swipeLesson'
+  layer.dataset.guide = 'swipe'
+  layer.innerHTML =
+    '<span><b>Быстрые действия</b>Смахните строку влево, чтобы увидеть кнопки. Удерживайте строку, чтобы открыть меню.<strong>Понятно</strong></span>'
+  layer.onclick = () => leaveCoach()
+  document.body.append(layer)
+  const box = layer.querySelector('span')
+  const place = () => {
+    const r = item.getBoundingClientRect()
+    const margin = 12
+    const above = r.bottom + box.offsetHeight + 2 * margin > innerHeight && r.top > innerHeight - r.bottom
+    box.style.left =
+      Math.max(
+        margin,
+        Math.min(innerWidth - margin - box.offsetWidth, r.right - box.offsetWidth - margin),
+      ) + 'px'
+    const y = above ? r.top - box.offsetHeight - margin : r.bottom + margin
+    box.style.top = Math.max(margin, Math.min(innerHeight - margin - box.offsetHeight, y)) + 'px'
+    box.classList.toggle('above', above)
+    box.style.setProperty(
+      '--swipe-arrow',
+      Math.min(
+        box.offsetWidth - 26,
+        Math.max(
+          26,
+          r.right - item.querySelector('.behind').offsetWidth / 2 - box.getBoundingClientRect().left,
+        ),
+      ) + 'px',
+    )
+  }
+  const observer = new ResizeObserver(place)
+  coach = { key: 'swipe', trigger, layer, observer, place }
+  observer.observe(item)
+  observer.observe(box)
+  window.addEventListener('resize', place)
+  $('main').inert = true
+  place()
+  layer.focus({ preventScroll: true })
 }
 function showCoach() {
   if (!dir() || coach || $('dialog').open || overlay.open) return
@@ -304,8 +370,10 @@ function showCoach() {
       ? stockKey
       : step && pref.docGuides?.includes(step)
         ? step
-        : null
-  if (!key) return
+        : route === 'people' && pref.partyGuide
+          ? 'partyMenu'
+          : null
+  if (!key) return swipeLesson()
   const trigger = $('main [data-a="' + key + '"]')
   if (!trigger || !trigger.offsetWidth) return
   const [title, text] = {
@@ -322,6 +390,12 @@ function showCoach() {
     convert: ['Провести заказ', 'Проверьте товары и количество. Остатки изменятся после подтверждения.'],
     catalog: ['Начните здесь', 'Добавьте товары на склад'],
     edit: ['Добавьте товар', 'Нажмите на плюс внизу'],
+    partyMenu: [
+      'Дополнительные функции',
+      canFiles()
+        ? 'Здесь можно изменить вид списка, загрузить контакты и выгрузить таблицу Excel.'
+        : 'Здесь можно выбрать поля списка и добавить запись из контактов.',
+    ],
     terminalMenu: [
       'Дополнительные функции',
       'Здесь можно настроить список, загрузить товары из Excel и распечатать остатки.',
