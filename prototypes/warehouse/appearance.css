@@ -1,0 +1,98 @@
+.lookSample {
+  display: block;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px #0f172a18;
+}
+.tile.docTint {
+  color: var(--label);
+  background: color-mix(in srgb, var(--label) 12%, transparent);
+}
+.terminal .line > .end strong.qtyTone {
+  color: color-mix(in srgb, var(--label), #14182a 23%);
+  font-weight: 680;
+}
+.changedAt {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+}
+@media screen {
+  :root.stockDark {
+    color-scheme: dark;
+    --ink: #f3f6ff;
+    --muted: #b3c1d9;
+    --soft: #253a61;
+    --line: #354460;
+    --bg: #101724;
+    --green: #73e7bd;
+    --red: #ff94a0;
+    --orange: #ffc37a;
+    --stock-paper: #192335;
+    --stock-float: #233046;
+    --stock-tint: #293b5c;
+    --stock-border: #40506b;
+    --stock-text: var(--ink);
+    --stock-sub: var(--muted);
+    --stock-link: #94baff;
+    --stock-red: var(--red);
+    --stock-amber: var(--orange);
+    --stock-ok: var(--green);
+    --stock-danger-bg: #432736;
+    --stock-ok-bg: #153d3c;
+  }
+  .stockDark .tile.docTint,
+  .stockDark .terminal .line > .end strong.qtyTone {
+    color: color-mix(in srgb, var(--label), white 47%);
+  }
+  .stockDark .mark,
+  .stockDark .lookSample {
+    box-shadow: inset 0 0 0 1px #fff4;
+  }
+  .stockDark .option:checked {
+    background: #346bff;
+  }
+  .stockDark .btn.primary,
+  .stockDark .fab,
+  .stockDark .launchPlace > span {
+    color: white;
+  }
+  .stockDark .picFrame .icbtn {
+    background: #1c2a43;
+    color: #bad3ff;
+  }
+  .stockDark .picFrame [data-a='picGRemove'] {
+    color: #ffabb2;
+  }
+  .stockDark .previewStock {
+    background: #121c2d;
+  }
+  .stockDark :is(.picStrip, .picFrame) img {
+    background: white;
+  }
+  .stockDark .picStrip button[aria-pressed='true'] {
+    border-color: #9bbfff;
+  }
+  .stockDark :is(.pfSheet, .printonly) {
+    color-scheme: light;
+    --ink: #131b2b;
+    --muted: #61718b;
+    --bg: white;
+    --line: #e4eaf3;
+    --stock-paper: white;
+    --stock-text: #131b2b;
+  }
+}
+@media screen {
+  .stockDark .launch {
+    background: linear-gradient(180deg, #2c4e82, #1b335c);
+  }
+  .stockDark .launch:active {
+    background: #214fe2;
+  }
+  .stockDark input::placeholder,
+  .stockDark textarea::placeholder {
+    color: #9aaece;
+  }
+}

@@ -352,7 +352,7 @@ function saveQuickProduct(p, f) {
         hidden: true,
         placeholder: true,
       }) - 1
-  db.docs.unshift(d)
+  db.docs.unshift(stampDocument(d))
   db.next++
   db.log.unshift({who:user(),t:docLabel(d) + ' · ' + p.name,at:date(day()) + ' · ' + time()})
   try {

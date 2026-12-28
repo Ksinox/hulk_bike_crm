@@ -488,7 +488,7 @@ const docRow = (d) =>
     'doc:' + d.id,
     docLabel(d),
     `${d.date === day() ? 'Сегодня' : date(d.date)} · ${d.time} · ${esc(d.k === 'issue' ? d.job : d.k === 'move' ? db.places[d.to] : payable(d.k) || !posted(d) ? db.parties[d.party]?.name || '' : d.note || 'Склад')}`,
-    types[d.k][1],
+    stockDocIcon(d.k),
     `<b>${(payable(d.k) || d.k === 'order' || d.k === 'quote') && cashVisible(d.k) ? money(d.total) : d.lines.length + ' поз.'}</b>${d.cancel ? chip('Отменено') : d.fulfilled ? chip('Выполнен', 'good') : debt(d) && cashVisible(d.k) ? `<small class="warn">Долг ${money(debt(d))}</small>` : !posted(d) ? chip('В работе') : ''}`,
     d.k === 'inc' ? 'good' : '',
   )
@@ -947,7 +947,7 @@ function confirmIssue() {
     locked = false
     return fail('Остатки изменились. Проверьте набор.')
   }
-  db.docs.unshift(d)
+  db.docs.unshift(stampDocument(d))
   db.cart = []
   db.job = ''
   db.memo = ''
@@ -1289,7 +1289,7 @@ function lineRows(d, edit = false) {
       return row(
         edit ? 'line:' + p.id : '',
         esc(p.name),
-        d.k === 'kit'
+        (d.k === 'kit'
           ? d.cancel
             ? l.output
               ? 'Выпуск отменён'
@@ -1300,7 +1300,7 @@ function lineRows(d, edit = false) {
           : d.k === 'count'
             ? `По учёту ${itemQty(p, l.before)} · факт ${itemQty(p, l.q)}`
             : esc(p.sku) +
-              (!d.opening && priced(d.k) && cashVisible(d.k) ? ' · ' + itemQty(p, l.q) + ' × ' + money(l.price) : ''),
+              (!d.opening && priced(d.k) && cashVisible(d.k) ? ' · ' + itemQty(p, l.q) + ' × ' + money(l.price) : '')) + (modifiedDate(l) ? '<span class="changedAt">Изм. ' + modifiedDate(l) + '</span>' : ''),
         art(p),
         `<b>${!d.opening && priced(d.k) && cashVisible(d.k) ? money(l.q * l.price) : d.k === 'count' ? itemQty(p, l.q - l.before) : itemQty(p, l.q)}</b>`,
       )
@@ -1525,10 +1525,10 @@ function post() {
   if (!apply(doc)) return fail('Проверьте доступный остаток.')
   locked = true
   const d = { ...doc, id: db.next++, time: time(), who: role }
-  db.docs.unshift(d)
+  db.docs.unshift(stampDocument(d))
   if (['sale', 'quote'].includes(d.k)) d.tariffTitle = tariffs()[d.tariff || 0]
   if (d.k === 'kit') product(d.lines[0].p).kit = structuredClone(d.recipe)
-  if (d.source) findDoc(d.source).fulfilled = d.id
+  if (d.source) Object.assign(findDoc(d.source),{fulfilled:d.id, changedAt:d.changedAt})
   if (d.temp) db.drafts = db.drafts.filter((x) => x.temp !== d.temp)
   record(docLabel(d))
   root(order(d.k) ? 'orders' : 'docs')
@@ -1608,6 +1608,7 @@ function documentPage(d) {
       ) +
         bill([
           ['Дата', date(d.date) + ' · ' + d.time],
+          modifiedDate(d) && ['Изменён', modifiedDate(d)],
           ['Склад', esc(db.places[d.wh])],
           ['Сотрудник', staff[d.who]],
           d.job && ['Назначение', esc(d.job)],
@@ -2104,6 +2105,7 @@ function printPage(html) {
   else window.print()
 }
 function render(y = 0) {
+  useWarehouseTheme()
   leaveCoach(false)
   stop()
   shut()
@@ -2468,6 +2470,7 @@ function doAction(value) {
     d = findDoc(id)
   if (route === 'editor' && doc) syncDoc()
   if (overlay.open) return
+  if (a==='look'||a.startsWith('look')) return appearanceAction(a,s,n)
   if (a.startsWith('picG')) return galleryAction(a,n)
   if (a.startsWith('xl')) return xlAction(a, s, n)
   if (a.startsWith('lesson')) return lessonAction(a, n)
@@ -2886,6 +2889,7 @@ function manage(a, s, n, d) {
       doc = structuredClone(db.drafts.find((x) => x.temp === n))
       return go('editor')
     case 'draft':
+      stampDocument(doc)
       doc.temp ??= Date.now()
       db.drafts = [structuredClone(doc), ...(db.drafts || []).filter((x) => x.temp !== doc.temp)]
       record('Черновик · ' + types[doc.k][0])
@@ -3201,6 +3205,11 @@ document.addEventListener('submit', (e) => {
   if ([...formEl.elements].some((x) => x.required && !x.value.trim()))
     return fail('Заполните обязательные поля.')
   if (['pinEdit', 'pinTime', 'pinRemove'].includes(k)) return pinSubmit(k, f, formEl)
+  if(k==='lookMode' && catalogModes[+f.mode]){
+    pref['catalog'+role+'mode']=+f.mode
+    save()
+    return appearance(appearanceScroll)
+  }
   if (k === 'xlLetter') {
     const value=f.letter.toUpperCase()
     if(!/^[A-Z]{1,2}$/.test(value))return fail('Введите латинскую букву, например A.')
@@ -3257,6 +3266,7 @@ document.addEventListener('submit', (e) => {
         manualPrice: f.price != null && +f.price !== linePrice(p, doc.tariff),
         buy: p.buy,
       }
+      l.changedAt = new Date().toISOString()
       if (old) Object.assign(old, l)
       else doc.lines.push(l)
       refresh()
@@ -3332,6 +3342,7 @@ document.addEventListener('submit', (e) => {
     case 'payment':
       if (pref.closed && f.date <= pref.closed) return fail('Этот период уже закрыт директором.')
       if (+f.v <= 0 || +f.v > debt(d) || db.offline) return fail('Проверьте связь и сумму.')
+      d.changedAt = new Date().toISOString()
       d.paid = round(d.paid + Number(f.v))
       ;(d.payments ??= []).push({ ...f, v: +f.v })
       record('Оплата по ' + docNumber(d) + ' · ' + money(f.v))
@@ -3349,8 +3360,9 @@ document.addEventListener('submit', (e) => {
       const linked = linkedCost(d)
       if (linked) return fail('Сначала отмените связанный документ «' + docLabel(linked) + '».')
       if (!apply(d, -1)) return fail('Отмена приведёт к отрицательному остатку.')
+      d.changedAt = new Date().toISOString()
       d.cancel = f.why
-      if (d.source) delete findDoc(d.source).fulfilled
+      if (d.source) {delete findDoc(d.source).fulfilled;findDoc(d.source).changedAt=d.changedAt}
       record('Отмена ' + docNumber(d) + ' · ' + f.why)
       break
     case 'period':

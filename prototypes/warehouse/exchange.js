@@ -685,7 +685,7 @@ function applyExchange() {
       const problem = validate(d)
       if (problem || !apply(d)) throw Error(problem || 'Ошибка при расчёте остатка.')
       db.next++
-      db.docs = [d, ...db.docs]
+      db.docs = [stampDocument(d), ...db.docs]
       db.log = [
         {
           who: user(),

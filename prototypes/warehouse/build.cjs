@@ -42,7 +42,7 @@ const js = pkg('esbuild').buildSync({
     contents:
       read('app.js') +
       '\n' +
-      read('pictures.js') + '\n' +
+      read('appearance.js') + '\n' + read('pictures.js') + '\n' +
       read('reader.js') + '\n' +
       read('backup.js') + '\n' +
       read('extra.js') +
@@ -75,10 +75,10 @@ const license = fs.readFileSync(path.join(out,'decoder/node_modules/@zxing/libra
 const src =
   '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>' +
   font +
-  read('style.css') +
+  require('./appearance.cjs')(read('style.css') +
   read('terminal.css') +
   read('workshop.css') +
-  read('printing.css') +read('profit.css') + read('device.css')+read('onboarding.css') + read('exchange.css')+
+  read('printing.css') +read('profit.css') + read('device.css')+read('onboarding.css') + read('exchange.css'))+read('appearance.css')+
   '</style><body><main></main><dialog></dialog><div id="toast" role="status"></div><script>window.logo=' +
   JSON.stringify(logo) +
   ';window.IC=' +

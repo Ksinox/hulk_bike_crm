@@ -273,23 +273,6 @@ function nestedAction(a, n) {
             '<small>0 — при каждом открытии каталога</small>',
         ),
       )
-    case 'look':
-      return sheet(
-        'Внешний вид',
-        card(
-          toggle('grid', 'Плитки с фотографиями', 'Каталог товаров', !!pref['catalog' + role + 'mode']) +
-            toggle('hideZero', 'Скрывать нулевые остатки') +
-            toggle('foldHeaders', 'Свернуть свойства документа', 'При создании прихода и расхода') +
-            toggle('showTotals', 'Показывать итоги в документах', '', pref.showTotals !== false) +
-            row(
-              'minPalette',
-              'Цвет остатка ниже минимума',
-              '',
-              '',
-              '<span class="mark" style="background:' + safeColor(pref.minColor || '#ba3444') + '"></span>',
-            ),
-        ),
-      )
     case 'scanSettings':
       return readerSettings()
     default:
@@ -425,6 +408,7 @@ function refreshBill() {
   $('#billFiles').innerHTML = billList(billFiles, true)
 }
 function dismissLayer() {
+  if(leaveAppearance())return
   if (modal?.startsWith('returnColumn:')) return columnEditor(modal.split(':')[1])
   if ($('dialog .optionPalette')) {
     $('dialog .colorPick[aria-expanded=true]')?.click()

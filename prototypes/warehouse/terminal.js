@@ -104,7 +104,7 @@ function goodsEntry(p) {
   ].filter(Boolean)
   const right = selecting
     ? I(checked.has(p.id) ? 'CircleCheck' : 'CirclePlus', 23)
-    : '<strong>' +
+    : (stock(p)<p.min ? '<strong class="qtyTone" style="--label:'+safeColor(pref.minColor||'#ba3444')+'">' : '<strong>') +
       itemQty(p) +
       '</strong>' +
       (pref.showMin
@@ -190,6 +190,7 @@ function documentsScreen(ds, drafts, orders) {
             const details = [
               date(d.date),
               setting('time', false) && d.time,
+              modifiedDate(d) && 'Изм. ' + modifiedDate(d),
               aggregate() && esc(db.places[d.wh]),
               d.cancel ? 'Отменён' : d.fulfilled ? 'Выполнен' : '',
             ]
@@ -210,7 +211,7 @@ function documentsScreen(ds, drafts, orders) {
                 (docSelection ? 'markDoc:' : 'doc:') + d.id,
                 docLabel(d),
                 details,
-                d.k === 'sale' ? 'ArrowUpRight' : types[d.k][1],
+                stockDocIcon(d.k),
                 right,
                 d.k === 'inc' ? 'good' : '',
               ) +
@@ -644,6 +645,29 @@ function ledgerReport() {
   )
   return true
 }
+function catalogChoice(mode) {
+  const modes = ['Таблица', 'Маленькие', 'Средние', 'Большие']
+  return (
+    '<div class="sizeChoice">' +
+    modes
+      .map(
+        (t, i) =>
+          '<label><input type="radio" name="mode" value="' +
+          i +
+          '" ' +
+          (mode === i ? 'checked' : '') +
+          '><span class="sketch s' +
+          i +
+          '">' +
+          '<i></i>'.repeat(i ? 8 : 4) +
+          '</span>' +
+          t +
+          '</label>',
+      )
+      .join('') +
+    '</div>'
+  )
+}
 function listPreferences() {
   const goods = route === 'catalog'
   const fields = goods
@@ -659,26 +683,7 @@ function listPreferences() {
         ['amount', 'Суммы', false],
         ['time', 'Время документа', false],
       ]
-  const modes = ['Таблица', 'Маленькие', 'Средние', 'Большие']
-  const sizes =
-    '<div class="sizeChoice">' +
-    modes
-      .map(
-        (t, i) =>
-          '<label><input type="radio" name="mode" value="' +
-          i +
-          '" ' +
-          (setting('mode', 0) === i ? 'checked' : '') +
-          '><span class="sketch s' +
-          i +
-          '">' +
-          '<i></i>'.repeat(i ? 8 : 4) +
-          '</span>' +
-          t +
-          '</label>',
-      )
-      .join('') +
-    '</div>'
+  const sizes = catalogChoice(setting('mode',0))
   sheet(
     'Настройки списка',
     form(
