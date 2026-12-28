@@ -1453,3 +1453,16 @@ dialog .picCanvas canvas{width:100%;height:auto;max-height:none}
 .imageTools:has(#picMirror){position:relative}
 #picMirror:not([hidden]){display:grid;position:absolute;bottom:calc(100% + 6px);left:0;z-index:2;max-width:100%;padding:5px;border-radius:16px;background:var(--bg);box-shadow:0 6px 25px #0e224833}
 #picMirror .btn{justify-content:flex-start;background:none;font-size:14px;color:inherit;min-height:48px}
+.kitPart,.kitPart + .line,.kitSource{border-top:1px solid var(--line)}
+.kitParts{background:var(--bg);border-left:3px solid var(--blue)}
+.kitParts .kitParts{border-left-width:0}
+.kitSource{padding:0 12px;overflow-wrap:anywhere}
+.kitSourceLink{color:var(--blue);font-size:13px;font-weight:600;display:flex;align-items:center;gap:6px;min-height:44px;text-align:left;background:none}
+.kitSource b{display:block;padding-top:10px}
+.kitSource span,.kitToggle{display:block;font-size:13px;font-weight:550;margin-top:3px;color:var(--muted)}
+.kitToggle,.kitPart .line > .ico:last-child{color:var(--blue)}
+.kitPart .line[aria-expanded=true] > .ico:last-child{transform:rotate(180deg)}
+.kitPart .line{padding-inline:12px;gap:8px}
+.kitPart .end small{font-variant-numeric:tabular-nums}
+.kitParts .line{background:transparent}
+@media (max-width:355px){.kitPart .line .tile{width:34px;height:34px}.kitPart .line{gap:6px;padding-inline:8px}}

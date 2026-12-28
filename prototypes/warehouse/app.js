@@ -634,6 +634,11 @@ function back() {
   query = item.q
   group = item.g
   render(item.y)
+  if (route === 'doc' && item.openedKitRows?.length && permit('kit')) {
+    item.openedKitRows.forEach(expandKit)
+    const pane = $('.body')
+    if (pane) pane.scrollTop = item.y
+  }
 }
 function refresh() {
   render($('.body')?.scrollTop || 0)
@@ -1633,7 +1638,7 @@ function documentPage(d) {
           d.cancel && ['Отмена', esc(d.cancel)],
         ]),
     ) +
-    block('Товары', lineRows(d)) +
+    block('Товары', k === 'kit' && permit(k) ? kitReceiptRows(d, String(d.id)) : lineRows(d)) +
     kitLinks(d) +
     returnLinks(d) +
     (k === 'kit' && permit('kit')
@@ -2518,6 +2523,7 @@ function doAction(value) {
   if (['pinTime', 'pinEdit', 'pinRemove'].includes(a)) return pinSetup(a)
   if (a === 'contactLink') return contactLink(s)
   if (a === 'takeContact') return takeContact()
+  if (a === 'expandKit') return expandKit(s)
   if (a === 'currencyPrefs') return currencyPrefs()
   if (a === 'priceRule') return priceRules()
   if (plAction(a, s, n) !== false) return

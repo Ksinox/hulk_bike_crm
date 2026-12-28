@@ -506,7 +506,8 @@ function linkedKitDocuments(d) {
   )
 }
 function kitLinks(d) {
-  const linked = linkedKitDocuments(d)
+  const linked = linkedKitDocuments(d).filter(x=>x.id>d.id ||
+    !d.lines.some(l=>!l.output && x.lines.some(y=>y.output && y.p===l.p)))
   if (!linked.length) return ''
   return block(
     'Связанные сборки',
@@ -530,7 +531,8 @@ function kitAction(a, n) {
   if (a === 'kitLinked') {
     if (route !== 'doc' || !linkedKitDocuments(findDoc(id)).some((d) => d.id === n)) return deny()
     if (trail.at(-1)?.route === 'doc' && trail.at(-1).id === n) return back()
-    trail.push({ route, id, y: $('.body')?.scrollTop || 0, q: query, g: group })
+    const openedKitRows = Array.from(document.querySelectorAll('.kitPart button[aria-expanded=true]'), x => x.dataset.a.slice('expandKit:'.length))
+    trail.push({ route, id, y: $('.body')?.scrollTop || 0, q: query, g: group, openedKitRows })
     return go('doc', n, true)
   }
   if (a === 'composition') return openComposition(n)
