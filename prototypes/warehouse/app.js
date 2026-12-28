@@ -543,7 +543,7 @@ function record(t) {
   save()
 }
 function shut() {
-  if (modal === 'readProduct') stop()
+  if (modal === 'readProduct' || modal === 'photoCapture') stop()
   $('dialog').removeAttribute('aria-label')
   if ($('dialog').open) $('dialog').close()
   $('dialog').innerHTML = ''
@@ -601,6 +601,7 @@ function stop() {
   scanToken++
   if (stream) stream.getTracks().forEach((t) => t.stop())
   $('.scene.live video')?.remove()
+  $('.stockViewfinder')?.remove()
   $('.scene.live')?.classList.remove('live')
   stream = null
 }
@@ -1101,7 +1102,7 @@ function detail(p) {
       esc(p.sku),
       `<div class="flex">${icon('star', 'Star', star ? 'Убрать из избранного' : 'В избранное')}${canEdit() ? icon('edit:' + p.id, 'Pencil', 'Изменить') : ''}</div>`,
     ) +
-      `<div class="split"><div class="stack">${box(`<div class="bigpart">${art(p)}</div>` + (canEdit() && !p.equipment ? movementButtons(p) : headline('На складе', chip(itemQty(p), stock(p) < p.min ? 'warn' : 'good'))) + row('movement:' + p.id, 'Движение товара', '', 'History', itemQty(p)) + bill(db.places.map((n, w) => [esc(n), itemQty(p, stock(p, w))]).concat(p.equipment ? [['В прокате', p.issued]] : [])))}${box(info)}</div><div class="stack">${box(
+      `<div class="split"><div class="stack">${box(`<div class="bigpart">${pictureCover(p)}</div>` + (canEdit() && !p.equipment ? movementButtons(p) : headline('На складе', chip(itemQty(p), stock(p) < p.min ? 'warn' : 'good'))) + row('movement:' + p.id, 'Движение товара', '', 'History', itemQty(p)) + bill(db.places.map((n, w) => [esc(n), itemQty(p, stock(p, w))]).concat(p.equipment ? [['В прокате', p.issued]] : [])))}${box(info)}</div><div class="stack">${box(
         headline('Штрихкоды', goLink('label:' + p.id, 'Этикетка')) +
           codeList(p)
             .map((c) => `<div class="ticket">${barcode(c)}</div>`)
@@ -1125,8 +1126,9 @@ function editProduct() {
     sell: 0,
     cat: group === 'Все' ? db.groups[0] : group,
   }
-  tempPhoto = p.photo || ''
+  startGallery(p)
   productEditor(p)
+  if(editPhotos.length>1 && $('.picFrame'))bindPhotoSwipe($('.picFrame'), dir=>galleryAction(dir===1?'picGNext':'picGPrev'))
   updateFieldVisibility()
 }
 function storeProduct(f, quick = null) {
@@ -1136,6 +1138,7 @@ function storeProduct(f, quick = null) {
     ...(old || { id: db.items.length, img: null, stock: db.places.map(() => 0), sell: 0, buy: 0 }),
     ...f,
     photo: tempPhoto,
+    gallery: editPhotos.slice(1),
   }
   for (let k of ['min', 'buy', 'sell']) p[k] = Number(p[k] ?? 0)
   const codes = codeList(p)
@@ -1161,10 +1164,19 @@ function storeProduct(f, quick = null) {
     return fail('Единицу нельзя изменить после начала учёта.')
   if (quick) return saveQuickProduct(p, quick)
   const firstProduct = !old && id === -1 && dir() && pref.stockGuide === 'waiting' && trail.at(-1)?.route === 'catalog'
-  if (firstProduct) pref.stockGuide = 'folderAdd'
-  db.items[p.id] = p
+  const next = { ...db, items: db.items.slice(), settings: { ...pref } }
+  if (firstProduct) next.settings.stockGuide = 'folderAdd'
+  next.items[p.id] = p
+  next.log = [{who:user(),t:(old ? 'Изменён' : 'Создан') + ' товар · ' + p.name,at:date(day()) + ' · ' + time()}, ...db.log]
+  try {
+    localStorage.setItem('hb-stock-model-v1', JSON.stringify(next))
+  } catch {
+    return fail('Не хватает места. Товар не сохранён. Уменьшите размер фото или освободите место.')
+  }
+  if(firstProduct) pref.stockGuide = 'folderAdd'
+  db.items = next.items
+  db.log = next.log
   codeFor = ''
-  record((old ? 'Изменён' : 'Создан') + ' товар · ' + p.name)
   if (firstProduct) return back()
   const addParts = id === NEW_KIT && permit('kit')
   go('part', p.id, true)
@@ -2337,6 +2349,7 @@ async function camera(forProduct = false, trial = false) {
     $('.scene').prepend(vid)
     $('.demo').textContent = 'Наведите на штрихкод'
     await vid.play()
+    cameraPreview(vid)
     const track = stream.getVideoTracks()[0]
     if ((trial ? lesson.mode : pref.mode) === 'Камера (ZXing)' && track?.getCapabilities?.().focusMode) {
       const mode = pref.scanFocus === false ? 'manual' : 'continuous'
@@ -2455,6 +2468,7 @@ function doAction(value) {
     d = findDoc(id)
   if (route === 'editor' && doc) syncDoc()
   if (overlay.open) return
+  if (a.startsWith('picG')) return galleryAction(a,n)
   if (a.startsWith('xl')) return xlAction(a, s, n)
   if (a.startsWith('lesson')) return lessonAction(a, n)
   if (['pinTime', 'pinEdit', 'pinRemove'].includes(a)) return pinSetup(a)
@@ -3070,6 +3084,7 @@ function manage(a, s, n, d) {
       return renderPicture()
     case 'squarePicture':
       draftImage.square = !draftImage.square
+      draftImage.frame = null
       return renderPicture()
     case 'presetField':
       return newFieldTemplate(n)

@@ -856,14 +856,16 @@ dialog .stack {
   background: #25344a;
 }
 .scene svg.env,
-.scene video {
+.scene video,
+.scene .stockViewfinder {
   width: 100%;
   height: 100%;
   object-fit: cover;
   position: absolute;
   inset: 0;
 }
-.scene video {
+.scene video,
+.scene .stockViewfinder {
   z-index: 1;
 }
 .reticle {

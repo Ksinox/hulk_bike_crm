@@ -72,15 +72,7 @@ function productEditor(p) {
         btn('hideFieldSetup', 'Больше не показывать', '', 'hideSetup') +
         '</div>') +
     (p.equipment || id === NEW_KIT ? '' : movementButtons(p)) +
-    '<div class="photoPick"><div id="photo">' +
-    pictureMarkup(p.photo) +
-    '</div><label>' +
-    I('Plus') +
-    I('Camera') +
-    '<input aria-label="Снять фото" type="file" id="snap" accept="image/*" capture="environment"></label><label>' +
-    I('Plus') +
-    I('Images') +
-    '<input aria-label="Выбрать фото" type="file" id="image" accept="image/*"></label></div>' +
+    picturePicker() +
     (permit('kit') && id >= 0 && !p.equipment
       ? row('composition:' + id, 'Состав комплекта', '', '', String(p.kit?.length || 0))
       : '') +
@@ -343,12 +335,12 @@ function saveQuickProduct(p, f) {
     if ($('#quickProps').hidden) workAction('quickProps')
     return fail('Выберите контрагента в свойствах документа.')
   }
-  const old = product(p.id)
+  const previous = db
+  db = structuredClone(previous)
   db.items[p.id] = p
   const e = validate(d)
   if (e || !apply(d)) {
-    if (old) db.items[p.id] = old
-    else db.items.pop()
+    db = previous
     return fail(e || 'Недостаточно товара.')
   }
   if (d.party < 0)
@@ -362,9 +354,16 @@ function saveQuickProduct(p, f) {
       }) - 1
   db.docs.unshift(d)
   db.next++
+  db.log.unshift({who:user(),t:docLabel(d) + ' · ' + p.name,at:date(day()) + ' · ' + time()})
+  try {
+    localStorage.setItem('hb-stock-model-v1', JSON.stringify(db))
+  } catch {
+    db = previous
+    return fail('Не хватает места. Товар и документ не сохранены. Уменьшите размер фото или освободите место.')
+  }
+  pref = db.settings
   id = p.id
   codeFor = ''
-  record(docLabel(d) + ' · ' + p.name)
   refresh()
   toast('Создан документ ' + docNumber(d))
 }

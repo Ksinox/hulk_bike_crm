@@ -658,5 +658,5 @@ document.addEventListener('click', (e) => {
   if (['minus', 'plus'].includes(e.target.closest('[data-a]')?.dataset.a)) $('#packMath')?.remove()
 })
 $('dialog').addEventListener('cancel', () => {
-  if (modal === 'readProduct') stop()
+  if (modal === 'readProduct' || modal === 'photoCapture') stop()
 })

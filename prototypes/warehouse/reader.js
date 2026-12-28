@@ -91,6 +91,7 @@ function useReader() {
   if (window.WarehousePreview) return camera()
 }
 window.pauseStockCamera = () => {
+  if (stream && modal === 'photoCapture') return shut()
   if (stream) stop()
 }
 document.addEventListener('visibilitychange', () => {
@@ -250,4 +251,27 @@ function readerScene(key) {
   readerSettings()
   if (choice[key]) readerChoice(choice[key])
   return true
+}
+
+// Android WebView на программном слое не рисует видео. Камера при этом отдаёт кадры.
+function cameraPreview(video) {
+  if (!window.WarehousePreview?.softwareVideo?.() || !video.isConnected) return
+  const screen = document.createElement('canvas')
+  const ratio = Math.min(1, 720 / Math.max(video.videoWidth, video.videoHeight))
+  screen.width = Math.max(1, Math.round(video.videoWidth * ratio))
+  screen.height = Math.max(1, Math.round(video.videoHeight * ratio))
+  screen.className = 'stockViewfinder'
+  if (video.classList.contains('picLive')) screen.classList.add('picLive')
+  video.style.display = 'none'
+  video.after(screen)
+  const ctx = screen.getContext('2d',{alpha:false})
+  function paint() {
+    if (!video.isConnected || !screen.isConnected || stream !== video.srcObject) {
+      screen.remove()
+      return
+    }
+    ctx.drawImage(video,0,0,screen.width,screen.height)
+    setTimeout(paint, 66)
+  }
+  paint()
 }

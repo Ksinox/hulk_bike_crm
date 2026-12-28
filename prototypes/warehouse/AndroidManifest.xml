@@ -3,6 +3,7 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <application android:allowBackup="false" android:label="Халк · Склад (макет)" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <provider android:name=".Warehouse$PhotoProvider" android:authorities="ru.hulkbike.warehouse.demo.photos" android:exported="false" android:grantUriPermissions="true" />
         <activity android:hardwareAccelerated="false" android:name=".Warehouse" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

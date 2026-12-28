@@ -8,6 +8,56 @@ import android.print.PrintManager;
 import android.webkit.*;
 
 public class Warehouse extends Activity {
+    // Только файлы предпросмотра, доступ получателю выдаётся через системный диалог.
+    public static final class PhotoProvider extends android.content.ContentProvider {
+        @Override public boolean onCreate() { return true; }
+        private java.io.File photo(Uri uri) {
+            String name = uri.getLastPathSegment();
+            if (name == null || !name.matches("photo-[a-f0-9-]{36}[.]jpg") || uri.getPathSegments().size() != 1)
+                throw new IllegalArgumentException();
+            return new java.io.File(getContext().getCacheDir(), name);
+        }
+        @Override public String getType(Uri uri) { return "image/jpeg"; }
+        @Override public android.os.ParcelFileDescriptor openFile(Uri uri, String mode) throws java.io.FileNotFoundException {
+            if (!"r".equals(mode)) throw new java.io.FileNotFoundException();
+            return android.os.ParcelFileDescriptor.open(photo(uri), android.os.ParcelFileDescriptor.MODE_READ_ONLY);
+        }
+        @Override public android.database.Cursor query(Uri uri, String[] columns, String where, String[] args, String order) {
+            java.io.File f = photo(uri);
+            android.database.MatrixCursor c = new android.database.MatrixCursor(new String[]{"_display_name","_size"});
+            c.addRow(new Object[]{"Фото.jpg", f.length()});
+            return c;
+        }
+        @Override public Uri insert(Uri uri, android.content.ContentValues values) { throw new UnsupportedOperationException(); }
+        @Override public int update(Uri uri, android.content.ContentValues values, String where, String[] args) { throw new UnsupportedOperationException(); }
+        @Override public int delete(Uri uri, String where, String[] args) { throw new UnsupportedOperationException(); }
+    }
+    private void sharePhoto(String data) {
+        try {
+            if(data == null || data.length() > 900000 || !data.startsWith("/9j/")) return;
+            final String key = "photo-" + java.util.UUID.randomUUID() + ".jpg";
+            java.io.File folder = getCacheDir();
+            java.io.File[] files = folder.listFiles();
+            if (files != null) for (java.io.File old : files)
+                if (old.getName().matches("photo-[a-f0-9-]{36}[.]jpg") && old.lastModified() < System.currentTimeMillis() - 86400000L) old.delete();
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(new java.io.File(folder,key))) {
+                out.write(android.util.Base64.decode(data, android.util.Base64.DEFAULT));
+            }
+            final Uri photo = Uri.parse("content://" + getPackageName() + ".photos/" + key);
+            runOnUiThread(new Runnable(){ public void run(){
+                if (isFinishing() || !HOME.equals(web.getUrl())) return;
+                Intent send = new Intent(Intent.ACTION_SEND).setType("image/jpeg");
+                send.putExtra(Intent.EXTRA_STREAM, photo);
+                send.setClipData(android.content.ClipData.newRawUri("Фото",photo));
+                send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(Intent.createChooser(send,"Поделиться фотографией"));
+            }});
+        } catch(Exception error) {
+            runOnUiThread(new Runnable(){ public void run(){
+                android.widget.Toast.makeText(Warehouse.this,"Не удалось подготовить фотографию",android.widget.Toast.LENGTH_SHORT).show();
+            }});
+        }
+    }
     private byte[] exportData;
     private WebView web;
     private static final String HOME = "file:///android_asset/index.html";
@@ -204,6 +254,10 @@ public class Warehouse extends Activity {
                 picker = answer;
                 try {
                     Intent pick = params.createIntent();
+                    if ("image/*".equals(pick.getType())) {
+                        pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
+                        pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    }
                     if (params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                     startActivityForResult(pick, 1);
                 }
@@ -212,6 +266,7 @@ public class Warehouse extends Activity {
             }
         });
         web.addJavascriptInterface(new Object() {
+            @JavascriptInterface public boolean softwareVideo() { return stockAvd; }
             @JavascriptInterface public void contactAction(final String mode, final String value) {
                 runOnUiThread(new Runnable() { public void run() {
                     String action;
@@ -247,6 +302,7 @@ public class Warehouse extends Activity {
                 runOnUiThread(new Runnable(){ public void run(){ makePdf(name,html,sheetWidth); }});
             }
             @JavascriptInterface public void exportFile(final String name, final String data, final String type, final boolean share) {
+                if ("image/jpeg".equals(type) && share) { sharePhoto(data); return; }
                 final boolean binary = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".equals(type);
                 if (!binary && !"text/csv".equals(type) && !"text/html".equals(type) && !"application/json".equals(type)) return;
                 final byte[] bytes;

@@ -49,7 +49,10 @@ const out = path.resolve(process.argv[2])
       await scene('ownProductField')
       await val('name', 'Цвет')
       await f.select('dialog select[name=kind]', 'Список значений')
-      await val('options', 'Красный, Синий')
+      for (const value of ['Красный','Синий']) {
+        await f.click('#addOption')
+        await page.keyboard.type(value)
+      }
       await submit()
       await scene('docFields')
       await act('column:docs')
@@ -161,6 +164,7 @@ const out = path.resolve(process.argv[2])
           }
         })
         await android.goto(url.pathToFileURL(path.join(out, 'Терминал.html')).href)
+        await android.evaluate(()=>window.demo('home',2))
         for (const a of ['catalog', 'terminalMenu', 'exportCurrent']) {
           await android.click('[data-a="' + a + '"]')
         }
