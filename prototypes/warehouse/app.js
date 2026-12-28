@@ -126,7 +126,6 @@ let serial = 0,
   checked = new Set(),
   locked = false,
   previewFile = null,
-  imported = [],
   batch = false,
   searchKey = 'all',
   scanMode = '',
@@ -1289,9 +1288,9 @@ function lineRows(d, edit = false) {
           : d.k === 'count'
             ? `По учёту ${itemQty(p, l.before)} · факт ${itemQty(p, l.q)}`
             : esc(p.sku) +
-              (priced(d.k) && cashVisible(d.k) ? ' · ' + itemQty(p, l.q) + ' × ' + money(l.price) : ''),
+              (!d.opening && priced(d.k) && cashVisible(d.k) ? ' · ' + itemQty(p, l.q) + ' × ' + money(l.price) : ''),
         art(p),
-        `<b>${priced(d.k) && cashVisible(d.k) ? money(l.q * l.price) : d.k === 'count' ? itemQty(p, l.q - l.before) : itemQty(p, l.q)}</b>`,
+        `<b>${!d.opening && priced(d.k) && cashVisible(d.k) ? money(l.q * l.price) : d.k === 'count' ? itemQty(p, l.q - l.before) : itemQty(p, l.q)}</b>`,
       )
     })
     .join('')
@@ -1438,7 +1437,7 @@ function validate(d) {
     const p = product(l.p)
     if (d.k === 'count' && l.before !== stock(p))
       return 'Остаток изменился. Уточните факт по позиции «' + p.name + '».'
-    if (!((d.k === 'count' && l.q === 0) || validQty(p, l.q)) || (types[d.k][2] < 0 && l.q > stock(p)))
+    if (!(((d.k === 'count' || (d.k === 'inc' && d.opening)) && l.q === 0) || validQty(p, l.q)) || (types[d.k][2] < 0 && l.q > stock(p)))
       return 'Проверьте количество · ' + p.name
   }
 }
@@ -1601,7 +1600,7 @@ function documentPage(d) {
           ['Сотрудник', staff[d.who]],
           d.job && ['Назначение', esc(d.job)],
           k === 'move' && ['Куда', esc(db.places[d.to])],
-          priced(k) && [partnerType(k), esc(db.parties[d.party].name)],
+          priced(k) && !d.opening && [partnerType(k), esc(db.parties[d.party]?.name || '—')],
           d.tariffTitle && cashVisible(k) && ['Прайс-лист', esc(d.tariffTitle)],
           d.ref && [esc(pref.docField), esc(d.ref)],
           ...(admin() ? columnPairs('docs', d) : []),
@@ -1647,7 +1646,7 @@ function documentPage(d) {
       (!d.cancel && dir() && !d.fulfilled ? goLink('undo', 'Отменить документ') : '') +
       (d.cancel
         ? ''
-        : payable(k) && cash
+        : !d.opening && payable(k) && cash
           ? ['sale', 'inc'].includes(k)
             ? btn('return', 'Оформить возврат', 'Undo2', 'btn white')
             : ''
@@ -1871,20 +1870,14 @@ function secondary() {
         )
       break
     case 'files':
-      body =
-        title('Импорт и экспорт') +
-        box(
-          headline('Импорт из Excel') +
-            note('Для новых товаров. Количество внесите через приход.') +
-            btn('export:template', 'Скачать шаблон', 'FileSpreadsheet') +
-            `<label>Выбрать таблицу<input id="xlsx" type="file" accept=".xlsx"></label><div id="import"></div>`,
-        ) +
-        block(
-          'Экспорт',
-          row('export:items', 'Товары и остатки', esc(warehouse()), 'Download') +
-            row('export:docs', 'Документы склада', '', 'Download'),
-        )
+      body = exchangeHome()
       break
+    case 'xlFile':
+      return xlFile()
+    case 'xlPreview':
+      return xlPreview()
+    case 'xlConfig':
+      return xlConfig()
     case 'backup':
       body = backupScreen()
       break
@@ -1923,7 +1916,7 @@ function reports() {
           ? ds.filter((d) => ['vendor', 'back'].includes(d.k))
           : ds
   if (['daily', 'monthly', 'items', 'clients', 'vendors'].includes(report))
-    data = report === 'vendors' ? ds.filter((d) => ['inc', 'vendor'].includes(d.k)) : sales
+    data = report === 'vendors' ? ds.filter((d) => !d.opening && ['inc', 'vendor'].includes(d.k)) : sales
   if (report === 'items' && group !== 'Все')
     data = data
       .map((d) => ({ ...d, lines: d.lines.filter((l) => product(l.p).cat === group) }))
@@ -2057,6 +2050,9 @@ async function saveSpreadsheet(rows, options) {
   )
 }
 async function download(k, customTable) {
+  if (!canFiles())return deny()
+  if(k==='items' && pref.excelMap)customTable=xlTable(active())
+  if(k==='template' && pref.excelMap)customTable=xlTable([{name:'Гайка М6',sku:'MT006',code:'4600000000000',cat:'Ходовая',unit:'шт.',stock:db.places.map(()=>1)}])
   const table =
     customTable ??
     (k === 'report'
@@ -2080,6 +2076,7 @@ async function download(k, customTable) {
               ]
             : goodsRows())
   try {
+    if(pref.excelCSV&&['template','items','список'].includes(k))return xlExport(table,'Склад-'+k+'-'+day())
     await saveSpreadsheet(
       table.map((line) => line.map((v) => ({ value: v, type: typeof v === 'number' ? Number : String }))),
       { fileName: `Склад-${k}-${day()}.xlsx` },
@@ -2099,6 +2096,7 @@ function render(y = 0) {
   stop()
   shut()
   $('#toast').textContent = ''
+  if (book && !['xlFile','xlPreview','files'].includes(route)) book = null
   if (route === 'lesson' && dir() && lesson) return drawLesson()
   choosing = route === 'choose'
   if (
@@ -2457,6 +2455,7 @@ function doAction(value) {
     d = findDoc(id)
   if (route === 'editor' && doc) syncDoc()
   if (overlay.open) return
+  if (a.startsWith('xl')) return xlAction(a, s, n)
   if (a.startsWith('lesson')) return lessonAction(a, n)
   if (['pinTime', 'pinEdit', 'pinRemove'].includes(a)) return pinSetup(a)
   if (a === 'contactLink') return contactLink(s)
@@ -2894,7 +2893,7 @@ function manage(a, s, n, d) {
               ? row('kitRepeat', 'Повторить сборку', 'Проверить состав и количество', 'Boxes')
               : '') +
             (canFiles() ? row('exportLines', 'Экспорт', '', 'Download') : '') +
-            (['inc', 'sale', 'quote', 'order'].includes(d.k) && permit(d.k) && !d.cancel
+            (['inc', 'sale', 'quote', 'order'].includes(d.k) && !d.opening && permit(d.k) && !d.cancel
               ? row('cloneDoc', 'Создать копию', '', 'Copy')
               : ''),
         ),
@@ -2912,7 +2911,7 @@ function manage(a, s, n, d) {
       if (!canFiles() || !d) return deny()
       return saveLines(d, s)
     case 'cloneDoc':
-      if (!d || !permit(d.k) || d.cancel || !['inc', 'sale', 'order', 'quote'].includes(d.k)) return deny()
+      if (!d || d.opening || !permit(d.k) || d.cancel || !['inc', 'sale', 'order', 'quote'].includes(d.k)) return deny()
       if (!sourceWarehouse(d)) return
       newDoc(d.k)
       Object.assign(doc, {
@@ -2926,6 +2925,7 @@ function manage(a, s, n, d) {
       return refresh()
     case 'convert':
     case 'return': {
+      if (d.opening) return deny()
       let k = a === 'return' ? (d.k === 'sale' ? 'back' : 'vendor') : d.k === 'order' ? 'inc' : 'sale'
       if (!permit(k)) return deny()
       let ls = d.lines.map((l) => ({ ...l, q: remaining(d, l) })).filter((l) => l.q > 0)
@@ -3120,23 +3120,7 @@ function manage(a, s, n, d) {
     case 'export':
       return download(s)
     case 'import':
-      if (!canEdit() || !canFiles()) return deny()
-      for (let p of imported) {
-        if (!db.groups.includes(p.cat)) db.groups.push(p.cat)
-        db.items.push({
-          ...p,
-          id: db.items.length,
-          img: null,
-          unit: 'шт.',
-          min: 0,
-          buy: 0,
-          sell: 0,
-          stock: db.places.map(() => 0),
-        })
-      }
-      record('Импортировано товаров · ' + imported.length)
-      imported = []
-      return root('catalog')
+      return applyExchange()
     case 'label':
       labels = [n]
       return go('labels')
@@ -3202,6 +3186,17 @@ document.addEventListener('submit', (e) => {
   if ([...formEl.elements].some((x) => x.required && !x.value.trim()))
     return fail('Заполните обязательные поля.')
   if (['pinEdit', 'pinTime', 'pinRemove'].includes(k)) return pinSubmit(k, f, formEl)
+  if (k === 'xlLetter') {
+    const value=f.letter.toUpperCase()
+    if(!/^[A-Z]{1,2}$/.test(value))return fail('Введите латинскую букву, например A.')
+    return xlBind(f.key,[...value].reduce((n,c)=>26*n+c.charCodeAt(0)-64,0)-1)
+  }
+  if (k === 'xlSkip' && canFiles()) {
+    if(!/^\d{1,3}$/.test(f.skip))return fail('Введите от 0 до 999 строк.')
+    pref.excelSkip=Number(f.skip)
+    save()
+    return refresh()
+  }
   if (k === 'priceRule') return savePriceRule(f)
   if (plSubmit(k, f) !== false) return
   if (k === 'pfLine' || k === 'pfEdit') return doAction(k === 'pfLine' ? 'pfKeep' : 'pfSave')
@@ -3487,40 +3482,7 @@ document.addEventListener('change', async (e) => {
     }
     reader.readAsDataURL(file)
   }
-  if (t.id === 'xlsx') {
-    imported = []
-    $('#import').innerHTML = ''
-    try {
-      const [h, ...lines] = await readExcel(file)
-      if (h.slice(0, 4).join() !== 'Название,Артикул,Штрихкод,Группа' || lines.length > 500 || !lines.length)
-        throw Error()
-      const taken = new Set(db.items.flatMap((x) => [x.sku.toUpperCase(), ...codeList(x)]))
-      let skip = 0
-      for (let r of lines) {
-        let [name, sku, code, cat] = r.map((x) => String(x ?? '').trim())
-        if (
-          !name ||
-          !sku ||
-          !code ||
-          !cat ||
-          cat === 'Экипировка' ||
-          taken.has(sku.toUpperCase()) ||
-          taken.has(code)
-        ) {
-          skip++
-          continue
-        }
-        taken.add(sku.toUpperCase())
-        taken.add(code)
-        imported.push({ name, sku, code, cat })
-      }
-      $('#import').innerHTML =
-        note(`Новых товаров ${imported.length} · пропущено ${skip}`) +
-        (imported.length ? primary('import', 'Добавить в каталог') : '')
-    } catch {
-      fail('Проверьте заголовки по шаблону и размер таблицы до 500 строк.')
-    }
-  }
+  if (t.id === 'xlsx') return loadExchange(t)
 })
 window.demo = (key, r = 0) => {
   allStores = false
@@ -3560,6 +3522,7 @@ window.demo = (key, r = 0) => {
   modeChart = false
   if (db.cart.some((l) => l.demoConflict)) db.cart = db.cart.filter((l) => !l.demoConflict)
   root()
+  book=null
   if (key === 'lesson' && dir()) return startLesson()
   if (key === 'home') return
   if (['plChoose', 'plTable', 'plFields', 'plChart', 'plGraphRules', 'plMonth'].includes(key)) {

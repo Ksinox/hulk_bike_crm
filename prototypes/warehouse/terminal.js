@@ -775,7 +775,7 @@ function listMenu() {
   let options = goods
     ? [
         canEdit() && ['multi', 'Выбрать товары', 'CheckCheck'],
-        canFiles() && canEdit() && ['files', 'Импорт из Excel', 'Upload'],
+        canFiles() && canEdit() && ['xlPick', 'Импорт из Excel', 'Upload'],
         canFiles() && ['exportCurrent', 'Экспорт в Excel', 'FileSpreadsheet'],
         ['listPrefs', 'Настройки списка', 'SlidersHorizontal'],
         ['minView', pref.showMin ? 'Скрыть мин. остаток' : 'Показать мин. остаток', 'Eye'],
@@ -804,7 +804,8 @@ function listMenu() {
 }
 function exportList(print, selected) {
   let table
-  if (route === 'catalog')
+  if (route==='catalog' && !print && pref.excelMap) table=xlTable(filtered())
+  else if (route === 'catalog')
     table = [
       ['Наименование', 'Артикул', 'Штрихкод', 'Количество', 'Ед.', ...exportColumns('goods')],
       ...filtered().map((p) => [p.name, p.sku, p.code, stock(p), p.unit, ...exportColumns('goods', p)]),
@@ -856,6 +857,7 @@ function terminalAction(a, s, n, d) {
       return sheet(
         types[doc.k][0],
         card(
+          (['inc','count'].includes(doc.k) && exchangeAllowed(doc.k)?row('xlOpen:'+doc.k, 'Импорт из Excel', '', 'Upload'):'')+
           row('draft', 'Сохранить в черновики', '', 'FileText') + row('discard', 'Отменить ввод', '', 'X'),
         ),
       )

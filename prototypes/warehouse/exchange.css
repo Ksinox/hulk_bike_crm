@@ -1,0 +1,129 @@
+.xlGrid {
+  max-height: 42dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: white;
+}
+.xlGrid table {
+  width: 100%;
+  border-spacing: 0;
+  border-collapse: separate;
+  table-layout: auto;
+  font-size: 14px;
+  color: var(--ink);
+}
+.xlGrid th,
+.xlGrid td {
+  font-weight: 500;
+  text-align: left;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 10px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  max-width: 250px;
+  min-width: 166px;
+  height: 46px;
+}
+.xlGrid th {
+  position: sticky;
+  left: 0;
+  background: #f6f8fc;
+  min-width: 34px;
+  color: #536780;
+}
+.xlGrid thead th {
+  top: 0;
+  vertical-align: bottom;
+  left: auto;
+  z-index: 1;
+  background: #e8efff;
+}
+.xlGrid thead th:first-child {
+  left: 0;
+  z-index: 2;
+}
+.xlGrid button {
+  width: 100%;
+  min-height: 44px;
+  background: white;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  justify-content: space-between;
+  padding: 6px 10px;
+  margin-top: 3px;
+  overflow-wrap: normal;
+  text-align: left;
+}
+.xlGrid .xlMapped {
+  background: #2055da;
+  color: white;
+}
+.xlGrid .skip td {
+  color: #667691;
+  text-decoration: line-through;
+  background: #f6f8fc;
+}
+.xlGrid .first td {
+  background: #e8f8ef;
+}
+.xlSkip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  background: white;
+  border-radius: 16px;
+}
+.xlSkip strong {
+  min-width: 2ch;
+  text-align: center;
+}
+.xlIssues {
+  background: #fff1f1;
+  border-radius: 14px;
+  padding: 10px 14px;
+}
+.xlIssues p {
+  color: #9e252d;
+  overflow-wrap: anywhere;
+}
+[data-route='xlPreview'] header small {
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+[data-route='xlPreview'] .filter {
+  flex-shrink: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+[data-route='xlPreview'] .body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+[data-route='xlPreview'] .body > * {
+  flex-shrink: 0;
+  width: 100%;
+  min-width: 0;
+}
+[data-route='xlPreview'] .dock {
+  padding: 10px 12px;
+}
+[data-route='xlPreview'] .bill {
+  padding: 10px 14px;
+  background: white;
+  border-radius: 14px;
+}
+[data-route='xlPreview'] .error:empty {
+  display: none;
+}
+[data-route='xlFile'] #xlsx {
+  max-width: 100%;
+}

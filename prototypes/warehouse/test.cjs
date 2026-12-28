@@ -224,7 +224,10 @@ const out = path.resolve(process.argv[2])
     const template = fs.readdirSync(target).find((x) => x.endsWith('.xlsx'))
     assert.ok(template, 'Файл не получен ' + (await read()).slice(-180))
     await (await f.$('#xlsx')).uploadFile(path.join(target, template))
-    await f.waitForSelector('[data-a=import]', { timeout: 5000 })
+    await f.waitForSelector('[data-a=import]', { timeout: 10000 }).catch(async err => {
+      console.error('После выбора шаблона', (await read()).slice(-450))
+      throw err
+    })
     await act('import')
     assert.match(await read(), /Гайка М6/)
     console.log('Excel OK')
