@@ -77,6 +77,8 @@ const out = path.resolve(process.argv[2])
           multiPrint:"Выберите шаблон",
           multiAction:"Открыть",
           multiDelete:"TEST-164",
+          kitTogether:"Сборка одним документом",
+          kitResult:"Состав сборки",
           qtyControl:'Знаков после запятой',
           qtyAllow:'Разрешить отрицательный остаток',
           qtyZero:'CR7-Test',

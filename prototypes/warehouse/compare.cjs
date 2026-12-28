@@ -279,7 +279,14 @@ for (const [key,file,title,source,task] of [
   pairs[key]='learn-orig'+file
   pages.push([key,key,2,title,source,task])
 }
-const gateFiles={statusDefault:'wPricing1590',kitSteps:'uOps1580',kitTree:'uOps1580',docRules:'wDocNew1590',listValues:'wTryColor1590',optionColor:'wTryColor1590',priceSource:'wPricing1590',rateDesk:'wPricing1590'}
+for(const [key,title,task] of [
+  ['kitTogether','Одна сборка вместо двух','Проверьте списание четырёх свечей и двух фильтров. Нажмите «Собрать · 2». Будет одна запись на два комплекта.'],
+  ['kitResult','Состав проведённой сборки','Раскройте набор свечей, затем проверьте себестоимость. Отмена сборки возвращает все списанные детали за один раз.'],
+]){
+  pairs[key]='reaKit'
+  pages.push([key,key,2,title,'В APK есть вложенные строки документа. Способ проведения в оригинале не подтверждён.',task])
+}
+const gateFiles={kitTogether:'learn-orig217opsAll',kitResult:'learn-orig217opsAll',statusDefault:'wPricing1590',kitSteps:'uOps1580',kitTree:'uOps1580',docRules:'wDocNew1590',listValues:'wTryColor1590',optionColor:'wTryColor1590',priceSource:'wPricing1590',rateDesk:'wPricing1590'}
 const gates=Object.fromEntries(Object.entries(gateFiles).flatMap(([k,name])=>{
  const f=path.join(out,'audit',name+'.png')
  return fs.existsSync(f)?[[k,fs.readFileSync(f).toString('base64')]]:[]
