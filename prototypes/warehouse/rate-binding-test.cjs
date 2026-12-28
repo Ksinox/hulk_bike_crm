@@ -77,6 +77,17 @@ const out = path.resolve(process.argv[2])
       await scene('supplierForm')
       assert.equal(await page.$('[name=binding]'), null)
       await scene('buyerForm')
+      if (width === 390) {
+        await page.setViewport({ width: 400, height: 764, hasTouch: true })
+        await settle()
+        await snap('buyer-android')
+        const bottom = await page.$eval(
+          '#partyEdit .partyHide input',
+          (e) => e.getBoundingClientRect().bottom,
+        )
+        assert.ok(bottom <= 756, 'Переключатель скрытия за границей экрана · ' + bottom)
+        await page.setViewport({ width, height: 860, hasTouch: true })
+      }
       await put('name', 'Сервис Тест')
       await put('discount', 10)
       await choose('new')

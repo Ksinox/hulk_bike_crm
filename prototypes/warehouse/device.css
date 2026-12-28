@@ -38,6 +38,14 @@
 #partyEdit {
   gap: 10px;
 }
+@media (min-width: 360px) and (max-width: 600px) and (max-height: 800px) {
+  #partyEdit:has(.bindRate:not([hidden])) {
+    gap: 6px;
+  }
+  #partyEdit .partyHide {
+    min-height: 46px;
+  }
+}
 #partyEdit .contactRow {
   display: flex;
   align-items: flex-end;
