@@ -136,6 +136,7 @@ function checkStockData(data, external = false) {
   }
   const byId = new Map(docs.map((d) => [d.id, d]))
   for (const d of docs) {
+    for (const l of d.lines) if(l.sourceDoc!=null)archiveAssert(d.returnPool && d.origin && byId.get(l.sourceDoc)?.k===sourceKind(d.k) && byId.get(l.sourceDoc).lines.some(x=>x.p===l.p))
     if (d.prepared == null) continue
     archiveAssert(
       d.k === 'kit' &&

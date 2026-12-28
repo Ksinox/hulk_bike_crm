@@ -7,11 +7,10 @@ function returnLimit(base, l) {
   return Math.max(0, Math.min(remaining(base, l), base.k === 'inc' ? stock(p, base.wh) : Infinity))
 }
 function sourceRow(d, i) {
-  return d.origin && findDoc(d.origin)?.lines.find((l) => l.p === i)
+  return returnOrigin && findDoc(returnOrigin)?.lines.find((l) => l.p === i)
 }
 function sourceLimit(d, i) {
-  const base = findDoc(d.origin)
-  return returnLimit(base, sourceRow(d, i))
+  return returnFree(d, returnOrigin, i)
 }
 function startReturn(d) {
   if (!d || !posted(d) || d.opening || !['inc', 'sale'].includes(d.k)) return deny()
@@ -149,11 +148,11 @@ function allReturnLines() {
 function returnLinks(d) {
   if (!admin() || !cashVisible(d.k)) return ''
   const docs = d.origin
-    ? [findDoc(d.origin)].filter(Boolean)
-    : db.docs.filter((x) => x.origin === d.id && !x.cancel)
+    ? [...originsOf(d)].map(findDoc).filter(Boolean)
+    : db.docs.filter((x) => !x.cancel && originsOf(x).has(d.id))
   if (!docs.length) return ''
   return block(
-    d.origin ? 'Исходный документ' : 'Возвраты',
+    d.origin ? (docs.length === 1 ? 'Исходный документ' : 'Исходные документы') : 'Возвраты',
     card(
       docs
         .map((x) => row('doc:' + x.id, esc(docLabel(x)), date(x.date), 'FileText', money(x.total)))

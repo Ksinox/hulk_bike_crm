@@ -46,6 +46,8 @@ function applyBasis(d, sign) {
   const changes = []
   const add = (p, w, value) => {
     const key = stockKey(p, w)
+    const existing = changes.find(x=>x.p===p.id&&x.w===w)
+    if (existing){existing.after+=value;return}
     changes.push({ w, p: p.id, before: db.valuation?.[key] ?? null, after: stockValue(p, w) + value })
   }
   const wh = d.wh
@@ -53,14 +55,17 @@ function applyBasis(d, sign) {
     if (d.k === 'kit' && l.output) continue
     const p = product(l.p),
       delta = lineDelta(d, l)
-    const source = d.k === 'back' && d.origin ? findDoc(d.origin)?.lines.find((x) => x.p === l.p) : null
+    const ref=l.sourceDoc || d.origin
+    const source = d.k === 'back' && ref ? findDoc(ref)?.lines.find((x) => x.p === l.p) : null
     let amount = costOf(p, wh, Math.abs(delta))
+    if(d.k==='vendor' && d.returnPool){
+      const previousQty=d.lines.slice(0,d.lines.indexOf(l)).filter(x=>x.p===l.p).reduce((s,x)=>s+x.q,0)
+      amount=costOf(p,wh,roundQty(previousQty+l.q))-costOf(p,wh,roundQty(previousQty))
+    }
     if (d.k === 'inc') amount = minor(l.q * l.price * (1 - (d.discount || 0) / 100))
     if (source) {
       const previous = db.docs
-        .filter((x) => posted(x) && x.origin === d.origin)
-        .flatMap((x) => x.lines)
-        .filter((x) => x.p === l.p)
+        .filter(posted).map(x=>sourcePart(x,ref,l.p)).filter(Boolean)
       const already = previous.reduce((t, x) => t + lineBasis(x), 0)
       const remain = roundQty(source.q - previous.reduce((t, x) => t + x.q, 0))
       if (remain <= 0 || l.q > remain) return false

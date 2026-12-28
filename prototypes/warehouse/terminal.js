@@ -853,13 +853,14 @@ function terminalAction(a, s, n, d) {
       return
     }
     case 'searchLines':
-      go('choose')
+      doAction('additems')
       $('#search')?.focus()
       return
     case 'editMenu':
       return sheet(
         types[doc.k][0],
         card(
+          (doc.returnPool&&!doc.lines.length?row('retSources','Выбрать исходный документ','','FileText'):'')+
           (['inc','count'].includes(doc.k) && exchangeAllowed(doc.k)?row('xlOpen:'+doc.k, 'Импорт из Excel', '', 'Upload'):'')+
           row('draft', 'Сохранить в черновики', '', 'FileText') + row('discard', 'Отменить ввод', '', 'X'),
         ),

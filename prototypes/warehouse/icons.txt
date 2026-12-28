@@ -2,3 +2,4 @@ ScanBarcode ScanLine Package PackageCheck Boxes Wrench Camera Barcode Keyboard S
 ChevronUp Calculator ArrowDownAZ EllipsisVertical Ban ALargeSmall GripVertical Bold AlignLeft AlignCenter AlignRight Paperclip WandSparkles
 ZoomIn ZoomOut Phone Mail MessageSquare UserRoundPlus
 FolderOpen FlipHorizontal Square Crop Maximize2 Circle
+CheckSquare ListChecks

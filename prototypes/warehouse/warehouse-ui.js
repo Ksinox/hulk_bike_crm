@@ -396,7 +396,8 @@ document.addEventListener('pointerdown', (e) => {
     if (touch !== t || !el.isConnected) return
     swallow = el
     touch = null
-    if (el.dataset.payIndex != null) return doAction('payOptions:'+el.dataset.payIndex)
+    if (el.dataset.editorLine!=null)return reveal(el)
+    if (el.dataset.payIndex!=null) return doAction('payOptions:'+el.dataset.payIndex)
     if (el.dataset.price) return rateOptions(+el.dataset.price)
     actionsFor(product(+el.dataset.item), true)
   }, 520)
@@ -445,7 +446,8 @@ document.addEventListener('contextmenu', (e) => {
   const el = e.target.closest('.gesture')
   if (el) {
     e.preventDefault()
-    if (el.dataset.payIndex != null) return doAction('payOptions:'+el.dataset.payIndex)
+    if (el.dataset.editorLine!=null)return reveal(el)
+    if (el.dataset.payIndex!=null) return doAction('payOptions:'+el.dataset.payIndex)
     if (el.dataset.price) return rateOptions(+el.dataset.price)
     actionsFor(product(+el.dataset.item))
   }
