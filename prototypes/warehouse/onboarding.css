@@ -74,7 +74,7 @@
 }
 .lesson .lessonNext:has(span) {
   padding: 0 10px;
-  gap:4px;
+  gap: 4px;
 }
 .lesson .lessonNext:has(span) svg {
   width: 20px;
@@ -344,10 +344,21 @@
   cursor: pointer;
   color: white;
 }
+.lessonCoach .coachMask {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.lessonCoach .coachMask i {
+  position: absolute;
+  border-radius: 20px;
+  box-shadow: 0 0 0 150vmax rgba(7, 25, 57, 0.986);
+}
 .lessonCoach span {
+  font-weight: 500;
   position: absolute;
   width: max-content;
-  max-width: calc(100vw - 32px);
+  max-width: min(320px, calc(100vw - 48px));
   font-size: 17px;
   line-height: 1.45;
 }

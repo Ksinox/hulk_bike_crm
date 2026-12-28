@@ -10,6 +10,18 @@ const originals = Object.fromEntries(
       fs.readFileSync(path.join(out, 'audit', 'learn-origRU' + k + '.png'), 'base64'),
   ]),
 )
+for (const key of [
+  'tipsNext',
+  'tipsDocs',
+  'tipsOrder',
+  'tipsOrderDraft',
+  'tipsOrderDraftNext',
+  'tipsPickAdd',
+  'tipsOrderQ2',
+]) {
+  originals[key] =
+    'data:image/png;base64,' + fs.readFileSync(path.join(out, 'audit', 'learn-orig' + key + '.png'), 'base64')
+}
 const html = `<!DOCTYPE html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Обучение · Халк Байк</title><style>
 *{box-sizing:border-box}body{margin:0;color:#14203a;background:#eef3fb;font:15px system-ui}
@@ -36,10 +48,13 @@ function sync(){
    key=String(Number(panel.className.match(/step(\\d+)/)[1])+1)
    if(key==='3' && d.querySelector('#lessonSize'))key=['card','medium','large'][Number(d.querySelector('#lessonSize').value)-1]
  }else if(d.querySelector('.lessonCoach')){
-   key=d.querySelector('.launchHome')?'9':d.querySelector('.lessonCoach b').textContent.includes('группы')?'15':'11'
+   key=({catalog:'9',folderAdd:'15',edit:'11',operations:'tipsDocs',properties:'tipsOrderDraft',filters:'tipsPickAdd'})[d.querySelector('.lessonCoach').dataset.guide]
  }else if(d.querySelector('.itemEdit')) key='14'
  else if(d.querySelector('[data-route=catalog]'))key='12'
- else if(d.querySelector('.launchHome'))key='9'
+ else if(d.querySelector('.launchHome'))key='tipsNext'
+ else key=({docs:'tipsOrder',editor:'tipsOrderDraftNext',choose:'tipsOrderQ2'})[d.querySelector('[data-route]')?.dataset.route]
+ ref.style.visibility=key?'visible':'hidden'
+ document.querySelector('section h2').textContent=key?'StoDo Simple · снимок Android':'Нет подтверждённого снимка StoDo'
  if(key && ref.dataset.slide!==key){ref.dataset.slide=key;ref.src=frames[key]}
 }
 live.onload=()=>{

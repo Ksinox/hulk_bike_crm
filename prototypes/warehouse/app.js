@@ -551,6 +551,7 @@ function shut() {
   modal = ''
 }
 function sheet(t, html, m = '') {
+  leaveCoach(false)
   shut()
   modal = m
   $('dialog').innerHTML =
@@ -3078,16 +3079,11 @@ function manage(a, s, n, d) {
       return photoSize()
     case 'restoreTips':
       if (!dir()) return deny()
-      pref.stockGuide = 'catalog'
+      resetWarehouseTips()
       delete pref.hideFieldSetup
       delete pref['asked' + role]
       save()
-      return sheet(
-        'Подсказки включены',
-        note('На главном экране появится подсказка о товарах. Подсказки в карточке и при пакетном сканировании тоже включены.') +
-          primary('periodSettings', 'Понятно', 'Check'),
-        'generalChild',
-      )
+      return sheet('Подсказки включены', note('При первом открытии товаров, документов и заказов будут видны подсказки.') + primary('periodSettings','Понятно','Check'), 'generalChild')
     case 'adjustPicture':
       return preparePhoto()
     case 'applyPicture':

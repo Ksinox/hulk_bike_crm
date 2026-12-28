@@ -214,7 +214,7 @@ function changeLesson(delta) {
   pref.catalog2mode = lesson.layout
   pref.mode = lesson.mode
   pref.trained = true
-  pref.stockGuide = 'catalog'
+  resetWarehouseTips()
   lesson = null
   save()
   root()
@@ -257,57 +257,108 @@ function lessonAction(a, n) {
   if (a === 'lessonTry') tryLessonScanner()
   if (a === 'lessonRead') readLessonCode()
 }
+function resetWarehouseTips() {
+  pref.stockGuide = 'catalog'
+  pref.docGuides = ['operations', 'properties', 'filters', 'neworder', 'convert']
+}
 function leaveCoach(advance = true) {
   if (!coach) return
-  const { trigger, layer, observer, place } = coach
+  const { key, trigger, layer, observer, place } = coach
   observer.disconnect()
   window.removeEventListener('resize', place)
   layer.remove()
   $('main').inert = false
   coach = null
   if (advance) {
-    pref.stockGuide = { catalog: 'edit', edit: 'waiting', folderAdd: null }[pref.stockGuide]
+    if (pref.docGuides?.includes(key)) pref.docGuides = pref.docGuides.filter((k) => k !== key)
+    else pref.stockGuide = { catalog: 'edit', edit: 'waiting', folderAdd: null }[pref.stockGuide]
     save()
     trigger.focus({ preventScroll: true })
   }
 }
 function showCoach() {
-  const key = pref.stockGuide
-  if (
-    !dir() ||
-    coach ||
-    $('dialog').open ||
-    !((route === 'home' && key === 'catalog') || (route === 'catalog' && ['edit', 'folderAdd'].includes(key)))
-  )
-    return
+  if (!dir() || coach || $('dialog').open || overlay.open) return
+  const stockKey = pref.stockGuide
+  const step = {
+    docs: 'operations',
+    orders: 'neworder',
+    editor: 'properties',
+    choose: 'filters',
+    doc: 'convert',
+  }[route]
+  const key =
+    (route === 'home' && stockKey === 'catalog') ||
+    (route === 'catalog' && ['edit', 'folderAdd'].includes(stockKey))
+      ? stockKey
+      : step && pref.docGuides?.includes(step)
+        ? step
+        : null
+  if (!key) return
   const trigger = $('main [data-a="' + key + '"]')
   if (!trigger || !trigger.offsetWidth) return
   const [title, text] = {
+    operations: ['Изменить остаток', 'Нажмите плюс и выберите операцию, например приход или расход.'],
+    neworder: [
+      'Создать заказ',
+      'Заказ сохраняет список товаров. Остатки изменятся после проведения документа.',
+    ],
+    properties: [
+      'Реквизиты документа',
+      'Здесь можно изменить дату, выбрать контрагента и добавить примечание.',
+    ],
+    filters: ['Параметры поиска', 'Выберите группу товаров или отберите позиции по остатку.'],
+    convert: ['Провести заказ', 'Проверьте товары и количество. Остатки изменятся после подтверждения.'],
     catalog: ['Начните здесь', 'Добавьте товары на склад'],
     edit: ['Добавьте товар', 'Нажмите на плюс внизу'],
     folderAdd: ['Создайте группы', 'По категориям или местам хранения'],
   }[key]
-  trigger.scrollIntoView({ block: 'nearest' })
+  const target = key === 'properties' ? trigger.querySelector('svg:last-child') || trigger : trigger
+  target.scrollIntoView({ block: 'nearest', behavior: 'instant' })
   const layer = document.createElement('button')
   layer.type = 'button'
   layer.className = 'lessonCoach'
+  layer.dataset.guide = key
   layer.innerHTML = '<span><b>' + title + '</b>' + text + '</span>'
   layer.setAttribute('aria-label', title + '. ' + text + '. Закрыть подсказку')
   layer.onclick = () => leaveCoach()
   document.body.append(layer)
   const place = () => {
-    const r = trigger.getBoundingClientRect(),
-      box = layer.firstChild
+    const r = target.getBoundingClientRect(),
+      box = layer.querySelector('span')
     const x = r.left + r.width / 2,
       y = r.top + r.height / 2,
-      radius = Math.ceil(Math.hypot(r.width, r.height) / 2) + 6
-    const top = key === 'catalog' ? y + radius + 12 : y - radius - box.offsetHeight - 22
+      radius = Math.ceil((key === 'convert' ? r.height : Math.hypot(r.width, r.height)) / 2) + 6
+    const top =
+      y + radius + box.offsetHeight + 32 < innerHeight && y < innerHeight / 2
+        ? y + radius + 16
+        : y - radius - box.offsetHeight - 22
     box.style.left = Math.max(16, Math.min(innerWidth - box.offsetWidth - 16, x - box.offsetWidth / 2)) + 'px'
     box.style.top = Math.min(innerHeight - box.offsetHeight - 16, Math.max(14, top)) + 'px'
+    const bounds = box.getBoundingClientRect()
     const band = Math.max(
       key === 'catalog' ? radius * 2.7 : Math.min(innerWidth * 0.67, 330),
-      Math.hypot(box.offsetWidth, radius + box.offsetHeight + 14) + 22,
+      Math.hypot(
+        Math.max(Math.abs(x - bounds.left), Math.abs(x - bounds.right)),
+        Math.max(Math.abs(y - bounds.top), Math.abs(y - bounds.bottom)),
+      ) + 24,
     )
+    if (key === 'convert') {
+      let mask = layer.querySelector('.coachMask')
+      if (!mask) {
+        mask = document.createElement('i')
+        mask.className = 'coachMask'
+        mask.append(document.createElement('i'))
+        layer.prepend(mask)
+      }
+      mask.style.clipPath = 'circle(' + band + 'px at ' + x + 'px ' + y + 'px)'
+      Object.assign(mask.firstChild.style, {
+        top: r.top - 5 + 'px',
+        left: r.left - 5 + 'px',
+        width: r.width + 10 + 'px',
+        height: r.height + 10 + 'px',
+      })
+      return
+    }
     layer.style.background =
       'radial-gradient(circle at ' +
       x +
@@ -315,7 +366,7 @@ function showCoach() {
       y +
       'px, transparent ' +
       radius +
-      'px, rgba(7,25,57,.95) ' +
+      'px, rgba(7,25,57,.986) ' +
       (radius + 1) +
       'px ' +
       band +
@@ -324,8 +375,9 @@ function showCoach() {
       'px)'
   }
   const observer = new ResizeObserver(place)
-  coach = { trigger, layer, observer, place }
-  observer.observe(trigger)
+  coach = { key, trigger, layer, observer, place }
+  observer.observe(target)
+  observer.observe(layer.querySelector('span'))
   window.addEventListener('resize', place)
   $('main').inert = true
   place()

@@ -40,7 +40,7 @@ function generalStock() {
       ) +
       block(
         'Дополнительно',
-        row('restoreTips', 'Показать подсказки снова', 'Поля товаров и выбор количества', 'RotateCcw')+
+        row('restoreTips', 'Показать подсказки снова', 'Товары, документы и заказы', 'RotateCcw')+
         row('askReset:numbers','Сбросить нумерацию документов','Для каждого вида отдельно','RotateCcw'),
       ),
   )
