@@ -303,7 +303,7 @@ public class Warehouse extends Activity {
             }
             @JavascriptInterface public void exportFile(final String name, final String data, final String type, final boolean share) {
                 if ("image/jpeg".equals(type) && share) { sharePhoto(data); return; }
-                final boolean binary = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".equals(type);
+                final boolean binary = "application/zip".equals(type) || "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".equals(type);
                 if (!binary && !"text/csv".equals(type) && !"text/html".equals(type) && !"application/json".equals(type)) return;
                 final byte[] bytes;
                 try {

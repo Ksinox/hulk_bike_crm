@@ -543,6 +543,7 @@ function record(t) {
   save()
 }
 function shut() {
+  if(modal==='arcConfirm')stockImport=null
   if (modal === 'readProduct' || modal === 'photoCapture') stop()
   $('dialog').removeAttribute('aria-label')
   if ($('dialog').open) $('dialog').close()
@@ -2470,7 +2471,8 @@ function doAction(value) {
     d = findDoc(id)
   if (route === 'editor' && doc) syncDoc()
   if (overlay.open) return
-  if (a==='look'||a.startsWith('look')) return appearanceAction(a,s,n)
+  if (['arcCheck','arcSave','arcPhotos','arcLoad','arcReadPhotos','arcApply'].includes(a)) return stockArchiveAction(a)
+  if (a.startsWith('look')) return appearanceAction(a,s,n)
   if (a.startsWith('picG')) return galleryAction(a,n)
   if (a.startsWith('xl')) return xlAction(a, s, n)
   if (a.startsWith('lesson')) return lessonAction(a, n)
@@ -3509,6 +3511,7 @@ document.addEventListener('change', async (e) => {
     }
     reader.readAsDataURL(file)
   }
+  if(t.id==='arcInput'||t.id==='arcImageInput')return readArchive(t)
   if (t.id === 'xlsx') return loadExchange(t)
 })
 window.demo = (key, r = 0) => {

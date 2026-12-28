@@ -1,0 +1,137 @@
+// Снимки берутся только с двух тестовых Android, инструкция и контент — локально.
+const path = require('node:path'),
+  fs = require('node:fs')
+const out = path.resolve(process.argv[2])
+const pairs = [
+  ['training', 'Первый запуск', 'RU1', 'h1', 'В Халк Байк пять шагов. Экран подписки исключён.'],
+  ['fields', 'Поля карточки', 'RU2', 'h2', 'Включение полей и точность количества.'],
+  ['list', 'Вид каталога', 'RU3', 'h3', 'У каждой учебной базы свой ассортимент.'],
+  ['cards', 'Размер карточек', 'RUcard', 'hcard', 'Переключение между списком и карточками.'],
+  ['excel', 'Загрузка из таблицы', 'RU4', 'h4', 'Вариант с остатками создаёт приход.'],
+  ['scan', 'Проверка сканера', 'RU5', 'h5', 'На Android для проверки доступны камера и внешний считыватель.'],
+  [
+    'guide',
+    'Подсказка на главной',
+    'RU9',
+    'h9',
+    'Оригинал запущен с пустой базой. В макете есть учебные товары.',
+  ],
+  ['add', 'Добавление товара', 'RU11', 'h11', 'Подсветка ведёт к кнопке добавления.'],
+  ['item', 'Новая карточка', 'RU14', 'h14', 'Количество меняется крупными кнопками.'],
+  ['import', 'Выбор загрузки', 'ExcelLoad', 'hExcelLoad', 'В Халк Байк вариант выбирается одним нажатием.'],
+  [
+    'imported',
+    'Результат импорта',
+    'ExcelImported',
+    'hExcelImported',
+    'В макете можно открыть приход прямо из результата.',
+  ],
+  [
+    'receipt',
+    'Приход из одного файла',
+    'ExcelDoc',
+    'hExcelDoc',
+    'Обе позиции сохранены. Номера разные, количество и сумма совпали. В Халк Байк проведённый документ доступен для отмены.',
+  ],
+  ['crop', 'Редактор снимка', 'gallery5', 'hgalcamNext7', 'Макет открывает редактор поверх карточки.'],
+  [
+    'photos',
+    'Два фото товара',
+    'galSelected',
+    'hgalMatch',
+    'Звезда ставит выбранное фото первым. Для второго снимка использованы разные тестовые изображения.',
+  ],
+  [
+    'settings',
+    'Настройки',
+    'settingsA',
+    'hSettingsA',
+    'В макете дополнительно доступны роли, обучение, печатные формы и архив.',
+  ],
+  [
+    'view',
+    'Внешний вид',
+    'settingsLook',
+    'hSettingsLook',
+    'Показ времени изменений включается для каждой роли отдельно.',
+  ],
+  ['theme', 'Тема приложения', 'themeSelect2', 'hThemeSelect', 'Системная, тёмная и светлая.'],
+  [
+    'dark',
+    'Тёмная тема',
+    'settingsDark',
+    'hSettingsDark',
+    'Слева время изменений включено, справа выключено.',
+  ],
+  [
+    'catalog',
+    'Варианты списка',
+    'themeCatalog',
+    'hThemeCatalog',
+    'В оригинале выбран список. В макете выбраны маленькие карточки.',
+  ],
+  ['night', 'Главная в тёмной теме', 'darkMain', 'hDarkMainFinal', 'Сохранили синий цвет основных действий.'],
+  [
+    'backup',
+    'Резервные копии',
+    'backupA',
+    'hBackupA',
+    'В макете копии хранятся на устройстве. Сервер CRM ещё не подключён.',
+  ],
+  [
+    'files',
+    'Файлы и восстановление',
+    'backupEnd',
+    'hBackupB',
+    'В оригинале база SQLite с расширением .bp. В макете собственный JSON. ZIP с фотографиями обрабатывается отдельно.',
+  ],
+]
+const exists = (f) => fs.existsSync(path.join(out, 'audit', 'learn-' + f + '.png'))
+const available = pairs.filter(([, , a, b]) => exists('orig' + a) && exists(b))
+const html = `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Склад · Два эмулятора</title>
+<style>*{box-sizing:border-box}body{margin:0;color:#142039;background:#f1f5fb;font:15px system-ui}main{max-width:740px;margin:auto;padding:14px}nav{display:flex;gap:8px}button,select{height:44px;background:white;border:1px solid #d5deef;border-radius:12px;padding:0 12px;color:#1547bd;font:inherit;font-weight:600;min-width:0}select{flex:1}button{width:46px;font-size:23px}button:disabled{opacity:.42}article{display:flex;gap:16px;justify-content:center;text-align:center;padding:14px 0}section{width:min(46%,310px,38vh)}img{display:block;width:100%;margin-top:8px;border-radius:10px}p{text-align:center;font-size:14px;line-height:1.55;max-width:610px;margin:0 auto 10px}small{display:block;color:#546782;text-align:center}a{color:#1451d5}footer{display:flex;justify-content:center;gap:20px;margin-top:12px}body.pair nav,body.pair footer,body.pair p,body.pair small{display:none}body.pair main{padding:0}body.pair section{width:310px}@media(max-width:550px){article{gap:8px}section{width:49%}main{padding:8px}p{font-size:13px}}</style>
+<main><nav><button id="prev" aria-label="Назад">‹</button><select aria-label="Сценарий"></select><button id="next" aria-label="Вперёд">›</button></nav>
+<article><section><strong>StoDo Simple</strong><a target="_blank"><img alt="Оригинал"></a></section><section><strong>Халк Байк</strong><a target="_blank"><img alt="Макет"></a></section></article>
+<p aria-live="polite"></p><small>Снимки Android · Нажмите на экран, чтобы увеличить</small>
+<footer><a href="Обучение.html">Пройти обучение</a><a href="Склад.html#role=2">Открыть склад</a></footer></main>
+<script>const all=${JSON.stringify(available)}, sel=document.querySelector('select'),pics=document.querySelectorAll('img')
+all.forEach((v,i)=>sel.add(new Option((i+1)+' / '+all.length+' · '+v[1],v[0])))
+function show(){let i=Math.max(0,all.findIndex(v=>v[0]===location.hash.slice(1)));sel.selectedIndex=i;prev.disabled=i===0;next.disabled=i===all.length-1;document.querySelector('p').textContent=all[i][4];pics.forEach((el,k)=>el.parentNode.href=el.src='audit/learn-'+(k?'':'orig')+all[i][2+k]+'.png')}
+sel.onchange=()=>location.hash=sel.value;prev.onclick=()=>location.hash=all[sel.selectedIndex-1][0];next.onclick=()=>location.hash=all[sel.selectedIndex+1][0];window.onhashchange=show;window.onkeydown=e=>{if(e.target===sel)return;if(e.key==='ArrowRight')next.click();if(e.key==='ArrowLeft')prev.click()};show()</script></html>`
+const f = path.join(out, 'Сопоставление.html')
+fs.writeFileSync(f, html)
+;(async () => {
+  const b = await require('puppeteer-core').launch({ executablePath: process.env.CHROME_BIN, headless: true })
+  try {
+    const p = await b.newPage()
+    await p.setViewport({ width: 684, height: 880 })
+    await p.goto(require('node:url').pathToFileURL(f).href)
+    await p.evaluate(() => document.body.classList.add('pair'))
+    for (const [k] of available) {
+      await p.select('select', k)
+      await p.waitForFunction(
+        (k) =>
+          location.hash === '#' + k && Array.from(document.images).every((i) => i.naturalWidth && i.complete),
+        {},
+        k,
+      )
+      await p.evaluate(() => Promise.all(Array.from(document.images, (i) => i.decode())))
+      await (await p.$('article')).screenshot({ path: path.join(out, 'audit', 'pair-' + k + '.png') })
+    }
+    await p.setViewport({ width: 320, height: 650 })
+    await p.evaluate(() => document.body.classList.remove('pair'))
+    await p.click('#prev')
+    await p.keyboard.press('ArrowLeft')
+    await p.waitForFunction(
+      () => document.querySelector('select').selectedIndex === document.querySelector('select').length - 3,
+    )
+    if (await p.evaluate(() => document.documentElement.scrollWidth > innerWidth))
+      throw Error('Переполнение страницы')
+    console.log(available.length, 'пар снимков')
+  } finally {
+    await b.close()
+  }
+})().catch((err) => {
+  console.error(err)
+  process.exitCode = 1
+})

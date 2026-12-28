@@ -50,6 +50,7 @@ function backupScreen() {
         'Calendar',
       ) + row('snapshot', 'Сохранить сейчас', 'Все склады, документы и фотографии', 'Copy'),
     ) +
+    archiveRows() +
     headline('На этом устройстве') +
     '<div id="copyRows" aria-live="polite"></div>' +
     btn('reset', 'Вернуть примеры', 'RefreshCw', 'link')
@@ -135,10 +136,8 @@ async function copyAction(action, id) {
             'Создание',
             { auto: 'По расписанию', manual: 'Вручную', undo: 'Перед восстановлением' }[copy.kind],
           ],
-          ['Складов', copy.data.places.length],
-          ['Товаров', copy.data.items.length],
-          ['Документов', copy.data.docs.length],
         ]) +
+          archiveSummary(copy.data) +
           primary('restore:' + id, 'Восстановить', 'RotateCcw') +
           btn('exportCopy:' + id, 'Сохранить в файл', 'Download') +
           goLink('eraseCopy:' + id, 'Удалить копию'),
@@ -170,7 +169,17 @@ async function copyAction(action, id) {
     if (!dir() || route !== 'backup' || before !== db || !$('dialog[open] [data-a="restoreok:' + id + '"]'))
       return
     const data = copy.data
-    for (const k of ['copyEvery', 'copyTime', 'nextCopy']) data.settings[k] = pref[k]
+    for (const k of [
+      'copyEvery',
+      'copyTime',
+      'nextCopy',
+      'mayStock',
+      'canFiles',
+      'price',
+      'canCount',
+      'cost',
+    ])
+      data.settings[k] = pref[k]
     data.log.unshift({
       who: user(),
       t: 'Восстановлена копия от ' + snapshotTitle(id),

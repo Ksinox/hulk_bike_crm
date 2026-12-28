@@ -44,7 +44,7 @@ const js = pkg('esbuild').buildSync({
       '\n' +
       read('appearance.js') + '\n' + read('pictures.js') + '\n' +
       read('reader.js') + '\n' +
-      read('backup.js') + '\n' +
+      read('archive.js') + '\n' + read('backup.js') + '\n' +
       read('extra.js') +
       '\n' +
       read('warehouse-ui.js') +
@@ -72,6 +72,7 @@ const js = pkg('esbuild').buildSync({
   legalComments: 'inline',
 }).outputFiles[0].text
 const license = fs.readFileSync(path.join(out,'decoder/node_modules/@zxing/library/LICENSE'),'utf8')
+const zipLicense = fs.readFileSync(path.join(nodeModules,'fflate/LICENSE'),'utf8')
 const src =
   '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>' +
   font +
@@ -84,7 +85,7 @@ const src =
   ';window.IC=' +
   JSON.stringify(icons) +
   ';' +
-  '/*! ZXing JS 0.21.3 • https://github.com/zxing-js/library\n'+license.replaceAll('*/','* /')+'*/\n'+
+  '/*! ZXing JS 0.21.3 • https://github.com/zxing-js/library\n'+(license+'\nfflate\n'+zipLicense).replaceAll('*/','* /')+'*/\n'+
   js.replaceAll('</script', '<\\/script') +
   '</script></body></html>'
 fs.writeFileSync(path.join(out, 'Терминал.html'), src)
