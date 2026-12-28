@@ -1,0 +1,132 @@
+.docPerson {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  min-width: 0;
+}
+.pickField {
+  flex: 1;
+  min-width: 0;
+}
+.pickField > span {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.pickValue {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-bottom: 1px solid var(--line);
+}
+.pickName {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: space-between;
+  text-align: left;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink);
+  background: transparent;
+  min-height: 46px;
+  gap: 6px;
+  align-items: center;
+  padding: 2px 0;
+}
+.pickName span {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  line-height: 1.28;
+}
+.pickName svg {
+  flex: none;
+  color: var(--blue);
+}
+.pickName.pickPlaceholder {
+  color: var(--muted);
+}
+.pickValue:focus-within {
+  border-color: var(--blue);
+}
+.pickValue .icbtn {
+  margin-left: 4px;
+  background: transparent;
+  color: var(--muted);
+  width: 44px;
+  height: 44px;
+  flex: none;
+}
+.docPerson > label {
+  width: 82px;
+  flex: none;
+  text-align: right;
+  min-width: 0;
+}
+.docPerson > label input {
+  width: 100%;
+  min-width: 0;
+  text-align: right;
+  padding-inline: 4px;
+}
+.pickName[aria-invalid='true'] {
+  color: var(--red);
+}
+[data-route='partyPick'] .contactLine .line {
+  text-align: left;
+}
+[data-route='partyPick'] .contactLine .line b {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+[data-route='partyPick'] .contactLine .end svg {
+  color: var(--blue);
+}
+[data-route='partyPick'] .contactLine .icbtn {
+  width: 46px;
+  height: 46px;
+}
+[data-route='partyPick'] .contactLine .grow b {
+  font-size: 15px;
+}
+@media (max-width: 370px) {
+  .docPerson {
+    gap: 8px;
+  }
+  .docPerson > label {
+    width: 70px;
+    font-size: 11px;
+  }
+  .pickName {
+    font-size: 14px;
+  }
+}
+
+#duplicateParty {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--red);
+}
+#partyEdit [name='name'][aria-invalid='true'] {
+  border-color: var(--red);
+}
+[data-route='partyPick'] .launchPlace > span {
+  width: fit-content;
+  max-width: 100%;
+}
+@media (max-width: 760px) and (max-height: 710px) {
+  .docLayout .docHeader .pad.stack {
+    gap: 5px;
+  }
+  .docLayout .startLines {
+    min-height: 56px;
+    height: 56px;
+    flex-direction: row;
+    gap: 10px;
+  }
+  .docLayout .startLines svg {
+    width: 32px;
+    height: 32px;
+  }
+}

@@ -257,7 +257,7 @@ function phoneChannels() {
 }
 async function contactLink(mode, partyIndex) {
   const editor = $('dialog[open] #partyEdit:not([hidden])')
-  const party = route === 'people' && partyIndex != null ? db.parties[partyIndex] : null
+  const party = inPartyList() && partyIndex != null ? db.parties[partyIndex] : null
   if (
     !admin() ||
     (!party && !editor) ||

@@ -53,7 +53,7 @@ const js = pkg('esbuild').buildSync({
       '\n' +
       read('document-output.js') + '\n' + read('document-batch.js') + '\n' + read('terminal.js') +
       '\n' +
-      read('reorder.js') + '\n' + read('profit.js') + '\n' + read('costing.js') + '\n' + read('party-journal.js') + '\n' + read('directory.js') +
+      read('reorder.js') + '\n' + read('profit.js') + '\n' + read('costing.js') + '\n' + read('party-picker.js') + '\n' + read('party-journal.js') + '\n' + read('directory.js') +
       '\n' +
       read('workshop.js') +
       '\n' +
@@ -79,7 +79,7 @@ const src =
   require('./appearance.cjs')(read('style.css') +
   read('terminal.css') + read('external-reader.css') +
   read('workshop.css') + read('goods-search.css') +
-  read('printing.css') +read('profit.css') + read('device.css')+read('party-journal.css')+read('onboarding.css')+read('intro.css')+read('quantity.css') + read('document-payments.css') + read('exchange.css'))+read('appearance.css')+
+  read('printing.css') +read('profit.css') + read('device.css')+read('party-picker.css')+read('party-journal.css')+read('onboarding.css')+read('intro.css')+read('quantity.css') + read('document-payments.css') + read('exchange.css'))+read('appearance.css')+
   '</style><body><main></main><dialog></dialog><div id="toast" role="status"></div><script>window.logo=' +
   JSON.stringify(logo) +
   ';window.IC=' +

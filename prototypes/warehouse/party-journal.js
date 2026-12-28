@@ -42,6 +42,7 @@ function partyJournal(index) {
     refresh()
   }
   if (host) trail.at(-1).partyHost = host
+  if(trail.at(-1)?.route === 'partyPick') trail.at(-1).partyDraft = doc
 }
 function resumeParty(host) {
   if (!host || !admin() || host.role !== role) return
@@ -202,7 +203,7 @@ function partyJournalAction(a, n) {
   if (a === 'partyHistory') {
     const editor = $('dialog[open] #partyEdit:not([hidden])')
     if (editor) return partyJournal(editor.partyIndex)
-    if (db.parties[n] && route === 'people') return partyJournal(n)
+    if (db.parties[n] && inPartyList()) return partyJournal(n)
     return deny()
   }
   if (route !== 'partyDocs') return false

@@ -19,9 +19,11 @@ const partyColumns = [
 const partyKeys = ['name', 'kind', 'tel', 'address', 'email', 'tax', 'bank', 'note']
 let directoryRows = [],
   pendingContacts = []
+const inPartyList = () => route === 'people' || route === 'partyPick'
 function directory() {
+  const picking = route === 'partyPick'
   const title = group === 'Поставщик' ? 'Поставщики' : group === 'Покупатель' ? 'Покупатели' : 'Контрагенты'
-  const hidden = setting('archive', false)
+  const hidden = !picking && setting('archive', false)
   directoryRows = db.parties
     .filter(
       (p) =>
@@ -45,7 +47,7 @@ function directory() {
       const amount = setting('pending', false) && canSeePartyMoney(p) ? partyStatement(i).balance : 0
       return (
         '<div class="contactLine">' +
-        row('changeContact:' + i, esc(p.name), info + rateBadge(p.tariff), 'Contact', amount ? money(amount) : '') +
+        row((picking ? 'chooseParty:' : 'changeContact:') + i, esc(p.name), info + rateBadge(p.tariff), 'Contact', picking && i === doc.party ? I('Check') : amount ? money(amount) : '') +
         icon('partyActions:' + i, 'EllipsisVertical', 'Действия · ' + p.name) +
         '</div>'
       )
@@ -71,8 +73,8 @@ function directory() {
       ),
     hidden ? '' : fab('create:people', 'Plus', 'Добавить'),
     '',
-    queryField('Название, ИНН или телефон'),
-    hidden ? 'showHidden' : '',
+    queryField(picking ? (group === 'Поставщик' ? 'Поиск поставщика' : 'Поиск покупателя') : 'Название, ИНН или телефон'),
+    picking ? 'back' : hidden ? 'showHidden' : '',
   )
 }
 function partyMenu() {
@@ -80,12 +82,13 @@ function partyMenu() {
     'Контрагенты',
     card(
       row('partyColumns', 'Настройки списка', '', 'SlidersHorizontal') +
+        row('importContact','Импорт из контактов','','UserRoundPlus') +
         (canFiles()
           ? row('importPeople', 'Импорт из Excel', '', 'Upload') +
             row('exportPeople', 'Экспорт в Excel', '', 'FileSpreadsheet')
           : '') +
-        row('showHidden', setting('archive', false) ? 'Вернуться к списку' : 'Скрытые записи', '', 'EyeOff') +
-        row('guide', 'Справка', '', 'CircleHelp'),
+        (route === 'partyPick' ? '' : row('showHidden', setting('archive', false) ? 'Вернуться к списку' : 'Скрытые записи', '', 'EyeOff') +
+        row('guide', 'Справка', '', 'CircleHelp')),
     ),
   )
 }
@@ -99,8 +102,8 @@ function partyActions(i) {
         row('quickContact:sms:'+i,'Отправить SMS','','MessageSquare') +
         row('quickContact:tel:'+i,'Позвонить','','Phone') +
         row('quickContact:wa:'+i,'WhatsApp','','MessageCircle') +
-        row('who:' + i, 'Информация', '', 'Contact') +
-        row('hideContact:' + i, p.hidden ? 'Показать' : 'Скрыть', '', p.hidden ? 'Eye' : 'EyeOff'),
+        (route === 'partyPick' ? '' : row('who:' + i, 'Информация', '', 'Contact') +
+        row('hideContact:' + i, p.hidden ? 'Показать' : 'Скрыть', '', p.hidden ? 'Eye' : 'EyeOff')),
     ),
   )
 }
@@ -120,6 +123,7 @@ async function loadPeople(el) {
     for (const row of rows) {
       const p = Object.fromEntries(partyKeys.map((k, i) => [k, String(row[i] ?? '').trim()]))
       const key = p.kind + '|' + p.name.toLowerCase()
+      if (route === 'partyPick' && p.kind !== group) continue
       if (!p.name || !['Поставщик', 'Покупатель'].includes(p.kind) || seen.has(key) || p.name.length > 90)
         continue
       seen.add(key)
@@ -158,7 +162,7 @@ function directoryAction(a, n) {
     case 'showHidden': {
       const k = a === 'showHidden' ? 'archive' : 'reverse'
       pref[route + role + k] = !setting(k, false)
-      query = ''
+      if (route !== 'partyPick') query = ''
       save()
       return render()
     }
@@ -206,7 +210,7 @@ function directoryAction(a, n) {
       record('Добавлено контрагентов · ' + pendingContacts.length)
       pendingContacts = []
       query = ''
-      group = 'Все'
+      if (route !== 'partyPick') group = 'Все'
       return render()
   }
   return false

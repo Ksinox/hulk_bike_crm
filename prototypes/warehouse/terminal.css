@@ -14,6 +14,13 @@
   gap: 0;
   flex: none;
 }
+/* В Android удержание кнопки не должно вызывать меню копирования её подписи. */
+.terminal button,
+.terminal button * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
 .terminal .launchHead .icbtn {
   flex: none;
 }

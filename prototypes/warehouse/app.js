@@ -653,8 +653,13 @@ function back() {
   journalScroll = item.journalScroll || new Map()
   query = item.q
   group = item.g
+  if (item.partyDraft) doc = item.partyDraft
   render(item.y)
   if (item.partyHost) resumeParty(item.partyHost)
+  if ('previousPartySearch' in item) {
+    searchIn = item.previousPartySearch
+    $('main [data-a=pickParty]')?.focus({preventScroll:true})
+  }
   if (route === 'doc' && item.openedKitRows?.length && permit('kit')) {
     item.openedKitRows.forEach(expandKit)
     const pane = $('.body')
@@ -715,7 +720,7 @@ function shell(body, d = '', light = false) {
     `<div class="page" data-route="${route}">${rail}${head}${db.offline ? btn('online', 'Нет связи · Восстановить', 'WifiOff', 'offline') : ''}<div class="body ${light ? 'narrow' : ''}">${body}<div class="error" role="alert"></div></div>${d ? dock(d) : `<nav class="nav">${nav.map(navbutton).join('')}</nav>`}</div>`
 }
 const search = (ph = 'Название, артикул или код') =>
-  `<div class="search">${I('Search')}<input type="search" aria-label="${route==='docs'||route==='orders'?'Поиск документов':'Найти товар'}" id="search" placeholder="${ph}" value="${esc(query)}">${btn('mic', '', 'Mic', '', 'Голосовой поиск')}</div>`
+  `<div class="search">${I('Search')}<input type="search" aria-label="${route==='docs'||route==='orders'?'Поиск документов':inPartyList()?ph:'Найти товар'}" id="search" placeholder="${ph}" value="${esc(query)}">${btn('mic', '', 'Mic', '', 'Голосовой поиск')}</div>`
 const goLink = (a, t) => btn(a, t, '', 'link')
 function scanner(open) {
   return `<section class="scanpiece"><div class="scene ${pref.framing === 'Широкая' ? 'wideframe' : pref.framing === 'Узкая' ? 'slimframe' : ''}">${scene()}<div class="reticle" style="inset:${(100 - (pref.frameHeight || 77)) / 2}% ${(100 - (pref.frameWidth || 93)) / 2}%"><i></i><i></i><i></i><i></i><div class="beam"></div></div><div class="demo">${I('Barcode', 16)}Пример · свеча NGK</div>${open ? icon('torch', 'Flashlight', 'Фонарик') : ''}</div><div class="actions">${btn('example', 'Считать пример', 'ScanBarcode', 'btn primary')}${icon('camera', 'Camera', 'Открыть камеру')}${icon('manual', 'Keyboard', 'Ввести код')}</div></section>`
@@ -1365,15 +1370,7 @@ function editorPage() {
     numberInput(d) +
     '</div>' +
     (priced(k)
-      ? d.origin ? bill([[partnerType(k),esc(db.parties[d.party]?.name)]]) : sel(
-          'party',
-          partnerType(k),
-          [
-            [-1, partnerType(k) === 'Поставщик' ? 'Выберите поставщика' : 'Выберите покупателя'],
-            ...partnerOptions(k),
-          ],
-          d.party,
-        )
+      ? d.origin ? bill([[partnerType(k),esc(db.parties[d.party]?.name)]]) : partyField(d)
       : '') +
     (k === 'move'
       ? sel(
@@ -1404,7 +1401,7 @@ function editorPage() {
       : btn('additems', '<span>Добавьте товары</span>', 'PackageOpen', 'startLines')) +
     (d.lines.length && priced(k) && cashVisible(k)
       ? box(
-          (d.origin ? (d.discount ? bill([['Скидка',num(d.discount)+'%']]) : '') : number('discount', 'Скидка, %', d.discount, 0, 100)) +
+          (d.origin ? (d.discount ? bill([['Скидка',num(d.discount)+'%']]) : '') : partnerType(k) === 'Покупатель' ? '' : number('discount', 'Скидка, %', d.discount, 0, 100)) +
             (payable(k)
               ? paidInput(d)
               : '') +
@@ -1501,7 +1498,7 @@ function verify() {
   if (priced(doc.k) && !partnerOptions(doc.k).some(([i]) => i === doc.party)) {
     doc.folded = false
     refresh()
-    const field = $('main [name=party]')
+    const field = $('main [data-a=pickParty]')
     field?.focus()
     field?.setAttribute('aria-invalid', 'true')
     return toast(partnerType(doc.k) === 'Поставщик' ? 'Выберите поставщика' : 'Выберите покупателя')
@@ -1761,6 +1758,10 @@ function secondary() {
       return warehouseDirectory()
     case 'partyDocs':
       return partyDocuments()
+    case 'partyPick':
+      if (!canChooseParty()) return restricted()
+      group = partnerType(doc.k)
+      return directory()
     case 'people':
       return directory()
     case 'who': {
@@ -2547,9 +2548,9 @@ function partyForm(p = {}) {
         inp('tax', 'ИНН', p.tax) +
         inp('bank', 'Банковские реквизиты', p.bank) +
         inp('note', 'Комментарий', p.note) +
-        '<label class="line partyHide"><b class="grow">Скрыть</b><input type="checkbox" class="option" name="hidden" ' +
+        (route==='partyPick' ? '' : '<label class="line partyHide"><b class="grow">Скрыть</b><input type="checkbox" class="option" name="hidden" ' +
         (p.hidden ? 'checked' : '') +
-        '></label>',
+        '></label>'),
     ),
   )
   $('#partyEdit').partyIndex = db.parties.indexOf(p)
@@ -2570,6 +2571,7 @@ function doAction(value) {
   if (route === 'editor' && doc) syncDoc()
   if (overlay.open) return
   if (a==='discardBound' && $('dialog .discardBinding')) return shut()
+  if (pickPartyAction(a,n)!==false) return
   if (partyJournalAction(a,n)!==false) return
   if (storeAction(a,n)!==false) return
   if (lookupAction(a, n) !== false) return
@@ -2592,7 +2594,7 @@ function doAction(value) {
   if (a.startsWith('lesson')) return lessonAction(a, n)
   if (['pinTime', 'pinEdit', 'pinRemove'].includes(a)) return pinSetup(a)
   if (a === 'contactChannels') return showContactChannels()
-  if (a === 'quickContact' && route==='people')return contactLink(args[0],Number(args[1]))
+  if (a === 'quickContact' && inPartyList())return contactLink(args[0],Number(args[1]))
   if (a === 'contactLink') return contactLink(s)
   if (a === 'takeContact') return takeContact()
   if (a === 'expandKit') return expandKit(s)
@@ -3454,7 +3456,13 @@ document.addEventListener('submit', (e) => {
     case 'party': {
       const current = formEl.partyIndex
       if (!admin() || !Number.isInteger(current) || (current!==-1 && !db.parties[current])) return deny()
+      const selectingParty = route === 'partyPick'
+      if (selectingParty && (!canChooseParty() || f.kind !== partnerType(doc.k))) return deny()
+      const kind = f.kind || db.parties[current]?.kind
+      if (db.parties.some((p,i) => i !== current && p.kind === kind && p.name.trim().toLowerCase() === f.name.toLowerCase()))
+        return duplicateParty(formEl)
       f.hidden = f.hidden === 'on'
+      if (selectingParty && f.hidden) return fail('Скрытого контрагента нельзя выбрать в документе.')
       if (
         current !== -1 &&
         f.hidden &&
@@ -3463,7 +3471,7 @@ document.addEventListener('submit', (e) => {
       )
         return fail('Сначала добавьте ещё одного контрагента этого типа.')
       delete f.binding
-      return commitBinding(formEl, index => {
+      const saved = commitBinding(formEl, index => {
         const party = current!==-1 ? db.parties[current] : {}
         Object.assign(party, f, { discount: +(f.discount ?? party.discount ?? 0) })
         if (index!==undefined && party.kind==='Покупатель') {
@@ -3478,6 +3486,8 @@ document.addEventListener('submit', (e) => {
         }
         return 'Контрагент · '+f.name
       })
+      if (saved && selectingParty) return chooseParty(current === -1 ? db.parties.length - 1 : current)
+      return saved
     }
     case 'unit':
       return saveUnit(f)
@@ -3544,6 +3554,7 @@ document.addEventListener('submit', (e) => {
 })
 document.addEventListener('input', (e) => {
   let t = e.target
+  if (t.closest('#partyEdit') && ['name','kind'].includes(t.name)) clearPartyError(t.form)
   if (t.id === 'qty') checkQty()
   if (t.closest('[data-form="line"]')) calcLine()
   if (route === 'editor' && t.closest('main')) {
@@ -3558,21 +3569,7 @@ document.addEventListener('input', (e) => {
       t.setAttribute('aria-invalid',String(!!issue))
     }
     if (t.name === 'tariff') return changeDocumentRate(+t.value)
-    if (t.name === 'party' && route === 'editor' && t.closest('main')) {
-      t.removeAttribute('aria-invalid')
-      doc.discount = partnerType(doc.k) === 'Покупатель' ? db.parties[t.value]?.discount || 0 : 0
-      if ($('main [name=discount]')) $('main [name=discount]').value = doc.discount
-      if (['sale', 'quote'].includes(doc.k) && !doc.manualTariff) {
-        const index = assignedRate(doc.wh, +t.value)
-        if (index !== doc.tariff) {
-          setRate(doc, index)
-          syncDoc()
-          refresh()
-          $('main [name=party]')?.focus({ preventScroll: true })
-          return
-        }
-      }
-    }
+    if (t.name === 'party') return applyPartyInput(t)
     syncDoc()
   }
   if (t.id === 'search') {
@@ -3790,7 +3787,7 @@ window.demo = (key, r = 0) => {
     if (key === 'priceSource') doAction('addprice')
     return
   }
-  if (dir() && window.frameElement?.hasAttribute('data-comparison') && partyScene(key)) return
+  if (dir() && window.frameElement?.hasAttribute('data-comparison') && (partyScene(key) || pickerScene(key))) return
   if (dir() && window.frameElement?.hasAttribute('data-comparison') &&
     ['priceBuyer','priceStoreEdit','priceClose','storeSwipe','storeGuard'].includes(key)) {
     if (key.startsWith('price')) {

@@ -44,7 +44,7 @@ function terminal(title, tools, body, fabs = '', summary = '', tabs = '', exit =
   const location = exit && route!=='partyDocs'
     ? '<div class="launchPlace">' +
       label +
-      (route === 'edit' ? '<span><span>' + esc(warehouse()) + '</span></span>' : '') +
+      (route === 'edit' || route === 'partyPick' ? '<span><span>' + esc(warehouse()) + '</span></span>' : '') +
       '</div>'
     : '<button class="launchPlace" data-a="locations">' +
       label +
@@ -1203,6 +1203,7 @@ document.addEventListener('keydown', (e) => {
   terminalBack(true)
 })
 function terminalBack(keyboard = false) {
+  if (route === 'partyPick') return doAction('back')
   if (searchIn === route || (query && route === 'catalog')) return doAction('findList')
   if (route === 'catalog' && (selecting || copyMode)) return doAction(selecting ? 'multi' : 'cloneMode')
   if (docSelection && ['docs', 'orders'].includes(route)) return doAction('selectDocs')
