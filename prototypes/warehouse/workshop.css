@@ -1463,7 +1463,11 @@ dialog .picCanvas canvas{width:100%;height:auto;max-height:none}
 .kitToggle,.kitPart .line > .ico:last-child{color:var(--blue)}
 .kitPart .line[aria-expanded=true] > .ico:last-child{transform:rotate(180deg)}
 .kitPart .line{padding-inline:12px;gap:8px}
-.kitPart .end small{font-variant-numeric:tabular-nums}
+.kitPrice,.kitTotal {display:block;font-variant-numeric:tabular-nums}
+.kitPrice {color:var(--muted)}
+.kitTotal {margin-top:4px}
+.kitParts .kitTotal {color:var(--muted);font-weight:500}
+.kitSourceLink {overflow-wrap:anywhere}
 .kitParts .line{background:transparent}
 @media (max-width:355px){.kitPart .line .tile{width:34px;height:34px}.kitPart .line{gap:6px;padding-inline:8px}}
 

@@ -7,6 +7,30 @@ function kitInputs(d, p) {
       (x) => x?.k === 'kit' && x.wh === d.wh && x.id < d.id && x.lines.some((l) => l.output && l.p === p),
     )
 }
+function kitDescendant(root, target) {
+  if (root?.k !== 'kit' || !permit('kit')) return false
+  const queue = [root],
+    visited = new Set()
+  while (queue.length) {
+    const parent = queue.pop()
+    if (visited.has(parent.id)) continue
+    visited.add(parent.id)
+    for (const l of parent.lines)
+      if (!l.output) {
+        for (const child of kitInputs(parent, l.p)) {
+          if (child.id === target) return true
+          queue.push(child)
+        }
+      }
+  }
+  return false
+}
+function kitUnitText(l) {
+  const basis = lineBasis(l)
+  const each = basis / (100 * l.q)
+  const rounded = minor(round(each) * l.q) !== basis
+  return (rounded ? '≈ ' : '') + money(each)
+}
 function kitReceiptRows(d, path, nested = false) {
   return d.lines
     .map((l, i) => {
@@ -24,7 +48,12 @@ function kitReceiptRows(d, path, nested = false) {
             : l.output
               ? 'Собрано'
               : 'Списано'
-      const hint = [status, setting('code') && p.code, setting('note') && p.note]
+      const hint = [
+        status,
+        setting('cat', false) && folderPath(p.cat),
+        setting('code') && p.code,
+        setting('note') && p.note,
+      ]
         .filter(Boolean)
         .map(esc)
         .join(' · ')
@@ -36,7 +65,13 @@ function kitReceiptRows(d, path, nested = false) {
         '<b>' +
         itemQty(p, l.q) +
         '</b>' +
-        (l.output ? '' : '<small>' + money(lineBasis(l) / 100) + '</small>')
+        (l.output
+          ? ''
+          : '<small class="kitPrice">× ' +
+            kitUnitText(l) +
+            '</small><strong class="kitTotal">' +
+            money(lineBasis(l) / 100) +
+            '</strong>')
       if (!hasChildren) return row('', esc(p.name), detail, art(p), right)
       return (
         '<div class="kitPart"><button type="button" class="line" data-a="expandKit:' +
@@ -93,9 +128,8 @@ function expandKit(key) {
           ' · ' +
           itemQty(product(output.p), output.q)
         const caption =
-          path.length === 1
-            ? btn('kitLinked:' + x.id, label + I('ChevronRight', 15), '', 'kitSourceLink')
-            : '<b>' + esc(path.join(' › ')) + '</b><span>' + label + '</span>'
+          (path.length > 1 ? '<b>' + esc(path.join(' › ')) + '</b>' : '') +
+          btn('kitLinked:' + x.id, label + I('ChevronRight', 15), '', 'kitSourceLink')
         return '<div class="kitSource">' + caption + '</div>' + kitReceiptRows(x, key + '-' + x.id, true)
       })
       .join('')

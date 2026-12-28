@@ -458,7 +458,7 @@ function kitAutoPick(e) {
   const rows = $$('dialog .kitPicker .line').filter((l) => !l.hidden)
   const exact = rows.filter((l) => {
     const p = product(+l.dataset.a.split(':')[1])
-    return [p.code, p.alt, p.sku].some((v) => v && String(v).toLowerCase() === t.toLowerCase())
+    return [...codeList(p), p.sku].some((v) => v && String(v).toLowerCase() === t.toLowerCase())
   })
   const match = exact.length === 1 ? exact[0] : rows.length === 1 ? rows[0] : null
   if (match) match.click()
@@ -529,7 +529,8 @@ function kitLinks(d) {
 }
 function kitAction(a, n) {
   if (a === 'kitLinked') {
-    if (route !== 'doc' || !linkedKitDocuments(findDoc(id)).some((d) => d.id === n)) return deny()
+    if (route !== 'doc' || !permit('kit')) return deny()
+    if (!linkedKitDocuments(findDoc(id)).some((d) => d.id === n) && !kitDescendant(findDoc(id), n)) return deny()
     if (trail.at(-1)?.route === 'doc' && trail.at(-1).id === n) return back()
     const openedKitRows = Array.from(document.querySelectorAll('.kitPart button[aria-expanded=true]'), x => x.dataset.a.slice('expandKit:'.length))
     trail.push({ route, id, y: $('.body')?.scrollTop || 0, q: query, g: group, openedKitRows })
@@ -710,6 +711,14 @@ function kitForm(k, f) {
     l.basis = l.output ? 0 : costOf(p, db.wh, l.q)
     l.buy = l.basis / (100 * l.q)
   }
+  // В журнал попадают только непосредственно использованные сборки.
+  // Остальные уровни доступны по цепочке их собственных документов.
+  const inputs = new Set(lines.slice(1).map(l => l.p))
+  const prepared = (kitParent?.preparedKits || preparedKits).filter(number => {
+    const source = findDoc(number)
+    return source?.k === 'kit' && posted(source) && source.wh === db.wh &&
+      source.lines.some(l => l.output && inputs.has(l.p))
+  })
   const plan = {
     k: 'kit',
     wh: db.wh,
@@ -720,7 +729,7 @@ function kitForm(k, f) {
     date: day(),
     who: role,
     recipe: structuredClone(composition),
-    ...(preparedKits.length ? { prepared: [...preparedKits] } : {}),
+    ...(prepared.length ? { prepared } : {}),
   }
   for (const x of columnList('docs')) {
     if (!x.enabled || !columnAllowed(x, 'kit')) continue

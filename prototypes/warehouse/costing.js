@@ -104,7 +104,7 @@ function kitCostCard(d) {
             return row(
               '',
               esc(p.name),
-              itemQty(p, l.q) + ' × ' + money(l.buy),
+              itemQty(p, l.q) + ' × ' + kitUnitText(l),
               art(p),
               money(lineBasis(l) / 100),
             )
