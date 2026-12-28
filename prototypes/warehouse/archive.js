@@ -127,6 +127,11 @@ function checkStockData(data, external = false) {
     )
     if (d.serialNo != null) archiveAssert(Number.isSafeInteger(d.serialNo) && d.serialNo > 0)
     ids.add(d.id)
+    if (d.payments != null) archiveAssert(
+      array(d.payments) && payable(d.k) && d.payments.every(x => validDocPayment(d, x)) &&
+        sum(d.payments, x => x.v) <= d.paid,
+      'Проверьте даты и суммы платежей по документу.'
+    )
     archiveAssert(num(d.total) && num(d.paid) && d.paid <= d.total, 'Проверьте суммы документов и оплат.')
   }
   const byId = new Map(docs.map((d) => [d.id, d]))

@@ -1448,8 +1448,8 @@ function validate(d) {
     if (missing) return 'Не указана цена · ' + product(missing.p).name
   }
   if (d.k === 'loss' && !d.note) return 'Укажите причину списания.'
-  if (d.discount < 0 || d.discount > 100 || d.paid < 0 || d.paid > d.total)
-    return 'Проверьте скидку и оплату. Оплата не может превышать сумму документа.'
+  if (d.discount < 0 || d.discount > 100 || !Number.isFinite(d.paid) || d.paid < 0 || round(d.paid) !== d.paid || d.paid > d.total)
+    return 'Проверьте скидку и оплату. Введите сумму до копеек в пределах итога документа.'
   for (let l of d.lines) {
     const p = product(l.p)
     if (d.k === 'count' && l.before !== stock(p))
@@ -1648,7 +1648,7 @@ function documentPage(d) {
             ['Итого', money(d.total)],
             payable(k) && ['Оплачено', money(d.paid)],
             debt(d) > 0 && ['Осталось', money(debt(d)), 'warn'],
-          ]) + (d.payments || []).map((x) => row('', date(x.date), x.method, 'Wallet', money(x.v))).join(''),
+          ]) + (showDocPayments(d) ? row('payHistory', 'Платежи', '', 'Wallet', String(paymentsOf(d).length)) : ''),
         )
       : '')
   shell(
@@ -2183,6 +2183,9 @@ function render(y = 0) {
     case 'orders':
       journal()
       break
+    case 'payments':
+      paymentList(findDoc(id))
+      break
     case 'doc':
       documentPage(findDoc(id))
       break
@@ -2476,6 +2479,7 @@ function doAction(value) {
     d = findDoc(id)
   if (route === 'editor' && doc) syncDoc()
   if (overlay.open) return
+  if (['payment','payEdit','payRemove','payOptions','payHistory'].includes(a)) return paymentDialog(d,a,n)
   if (['arcCheck','arcSave','arcPhotos','arcLoad','arcReadPhotos','arcApply'].includes(a)) return stockArchiveAction(a)
   if (a==='askReset')return resetScreen(s)
   if (a==='runReset' && s==='numbers')return runReset(s)
@@ -2973,18 +2977,6 @@ function manage(a, s, n, d) {
       })
       return refresh()
     }
-    case 'payment':
-      return sheet(
-        'Оплата · ' + docNumber(d),
-        bill([['Осталось', money(debt(d))]]) +
-          form(
-            'payment',
-            number('v', 'Сумма, ₽', debt(d), 0, debt(d)) +
-              sel('method', 'Способ', ['Перевод', 'Наличные', 'Карта']) +
-              inp('date', 'Дата', day(), '', 'date', `min="${d.date}" max="${day()}" required`),
-            'Записать оплату',
-          ),
-      )
     case 'undo':
       if (!dir()) return deny()
       return sheet(
@@ -3215,6 +3207,7 @@ document.addEventListener('submit', (e) => {
   if ([...formEl.elements].some((x) => x.required && !x.value.trim()))
     return fail('Заполните обязательные поля.')
   if (['pinEdit', 'pinTime', 'pinRemove'].includes(k)) return pinSubmit(k, f, formEl)
+  if (k==='payment'||k==='payRemove') return submitDocPayment(d,f,k==='payRemove')
   if(k==='stockReset')return runReset(modal.split(':')[1])
   if(k==='lookMode' && catalogModes[+f.mode]){
     pref['catalog'+role+'mode']=+f.mode
@@ -3361,14 +3354,6 @@ document.addEventListener('submit', (e) => {
       }
       break
     }
-    case 'payment':
-      if (pref.closed && f.date <= pref.closed) return fail('Этот период уже закрыт директором.')
-      if (+f.v <= 0 || +f.v > debt(d) || db.offline) return fail('Проверьте связь и сумму.')
-      d.changedAt = new Date().toISOString()
-      d.paid = round(d.paid + Number(f.v))
-      ;(d.payments ??= []).push({ ...f, v: +f.v })
-      record('Оплата по ' + docNumber(d) + ' · ' + money(f.v))
-      break
     case 'undo':
       if (
         !dir() ||

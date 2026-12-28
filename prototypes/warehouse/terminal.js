@@ -533,10 +533,8 @@ function ledgerReport() {
   if (['cash', 'transactions'].includes(report)) {
     const entries = []
     for (const d of docs.filter((d) => payable(d.k))) {
-      const extra = d.payments || []
-      const initial = round(d.paid - sum(extra, (l) => l.v))
       const sign = ['inc', 'back'].includes(d.k) ? -1 : 1
-      for (const p of [{ date: d.date, v: initial }, ...extra])
+      for (const p of paymentsOf(d))
         if (range(p.date) && p.v)
           entries.push([
             p.date,
