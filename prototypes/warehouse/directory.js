@@ -28,7 +28,7 @@ function directory() {
     .filter(
       (p) =>
         (group === 'Все' || group === p.kind) &&
-        !!p.hidden === hidden &&
+        (picking ? !p.hidden : !hidden || !!p.hidden) &&
         partyKeys
           .map((k) => p[k])
           .join(' ')
@@ -45,11 +45,11 @@ function directory() {
         .map(([k]) => esc(p[k]))
         .join('<br>')
       const amount = setting('pending', false) && canSeePartyMoney(p) ? partyStatement(i).balance : 0
-      return (
-        '<div class="contactLine">' +
-        row((picking ? 'chooseParty:' : 'changeContact:') + i, esc(p.name), info + rateBadge(p.tariff), 'Contact', picking && i === doc.party ? I('Check') : amount ? money(amount) : '') +
-        icon('partyActions:' + i, 'EllipsisVertical', 'Действия · ' + p.name) +
-        '</div>'
+      return contactActions(i,
+        row((picking ? 'chooseParty:' : 'changeContact:') + i, esc(p.name),
+          (p.hidden ? 'Скрыт' + (info ? ' · ' : '') : '') + info + rateBadge(p.tariff),
+          'Contact', picking && i === doc.party ? I('Check') : amount ? money(amount) : '') +
+        icon('partyActions:' + i, 'EllipsisVertical', 'Действия · ' + p.name),
       )
     })
     .join('')
@@ -147,17 +147,16 @@ function directoryAction(a, n) {
       return partyMenu()
     case 'partyActions':
       return partyActions(n)
+    case 'editPerson':
     case 'changeContact':
-      if(!db.parties[n])return deny()
+      if (!canTouchParty(n)) return deny()
+      reveal()
       return partyForm(db.parties[n])
-    case 'hideContact': {
-      const p = db.parties[n]
-      if (!p.hidden && !db.parties.some((x) => x !== p && !x.hidden && x.kind === p.kind))
-        return fail('Сначала добавьте ещё одного контрагента этого типа.')
-      p.hidden = !p.hidden
-      record((p.hidden ? 'Скрыт' : 'Восстановлен') + ' · ' + p.name)
-      return refresh()
-    }
+    case 'hideContact':
+      return changePartyVisibility(n)
+    case 'removeContact':
+    case 'deleteContact':
+      return removeContact(n, a === 'deleteContact')
     case 'reverseParty':
     case 'showHidden': {
       const k = a === 'showHidden' ? 'archive' : 'reverse'

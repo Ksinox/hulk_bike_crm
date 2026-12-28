@@ -1,0 +1,32 @@
+.partySwipe .behind {
+  background: white;
+  border-left: 1px solid var(--line);
+  gap: 0;
+}
+.partySwipe .behind .icbtn {
+  flex: none;
+  width: 44px;
+  min-width: 44px;
+  height: 48px;
+  background: transparent;
+  color: var(--blue);
+}
+.partySwipe .behind [data-a^='removeContact'] {
+  color: #b42636;
+}
+.terminal .partySwipe .contactLine .line {
+  border: 0;
+  min-height: 76px;
+}
+.terminal .partySwipe.open .contactLine .line b {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.partySwipe.open .contactLine .line small {
+  display: none;
+}
+.partySwipe.hiddenParty .line b,
+.partySwipe.hiddenParty .tile {
+  color: #67738a;
+}

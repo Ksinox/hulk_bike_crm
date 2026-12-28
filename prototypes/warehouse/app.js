@@ -552,6 +552,7 @@ function record(t) {
   save()
 }
 function shut() {
+  delete $('dialog').contactTarget
   delete $('dialog').bindingHost
   if(modal==='arcConfirm')stockImport=null
   if (modal === 'readProduct' || modal === 'photoCapture') stop()
@@ -3457,19 +3458,14 @@ document.addEventListener('submit', (e) => {
       const current = formEl.partyIndex
       if (!admin() || !Number.isInteger(current) || (current!==-1 && !db.parties[current])) return deny()
       const selectingParty = route === 'partyPick'
-      if (selectingParty && (!canChooseParty() || f.kind !== partnerType(doc.k))) return deny()
+      if (selectingParty && (!canChooseParty() || (f.kind || db.parties[current]?.kind) !== partnerType(doc.k))) return deny()
       const kind = f.kind || db.parties[current]?.kind
       if (db.parties.some((p,i) => i !== current && p.kind === kind && p.name.trim().toLowerCase() === f.name.toLowerCase()))
         return duplicateParty(formEl)
       f.hidden = f.hidden === 'on'
       if (selectingParty && f.hidden) return fail('Скрытого контрагента нельзя выбрать в документе.')
-      if (
-        current !== -1 &&
-        f.hidden &&
-        !db.parties[current].hidden &&
-        !db.parties.some((p, i) => i !== current && !p.hidden && p.kind === db.parties[current].kind)
-      )
-        return fail('Сначала добавьте ещё одного контрагента этого типа.')
+      if (current !== -1 && f.hidden && !db.parties[current].hidden && contactActive(current))
+        return fail('Сначала уберите контрагента из документа.')
       delete f.binding
       const saved = commitBinding(formEl, index => {
         const party = current!==-1 ? db.parties[current] : {}
@@ -3481,12 +3477,12 @@ document.addEventListener('submit', (e) => {
         if (current===-1) db.parties.push(party)
         if (route==='people') {
           if(current===-1 || !partyKeys.some(k=>String(party[k]||'').toLowerCase().includes(query.trim().toLowerCase()))) query=''
-          pref['people' + role + 'archive']=f.hidden
+          if (!f.hidden) pref['people' + role + 'archive']=false
           if(group!=='Все')group=party.kind
         }
         return 'Контрагент · '+f.name
       })
-      if (saved && selectingParty) return chooseParty(current === -1 ? db.parties.length - 1 : current)
+      if (saved && selectingParty && current === -1) return chooseParty(db.parties.length - 1)
       return saved
     }
     case 'unit':

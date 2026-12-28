@@ -398,7 +398,7 @@ document.addEventListener('pointerdown', (e) => {
     swallow = el
     touch = null
     if(el.dataset.folder!=null)return doAction('folderActions:'+el.dataset.folder)
-    if (el.dataset.store!=null || el.dataset.editorLine!=null)return reveal(el)
+    if (el.dataset.store!=null || el.dataset.editorLine!=null || el.dataset.person!=null)return reveal(el)
     if (el.dataset.payIndex!=null) return doAction('payOptions:'+el.dataset.payIndex)
     if (el.dataset.price) return rateOptions(+el.dataset.price)
     actionsFor(product(+el.dataset.item), true)
@@ -454,7 +454,7 @@ document.addEventListener('contextmenu', (e) => {
     touch = null
     swallow = el
     if(el.dataset.folder!=null)return doAction('folderActions:'+el.dataset.folder)
-    if (el.dataset.store!=null || el.dataset.editorLine!=null)return reveal(el)
+    if (el.dataset.store!=null || el.dataset.editorLine!=null || el.dataset.person!=null)return reveal(el)
     if (el.dataset.payIndex!=null) return doAction('payOptions:'+el.dataset.payIndex)
     if (el.dataset.price) return rateOptions(+el.dataset.price)
     actionsFor(product(+el.dataset.item))

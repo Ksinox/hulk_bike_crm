@@ -1203,6 +1203,7 @@ document.addEventListener('keydown', (e) => {
   terminalBack(true)
 })
 function terminalBack(keyboard = false) {
+  if (inPartyList() && $('.partySwipe.open')) return reveal()
   if (route === 'partyPick') return doAction('back')
   if (searchIn === route || (query && route === 'catalog')) return doAction('findList')
   if (route === 'catalog' && (selecting || copyMode)) return doAction(selecting ? 'multi' : 'cloneMode')
