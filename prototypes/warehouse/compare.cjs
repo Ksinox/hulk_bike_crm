@@ -227,6 +227,12 @@ for (const [key, file, title, source, task] of [
   pairs[key]='learn-orig'+file
   pages.push([key,key,2,title,source,task])
 }
+// Изображения и русские подписи извлечены из ресурсов. Показ OnboardingActivity в сборке 385 не подтверждён.
+for(const [i,title] of ['Товары и остатки','Складские операции','Цены и прибыль','Печать и копии'].entries()){
+  const key='intro'+i
+  pairs[key]='overview-xml'+i
+  pages.push([key,key,2,'Обзор · '+title,'Иллюстрация и текст из APK. Расположение элементов при запуске не проверено.',i===3?'Нажмите «Начать», чтобы открыть склад.':'Листайте влево или нажмите «Далее». Обзор доступен в справке.'])
+}
 const gateFiles={kitSteps:'uOps1580',kitTree:'uOps1580',docRules:'wDocNew1590',listValues:'wTryColor1590',optionColor:'wTryColor1590',priceSource:'wPricing1590',rateDesk:'wPricing1590'}
 const gates=Object.fromEntries(Object.entries(gateFiles).flatMap(([k,name])=>{
  const f=path.join(out,'audit',name+'.png')

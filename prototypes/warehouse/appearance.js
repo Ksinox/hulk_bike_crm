@@ -26,7 +26,7 @@ function useWarehouseTheme() {
   const choice = pref[appearanceKey('theme')] || 0
   const dark = choice === 1 || (!choice && stockScheme.matches)
   document.documentElement.classList.toggle('stockDark', dark)
-  const bars = route === 'lesson' ? 'lesson' : dark ? 'dark' : 'light'
+  const bars = route === 'lesson' || (route === 'intro' && !dark) ? 'lesson' : dark ? 'dark' : 'light'
   if (bars !== activeBars && window.WarehousePreview?.systemBars) {
     window.WarehousePreview.systemBars(bars)
     activeBars = bars

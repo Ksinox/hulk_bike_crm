@@ -179,6 +179,7 @@ function warehouseHelp(a) {
       ]
     : admin()
       ? [
+          ['lessonIntro', 'Обзор склада', '', 'LayoutGrid'],
           ...(dir() ? [['lesson','Пройти обучение','','BookOpen']] : []),
           ['operations', 'Создать документ', 'Приход, расход, пересчёт или возврат', 'FileText'],
           ['quick', 'Изменить плитки', 'Выбрать размер и назначение', 'LayoutGrid'],

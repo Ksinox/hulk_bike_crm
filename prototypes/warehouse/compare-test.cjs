@@ -59,6 +59,10 @@ const out = path.resolve(process.argv[2])
         if (width === 1376) console.log(i + 1, state.text.replace(/\s+/g, ' ').slice(0, 66))
         const sample = await page.evaluate(() => document.querySelector('iframe').dataset.comparison)
         const find = {
+          intro0: 'Что есть на складе',
+          intro1: 'Как меняется остаток',
+          intro2: 'Цены и прибыль',
+          intro3: 'Печать и копии',
           findWhere: 'Точное совпадение',
           findTags: 'Выберите метки',
           findTagged: 'CR7-Test',

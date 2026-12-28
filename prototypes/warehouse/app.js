@@ -2125,6 +2125,7 @@ function render(y = 0) {
   shut()
   $('#toast').textContent = ''
   if (book && !['xlFile','xlPreview','files'].includes(route)) book = null
+  if (route === 'intro' && admin()) return showIntro()
   if (route === 'lesson' && dir() && lesson) return drawLesson()
   choosing = route === 'choose'
   if (
@@ -3679,6 +3680,7 @@ window.demo = (key, r = 0) => {
   root()
   book=null
   if (key === 'lesson' && dir()) return startLesson()
+  if (/^intro[0-3]$/.test(key) && admin()) return go('intro',Number(key.slice(-1)))
   if (key === 'home') return
   if (['plChoose', 'plTable', 'plFields', 'plChart', 'plGraphRules', 'plMonth'].includes(key)) {
     if (!plAllowed()) return restricted()

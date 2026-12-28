@@ -252,6 +252,10 @@ function readLessonCode(value = $('#lessonTest input')?.value) {
 }
 function lessonAction(a, n) {
   if (a === 'lesson') return startLesson()
+  if (a === 'lessonIntro' && admin()) return go('intro')
+  if (a === 'lessonIntroBack') return introStep(-1)
+  if (a === 'lessonIntroNext') return introStep(1)
+  if (a === 'lessonIntroExit') return introStep(0)
   if (route !== 'lesson' || !lesson) return
   if (a === 'lessonLayout') {
     lesson.layout = n ? lesson.size : 0
@@ -414,6 +418,10 @@ document.addEventListener(
   true,
 )
 function bootStock() {
+  if (window.top === window && location.hash === '#intro' && !window.WarehousePreview) {
+    window.demo('intro0', 2)
+    return startDevice()
+  }
   if (window.WarehousePreview || (window.top === window && location.hash === '#lesson')) {
     window.demo('home', 2)
     if (!pref.trained || location.hash === '#lesson') startLesson(!!window.WarehousePreview && !pref.trained)

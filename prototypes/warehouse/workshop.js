@@ -455,6 +455,10 @@ window.warehouseBack = () => {
     leaveCoach()
     return true
   }
+  if (route === 'intro') {
+    introStep(-1)
+    return true
+  }
   if (route === 'lesson') {
     if (lesson?.firstRun && lesson.step === 0) return false
     changeLesson(-1)
