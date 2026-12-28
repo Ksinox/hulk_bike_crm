@@ -128,6 +128,17 @@ function checkStockData(data, external = false) {
     ids.add(d.id)
     archiveAssert(num(d.total) && num(d.paid) && d.paid <= d.total, 'Проверьте суммы документов и оплат.')
   }
+  const byId = new Map(docs.map((d) => [d.id, d]))
+  for (const d of docs) {
+    if (d.prepared == null) continue
+    archiveAssert(
+      d.k === 'kit' &&
+        Array.isArray(d.prepared) &&
+        new Set(d.prepared).size === d.prepared.length &&
+        d.prepared.every((id) => id < d.id && byId.get(id)?.k === 'kit' && byId.get(id).wh === d.wh),
+      'Проверьте связи между сборками.',
+    )
+  }
   archiveAssert(
     docs.every(
       (d) =>

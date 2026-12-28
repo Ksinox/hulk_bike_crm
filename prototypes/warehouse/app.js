@@ -1626,6 +1626,7 @@ function documentPage(d) {
         ]),
     ) +
     block('Товары', lineRows(d)) +
+    kitLinks(d) +
     (k === 'kit' && permit('kit')
       ? card(
           row(
@@ -1633,7 +1634,7 @@ function documentPage(d) {
             'Себестоимость выпуска',
             num(d.lines[0].q) + ' × ' + money(lotTotal(d) / 100 / d.lines[0].q),
             'Calculator',
-            money(lotTotal(d) / 100) + I('ChevronRight', 16),
+            money(lotTotal(d) / 100),
           ),
         )
       : '') +

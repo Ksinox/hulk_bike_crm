@@ -217,11 +217,12 @@ function directoryAction(a, n) {
 const lineDelta = (d, l) =>
   d.k === 'count' ? roundQty(l.q - l.before) : d.k === 'kit' ? (l.output ? l.q : -l.q) : types[d.k][2] * l.q
 const NEW_KIT = -3
-let composition, kitId, kitValues, kitParent
+let composition, kitId, kitValues, kitParent, preparedKits
 function openComposition(i) {
   if (!canEdit() || !canCost() || !active().includes(product(i))) return deny()
   kitPreview = null
   kitParent = null
+  preparedKits = []
   kitValues = { k: 'kit' }
   kitCount = 1
   kitId = i
@@ -435,7 +436,7 @@ function prepareKitPart() {
   if (plan.shortage.size || !plan.jobs.size) return fail('Остатки изменились. Проверьте комплект заново.')
   const [next, count] = plan.jobs.entries().next().value
   if (!canJoin(next) || !active().includes(product(next))) return deny()
-  const parent = { kitId, kitCount, composition, kitValues, wh: db.wh }
+  const parent = { kitId, kitCount, composition, kitValues, preparedKits, wh: db.wh }
   openComposition(next)
   kitParent = parent
   kitCount = count
@@ -443,7 +444,7 @@ function prepareKitPart() {
 }
 function returnToKit(issued = false) {
   if (!kitParent || db.wh !== kitParent.wh) return deny()
-  ;({ kitId, kitCount, composition, kitValues } = kitParent)
+  ;({ kitId, kitCount, composition, kitValues, preparedKits } = kitParent)
   kitPreview = null
   kitParent = null
   if (issued && kitCapacity() < kitCount) return kitDeficit(kitCount)
@@ -476,7 +477,9 @@ function showComposition() {
             row(
               'kitLine:' + l.p,
               esc(product(l.p).name),
-              'На складе ' + itemQty(product(l.p)),
+              (product(l.p).note ? esc(product(l.p).note) + ' · ' : '') +
+                'На складе ' +
+                itemQty(product(l.p)),
               art(product(l.p)),
               itemQty(product(l.p), l.q),
             ),
@@ -491,7 +494,45 @@ function showComposition() {
     'kitView',
   )
 }
+// Складываем только номера фактически проведённых операций этой сессии.
+// У товара со склада нет гарантированного источника, подбирать его по имени или дате нельзя.
+function linkedKitDocuments(d) {
+  if (!d || d.k !== 'kit' || !permit('kit')) return []
+  return db.docs.filter(
+    (x) =>
+      x.k === 'kit' &&
+      x.wh === d.wh &&
+      ((x.id < d.id && d.prepared?.includes(x.id)) || (x.id > d.id && x.prepared?.includes(d.id))),
+  )
+}
+function kitLinks(d) {
+  const linked = linkedKitDocuments(d)
+  if (!linked.length) return ''
+  return block(
+    'Связанные сборки',
+    linked
+      .map((x) => {
+        const line = x.lines.find((l) => l.output)
+        const p = line && product(line.p)
+        if (!p) return ''
+        return row(
+          'kitLinked:' + x.id,
+          esc(p.name),
+          (x.id < d.id ? 'Подготовка' : 'Итоговая сборка') + ' ' + docNumber(x) + '<br>' + date(x.date),
+          art(p),
+          x.cancel ? 'Отменена' : itemQty(p, line.q),
+        )
+      })
+      .join(''),
+  )
+}
 function kitAction(a, n) {
+  if (a === 'kitLinked') {
+    if (route !== 'doc' || !linkedKitDocuments(findDoc(id)).some((d) => d.id === n)) return deny()
+    if (trail.at(-1)?.route === 'doc' && trail.at(-1).id === n) return back()
+    trail.push({ route, id, y: $('.body')?.scrollTop || 0, q: query, g: group })
+    return go('doc', n, true)
+  }
   if (a === 'composition') return openComposition(n)
   if (!a.startsWith('kit')) return false
   if (a === 'kitCosts') {
@@ -625,7 +666,11 @@ function kitAction(a, n) {
       if (doc === kitPreview) doc = null
       else {
         kitPreview = null
-        if (kitParent) return returnToKit(true)
+        if (kitParent) {
+          const issued = findDoc(id)
+          if (issued?.k === 'kit' && issued.lines[0].p === kitId) kitParent.preparedKits.push(issued.id)
+          return returnToKit(true)
+        }
       }
       return
     }
@@ -673,6 +718,7 @@ function kitForm(k, f) {
     date: day(),
     who: role,
     recipe: structuredClone(composition),
+    ...(preparedKits.length ? { prepared: [...preparedKits] } : {}),
   }
   for (const x of columnList('docs')) {
     if (!x.enabled || !columnAllowed(x, 'kit')) continue
