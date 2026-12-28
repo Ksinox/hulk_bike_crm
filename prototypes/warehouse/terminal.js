@@ -232,7 +232,7 @@ function journalSwitch(kind, sub) {
   $(target)?.focus({ preventScroll: true })
 }
 function documentsScreen(ds, drafts, orders) {
-  shownDrafts = docSelection ? [] : drafts
+  shownDrafts = drafts
   shownDocs = ds.slice().sort((a, b) => compareFields(a, b, 'docs'))
   // При сортировке по номеру или сумме даты могут повторяться. Сохраняем порядок списка.
   const days = []
@@ -263,20 +263,10 @@ function documentsScreen(ds, drafts, orders) {
               (setting('amount', false) && priced(d.k) && cashVisible(d.k)
                 ? '<small>' + money(d.total) + '</small>'
                 : '')
-            return (
-              '<div class="docEntry' +
-              (docSelection?.has(d.id) ? ' marked' : '') +
-              '">' +
-              row(
-                (docSelection ? 'markDoc:' : 'doc:') + d.id,
-                docLabel(d),
-                details,
-                stockDocIcon(d.k),
-                right,
-                d.k === 'inc' ? 'good' : '',
-              ) +
-              '</div>'
-            )
+            return selectionEntry(row(
+              (docSelection ? 'markDoc:' : 'doc:') + d.id,
+              docLabel(d),details,stockDocIcon(d.k),right,d.k==='inc'?'good':'',
+            ),d.id)
           })
           .join('') +
         '</section>',
@@ -294,25 +284,19 @@ function documentsScreen(ds, drafts, orders) {
     'group',
     parent,
   )
-  const temp = shownDrafts
-    .map((d) =>
-      row(
-        'resume:' + d.temp,
-        types[d.k][0] + (d.customNo ? ' ' + docNumber(d) : '') + ' · Черновик',
-        esc(db.places[d.wh]) + ' · ' + date(d.date),
-        'Pencil',
-        esc(volumeLabel([d])),
-      ),
-    )
-    .join('')
+  const temp = shownDrafts.map(d => selectionEntry(row(
+    (docSelection ? 'markDraft:' : 'resume:') + d.temp,
+    types[d.k][0] + (d.customNo ? ' ' + docNumber(d) : '') + ' · Черновик',
+    esc(db.places[d.wh]) + ' · ' + date(d.date),
+    'Pencil',esc(volumeLabel([d])),
+  ),draftKey(d))).join('')
   if(docSelection){
-    const visible=new Set(shownDocs.map(d=>d.id))
+    const visible=new Set([...shownDrafts.map(draftKey),...shownDocs.map(d=>d.id)])
     for(const id of docSelection)if(!visible.has(id))docSelection.delete(id)
   }
-  const selected = docSelection && shownDocs.filter((d) => docSelection.has(d.id))
+  const selected = docSelection && selectionRows()
   const actions = docSelection
-    ? (canFiles() ? fab('exportSelected', 'Download', 'Скачать выбранные', 'subAction') : '') +
-      fab('printSelected', 'Printer', 'Распечатать выбранные')
+    ? batchActions(selected)
     : journalNew(orders)
   terminal(
     docSelection ? 'Выбрать документы' : orders ? 'Заказы' : 'Документы',
@@ -324,7 +308,7 @@ function documentsScreen(ds, drafts, orders) {
     temp + (shownDocs.length > 48 ? '<div class="longJournal">' + rows + '</div>' : rows) ||
       empty('Документов нет', '', '', 'NotebookText'),
     actions,
-    selected ? 'Выбрано: ' + selected.length + ' · ' + esc(volumeLabel(selected)) : '',
+    selected ? batchSummary(selected) : '',
     '<div class="docFilters">' +
       tabs +
       icon('filterMenu', 'ChevronDown', 'Все типы документов') +
@@ -824,7 +808,7 @@ function exportList(print, selected) {
       ...shownExpenses.map((x) => [x.name, x.cat, x.date, x.amount]),
     ]
   else {
-    const docs = selected ? shownDocs.filter((d) => docSelection?.has(d.id)) : [...shownDrafts, ...shownDocs]
+    const docs = selected ? selectionRows() : [...shownDrafts, ...shownDocs]
     const drafts = new Set(shownDrafts)
     if (!docs.length) return toast('Выберите документы')
     table = [
@@ -937,8 +921,11 @@ function terminalAction(a, s, n, d) {
       docSelection = docSelection ? null : new Set()
       return refresh()
     case 'markDoc':
-      docSelection.has(n) ? docSelection.delete(n) : docSelection.add(n)
-      return refresh()
+      return markJournal(n, 'markDoc:'+n)
+    case 'markDraft':
+      return markJournal('draft:'+n,'markDraft:'+n)
+    case 'batchRemove':
+      return confirmBatchRemove()
     case 'printSelected':
     case 'printList':
     case 'exportCurrent':

@@ -51,7 +51,7 @@ const js = pkg('esbuild').buildSync({
       '\n' +
       read('nested.js') +
       '\n' +
-      read('terminal.js') +
+      read('document-batch.js') + '\n' + read('terminal.js') +
       '\n' +
       read('reorder.js') + '\n' + read('profit.js') + '\n' + read('costing.js') + '\n' + read('directory.js') +
       '\n' +

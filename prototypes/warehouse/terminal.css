@@ -751,3 +751,48 @@ dialog .pad:has(#cashPad) > [data-a='delline'] {
   color:var(--blue);
 }
 .journalSubtabs button:focus-visible {outline-offset:-3px}
+
+.terminal .choosingDoc .line > .ico:last-child {display:none}
+.terminal .choosingDoc .line::after {
+  content:"";
+  width:21px;height:21px;flex:none;
+  box-sizing:border-box;
+  border-radius:50%;
+  border:1.6px solid var(--muted);
+}
+.terminal .choosingDoc.marked .line::after {
+  border-color:var(--blue);
+  background:var(--blue) center/16px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M4 10l4 4 8-8' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.terminal .choosingDoc.marked {background:var(--soft)}
+.batchSummary {
+  display:flex;
+  align-items:center;
+  gap:4px 14px;
+  flex-wrap:wrap;
+  overflow-wrap:anywhere;
+  color:var(--ink);
+  line-height:1.35;
+}
+.batchSummary span {color:var(--muted)}
+.batchSummary strong {font-variant-numeric:tabular-nums}
+.terminal .footline:has(.batchSummary) {
+  border-top:1px solid var(--line);
+  padding:8px 14px;
+}
+.footline:has(.batchSummary) .icbtn {
+  color:var(--blue);background:var(--soft)
+}
+.footline:has(.batchSummary) [data-a="batchRemove"] {color:#b22835;background:#fff0f1}
+.footline:has(.batchSummary) button:disabled {opacity:.4}
+.batchReview {margin:0;padding:0;max-height:24dvh;overflow:auto;list-style:none}
+.batchReview li {padding:8px 0;font-weight:600;overflow-wrap:anywhere}
+.batchReview li+li {border-top:1px solid var(--line)}
+.batchReview small {display:block;color:var(--muted);font-weight:450;margin-top:3px}
+[data-form="batchRemove"] .primary {background:#bc2232;color:white}
+@media(max-width:540px) {
+  .terminal .footline:has(.batchSummary) {display:block}
+  .footline:has(.batchSummary) .floatActions {justify-content:space-around;margin:6px 0 0}
+  .batchSummary {font-size:13px;gap:3px 9px}
+  .batchSummary strong {margin-left:auto}
+}

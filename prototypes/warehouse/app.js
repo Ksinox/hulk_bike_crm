@@ -456,7 +456,7 @@ const expires = () => active().filter((p) => p.expiry && p.expiry <= day(30) && 
 const myDocs = () =>
   db.docs.filter(
     (d) =>
-      (inStore(d.wh) || (d.k === 'move' && d.to === db.wh)) && (admin() || (d.k === 'issue' && d.who === 0)),
+      !d.removed && (inStore(d.wh) || (d.k === 'move' && d.to === db.wh)) && (admin() || (d.k === 'issue' && d.who === 0)),
   )
 const posted = (d) => !d.cancel && !['order', 'quote'].includes(d.k)
 const payable = (k) => ['inc', 'sale', 'back', 'vendor'].includes(k)
@@ -3505,23 +3505,10 @@ document.addEventListener('submit', (e) => {
       break
     }
     case 'undo':
-      if (
-        !dir() ||
-        d.cancel ||
-        d.fulfilled ||
-        db.offline ||
-        (pref.closed && d.date <= pref.closed) ||
-        db.docs.some((x) => !x.cancel && originsOf(x).has(d.id))
-      )
-        return fail('Сначала проверьте связь, закрытый период и связанные операции.')
-      const linked = linkedCost(d)
-      if (linked) return fail('Сначала отмените связанный документ «' + docLabel(linked) + '».')
-      if (!apply(d, -1)) return fail('Отмена приведёт к отрицательному остатку.')
-      d.changedAt = new Date().toISOString()
-      d.cancel = f.why
-      if (d.source) {delete findDoc(d.source).fulfilled;findDoc(d.source).changedAt=d.changedAt}
-      record('Отмена ' + docNumber(d) + ' · ' + f.why)
-      break
+      if (!d || route !== 'doc') return deny()
+      return cancelStockDocuments([d.id],[],f.why,false)
+    case 'batchRemove':
+      return removeJournalSelection(f.why)
     case 'period':
       if (f.start > f.end) return fail('Дата начала позже даты окончания.')
       period = 'custom'
