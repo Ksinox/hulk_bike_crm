@@ -340,6 +340,18 @@ for (const [key,file,title,source,task] of [
  pairs[key]='learn-orig243'+file
  pages.push([key,key,2,title,source,task])
 }
+for (const [key,file,title,source,task] of [
+  ["guideGesture","catalog","Подсказка о свайпе","Каталог раскрывает быстрые действия первой строки.","Закройте подсказку и смахните строку влево. Для дополнительных действий удерживайте строку."],
+  ["guidePeople","buyerReset","Где настройки контрагентов","При первом входе выделяется кнопка меню.","Закройте подсказку и нажмите на три точки справа."],
+  ["importSkip","toggle","Настройка предпросмотра","StoDo запоминает переключатель для следующей загрузки.","Выключите или включите «Больше не показывать». Перед записью всегда можно сверить итог."],
+  ["importBuyerMap","quickStart","Столбцы файла покупателей","После отключения предпросмотра первым открывается выбор столбцов.","Смените букву для телефона или верните обычный режим."],
+  ["importSupplierMap","quickVendor","Столбцы файла поставщиков","Поставщики используют тот же переключатель. Скидки нет.","Назначьте другой столбец для адреса."],
+  ["importAsk","catalogNext","Загрузка товаров","StoDo предлагает проверить настройки перед выбором файла.","Нажмите «Да», чтобы настроить поля, или «Нет» для выбора файла."],
+  ["importPrefs","fileSettings","Настройки Excel","В StoDo видны формат, число пропускаемых строк и столбцы.","В Халк Байк здесь также можно вернуть предпросмотр. Формат XLS пока не поддерживается."],
+]){
+ pairs[key]='learn-orig253'+file
+ pages.push([key,key,2,title,source,task])
+}
 const gateFiles={kitTogether:'learn-orig217opsAll',kitResult:'learn-orig217opsAll',statusDefault:'wPricing1590',kitSteps:'uOps1580',kitTree:'uOps1580',docRules:'wDocNew1590',listValues:'wTryColor1590',optionColor:'wTryColor1590',priceSource:'wPricing1590',rateDesk:'wPricing1590'}
 const gates=Object.fromEntries(Object.entries(gateFiles).flatMap(([k,name])=>{
  const f=path.join(out,'audit',name+'.png')

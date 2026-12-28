@@ -49,7 +49,7 @@ const out = path.resolve(process.argv[2])
         const state = await page.evaluate(() => {
           const f = document.querySelector('iframe').contentDocument
           return {
-            text: (f.querySelector('dialog[open]') || f.querySelector('main')).innerText,
+            text: (f.querySelector('dialog[open]') || f.querySelector('main')).innerText + (f.querySelector('[data-guide]')?.innerText || ''),
             overflow: Math.max(
               f.documentElement.scrollWidth - f.documentElement.clientWidth,
               document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -98,6 +98,13 @@ const out = path.resolve(process.argv[2])
           contactImport:"Предпросмотр файла",
           contactAssign:"Столбец A",
           contactDuplicate:"Уже есть",
+          guideGesture:"Быстрые действия",
+          guidePeople:"Дополнительные функции",
+          importSkip:"Больше не показывать",
+          importBuyerMap:"Столбцы файла",
+          importSupplierMap:"Столбцы файла",
+          importAsk:"Настроить столбцы",
+          importPrefs:"Сначала выбрать столбцы",
           pickList:'HB224',
           pickQuick:'Документы контрагента',
           pickTools:'Импорт из контактов',
