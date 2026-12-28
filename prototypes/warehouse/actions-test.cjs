@@ -180,7 +180,10 @@ const out = path.resolve(process.argv[2])
       await hit('pfZoom')
       assert.ok(!(await page.$('#pfPreview.originalSize')))
       console.log(width, 'template and zoom OK')
+      // CDP формирует PDF один раз. Системное окно печати запускало вторую печать той же страницы.
+      await page.evaluate(()=>{window.print=()=>{window.printRequested=true}})
       await hit('pfPrintReady')
+      assert.equal(await page.evaluate(()=>window.printRequested),true)
       await page.waitForSelector('.printonly .pfSheet', { timeout: 3600 })
       await page.pdf({
         path: path.join(out, 'audit', 'report-' + width + '.pdf'),
