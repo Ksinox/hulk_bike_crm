@@ -4,6 +4,27 @@ const path = require('node:path'),
 const out = path.resolve(process.argv[2])
 const pairs = [
   [
+    'home-after',
+    'Склад после обучения',
+    'returnStock',
+    'returnHulk',
+    'Одинаковое расположение плиток. В эмуляторах разный набор учебных товаров и документов.',
+  ],
+  [
+    'fresh',
+    'Первый запуск Android',
+    'freshRun',
+    'freshChecked',
+    'Новые профили Android с увеличенным масштабом. В системе выбран английский язык. Халк Байк работает на русском.',
+  ],
+  [
+    'back-to-welcome',
+    'Возврат с выбора полей',
+    'freshNextBack',
+    'freshTwoBack',
+    'Системная кнопка «Назад» на втором шаге возвращает к приветствию, на первом закрывает приложение.',
+  ],
+  [
     'wire-start',
     'Внешний сканер',
     'external166',

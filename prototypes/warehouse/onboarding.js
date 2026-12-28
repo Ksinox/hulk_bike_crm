@@ -8,7 +8,7 @@ const lessonFields = {
   photo: 'Фото',
 }
 let lesson, coach
-function startLesson() {
+function startLesson(firstRun = false) {
   if (!dir()) return deny()
   shut()
   const draft = Object.fromEntries(
@@ -18,6 +18,7 @@ function startLesson() {
     ]),
   )
   lesson = {
+    firstRun,
     draft,
     digits: pref.qtyDigits ?? (db.log.length ? 3 : 0),
     mode: selectedScan('mode')[0],
@@ -223,12 +224,16 @@ function tryLessonScanner() {
   stop()
   const test = $('#lessonTest')
   if (lesson.mode === 'Внешний сканер') {
+    const [suffix, label] = selectedScan('suffix')
     test.innerHTML =
-      '<input autocomplete="off" placeholder="Считайте код и нажмите Enter" aria-label="Тестовый штрихкод" maxlength="160">' +
+      '<input autocomplete="off" placeholder="Код + ' +
+      label +
+      '" aria-label="Тестовый штрихкод" maxlength="160">' +
       btn('lessonRead', 'Проверить', '', 'lessonTry')
     test.querySelector('input').focus()
+    test.scrollIntoView({ block: 'nearest' })
     test.querySelector('input').onkeydown = (e) => {
-      if (e.key === 'Enter' || e.key === (pref.suffix || 'Enter')) {
+      if (e.key === suffix && !e.shiftKey && e.target.value.trim()) {
         e.preventDefault()
         readLessonCode()
       }
@@ -271,7 +276,10 @@ function leaveCoach(advance = true) {
   coach = null
   if (advance) {
     if (pref.docGuides?.includes(key)) pref.docGuides = pref.docGuides.filter((k) => k !== key)
-    else pref.stockGuide = { catalog: 'edit', edit: 'waiting', folderAdd: 'terminalMenu', terminalMenu: null }[pref.stockGuide]
+    else
+      pref.stockGuide = { catalog: 'edit', edit: 'waiting', folderAdd: 'terminalMenu', terminalMenu: null }[
+        pref.stockGuide
+      ]
     save()
     trigger.focus({ preventScroll: true })
   }
@@ -310,7 +318,10 @@ function showCoach() {
     convert: ['Провести заказ', 'Проверьте товары и количество. Остатки изменятся после подтверждения.'],
     catalog: ['Начните здесь', 'Добавьте товары на склад'],
     edit: ['Добавьте товар', 'Нажмите на плюс внизу'],
-    terminalMenu: ['Дополнительные функции', 'Здесь можно настроить список, загрузить товары из Excel и распечатать остатки.'],
+    terminalMenu: [
+      'Дополнительные функции',
+      'Здесь можно настроить список, загрузить товары из Excel и распечатать остатки.',
+    ],
     folderAdd: ['Создайте группы', 'По категориям или местам хранения'],
   }[key]
   const target = key === 'properties' ? trigger.querySelector('svg:last-child') || trigger : trigger
@@ -405,7 +416,7 @@ document.addEventListener(
 function bootStock() {
   if (window.WarehousePreview || (window.top === window && location.hash === '#lesson')) {
     window.demo('home', 2)
-    if (!pref.trained || location.hash === '#lesson') startLesson()
+    if (!pref.trained || location.hash === '#lesson') startLesson(!!window.WarehousePreview && !pref.trained)
   } else render()
   startDevice()
 }

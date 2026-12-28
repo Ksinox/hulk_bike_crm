@@ -13,6 +13,16 @@ const out = path.resolve(process.argv[2])
       p.setDefaultTimeout(4000)
       await p.setViewport({ width, height: width === 320 ? 568 : 830, hasTouch: width < 500 })
       const url = pathToFileURL(path.join(out, 'Терминал.html')).href
+      await p.evaluateOnNewDocument(() => {
+        if (window.top === window && location.pathname.endsWith('.html') && location.search === '?android')
+          window.WarehousePreview = {}
+      })
+      await p.goto(url + '?android')
+      await p.waitForSelector('.lesson')
+      assert.equal(await p.evaluate(() => window.warehouseBack()), false)
+      await p.keyboard.press('ArrowRight')
+      assert.equal(await p.evaluate(() => window.warehouseBack()), true)
+      assert.equal(await p.evaluate(() => window.warehouseBack()), false)
       await p.goto(url + '#lesson')
       const hit = async (s) => {
         await p.waitForSelector(s, { visible: true })
@@ -131,6 +141,9 @@ const out = path.resolve(process.argv[2])
       await action('lesson')
       await p.keyboard.press('Escape')
       assert(!(await p.$('.lesson')))
+      await p.goto(url + '?android')
+      await p.waitForSelector('.launchHome')
+      assert.equal(await p.$('.lesson'), null)
       await p.goto(pathToFileURL(path.join(out, 'Склад.html')).href + '#role=2&screen=lesson')
       await p.waitForFunction(
         () => !!document.querySelector('iframe').contentDocument.querySelector('.lesson'),

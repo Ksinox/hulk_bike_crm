@@ -428,6 +428,46 @@
     display: none;
   }
 }
+@media (max-width: 319px) {
+  .lesson footer {
+    padding-inline: 5px;
+  }
+  .lesson .lessonNext:has(span) {
+    font-size: 13px;
+    padding: 0 7px;
+  }
+  .lessonDots {
+    gap: 4px;
+  }
+  .lessonDots i {
+    height: 6px;
+    width: 6px;
+  }
+  .lessonStep {
+    padding-inline: 12px;
+  }
+  .lessonFields label {
+    gap: 6px;
+    font-size: 14px;
+  }
+  .lessonFields select {
+    max-width: 66px;
+  }
+  .lessonSample {
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  .lessonSample.asTiles.previewSize1 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .lessonChoice button {
+    padding-inline: 4px;
+  }
+  #lessonScanner {
+    font-size: 14px;
+    padding-inline: 5px;
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
   .lessonStep {
     animation: lessonIn 0.18s ease-out;
