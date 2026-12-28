@@ -11,6 +11,7 @@ const originals = Object.fromEntries(
   ]),
 )
 for (const key of [
+  'afterPicSave',
   'tipsNext',
   'tipsDocs',
   'tipsOrder',
@@ -48,7 +49,7 @@ function sync(){
    key=String(Number(panel.className.match(/step(\\d+)/)[1])+1)
    if(key==='3' && d.querySelector('#lessonSize'))key=['card','medium','large'][Number(d.querySelector('#lessonSize').value)-1]
  }else if(d.querySelector('.lessonCoach')){
-   key=({catalog:'9',folderAdd:'15',edit:'11',operations:'tipsDocs',properties:'tipsOrderDraft',filters:'tipsPickAdd'})[d.querySelector('.lessonCoach').dataset.guide]
+   key=({catalog:'9',folderAdd:'15',terminalMenu:'afterPicSave',edit:'11',operations:'tipsDocs',properties:'tipsOrderDraft',filters:'tipsPickAdd'})[d.querySelector('.lessonCoach').dataset.guide]
  }else if(d.querySelector('.itemEdit')) key='14'
  else if(d.querySelector('[data-route=catalog]'))key='12'
  else if(d.querySelector('.launchHome'))key='tipsNext'

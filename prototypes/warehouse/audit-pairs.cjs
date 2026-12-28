@@ -4,6 +4,13 @@ const path = require('node:path'),
 const out = path.resolve(process.argv[2])
 const pairs = [
   [
+    'catalog-menu-guide',
+    'Обучение · дополнительные функции',
+    'afterPicSave',
+    'hMoreGuide',
+    'Меню подсвечивается после знакомства с группами. В Халк Байк сразу названы доступные действия.',
+  ],
+  [
     'photo-name',
     'Фото без названия',
     'otherPicker1',

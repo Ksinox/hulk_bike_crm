@@ -271,7 +271,7 @@ function leaveCoach(advance = true) {
   coach = null
   if (advance) {
     if (pref.docGuides?.includes(key)) pref.docGuides = pref.docGuides.filter((k) => k !== key)
-    else pref.stockGuide = { catalog: 'edit', edit: 'waiting', folderAdd: null }[pref.stockGuide]
+    else pref.stockGuide = { catalog: 'edit', edit: 'waiting', folderAdd: 'terminalMenu', terminalMenu: null }[pref.stockGuide]
     save()
     trigger.focus({ preventScroll: true })
   }
@@ -288,7 +288,7 @@ function showCoach() {
   }[route]
   const key =
     (route === 'home' && stockKey === 'catalog') ||
-    (route === 'catalog' && ['edit', 'folderAdd'].includes(stockKey))
+    (route === 'catalog' && ['edit', 'folderAdd', 'terminalMenu'].includes(stockKey))
       ? stockKey
       : step && pref.docGuides?.includes(step)
         ? step
@@ -310,6 +310,7 @@ function showCoach() {
     convert: ['Провести заказ', 'Проверьте товары и количество. Остатки изменятся после подтверждения.'],
     catalog: ['Начните здесь', 'Добавьте товары на склад'],
     edit: ['Добавьте товар', 'Нажмите на плюс внизу'],
+    terminalMenu: ['Дополнительные функции', 'Здесь можно настроить список, загрузить товары из Excel и распечатать остатки.'],
     folderAdd: ['Создайте группы', 'По категориям или местам хранения'],
   }[key]
   const target = key === 'properties' ? trigger.querySelector('svg:last-child') || trigger : trigger
