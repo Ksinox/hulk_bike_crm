@@ -325,6 +325,21 @@ for (const [key,file,title,source,task] of [
  pairs[key]='learn-orig232'+file
  pages.push([key,key,2,title,source,task])
 }
+for (const [key,file,title,source,task] of [
+  ["contactSwipe","bSwipe","Действия по свайпу","Доступны история, правка, скрытие и удаление.","Нажмите глаз. Запись останется в справочнике."],
+  ["contactHidden","vendor","Скрытый поставщик","Скрытый поставщик выделен серым.","Смахните строку Vendor232 влево и верните поставщика в список выбора."],
+  ["contactDelete","bDelete","Удаление карточки","StoDo запрашивает подтверждение.","Здесь нет документов. Отмените или подтвердите удаление."],
+  ["contactGuard","guard","Защита истории","Связанные документы запрещают удаление.","Откройте документы. В Халк Байк связь проверяется до подтверждения."],
+  ["contactExport","buyerColumns","Выгрузка покупателей","Скидка выгружается восьмой колонкой.","Выберите поле и перенесите его в свободный столбец."],
+  ["contactLetter","exportField","Назначение столбца","У поставщика семь полей. Столбец B занят.","Введите I и назначьте столбец."],
+  ["contactSave","action","Сохранение списка","Доступны просмотр, отправка и сохранение.","Откройте таблицу и проверьте скидку HB232."],
+  ["contactImport","importChecked","Импорт покупателей","Файл содержит две записи и заголовки.","Поменяйте число пропускаемых строк. Проверьте число записей до добавления."],
+  ["contactAssign","importAssign","Поля файла","Занятые поля помечены буквой столбца.","Снимите назначение. Без наименования добавить записи нельзя."],
+  ["contactDuplicate","importGo","Повторный импорт","При повторной загрузке StoDo добавил 0 записей.","Оба покупателя уже есть. Кнопка добавления заблокирована."],
+]){
+ pairs[key]='learn-orig243'+file
+ pages.push([key,key,2,title,source,task])
+}
 const gateFiles={kitTogether:'learn-orig217opsAll',kitResult:'learn-orig217opsAll',statusDefault:'wPricing1590',kitSteps:'uOps1580',kitTree:'uOps1580',docRules:'wDocNew1590',listValues:'wTryColor1590',optionColor:'wTryColor1590',priceSource:'wPricing1590',rateDesk:'wPricing1590'}
 const gates=Object.fromEntries(Object.entries(gateFiles).flatMap(([k,name])=>{
  const f=path.join(out,'audit',name+'.png')
