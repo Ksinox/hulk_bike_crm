@@ -3121,9 +3121,12 @@ function manage(a, s, n, d) {
       return acceptPicture()
     case 'removePicture':
       return acceptPicture(true)
-    case 'rotatePicture':
-      draftImage.angle = (draftImage.angle + 3) % 4
+    case 'rotatePicture': {
+      const f = draftImage.frame
+      if (f) draftImage.frame = { x: Math.max(0, 1 - f.y - f.h), y: f.x, w: f.h, h: f.w }
+      draftImage.angle = (draftImage.angle + (!!draftImage.flip === !!draftImage.flipY ? 1 : 3)) % 4
       return renderPicture()
+    }
     case 'squarePicture':
       draftImage.square = !draftImage.square
       draftImage.frame = null

@@ -417,6 +417,7 @@ function dismissLayer() {
   if (modal === 'columnList') return doAction('customNames')
   if (modal?.startsWith('columnEdit:')) return columnsMenu(modal.split(':')[1])
   if (modal === 'generalChild') return generalStock()
+  if (modal === 'photoAdjust' && $('#picMirror:not([hidden])')) return toggleMirror(false)
   if (modal === 'photoAdjust') draftImage = null
   if (modal === 'whileScanning') {
     shut()

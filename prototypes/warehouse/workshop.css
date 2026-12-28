@@ -1413,7 +1413,19 @@ dialog .actions.imageTools .icbtn[aria-pressed=true]{background:#194cdc;color:wh
 .picCanvas{position:relative;display:flex;max-width:100%;overflow:hidden}
 .picCanvas canvas{display:block;width:auto;height:auto;max-height:42dvh;max-width:100%;object-fit:fill}
 .picCrop{border:2px solid white;box-shadow:0 0 0 500px #080f278c,inset 0 0 0 1px #172a5044;position:absolute;cursor:move;touch-action:none}
-.picCrop button{position:absolute;right:-2px;bottom:-2px;width:44px;height:44px;cursor:nwse-resize;background:transparent;touch-action:none}
+.picCrop button{position:absolute;right:-2px;bottom:-2px;width:min(44px,42%);height:min(44px,42%);min-height:0;min-width:0;padding:0;cursor:nwse-resize;background:transparent;touch-action:none}
+.picCrop [data-edge=sw]{left:-2px;right:auto;transform:scaleX(-1);cursor:nesw-resize}
+.picCrop [data-edge=ne]{bottom:auto;top:-2px;transform:scaleY(-1);cursor:nesw-resize}
+.picCrop [data-edge=nw]{inset:-2px auto auto -2px;transform:rotate(180deg)}
+dialog:has(.previewStock){width:min(580px,100%);margin:auto}
+dialog .picCanvas{width:min(100%, calc(50dvh * var(--photoRatio)))}
+dialog .picCanvas canvas{width:100%;height:auto;max-height:none}
+@media (max-width:580px){
+  dialog:has(.previewStock){height:100dvh;max-height:100dvh;border-radius:0}
+  dialog:has(.previewStock) .pad{min-height:calc(100dvh - 70px)}
+  dialog .previewStock{flex:1;min-height:140px}
+  dialog .picCanvas{width:min(100%, calc(max(140px,100dvh - 302px) * var(--photoRatio)))}
+}
 .picCrop button::after{content:'';position:absolute;right:1px;bottom:1px;width:16px;height:16px;border:solid var(--blue);border-width:0 5px 5px 0;filter:drop-shadow(0 1px 2px white)}
 .picCrop:focus-visible,.picCrop button:focus-visible{outline-offset:-4px;outline:2px solid var(--blue)}
 .line .lineFields {
@@ -1438,3 +1450,6 @@ dialog .actions.imageTools .icbtn[aria-pressed=true]{background:#194cdc;color:wh
 .terminal #unseenItems .line>.ico:last-child {display:none}
 .terminal[data-route=missing] .launchPlace strong {white-space:normal;line-height:1.15}
 .terminal[data-route=missing] .footline {padding-bottom:max(12px,env(safe-area-inset-bottom))}
+.imageTools:has(#picMirror){position:relative}
+#picMirror:not([hidden]){display:grid;position:absolute;bottom:calc(100% + 6px);left:0;z-index:2;max-width:100%;padding:5px;border-radius:16px;background:var(--bg);box-shadow:0 6px 25px #0e224833}
+#picMirror .btn{justify-content:flex-start;background:none;font-size:14px;color:inherit;min-height:48px}

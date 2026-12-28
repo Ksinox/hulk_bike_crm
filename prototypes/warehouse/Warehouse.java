@@ -211,6 +211,7 @@ public class Warehouse extends Activity {
         } catch(Exception ex){doc.close();pdfError();}
     }
     private ValueCallback<Uri[]> picker;
+    private volatile boolean usePhotoPicker;
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         // На тестовом AVD программный слой в аппаратном окне дважды растеризует WebView.
@@ -255,6 +256,15 @@ public class Warehouse extends Activity {
                 try {
                     Intent pick = params.createIntent();
                     if ("image/*".equals(pick.getType())) {
+                        if (usePhotoPicker && params.getMode() != FileChooserParams.MODE_OPEN_MULTIPLE) {
+                            Intent photos = new Intent(Intent.ACTION_PICK, android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+                            try {
+                                startActivityForResult(photos.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), 1);
+                                return true;
+                            } catch (android.content.ActivityNotFoundException | SecurityException unavailable) {
+                                android.widget.Toast.makeText(Warehouse.this, "Галерея недоступна. Выберите файл.", android.widget.Toast.LENGTH_SHORT).show();
+                            }
+                        }
                         pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
                         pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     }
@@ -266,6 +276,7 @@ public class Warehouse extends Activity {
             }
         });
         web.addJavascriptInterface(new Object() {
+            @JavascriptInterface public void photoPicker(boolean enabled) { usePhotoPicker = enabled; }
             @JavascriptInterface public boolean softwareVideo() { return stockAvd; }
             @JavascriptInterface public void contactAction(final String mode, final String value) {
                 runOnUiThread(new Runnable() { public void run() {

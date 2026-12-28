@@ -1,3 +1,17 @@
+document.addEventListener('click', e => {
+  if (e.target.closest?.('#snap,#image,.picCapture')) {
+    const name = document.querySelector('.itemEdit input[name=name]')
+    if (name && !name.value.trim()) {
+      e.preventDefault()
+      e.stopPropagation()
+      name.focus()
+      toast('Сначала укажите наименование')
+      return
+    }
+  }
+  if (e.target.matches?.('input[type=file][accept="image/*"]'))
+    window.WarehousePreview?.photoPicker?.(!!pref.systemPhotos)
+}, true)
 function generalStock() {
   if (!dir()) return deny()
   sheet(
@@ -10,7 +24,10 @@ function generalStock() {
           'Открывать редактор',
           'При добавлении фотографии товара',
           pref.picturePreview !== false,
-        ),
+        ) +
+        (window.WarehousePreview?.photoPicker
+          ? toggle('systemPhotos', 'Выбирать из галереи', 'Вместо выбора через «Файлы». Если фото не открывается, переключите способ.')
+          : ''),
     ) +
       securityRows() +
       block(
@@ -242,18 +259,35 @@ function bindPhotoSwipe(el, callback) {
     { passive: true },
   )
 }
+function toggleMirror(open) {
+  const panel = $('#picMirror')
+  panel.hidden = !open
+  const trigger = $('dialog [data-a=picGFlip]')
+  trigger.setAttribute('aria-expanded', String(open))
+  ;(open ? panel.querySelector('button') : trigger)?.focus({ preventScroll: true })
+}
+document.addEventListener('pointerdown', e => {
+  if ($('#picMirror:not([hidden])') && !e.target.closest('#picMirror,[data-a=picGFlip]')) toggleMirror(false)
+}, true)
 function galleryAction(a, n) {
   if (a === 'picGView' && route === 'part' && n === id && product(n))
     return viewPhotos(photosOf(product(n)), 0)
   if (route !== 'edit' || !canEdit() || !$('#photo')) return
   if (a === 'picGCamera') return takePicture()
   if (a === 'picGSnap') return capturePicture()
-  if (a === 'picGFlip' && draftImage) {
-    draftImage.flip = !draftImage.flip
+  if (a === 'picGFlip' && draftImage) return toggleMirror($('#picMirror').hidden)
+  if (['picGHorizontal','picGVertical'].includes(a) && draftImage) {
+    const vertical = a === 'picGVertical'
+    const key = vertical ? 'flipY' : 'flip'
+    draftImage[key] = !draftImage[key]
+    const f = draftImage.frame
+    if (f && vertical) f.y = Math.max(0, 1 - f.y - f.h)
+    if (f && !vertical) f.x = Math.max(0, 1 - f.x - f.w)
+    toggleMirror(false)
     return renderPicture()
   }
   if (a === 'picGReset' && draftImage) {
-    Object.assign(draftImage, { flip: false, angle: 0, square: false, frame: null })
+    Object.assign(draftImage, { flip: false, flipY: false, angle: 0, square: false, frame: null })
     return renderPicture()
   }
   if (!editPhotos.length) return
@@ -357,7 +391,7 @@ function renderPicture() {
   ctx.fillStyle = 'white'
   ctx.fillRect(0, 0, c.width, c.height)
   ctx.translate(c.width / 2, c.height / 2)
-  if (flip) ctx.scale(-1, 1)
+  ctx.scale(flip ? -1 : 1, draftImage.flipY ? -1 : 1)
   ctx.rotate((angle * Math.PI) / 2)
   ctx.drawImage(
     img,
@@ -374,10 +408,14 @@ function renderPicture() {
   if (modal !== 'photoAdjust') return
   const host = $('dialog .previewStock')
   host.innerHTML =
-    '<div class="picCanvas"><div class="picCrop" role="group" aria-label="Область обрезки" tabindex="0"><button type="button" aria-label="Изменить размер выделения"></button></div></div>'
+    '<div class="picCanvas"><div class="picCrop" role="group" aria-label="Область обрезки" tabindex="0">' +
+    [['se','Нижний правый'],['sw','Нижний левый'],['nw','Верхний левый'],['ne','Верхний правый']]
+      .map(([edge, label]) => '<button type="button" data-edge="' + edge + '" aria-label="' + label + ' угол"></button>').join('') +
+    '</div></div>'
+  $('.picCanvas').style.setProperty('--photoRatio', c.width / c.height)
   $('.picCanvas').prepend(c)
   $('dialog [data-a=squarePicture]').setAttribute('aria-pressed', String(square))
-  $('dialog [data-a=picGFlip]').setAttribute('aria-pressed', String(!!flip))
+  $('dialog [data-a=picGFlip]').setAttribute('aria-expanded', 'false')
   const box = $('.picCrop')
   const crop = draftImage.frame || { x: 0, y: 0, w: 1, h: 1 }
   draftImage.frame = crop
@@ -396,8 +434,15 @@ function renderPicture() {
   }
   const move = (start, resize, x, y) => {
     if (resize) {
-      crop.w = Math.max(0.16, Math.min(1 - start.x, start.w + x))
-      crop.h = Math.max(0.16, Math.min(1 - start.y, start.h + y))
+      const right = start.x + start.w, bottom = start.y + start.h
+      if (resize.includes('w')) {
+        crop.x = Math.max(0, Math.min(right - 0.16, start.x + x))
+        crop.w = right - crop.x
+      } else crop.w = Math.max(0.16, Math.min(1 - start.x, start.w + x))
+      if (resize.includes('n')) {
+        crop.y = Math.max(0, Math.min(bottom - 0.16, start.y + y))
+        crop.h = bottom - crop.y
+      } else crop.h = Math.max(0.16, Math.min(1 - start.y, start.h + y))
     } else {
       crop.x = Math.max(0, Math.min(1 - start.w, start.x + x))
       crop.y = Math.max(0, Math.min(1 - start.h, start.y + y))
@@ -407,10 +452,11 @@ function renderPicture() {
   box.onpointerdown = (e) => {
     const start = { ...crop },
       rect = c.getBoundingClientRect()
-    const resize = e.target.tagName === 'BUTTON'
+    if (!e.isPrimary || e.button !== 0) return
+    const resize = e.target.dataset.edge
     box.setPointerCapture(e.pointerId)
     box.onpointermove = (t) => {
-      if (box.hasPointerCapture(t.pointerId))
+      if (t.pointerId === e.pointerId && box.hasPointerCapture(t.pointerId))
         move(start, resize, (t.clientX - e.clientX) / rect.width, (t.clientY - e.clientY) / rect.height)
     }
   }
@@ -419,7 +465,7 @@ function renderPicture() {
     e.preventDefault()
     move(
       { ...crop },
-      e.target !== box,
+      e.target.dataset.edge,
       ({ ArrowLeft: -1, ArrowRight: 1 }[e.key] || 0) * 0.025,
       ({ ArrowUp: -1, ArrowDown: 1 }[e.key] || 0) * 0.025,
     )
@@ -482,7 +528,11 @@ async function preparePhoto(file) {
     sheet(
       'Фото товара',
       '<div class="previewStock"></div><small class="sizeStock"></small><div class="actions imageTools">' +
-        icon('rotatePicture', 'RotateCcw', 'Повернуть') +
+        '<div id="picMirror" hidden>' +
+        btn('picGHorizontal','Отразить по горизонтали','FlipHorizontal') +
+        btn('picGVertical','Отразить по вертикали','FlipVertical') +
+        '</div>' +
+        icon('rotatePicture', 'RotateCw', 'Повернуть вправо') +
         icon('picGFlip', 'FlipHorizontal', 'Отразить') +
         icon('squarePicture', 'Square', 'Вырезать квадрат') +
         icon('picGReset', 'Maximize2', 'Вернуть исходный вид') +
