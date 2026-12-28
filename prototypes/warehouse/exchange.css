@@ -24,7 +24,7 @@
   overflow-wrap: anywhere;
   white-space: normal;
   max-width: 250px;
-  min-width: clamp(122px, calc((100vw - 64px) / 2), 166px);
+  min-width: clamp(148px, calc((100vw - 64px) / 2), 166px);
   height: 46px;
 }
 .xlGrid th {
@@ -47,6 +47,7 @@
 }
 .xlGrid button {
   width: 100%;
+  min-width: 154px;
   min-height: 44px;
   background: white;
   border-radius: 10px;
@@ -126,4 +127,92 @@
 }
 [data-route='xlFile'] #xlsx {
   max-width: 100%;
+}
+
+.importPreference,
+.previewPages,
+.csvOptions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+  min-height: 48px;
+}
+label.line.importPreference {
+  cursor: pointer;
+  padding: 8px 12px;
+}
+dialog label.line.importPreference {
+  padding-inline: 0;
+}
+.importPreference small {
+  display: block;
+  line-height: 1.35;
+  margin-top: 3px;
+}
+.previewPages {
+  font-size: 14px;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.previewPages .btn {
+  padding: 8px 11px;
+  gap: 4px;
+  min-height: 44px;
+}
+.csvOptions {
+  flex-wrap: wrap;
+}
+.csvOptions .filter {
+  min-width: 0;
+  max-width: 100%;
+  overflow: auto;
+}
+.csvOptions .filter button {
+  min-width: 44px;
+  font-size: 16px;
+}
+
+dialog:has([data-a='addressApply'], [data-a='addressPick'], [data-a='addressOptions']) {
+  scroll-padding: 72px 0 82px;
+}
+dialog .line[data-a^='addressKey:'] {
+  min-height: 48px;
+  padding: 9px 12px;
+}
+dialog .pad:has([data-a='addressPick'], [data-a='addressOptions']) {
+  gap: 6px;
+}
+dialog .pad:has([data-a='addressApply']) {
+  gap: 9px;
+}
+dialog .pad:has([data-a='addressApply']) .xlGrid {
+  max-height: clamp(170px, calc(92dvh - 400px), 42dvh);
+}
+dialog :is([data-a='addressApply'], [data-a='addressPick'], [data-a='addressOptions']) {
+  position: sticky;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  z-index: 2;
+  box-shadow:
+    0 12px 0 12px white,
+    0 -6px 0 6px white;
+}
+dialog [data-a='addressApply']:disabled {
+  opacity: 1;
+  background: #e4ebf9;
+  color: #4f648b;
+}
+dialog .pad:has([data-a='addressApply']) .xlGrid th,
+dialog .pad:has([data-a='addressApply']) .xlGrid td {
+  padding: 6px;
+  height: 38px;
+}
+dialog .pad:has([data-a='addressApply']) .filter {
+  overflow-x: auto;
+  max-width: 100%;
+}
+@media (max-width: 480px) {
+  dialog:has([data-a='addressPick'], [data-a='addressApply'], [data-a='addressOptions']) {
+    max-height: calc(100dvh - max(10px, env(safe-area-inset-top)));
+  }
 }

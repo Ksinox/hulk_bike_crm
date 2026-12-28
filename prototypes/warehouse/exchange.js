@@ -110,6 +110,7 @@ function xlOpen(kind) {
   if (editing && (!doc || doc.k !== kind)) return deny()
   book = { kind, editing, wh: db.wh, owner: db, actor: role, source: editing ? doc : null }
   go('xlFile')
+  if (quickExcel() && !pref['skipColumnQuestion'+role]) offerImportSetup()
 }
 function xlFile() {
   if (!book || !exchangeAllowed(book.kind)) return restricted()
@@ -118,6 +119,7 @@ function xlFile() {
     title(what + ' из файла', esc(warehouse())) +
       box(
         filePicker(true) +
+          (quickExcel()?row('xlConfig','Столбцы файла','','SlidersHorizontal'):'')+
           primary('xlBrowse', 'Выбрать Excel или CSV', 'FolderOpen') +
           btn('export:template', 'Скачать шаблон', 'FileSpreadsheet'),
       ) +
@@ -128,6 +130,7 @@ const separators = [
   [';', 'Точка с запятой'],
   [',', 'Запятая'],
   ['\t', 'Табуляция'],
+  ['|', 'Вертикальная черта'],
 ]
 function xlConfig() {
   const fields = exchangeFields(),
@@ -145,7 +148,7 @@ function xlConfig() {
                 separators.find(([v]) => v === pref.excelDelimiter)?.[1] || separators[0][1],
               )
             : '') +
-          row('xlHeader', 'Пропустить строк при загрузке', '', 'ArrowDown', String(pref.excelSkip ?? 1)),
+          row('xlHeader', 'Пропустить строк при загрузке', '', 'ArrowDown', String(pref.excelSkip ?? 1))+excelPreference(true),
       ) +
       block(
         'Столбцы файла',
@@ -309,6 +312,7 @@ async function loadExchange(el) {
     if (file.size > 5 * 1024 * 1024) throw Error('Размер файла до 5 МБ.')
     if (/\.csv$/i.test(file.name)) {
       b.csv = await file.text()
+      b.separator=importedSeparator(b.csv)
       b.names = ['CSV']
     } else if (/\.xlsx$/i.test(file.name)) {
       // Читаем все листы и изображения из одной версии книги, даже если исходник меняется.
@@ -330,7 +334,7 @@ async function loadExchange(el) {
     }
   }
 }
-async function changeSheet(j, first = false) {
+async function changeSheet(j, first = false, restore) {
   const b = book
   if (!b || !bookActive(b) || !b.names[j]) return
   const token = (b.token = Symbol())
@@ -340,7 +344,7 @@ async function changeSheet(j, first = false) {
     if (!b.sets[j]) {
       const rows =
         b.csv !== undefined
-          ? csvData(b.csv, pref.excelDelimiter || ';')
+          ? csvData(b.csv, b.separator)
           : await readExcel(b.file, { sheet: j + 1 })
       if (!bookActive(b) || token !== b.token) return
       if (rows.length > 1500 || rows.some((r) => r.length > 256))
@@ -380,6 +384,7 @@ async function changeSheet(j, first = false) {
         Object.hasOwn(exchangeFields(), source[i]) ? source[i] : '',
       )
       b.sets[j] = { rows, skip, map, photos, x: 0 }
+      b.compact = first && quickExcel() && b.names.length===1 && b.csv===undefined && header.includes('name') && header.every((k,i)=>!k||map[i]===k)
     }
     b.index = j
     b.busy = false
@@ -388,6 +393,7 @@ async function changeSheet(j, first = false) {
   } catch (err) {
     if (!bookActive(b) || token !== b.token) return
     b.busy = false
+    restore?.()
     if (first) fail('Проверьте файл. ' + err.message)
     else {
       refresh()
@@ -433,7 +439,10 @@ function xlPreview() {
     { map, rows, skip } = state,
     fields = exchangeFields(),
     plan = xlPlan()
-  const body =
+  const compact=b.compact&&!plan.errors.length
+  const {start,end}=previewRange(state)
+  const body = compact?xlQuickSummary(b,plan):
+    (b.csv!==undefined?csvOptions('xlDelimiter',b.separator):'')+
     (b.names.length > 1
       ? filter(
           b.names.map((name, i) => [i, name]),
@@ -458,9 +467,10 @@ function xlPreview() {
       .join('') +
     '</tr></thead><tbody>' +
     rows
-      .slice(0, Math.max(20, skip + 2))
-      .map(
-        (r, i) =>
+      .slice(start,end)
+      .map((r,index)=>{
+        const i=start+index
+        return (
           '<tr class="' +
           (i < skip ? 'skip' : i === skip ? 'first' : '') +
           '"><th>' +
@@ -478,10 +488,10 @@ function xlPreview() {
                 '</td>',
             )
             .join('') +
-          '</tr>',
-      )
+          '</tr>')
+      })
       .join('') +
-    '</tbody></table></div>' +
+    '</tbody></table></div>' + previewPages(state,'xl') +
     '<div class="xlSkip"><div class="grow"><b>Пропустить строк</b><small>Строк для импорта · ' +
     Math.max(0, rows.length - skip) +
     '</small></div>' +
@@ -491,6 +501,7 @@ function xlPreview() {
     '</strong>' +
     icon('xlPlus', 'Plus', 'Пропускать больше') +
     '</div>' +
+    excelPreference()+
     (plan.errors.length
       ? '<div role="alert" class="xlIssues">' +
         plan.errors
@@ -525,8 +536,10 @@ function xlPreview() {
       'Check',
     ),
   )
-  $('.xlGrid').scrollLeft = state.x
   $('main [data-a=import]').disabled = !!plan.errors.length || !(plan.newItems.length || plan.lines.length)
+  if(compact)return
+  $('.xlGrid').scrollLeft = state.x
+  $('.xlGrid').scrollTop=state.y||0
   $('main [data-a=xlMinus]').disabled = skip <= 0
   $('main [data-a=xlPlus]').disabled = skip >= rows.length - 1
 }
@@ -539,6 +552,7 @@ function xlPlan() {
     seen = new Set(),
     used = new Set()
   let matches = 0
+  if (wrongDelimiter(book)) errors.push('Проверьте разделитель CSV.')
   if (!rows.length) errors.push('На листе нет строк.')
   else if (!Number.isInteger(skip) || skip < 0 || skip >= rows.length)
     errors.push('Пропустите от 0 до ' + (rows.length - 1) + ' строк.')
@@ -859,6 +873,12 @@ function xlAction(a, s, n) {
   if (a === 'xlPick') return chooseExchange()
   if (a === 'xlOpen') return xlOpen(s)
   if (a === 'xlBrowse' && route === 'xlFile' && book && bookActive(book)) return $('#xlsx').click()
+  if ((a==='xlContinue'||a==='xlSetup')&&route==='xlFile'&&modal==='xlQuestion') {
+    if($('#skipColumnQuestion')?.checked){pref['skipColumnQuestion'+role]=true;save()}
+    shut()
+    if(a==='xlSetup')return go('xlConfig')
+    return $('#xlsx').click()
+  }
   if (a === 'xlConfig') return go('xlConfig')
   if (a === 'xlImageSize')
     return sheet(
@@ -890,7 +910,27 @@ function xlAction(a, s, n) {
   if (a === 'xlBind') return xlBind(key, Number(j))
   if (!book || !bookActive(book) || route !== 'xlPreview' || book.busy) return
   const state = book.sets[book.index]
-  state.x = $('.xlGrid').scrollLeft
+  if(a==='xlReview'){book.compact=false;return refresh()}
+  const grid=$('.xlGrid')
+  if(!grid)return
+  state.x=grid.scrollLeft
+  state.y=grid.scrollTop
+  if(a==='xlEarlier'||a==='xlMore'){
+    flipPreview(state,a==='xlMore')
+    state.y=0
+    refresh()
+    $('.xlGrid')?.focus({preventScroll:true})
+    return
+  }
+  if(a==='xlDelimiter'&&book.csv!==undefined&&separators[n]){
+    const previous=book.separator
+    const saved=book.sets[0]
+    const b=book
+    book.separator=separators[n][0]
+    book.sets={}
+    return changeSheet(0,false,()=>{b.separator=previous;b.sets[0]=saved})
+  }
+  if(a==='xlMinus'||a==='xlPlus'){state.y=0;delete state.start}
   if (a === 'xlSheet') return changeSheet(n)
   if (a === 'xlColumn') return xlColumn(n)
   if (a === 'xlChoose') {

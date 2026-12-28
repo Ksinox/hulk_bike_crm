@@ -60,7 +60,7 @@ const js = pkg('esbuild').buildSync({
       read('columns.js') +
       '\n' +
       read('printing.js') + '\n' + read('device.js') +
-      '\n' + read('excel-images.js') + '\n' + read('exchange.js') + '\n' + read('quantity.js')+'\n'+read('intro.js') + '\n' + read('onboarding.js') + '\nbootStock()',
+      '\n' + read('excel-images.js') + '\n' + read('file-preview.js') + '\n' + read('exchange.js') + '\n' + read('quantity.js')+'\n'+read('intro.js') + '\n' + read('onboarding.js') + '\nbootStock()',
     resolveDir: __dirname,
     sourcefile: 'warehouse.js',
   },

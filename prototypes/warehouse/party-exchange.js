@@ -29,9 +29,16 @@ function openAddressBook(file) {
     index: 0,
   }
   if (!file) return addressExport()
+  if (quickExcel()) {
+    addressBook.quick = true
+    return addressExport()
+  }
+  return addressPicker()
+}
+function addressPicker() {
   sheet(
-    'Импорт из Excel',
-    '<input type="file" id="contactsFile" accept=".xlsx" aria-label="Выбрать файл Excel">' +
+    'Импорт из Excel или CSV',
+    '<input type="file" id="contactsFile" accept=".xlsx,.csv" aria-label="Выбрать файл Excel">' +
       goLink('addressTemplate', 'Скачать шаблон'),
     'addressFile',
   )
@@ -46,9 +53,9 @@ const addressValid = (b) =>
   group === b.group &&
   canFiles()
 function addressExport() {
-  const { keys, map } = addressBook
+  const { keys, map, quick } = addressBook
   sheet(
-    'Экспорт в Excel',
+    quick ? 'Столбцы файла' : 'Экспорт в Excel',
     card(
       keys
         .map((k) =>
@@ -61,7 +68,11 @@ function addressExport() {
           ),
         )
         .join(''),
-    ) + primary('addressOptions', 'Экспортировать · ' + directoryRows.length, 'FileSpreadsheet'),
+    ) +
+      (quick
+        ? primary('addressPick', 'Выбрать файл', 'FolderOpen') +
+          goLink('addressNormal', 'Вернуть предпросмотр')
+        : primary('addressOptions', 'Экспортировать · ' + directoryRows.length, 'FileSpreadsheet')),
     'addressOut',
   )
 }
@@ -143,11 +154,16 @@ async function addressLoad(el) {
   if (!file || !addressValid(b)) return
   const valid = () => addressValid(b) && el.isConnected && file === el.files[0]
   try {
-    if (file.size > 5 * 1024 * 1024 || !/[.]xlsx$/i.test(file.name)) throw Error()
+    if (file.size > 5 * 1024 * 1024 || !/[.](xlsx|csv)$/i.test(file.name)) throw Error()
     $('dialog .error').textContent = ''
-    const copy = await workbookCopy(file)
+    const csv = /[.]csv$/i.test(file.name)
+    const copy = csv ? file : await workbookCopy(file)
+    const names = csv ? ['CSV'] : await readExcel.readSheetNames(copy)
+    const raw = csv ? await file.text() : undefined
     if (!valid()) return
-    b.names = await readExcel.readSheetNames(copy)
+    b.csv = raw
+    if (csv) b.separator = importedSeparator(raw)
+    b.names = names
     if (!valid()) return
     if (!b.names.length) throw Error()
     b.file = copy
@@ -155,7 +171,7 @@ async function addressLoad(el) {
   } catch {
     if (valid()) {
       el.value = ''
-      fail('Выберите книгу XLSX до 5 МБ.')
+      fail('Выберите файл XLSX или CSV до 5 МБ.')
     }
   }
 }
@@ -166,7 +182,8 @@ async function addressSheet(index) {
   sheet('Предпросмотр файла', 'Чтение файла…', 'addressRead')
   const valid = () => addressValid(b) && b.token === token && modal === 'addressRead'
   try {
-    const rows = await readExcel(b.file, { sheet: index + 1 })
+    const rows =
+      b.csv !== undefined ? csvData(b.csv, b.separator) : await readExcel(b.file, { sheet: index + 1 })
     if (!valid()) return
     b.index = index
     if (rows.length > 1500 || rows.some((r) => r.length > 256)) throw Error()
@@ -182,16 +199,30 @@ async function addressSheet(index) {
       h === 'название' ? 'name' : Object.keys(fields).find((k) => fields[k].toLowerCase() === h) || '',
     )
     b.left = 0
+    b.top = 0
+    delete b.start
     b.skip = detected.includes('name') ? 1 : 0
     b.map = columns.map((j) =>
       b.skip ? (detected.indexOf(detected[j]) === j ? detected[j] : '') : b.keys[j] || '',
     )
+    if (b.quick) {
+      const agreed = b.selected
+      const matches = detected.includes('name') && detected.every((k, j) => !k || agreed[j] === k)
+      const recognized = detected.includes('name')
+      if (matches || !recognized || b.manual) b.map = columns.map((j) => agreed[j] || '')
+      if (matches && b.names.length === 1 && b.csv === undefined) {
+        const { add, duplicate, repeated, bad, other } = addressPlan()
+        if (!repeated && !bad && !other && rows.length > b.skip) return addressSummary(b, add, duplicate)
+      }
+    }
     addressPreview()
   } catch {
     if (valid())
       sheet(
         'Ошибка чтения',
-        note('Проверьте лист Excel. Максимум 1 500 строк и 256 столбцов.') + addressSheets(b),
+        note('Проверьте файл. Максимум 1 500 строк и 256 столбцов.') +
+          addressSheets(b) +
+          (b.csv !== undefined ? csvOptions('addressDelimiter', b.separator) : ''),
         'addressError',
       )
   }
@@ -208,8 +239,10 @@ function addressSheets(b) {
 function addressPlan() {
   const { map, skip, rows } = addressBook
   const add = [],
+    added = new Set(),
     seen = new Set(db.parties.map((p) => p.kind + '|' + p.name.trim().toLowerCase()))
   let duplicate = 0,
+    repeated = 0,
     bad = 0,
     other = 0
   for (const r of rows.slice(skip)) {
@@ -240,28 +273,33 @@ function addressPlan() {
       duplicate++
       continue
     }
+    if (added.has(key)) {
+      repeated++
+      continue
+    }
     const rate = p.kind === 'Покупатель' ? (p.discount || '0').replace(',', '.') : '0'
     if (!/^\d+(?:\.\d+)?$/.test(rate) || Number(rate) > 100) {
       bad++
       continue
     }
-    seen.add(key)
+    added.add(key)
     add.push({ ...p, discount: Number(rate) })
   }
-  return { add, duplicate, bad, other }
+  return { add, duplicate, repeated, bad, other }
 }
 function addressPreview() {
   const b = addressBook,
     { rows, map, skip } = b
-  const { add, bad, other, duplicate } = addressPlan()
+  const { add, bad, other, duplicate, repeated } = addressPlan()
   const msg = [
     duplicate && 'Уже есть · ' + duplicate,
+    repeated && 'Повторов в файле · ' + repeated,
     bad && 'Ошибок · ' + bad,
     other && 'Другой тип · ' + other,
   ]
     .filter(Boolean)
-    .join('   ')
-  const start = Math.max(skip - 2, 0)
+    .join(' / ')
+  const { start, end } = previewRange(b)
   const html =
     '<div class="xlGrid" tabindex="0" aria-label="Столбцы файла"><table><thead><tr><th>№</th>' +
     map
@@ -280,7 +318,7 @@ function addressPreview() {
       .join('') +
     '</tr></thead><tbody>' +
     rows
-      .slice(start, start + 20)
+      .slice(start, end)
       .map((r, index) => {
         const i = start + index
         return (
@@ -295,13 +333,15 @@ function addressPreview() {
       })
       .join('') +
     '</tbody></table></div>'
-  const issue = !rows.length
-    ? 'Лист пуст'
-    : !map.includes('name')
-      ? 'Укажите столбец с наименованием.'
-      : group === 'Все' && !map.includes('kind')
-        ? 'Укажите столбец с типом контрагента.'
-        : ''
+  const issue = wrongDelimiter(b)
+    ? 'Проверьте разделитель CSV.'
+    : !rows.length
+      ? 'Лист пуст'
+      : !map.includes('name')
+        ? 'Укажите столбец с наименованием.'
+        : group === 'Все' && !map.includes('kind')
+          ? 'Укажите столбец с типом контрагента.'
+          : ''
   sheet(
     'Предпросмотр файла',
     '<small class="addressFileName">' +
@@ -310,7 +350,8 @@ function addressPreview() {
       esc(b.file.name) +
       '</small>' +
       addressSheets(b) +
-      (rows.length ? html : '') +
+      (b.csv !== undefined ? csvOptions('addressDelimiter', b.separator) : '') +
+      (rows.length ? html + previewPages(b, 'address') : '') +
       '<div class="xlSkip"><div class="grow"><b>Пропустить строк</b><small>Строк для импорта · ' +
       Math.max(rows.length - skip, 0) +
       '</small></div>' +
@@ -320,6 +361,7 @@ function addressPreview() {
       '</strong>' +
       icon('addressPlus', 'Plus', 'Пропускать больше') +
       '</div>' +
+      excelPreference() +
       (issue ? note(issue, 'warn') : msg ? '<small role="status">' + esc(msg) + '</small>' : '') +
       primary('addressApply', 'Добавить · ' + add.length, 'UserRoundPlus'),
     'addressPreview',
@@ -328,12 +370,16 @@ function addressPreview() {
   $('dialog [data-a=addressMinus]').disabled = skip <= 0
   $('dialog [data-a=addressPlus]').disabled = skip >= rows.length
   const grid = $('dialog .xlGrid')
-  if (grid) grid.scrollLeft = b.left || 0
+  if (grid) {
+    grid.scrollLeft = b.left || 0
+    grid.scrollTop = b.top || 0
+  }
 }
 function addressColumn(j) {
   const b = addressBook
   if (j < 0 || j >= b.map.length) return deny()
   b.left = $('dialog .xlGrid').scrollLeft
+  b.top = $('dialog .xlGrid').scrollTop
   b.column = j
   const choices = b.keys.includes('kind') ? b.keys : [...b.keys, 'kind']
   sheet(
@@ -377,6 +423,17 @@ function addressAction(a, s, n) {
   const b = addressBook
   if (!addressValid(b) || !$('dialog').open) return deny()
   if (modal === 'addressOut') {
+    if (a === 'addressPick' && b.quick) {
+      b.selected = b.map.slice()
+      b.manual = b.selected.join('|') !== b.keys.join('|')
+      return addressPicker()
+    }
+    if (a === 'addressNormal' && b.quick) {
+      pref['quickExcel' + role] = false
+      save()
+      b.quick = false
+      return addressPicker()
+    }
     if (a === 'addressKey') return addressKey(s)
     if (a === 'addressOptions') return addressOptions()
   }
@@ -405,10 +462,30 @@ function addressAction(a, s, n) {
     b.map[b.column] = k
     return addressPreview()
   }
-  if (modal !== 'addressPreview') return deny()
+  if (
+    a === 'addressDelimiter' &&
+    b.csv !== undefined &&
+    separators[n] &&
+    ['addressPreview', 'addressError'].includes(modal)
+  ) {
+    b.separator = separators[n][0]
+    return addressSheet(0)
+  }
+  if (modal === 'addressSummary' && a === 'addressReview') return addressPreview()
+  if (modal !== 'addressPreview' && !(modal === 'addressSummary' && a === 'addressApply')) return deny()
+  if (a === 'addressMore' || a === 'addressEarlier') {
+    b.left = $('dialog .xlGrid').scrollLeft
+    b.top = 0
+    flipPreview(b, a === 'addressMore')
+    addressPreview()
+    $('dialog .xlGrid')?.focus({ preventScroll: true })
+    return
+  }
   if (a === 'addressColumn') return addressColumn(n)
   if (a === 'addressPlus' || a === 'addressMinus') {
     b.left = $('dialog .xlGrid').scrollLeft
+    b.top = 0
+    delete b.start
     b.skip = Math.max(0, Math.min(b.rows.length, b.skip + (a === 'addressPlus' ? 1 : -1)))
     addressPreview()
     $('dialog [data-a=' + a + ']:not(:disabled)')?.focus({ preventScroll: true })
@@ -416,7 +493,13 @@ function addressAction(a, s, n) {
   }
   if (a === 'addressApply') {
     const { add } = addressPlan()
-    if (!add.length || !b.map.includes('name') || (group === 'Все' && !b.map.includes('kind'))) return deny()
+    if (
+      wrongDelimiter(b) ||
+      !add.length ||
+      !b.map.includes('name') ||
+      (group === 'Все' && !b.map.includes('kind'))
+    )
+      return deny()
     if (
       commitDirectory((log) => {
         db.parties.push(...add)

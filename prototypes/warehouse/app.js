@@ -2144,7 +2144,7 @@ function render(y = 0) {
   stop()
   shut()
   $('#toast').textContent = ''
-  if (book && !['xlFile','xlPreview','files'].includes(route)) book = null
+  if (book && !['xlFile','xlPreview','xlConfig','files'].includes(route)) book = null
   if (route === 'intro' && admin()) return showIntro()
   if (route === 'lesson' && dir() && lesson) return drawLesson()
   choosing = route === 'choose'
@@ -3789,7 +3789,7 @@ window.demo = (key, r = 0) => {
     if (key === 'priceSource') doAction('addprice')
     return
   }
-  if (dir() && window.frameElement?.hasAttribute('data-comparison') && (partyScene(key) || pickerScene(key) || contactScene(key))) return
+  if (dir() && window.frameElement?.hasAttribute('data-comparison') && (partyScene(key) || pickerScene(key) || contactScene(key) || filePreviewScene(key))) return
   if (dir() && window.frameElement?.hasAttribute('data-comparison') &&
     ['priceBuyer','priceStoreEdit','priceClose','storeSwipe','storeGuard'].includes(key)) {
     if (key.startsWith('price')) {
