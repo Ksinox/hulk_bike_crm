@@ -1007,7 +1007,7 @@ function filtered() {
   return (route === 'equip' ? db.items.filter((p) => p.equipment) : active())
     .filter(
       (p) =>
-        (group === 'Все' || p.cat === group) &&
+        (route === 'catalog' ? inCatalog(p) : belongsToFolder(p.cat,group)) &&
         (!pref.hideZero || stock(p) > 0) &&
         (view === 'all' ||
           (view === 'fav' && pref.stars.includes(p.id)) ||
@@ -1046,6 +1046,7 @@ function results() {
   const products = filtered()
   return products.length
     ? `<div class="catalog ${route === 'catalog' && setting('mode', 0) ? 'gridmode' : 'card'}${products.length > 48 ? ' manyGoods' : ''}">${products.map(catalogEntry).join('')}</div>`
+    : route === 'catalog' && !query && view==='all' && (folderParent() || folderList()) ? ''
     : route === 'catalog' && !active().length && !query
       ? box(empty('На складе пока нет товаров', canEdit() ? 'Создайте первую карточку товара.' : 'Товары появятся после добавления на склад.', canEdit() ? goLink('edit', 'Создать товар') : '', 'Package'))
       : box(noMatch())
@@ -1064,7 +1065,7 @@ function catalog() {
       `<div class="flex"><div class="grow">${search()}</div>${icon('filters', 'ListFilter', 'Фильтры и сортировка')}</div>` +
       (!equip
         ? filter(
-            [['Все', 'Все'], ...db.groups.filter((c) => c !== 'Экипировка').map((c) => [c, c])],
+            [['Все', 'Все'], ...goodsGroups()],
             'group',
             group,
           )
@@ -1088,7 +1089,7 @@ function detail(p) {
   const star = pref.stars.includes(p.id)
   const info = bill([
     ['Артикул', esc(p.sku)],
-    ['Группа', esc(p.cat)],
+    ['Группа', esc(folderPath(p.cat))],
     ['Ячейка', esc(p.place)],
     ['Совместимость', esc(p.fit)],
     pref.minCard !== false && ['Минимум', itemQty(p, p.min)],
@@ -1134,7 +1135,7 @@ function editProduct() {
     min: 1,
     buy: 0,
     sell: 0,
-    cat: group === 'Все' ? db.groups[0] : group,
+    cat: db.groups.includes(trail.at(-1)?.g) && trail.at(-1).route==='catalog' ? trail.at(-1).g : (goodsGroups()[0]?.[0] || 'Без группы'),
   }
   startGallery(p)
   productEditor(p)
@@ -1151,6 +1152,8 @@ function storeProduct(f, quick = null) {
     gallery: editPhotos.slice(1),
   }
   for (let k of ['min', 'buy', 'sell']) p[k] = Number(p[k] ?? 0)
+  if (p.cat && p.cat !== old?.cat && !goodsGroups(!!p.equipment).some(([k]) => k === p.cat))
+    return fail('Выберите доступную группу товара.')
   const codes = codeList(p)
   if (!p.name || codes.some((c) => !/^[\x20-\x7E]{1,48}$/.test(c)))
     return fail('Проверьте название, артикул и штрихкод. Для кода нужны цифры или латиница.')
@@ -1714,7 +1717,7 @@ function secondary() {
         title('Группы товаров', '', canEdit() ? add : '') +
         card(
           db.groups
-            .map((c, i) => row('cat:' + i, esc(c), '', 'Folder', db.items.filter((p) => p.cat === c).length))
+            .map((c, i) => row('cat:' + i, esc(folderPath(c)), '', 'Folder', db.items.filter((p) => belongsToFolder(p.cat,c)).length))
             .join(''),
         )
       break
@@ -1951,7 +1954,7 @@ function reports() {
     data = report === 'vendors' ? ds.filter((d) => !d.opening && ['inc', 'vendor'].includes(d.k)) : sales
   if (report === 'items' && group !== 'Все')
     data = data
-      .map((d) => ({ ...d, lines: d.lines.filter((l) => product(l.p).cat === group) }))
+      .map((d) => ({ ...d, lines: d.lines.filter((l) => belongsToFolder(product(l.p).cat,group)) }))
       .filter((d) => d.lines.length)
   let head = '',
     list = data
@@ -2035,7 +2038,7 @@ function reports() {
             'period',
             period,
           ) + (period === 'custom' ? goLink('period:custom', date(start) + ' — ' + date(end)) : '')) +
-      (report === 'items' ? row('reportGroup', 'Группа', '', 'Folder', esc(group)) : '') +
+      (report === 'items' ? row('reportGroup', 'Группа', '', 'Folder', esc(folderPath(group))) : '') +
       `<div class="split">${head}${card(list || noRows())}</div>`,
   )
 }
@@ -2056,7 +2059,7 @@ function goodsRows() {
       p.name,
       p.sku,
       p.code,
-      p.cat,
+      folderPath(p.cat),
       p.unit,
       stock(p),
       ...(cashVisible('sale') ? [p.sell] : []),
@@ -2150,6 +2153,8 @@ function render(y = 0) {
   )
     return restricted()
   switch (route) {
+    case 'folder':
+      return folderEditor()
     case 'login':
       $('main').innerHTML =
         `<div class="body narrow" style="padding-top:10vh"><img src="${logo}" width="62" style="border-radius:16px">${title('Вход в Халк Байк', 'Выберите учебный аккаунт')}${card(staff.map((n, i) => row('loginas:' + i, n, ['Механик', 'Администратор', 'Директор'][i], 'UserRound')).join(''))}</div>`
@@ -2268,7 +2273,7 @@ function scanned(code) {
   stop()
   shut()
   const folder = Object.entries(db.folderInfo || {}).find(
-    ([, x]) => x.code && x.code === code && (aggregate() || x.stores.includes(db.wh)),
+    ([key, x]) => x.code && x.code === code && (aggregate() || folderVisible(key)),
   )
   if (folder && !scanMode) {
     go('catalog')
@@ -2278,7 +2283,8 @@ function scanned(code) {
   const weight = pref.weighted && /^20\d{11}$/.test(code) && !active().some((x) => codeList(x).includes(code))
   const p = active().find(
     (x) =>
-      codeList(x).includes(code) || x.sku.toUpperCase() === (weight ? code.slice(2, 7) : code.toUpperCase()),
+      (aggregate() || folderVisible(x.cat)) &&
+      (codeList(x).includes(code) || x.sku.toUpperCase() === (weight ? code.slice(2, 7) : code.toUpperCase())),
   )
   if (!p) return unknown(code)
   if (pref.vibrate) navigator.vibrate?.(45)
@@ -2350,9 +2356,9 @@ function inScanArea(code, vid) {
 }
 async function camera(forProduct = false, trial = false) {
   if (forProduct) {
-    if (route !== 'edit' || !canEdit()) return deny()
+    if (!['edit','folder'].includes(route) || !canEdit()) return deny()
     sheet(
-      'Штрихкод товара',
+      route==='folder'?'Штрихкод группы':'Штрихкод товара',
       '<div class="scene"><div class="demo">Наведите на штрихкод</div></div>' +
         btn('typeProduct', 'Ввести вручную', 'Keyboard'),
       'readProduct',
@@ -2494,7 +2500,8 @@ function create(k) {
   if (k === 'people') return partyForm({ kind: group === 'Покупатель' ? 'Покупатель' : 'Поставщик' })
   if (k === 'expenses') return expenseForm()
   if (k === 'stock') return storeForm()
-  sheet('Новая группа', form(k, inp('name', 'Название', '', '', 'text', required)))
+  if (k === 'groups' && canEdit()) return go('folder', -1)
+  return deny()
 }
 function doAction(value) {
   const [a, ...args] = value.split(':'),
@@ -2517,6 +2524,7 @@ function doAction(value) {
   if (a==='askReset')return resetScreen(s)
   if (a==='runReset' && s==='numbers')return runReset(s)
   if (a.startsWith('look')) return appearanceAction(a,s,n)
+  if (a.startsWith('folder')) return folderActions(a,s)
   if (a.startsWith('picG')) return galleryAction(a,n)
   if (a.startsWith('xl')) return xlAction(a, s, n)
   if (a.startsWith('lesson')) return lessonAction(a, n)
@@ -2584,6 +2592,7 @@ function doAction(value) {
     case 'shut':
       return dismissLayer()
     case 'back':
+      if (route === 'folder') return confirmSheet('Закрыть без сохранения?', 'Изменения группы не сохранятся.', 'leaveFolder', 'Закрыть')
       if (route === 'editor' && doc?.lines.length)
         return sheet(
           'Выйти из документа?',
@@ -2593,6 +2602,9 @@ function doAction(value) {
         )
       if (route === 'editor') doc = null
       return back()
+    case 'leaveFolder':
+      if (route==='folder') { shut(); return back() }
+      return
     case 'discardChanges':
       if (route === 'editor') return root('docs')
       return
@@ -2758,10 +2770,7 @@ function doAction(value) {
             'Группа',
             [
               'Все',
-              ...db.groups.filter((g) => {
-                const stores = db.folderInfo?.[g]?.stores
-                return g !== 'Экипировка' && (aggregate() || !stores || stores.includes(db.wh))
-              }),
+              ...goodsGroups(),
             ],
             group,
           ) +
@@ -2861,7 +2870,7 @@ function doAction(value) {
             ? sel(
                 'cat',
                 'Группа',
-                db.groups.filter((x) => x !== 'Экипировка'),
+                goodsGroups(),
               )
             : number('sell', currencyLabel('Цена за единицу')),
         ),
@@ -3061,7 +3070,7 @@ function manage(a, s, n, d) {
         'Группа',
         card(
           ['Все', ...db.groups.filter((c) => c !== 'Экипировка')]
-            .map((g) => row('group:' + g, esc(g), '', 'Folder', group === g ? I('Check') : ''))
+            .map((g) => row('group:' + g, esc(folderPath(g)), '', 'Folder', group === g ? I('Check') : ''))
             .join(''),
         ),
       )
@@ -3350,6 +3359,7 @@ document.addEventListener('submit', (e) => {
       view = f.view
       break
     case 'bulk':
+      if (!canEdit() || (f.cat && !goodsGroups().some(([k])=>k===f.cat)))return deny()
       for (let i of checked) {
         if (f.cat) product(i).cat = f.cat
         else product(i).sell = +f.sell
@@ -3381,11 +3391,6 @@ document.addEventListener('submit', (e) => {
       return saveUnit(f)
     case 'storeInfo':
       return updateStore(f)
-    case 'groups':
-      if (db.groups.includes(f.name)) return fail('Название уже занято')
-      db.groups.push(f.name)
-      record('Добавлено · ' + f.name)
-      break
     case 'expenses': {
       if (!canCost()) return deny()
       if (+f.amount <= 0 || round(+f.amount) !== +f.amount)
@@ -3493,6 +3498,7 @@ document.addEventListener('input', (e) => {
     if ($('#retList'))return drawPool()
     if ($('#returnMatches'))return drawReturnRows()
     if ($('#results')) {
+      if ($('#folders')) $('#folders').innerHTML = folderList()
       $('#results').innerHTML = results()
       if ($('#goodsTotal')) $('#goodsTotal').textContent = goodsTotal()
     } else {
@@ -3528,6 +3534,7 @@ document.addEventListener('change', async (e) => {
     return save()
   }
   if (k) {
+    if (k === 'uniqueGroups' && !dir()) return deny()
     if (k === 'periodActive') return changeLock(t)
     if (k.startsWith('decode_') && !v && !$('dialog [data-tog^="decode_"]:checked')) {
       t.checked = true

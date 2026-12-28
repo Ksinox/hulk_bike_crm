@@ -72,6 +72,28 @@ function checkStockData(data, external = false) {
   for (const key of ['items', 'places', 'groups', 'docs', 'parties', 'expenses', 'log', 'cart']) {
     archiveAssert(data[key].length <= 50000)
   }
+  if (data.folderInfo != null) {
+    const keys = new Set(data.groups), codes = new Set(items.flatMap(codeList))
+    archiveAssert(typeof data.folderInfo === 'object' && !array(data.folderInfo) && keys.size === data.groups.length)
+    const checked = new Set()
+    for (const [k, x] of Object.entries(data.folderInfo)) {
+      archiveAssert(k && keys.has(k) && !Object.hasOwn(Object.prototype,k) && x && (x.name === undefined || named(x)) &&
+        (x.parent === undefined || txt(x.parent)) && txt(x.code) && (!x.code || !codes.has(x.code)) &&
+        (!x.photo || pictureData.test(x.photo)) &&
+        array(x.stores) && x.stores.every(store) && (x.all === undefined || typeof x.all === 'boolean') &&
+        (x.parent || x.all || x.stores.length), 'Проверьте данные группы и доступные склады.')
+      if (x.code) codes.add(x.code)
+      const path = new Set()
+      let cursor = k
+      while (cursor && !checked.has(cursor)) {
+        const node = folderData(cursor, data)
+        archiveAssert(node && !path.has(cursor), 'Проверьте вложенность групп.')
+        path.add(cursor)
+        cursor = node.parent
+      }
+      for (const key of path) checked.add(key)
+    }
+  }
   const done = new Set(),
     pending = new Set()
   function parts(i) {

@@ -112,7 +112,7 @@ function editLines(d) {
         setting('sku') && p.sku,
         setting('code') && p.code,
         setting('note') && p.note,
-        setting('cat', false) && p.cat,
+        setting('cat', false) && folderPath(p.cat),
       ]
         .filter(Boolean)
         .map(esc)

@@ -80,7 +80,7 @@ function productEditor(p) {
     sel(
       'cat',
       'Группа',
-      db.groups.filter((c) => (p.equipment ? c === 'Экипировка' : c !== 'Экипировка')),
+      goodsGroups(!!p.equipment,p.cat),
       p.cat,
     ) +
     sel('unit', 'Единица', unitNames(), p.unit) +

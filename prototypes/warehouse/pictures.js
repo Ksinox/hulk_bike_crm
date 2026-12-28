@@ -272,7 +272,7 @@ document.addEventListener('pointerdown', e => {
 function galleryAction(a, n) {
   if (a === 'picGView' && route === 'part' && n === id && product(n))
     return viewPhotos(photosOf(product(n)), 0)
-  if (route !== 'edit' || !canEdit() || !$('#photo')) return
+  if (!['edit','folder'].includes(route) || !canEdit() || !$('#photo')) return
   if (a === 'picGCamera') return takePicture()
   if (a === 'picGSnap') return capturePicture()
   if (a === 'picGFlip' && draftImage) return toggleMirror($('#picMirror').hidden)
@@ -507,7 +507,7 @@ function acceptPicture(remove = false) {
 }
 async function preparePhoto(file) {
   const target = $('#photo')
-  if (!target || !canEdit() || route !== 'edit') return
+  if (!target || !canEdit() || !['edit','folder'].includes(route)) return
   if (file && editPhotos.length >= 9) return fail('Можно добавить до 9 фотографий. Удалите один из снимков.')
   if (file && (!/^image\/(png|jpeg|webp|gif|bmp)$/i.test(file.type) || file.size > 16000000))
     return fail('Выберите изображение JPG, PNG или WebP до 16 МБ.')
@@ -526,7 +526,7 @@ async function preparePhoto(file) {
       return acceptPicture()
     }
     sheet(
-      'Фото товара',
+      route==='folder'?'Фото группы':'Фото товара',
       '<div class="previewStock"></div><small class="sizeStock"></small><div class="actions imageTools">' +
         '<div id="picMirror" hidden>' +
         btn('picGHorizontal','Отразить по горизонтали','FlipHorizontal') +

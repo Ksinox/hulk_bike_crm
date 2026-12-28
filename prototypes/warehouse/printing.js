@@ -1266,6 +1266,7 @@ function pfBuild(f, d) {
     const p = product(l.p)
     return {
       ...p,
+      cat: folderPath(p.cat),
       ...documentLineFields(d, l),
       num: i + 1,
       ...(d.k === 'count' ? { identity: p.sku || p.code, before: num(l.before), diff: num(lineDelta(d, l)) } : {}),

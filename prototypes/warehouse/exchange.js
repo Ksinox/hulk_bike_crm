@@ -203,7 +203,7 @@ function xlTable(items) {
             ? stock(p)
             : k === 'wh'
               ? warehouse()
-              : (p[k] ?? ''),
+              : k==='cat' ? folderPath(p.cat) : (p[k] ?? ''),
       ),
     ),
   ]
@@ -605,6 +605,12 @@ function xlPlan() {
       }
       matches++
     } else {
+      const groupKey = db.groups.find((g) => folderPath(g) === cat)
+      if ((!groupKey && (folderData(cat) || cat.includes('\\'))) ||
+          (groupKey && !aggregate() && !folderVisible(groupKey))) {
+        error('Проверьте путь и склад группы')
+        continue
+      }
       if (cat === 'Экипировка' || (unit && !unitNames().includes(unit))) {
         error('Проверьте группу и единицу измерения')
         continue
@@ -623,7 +629,7 @@ function xlPlan() {
         name,
         sku,
         code,
-        cat: cat || 'Без группы',
+        cat: groupKey || cat || 'Без группы',
         unit: unit || 'шт.',
         note: data.note || '',
         tags: data.tags || '',

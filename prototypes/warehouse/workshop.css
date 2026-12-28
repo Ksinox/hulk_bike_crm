@@ -1466,3 +1466,44 @@ dialog .picCanvas canvas{width:100%;height:auto;max-height:none}
 .kitPart .end small{font-variant-numeric:tabular-nums}
 .kitParts .line{background:transparent}
 @media (max-width:355px){.kitPart .line .tile{width:34px;height:34px}.kitPart .line{gap:6px;padding-inline:8px}}
+
+/* Группы каталога */
+#folders:empty {display:none}
+.folderTrail, .folderArt, .folderForm .line, .folderOther {
+  display:flex;
+  align-items:center;
+}
+.folderTrail {
+  gap:4px;
+  min-height:46px;
+  padding-inline:8px 16px;
+  color:var(--blue);
+  overflow-x:auto;
+  scrollbar-width:none;
+}
+.folderTrail > * {flex:none}
+.folderTrail b,.folderJump {
+  white-space:nowrap;
+  max-width:65vw;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  font-size:15px;
+}
+.folderTrail b {color:#162448}
+.folderJump {padding-inline:6px;min-height:44px}
+.folderArt {justify-content:center;flex:none;width:40px;height:40px}
+.folderArt .ico {fill:currentColor}
+.folderList .line {min-height:68px}
+.folderList .line b {overflow-wrap:anywhere}
+.folderForm .line {width:100%;text-align:left;gap:12px;padding:8px 2px;min-height:54px;font-size:16px;color:inherit}
+.folderForm .grow {flex:1;overflow-wrap:anywhere}
+#folderTint {height:40px;width:40px;border-radius:50%;box-shadow:inset 0 0 0 1px #16244822}
+.folderStores {border:0;padding:0;min-width:0;margin:0}
+.folderStores legend {color:var(--blue);font-size:15px;font-weight:600;padding:0}
+.folderForm .option {min-height:29px;border:0;border-radius:19px;background:#b1bed4}
+.folderForm .option:checked {background:var(--blue)}
+.folderForm .option:focus-visible {outline:2px solid var(--blue);outline-offset:3px}
+.folderOther {position:relative;font-size:15px;font-weight:600;color:var(--blue);min-height:48px}
+.folderOther:focus-within {outline:2px solid var(--blue)}
+.folderOther input {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.folderForm .photoPick:has(.picFrame) .picTools {display:none}

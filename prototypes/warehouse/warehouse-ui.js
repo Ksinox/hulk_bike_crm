@@ -339,7 +339,7 @@ function actionsFor(p, held = false) {
           row('movement' + k, 'Движение товара', esc(p.sku), 'History') +
             row('where' + k, 'Наличие на складах', itemQty(p) + ' здесь', 'Warehouse') +
             (canEdit()
-              ? row('regroup' + k, 'Переместить в группу', esc(p.cat), 'Folder') +
+              ? row('regroup' + k, 'Переместить в группу', esc(folderPath(p.cat)), 'Folder') +
                 row('edit' + k, 'Изменить товар', '', 'Pencil')
               : '') +
             (permit('kit') ? row('composition' + k, 'Состав комплекта', '', 'Boxes') : '') +
@@ -396,6 +396,7 @@ document.addEventListener('pointerdown', (e) => {
     if (touch !== t || !el.isConnected) return
     swallow = el
     touch = null
+    if(el.dataset.folder!=null)return doAction('folderActions:'+el.dataset.folder)
     if (el.dataset.editorLine!=null)return reveal(el)
     if (el.dataset.payIndex!=null) return doAction('payOptions:'+el.dataset.payIndex)
     if (el.dataset.price) return rateOptions(+el.dataset.price)
@@ -434,7 +435,8 @@ document.addEventListener(
 document.addEventListener(
   'click',
   (e) => {
-    if (swallow && e.detail && swallow.contains(e.target)) {
+    // После удержания под пальцем уже может оказаться действие открывшегося меню.
+    if (swallow && e.detail) {
       e.stopImmediatePropagation()
       e.preventDefault()
     }
@@ -446,6 +448,11 @@ document.addEventListener('contextmenu', (e) => {
   const el = e.target.closest('.gesture')
   if (el) {
     e.preventDefault()
+    if (swallow === el) return
+    clearTimeout(touch?.timer)
+    touch = null
+    swallow = el
+    if(el.dataset.folder!=null)return doAction('folderActions:'+el.dataset.folder)
     if (el.dataset.editorLine!=null)return reveal(el)
     if (el.dataset.payIndex!=null) return doAction('payOptions:'+el.dataset.payIndex)
     if (el.dataset.price) return rateOptions(+el.dataset.price)
@@ -453,7 +460,10 @@ document.addEventListener('contextmenu', (e) => {
   }
 })
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') reveal()
+  if (e.key === 'Escape' && $('.gesture.open') && !$('dialog').open && !e.defaultPrevented) {
+    e.preventDefault()
+    reveal()
+  }
 })
 function checkArchive(p) {
   if (
@@ -572,6 +582,7 @@ function runAction(a, s, n) {
         card(
           (dir() ? row('columns:goods', 'Свои поля', '', 'Plus') : '') +
             row('codeOptions', 'Штрихкод', '', 'Barcode') +
+            (dir()?toggle('uniqueGroups','Уникальные имена групп','Запретить одинаковые названия во всех папках',pref.uniqueGroups!==false):'') +
             row('units', 'Единицы измерения', '', 'Ruler', esc(pref.unit || 'шт.')) +
             '<label class="line"><b class="grow">Знаков после запятой в количестве</b><select style="width:68px" id="qtyDigits">' + [0,1,2,3].map(d=>'<option '+(d===(pref.qtyDigits??3)?'selected':'')+'>'+d+'</option>').join('') + '</select></label>' +
             Object.entries(optionalFields)

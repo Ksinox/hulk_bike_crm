@@ -128,16 +128,16 @@ function assignedTo(i) {
   ]
 }
 function rateItems() {
-  return active().filter((p) => group === 'Все' || p.cat === group)
+  return active().filter((p) => belongsToFolder(p.cat,group))
 }
 function rateFolder() {
-  const groups = db.groups.filter((c) => active().some((p) => p.cat === c))
+  const groups = db.groups.filter((c) => active().some((p) => belongsToFolder(p.cat,c)))
   sheet(
     'Группа товаров',
     card(
       ['Все', ...groups]
         .map((c) =>
-          row('rateFolder:' + db.groups.indexOf(c), esc(c), '', 'Folder', c === group ? I('Check', 20) : ''),
+          row('rateFolder:' + db.groups.indexOf(c), esc(folderPath(c)), '', 'Folder', c === group ? I('Check', 20) : ''),
         )
         .join(''),
     ),
@@ -297,9 +297,9 @@ function priceList() {
     (canEdit() && tariffs().length > 1 ? rateLabels(priceKey) : '') +
     '<nav aria-label="Группа товаров" class="ratePath">' +
     (group === 'Все' ? '' : btn('rateFolder:-1', 'Все группы', 'Folder', 'link') + I('ChevronRight', 16)) +
-    btn('rateGroup', group === 'Все' ? 'Все группы' : esc(group), 'ChevronDown', 'link') +
+    btn('rateGroup', group === 'Все' ? 'Все группы' : esc(folderPath(group)), 'ChevronDown', 'link') +
     '</nav>' +
-    `<div id="paper" class="stack${visibleRates.length > 48 ? ' priceLong' : ''}">${headline(esc(name) + (group === 'Все' ? '' : ' · ' + esc(group)), icon('print', 'Printer', 'Распечатать'))}${card(
+    `<div id="paper" class="stack${visibleRates.length > 48 ? ' priceLong' : ''}">${headline(esc(name) + (group === 'Все' ? '' : ' · ' + esc(folderPath(group))), icon('print', 'Printer', 'Распечатать'))}${card(
       visibleRates
         .map((p) =>
           row(

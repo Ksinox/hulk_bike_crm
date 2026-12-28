@@ -84,7 +84,7 @@ function queryField(ph) {
 }
 const setting = (key, defaultValue = true) => pref[route + role + key] ?? defaultValue
 const goodsTotal = () => {
-  const items = filtered()
+  const items = route === 'catalog' && view==='all' && !query ? active().filter(p => belongsToFolder(p.cat,group) && (aggregate() || folderVisible(p.cat))) : filtered()
   const units = new Set(items.filter((p) => stock(p) > 0).map((p) => p.unit))
   return units.size === 1
     ? 'Кол-во: ' + num(items.reduce((q, p) => q + stock(p), 0)) + ' ' + [...units][0]
@@ -132,37 +132,22 @@ function goodsScreen() {
         : (!admin() && db.cart.length
             ? btn('basket', 'В набор · ' + db.cart.length, 'ShoppingBasket', 'btn primary')
             : '') + fab('scan', 'ScanBarcode', 'Сканировать')
-  const rows =
-    group === 'Все' && !query && view === 'all' && !setting('hideFolders', false)
-      ? db.groups
-          .map((g, i) => {
-            const x = db.folderInfo?.[g]
-            if (!x || (!aggregate() && x.stores && !x.stores.includes(db.wh))) return ''
-            return row(
-              'folderOpen:' + i,
-              esc(g),
-              esc(x.code || ''),
-              x.photo
-                ? art(x)
-                : '<span style="color:' + safeColor(x.color) + '">' + I('Folder', 32) + '</span>',
-              String(active().filter((p) => p.cat === g).length),
-            )
-          })
-          .join('')
-      : ''
+  const rows = folderList()
   const mode = setting('mode', 0)
   terminal(
     copyMode ? 'Выберите оригинал' : selecting ? 'Выбрать товары' : 'Товары',
     tools,
-    rows + '<div id="results" class="size' + mode + '">' + results() + '</div>',
+    '<div id="folders">'+rows+'</div><div id="results" class="size' + mode + '">' + results() + '</div>',
     fabs,
     '<span id="goodsTotal">' + esc(goodsTotal()) + '</span>',
     queryField('Во всех полях') +
-      (group !== 'Все' || view !== 'all'
-        ? btn('resetfilter', group === 'Все' ? 'Сбросить отбор' : esc(group), 'X', 'link')
+      ((folderParent() && view==='all' && !query) ? folderTrail() : group !== 'Все' || view !== 'all'
+        ? btn('resetfilter', group === 'Все' ? 'Сбросить отбор' : esc(folderPath(group)), 'X', 'link')
         : ''),
     selecting ? 'multi' : copyMode ? 'cloneMode' : '',
   )
+  const path = $('.folderTrail')
+  if (path) path.scrollLeft = path.scrollWidth
 }
 function volumeLabel(ds) {
   const lines = ds.flatMap((d) => (d.k === 'kit' ? d.lines.slice(0, 1) : d.lines))
@@ -708,69 +693,6 @@ function listPreferences() {
     ),
   )
 }
-function folderEditor() {
-  if (!canEdit()) return deny()
-  sheet(
-    'Добавление группы',
-    form(
-      'folderCreate',
-      inp('name', 'Наименование', '', '', '', 'required maxlength="60"') +
-        '<div class="flex">' +
-        inp('code', 'Штрихкод') +
-        icon('folderCode', 'Barcode', 'Создать штрихкод') +
-        '</div>' +
-        '<label>Цвет папки<input type="color" name="color" value="#245ef1"></label>' +
-        '<div class="caption">Показывать на складах</div>' +
-        db.places
-          .map((t, i) =>
-            db.placeInfo?.[i]?.hidden
-              ? ''
-              : '<label class="line"><span class="grow">' +
-                esc(t) +
-                '</span><input name="wh' +
-                i +
-                '" type="checkbox" class="option" checked></label>',
-          )
-          .join('') +
-        '<label>Изображение<input type="file" id="folderPhoto" accept="image/*"></label>',
-      'Создать группу',
-    ),
-  )
-}
-async function createFolder(f) {
-  const stores = db.places.flatMap((_, i) => (f['wh' + i] ? [i] : []))
-  if (!canEdit() || !stores.length) return fail('Выберите склад для группы.')
-  if (
-    Object.hasOwn(Object.prototype, f.name) ||
-    db.groups.some((g) => g.toLowerCase() === f.name.toLowerCase())
-  )
-    return fail('Группа с таким названием уже есть.')
-  if (f.code && knownCode(f.code)) return fail('Этот штрихкод уже используется.')
-  let photo = ''
-  const file = $('#folderPhoto').files[0],
-    form = $('#folderPhoto')
-  if (file) {
-    if (file.size > 700000 || !file.type.startsWith('image/')) return fail('Выберите изображение до 700 КБ.')
-    try {
-      photo = await new Promise((ok, no) => {
-        const reader = new FileReader()
-        reader.onload = () => ok(reader.result)
-        reader.onerror = no
-        reader.readAsDataURL(file)
-      })
-    } catch {
-      return fail('Не удалось открыть изображение.')
-    }
-    if (!form.isConnected || !$('dialog').open) return
-  }
-  db.groups.push(f.name)
-  ;(db.folderInfo ??= {})[f.name] = { code: f.code, color: safeColor(f.color), stores, photo }
-  record('Добавлена группа · ' + f.name)
-  group = 'Все'
-  query = ''
-  view = 'all'
-  render()
-}
 const knownCode = (c) =>
   db.items.some((p) => codeList(p).includes(c)) ||
   Object.values(db.folderInfo || {}).some((x) => x.code === c)
@@ -951,16 +873,6 @@ function terminalAction(a, s, n, d) {
       pref[route + role + 'hideFolders'] = !setting('hideFolders', false)
       save()
       return refresh()
-    case 'folderOpen':
-      group = db.groups[n]
-      query = ''
-      view = 'all'
-      return render()
-    case 'folderAdd':
-      return folderEditor()
-    case 'folderCode':
-      $('dialog [name=code]').value = nextProductCode()
-      return
     case 'cloneMode':
       if (!canEdit()) return deny()
       copyMode = !copyMode
@@ -1200,7 +1112,9 @@ function terminalBack(keyboard = false) {
   if (route === 'catalog' && (selecting || copyMode)) return doAction(selecting ? 'multi' : 'cloneMode')
   if (docSelection && ['docs', 'orders'].includes(route)) return doAction('selectDocs')
   if (route === 'prices' && $('.gesture.open')) return reveal()
-  if (route === 'catalog' && (keyboard || $('.gesture.open'))) return reveal()
+  if (route === 'catalog' && $('.gesture.open')) return reveal()
+  if (route === 'catalog' && folderParent()) return openFolder(db.groups.indexOf(folderData(group).parent))
+  if (route === 'catalog' && keyboard) return reveal()
   doAction('back')
 }
 function actionPopup(title, entries) {

@@ -808,8 +808,8 @@ function saveUnit(f) {
   return unitPicker()
 }
 
-function nextProductCode() {
-  const alpha = pref.codeLength === '16'
+function nextProductCode(length = pref.codeLength) {
+  const alpha = length === '16'
   const letters = alpha ? '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ' : '0123456789'
   let value
   do {
@@ -817,6 +817,6 @@ function nextProductCode() {
       crypto.getRandomValues(new Uint8Array(alpha ? 16 : 12)),
       (x) => letters[x % letters.length],
     ).join('')
-  } while (db.items.some((p) => codeList(p).includes(value)))
+  } while (knownCode(value))
   return value
 }
