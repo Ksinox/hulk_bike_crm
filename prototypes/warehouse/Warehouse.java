@@ -212,6 +212,26 @@ public class Warehouse extends Activity {
     }
     private ValueCallback<Uri[]> picker;
     private volatile boolean usePhotoPicker;
+    private void applySystemBars(String mode) {
+        boolean dark = "dark".equals(mode);
+        boolean lesson = "lesson".equals(mode);
+        android.view.Window window = getWindow();
+        android.view.View decor = window.getDecorView();
+        int flags = decor.getSystemUiVisibility();
+        flags &= ~(android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR |
+                android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        if (!dark && !lesson) flags |= android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        if (!dark) flags |= android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        decor.setSystemUiVisibility(flags);
+        window.setStatusBarColor(lesson ? 0xff2054d3 : dark ? 0xff101724 : 0xffffffff);
+        window.setNavigationBarColor(dark ? 0xff101724 : 0xffe7efff);
+        if (android.os.Build.VERSION.SDK_INT >= 30 && window.getInsetsController() != null) {
+            int nav = android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            int status = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
+            window.getInsetsController().setSystemBarsAppearance(
+                    dark ? 0 : lesson ? nav : nav | status, nav | status);
+        }
+    }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         // На тестовом AVD программный слой в аппаратном окне дважды растеризует WebView.
@@ -224,6 +244,7 @@ public class Warehouse extends Activity {
         web = new WebView(this);
         web.setOverScrollMode(android.view.View.OVER_SCROLL_NEVER);
         setContentView(web);
+        applySystemBars("light");
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -277,6 +298,11 @@ public class Warehouse extends Activity {
         });
         web.addJavascriptInterface(new Object() {
             @JavascriptInterface public void photoPicker(boolean enabled) { usePhotoPicker = enabled; }
+            @JavascriptInterface public void systemBars(final String mode) {
+                runOnUiThread(new Runnable() { public void run() {
+                    if (!isFinishing() && HOME.equals(web.getUrl())) applySystemBars(mode);
+                }});
+            }
             @JavascriptInterface public boolean softwareVideo() { return stockAvd; }
             @JavascriptInterface public void contactAction(final String mode, final String value) {
                 runOnUiThread(new Runnable() { public void run() {
