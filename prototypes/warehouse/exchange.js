@@ -587,7 +587,7 @@ function xlPlan() {
     }
     let p = found[0]
     if (p) {
-      if (p.hidden || p.equipment || !active().includes(p)) {
+      if (p.hidden || p.equipment || !active().includes(p) || (!aggregate() && !folderVisible(p.cat))) {
         error('Товар недоступен на этом складе')
         continue
       }

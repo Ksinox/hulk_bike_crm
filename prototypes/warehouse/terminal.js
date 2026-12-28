@@ -694,7 +694,7 @@ function listPreferences() {
   )
 }
 const knownCode = (c) =>
-  db.items.some((p) => codeList(p).includes(c)) ||
+  db.items.some((p) => codeList(p).includes(c) || p.sku?.toUpperCase() === c.toUpperCase()) ||
   Object.values(db.folderInfo || {}).some((x) => x.code === c)
 document.addEventListener('change', (e) => {
   if (e.target.name === 'range' && $('#customRange')) $('#customRange').hidden = e.target.value !== 'custom'

@@ -1003,6 +1003,8 @@ let view = 'all',
   selecting = false,
   linked = null
 function filtered() {
+  if (route === 'catalog' && query && id?.scanned === query && group === 'Все' && view === 'all')
+    return scanMatches(query).matches
   const key = query.toLowerCase().trim()
   return (route === 'equip' ? db.items.filter((p) => p.equipment) : active())
     .filter(
@@ -1158,13 +1160,13 @@ function storeProduct(f, quick = null) {
   if (!p.name || codes.some((c) => !/^[\x20-\x7E]{1,48}$/.test(c)))
     return fail('Проверьте название, артикул и штрихкод. Для кода нужны цифры или латиница.')
   if (
-    Object.values(db.folderInfo || {}).some((g) => g.code && codes.includes(g.code)) ||
+    Object.values(db.folderInfo || {}).some((g) => g.code && (codes.includes(g.code) || g.code.toUpperCase() === p.sku?.toUpperCase())) ||
     new Set(codes).size !== codes.length ||
     db.items.some(
       (x) =>
         x.id !== p.id &&
         ((p.sku && x.sku.toLowerCase() === p.sku.toLowerCase()) ||
-          codeList(x).some((c) => codes.includes(c))),
+          (pref.uniqueBarcodes !== false && codeList(x).some((c) => codes.includes(c) && !(old && codeList(old).includes(c))))),
     )
   )
     return fail('Такой код или артикул уже есть в каталоге.')
@@ -2269,6 +2271,22 @@ function manual() {
   )
   $('dialog input').focus()
 }
+function scanMatches(code) {
+  const availableItems = active().filter((p) => aggregate() || folderVisible(p.cat))
+  const weight = pref.weighted && /^20\d{11}$/.test(code) && !availableItems.some((x) => codeList(x).includes(code))
+  const sku = weight ? code.slice(2, 7) : code.toUpperCase()
+  const matches = availableItems.filter((p) => codeList(p).includes(code) || (p.sku && p.sku.toUpperCase() === sku))
+  return { matches, q: weight ? +code.slice(7, 12) / 1000 : 1 }
+}
+function selectScanned(i) {
+  const panel = $('dialog[open] [data-read-code]')
+  if (!panel || modal !== 'scanChoices') return
+  const { matches, q } = scanMatches(panel.dataset.readCode)
+  if (!matches.some((p) => p.id === i)) return fail('Товар недоступен. Повторите сканирование.')
+  shut()
+  pick(i, q)
+  if ($('#qty')) checkQty()
+}
 function scanned(code) {
   stop()
   shut()
@@ -2280,12 +2298,8 @@ function scanned(code) {
     group = folder[0]
     return refresh()
   }
-  const weight = pref.weighted && /^20\d{11}$/.test(code) && !active().some((x) => codeList(x).includes(code))
-  const p = active().find(
-    (x) =>
-      (aggregate() || folderVisible(x.cat)) &&
-      (codeList(x).includes(code) || x.sku.toUpperCase() === (weight ? code.slice(2, 7) : code.toUpperCase())),
-  )
+  const { matches, q } = scanMatches(code)
+  const p = matches[0]
   if (!p) return unknown(code)
   if (pref.vibrate) navigator.vibrate?.(45)
   if (pref.sound && window.AudioContext) {
@@ -2299,7 +2313,23 @@ function scanned(code) {
     tone.stop(ctx.currentTime + 0.09)
     tone.onended = () => ctx.close()
   }
-  let q = weight ? +code.slice(7, 12) / 1000 : 1
+  if (matches.length > 1) {
+    if (admin() && !scanMode) {
+      view = 'all'
+      go('catalog', { scanned: code }, route === 'scan')
+      query = code
+      searchIn = 'catalog'
+      return refresh()
+    }
+    const rows = matches.map((x) =>
+      row('selectScan:' + x.id, esc(x.name),
+        [x.sku, x.place, folderPath(x.cat)].filter(Boolean).map(esc).join(' · ') || '№' + (x.id + 1),
+        art(x), '<strong>' + itemQty(x) + '</strong>'),
+    ).join('')
+    return sheet('Выберите товар',
+      '<div class="scanMatches" data-read-code="' + esc(code) + '">' + I('Barcode', 20) + esc(code) + '</div>' +
+        card(rows), 'scanChoices')
+  }
   if (
     batch &&
     (pref['auto' + role] ?? pref.auto) &&
@@ -2673,6 +2703,8 @@ function doAction(value) {
         .applyConstraints({ advanced: [{ torch: !t.getSettings().torch }] })
         .catch(() => toast('Фонарик не поддерживается'))
     }
+    case 'selectScan':
+      return selectScanned(n)
     case 'manual':
       return manual()
     case 'mic': {
@@ -2824,7 +2856,9 @@ function doAction(value) {
       return sheet(
         'Штрихкод',
         form(
-          'config',
+          'codePolicy',
+          (dir() ? '<label class="line"><span class="grow"><b>Уникальные штрихкоды</b><small>Запретить один код у разных товаров</small></span>' +
+            '<input type="checkbox" class="option" name="unique" ' + (pref.uniqueBarcodes !== false ? 'checked' : '') + '></label>' : '') +
           sel(
             'codeLength',
             'Генератор кода',
@@ -2833,7 +2867,7 @@ function doAction(value) {
               ['16', '16 букв и цифр'],
             ],
             pref.codeLength || '12',
-          ) + '<small>Одинаковые коды у разных товаров запрещены.</small>',
+          ),
         ),
       )
     case 'gen':
@@ -3446,6 +3480,13 @@ document.addEventListener('submit', (e) => {
       if (!dir() || !f.date || f.date > day()) return fail('Проверьте дату закрытия.')
       closeThrough(f.date)
       return generalStock()
+    case 'codePolicy':
+      if (!canEdit() || !['12','16'].includes(f.codeLength)) return deny()
+      pref.codeLength = f.codeLength
+      if (dir()) pref.uniqueBarcodes = f.unique === 'on'
+      save()
+      shut()
+      return
     case 'config':
       if (!dir()) return deny()
       Object.assign(pref, f)

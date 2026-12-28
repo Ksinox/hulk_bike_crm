@@ -1469,6 +1469,14 @@ dialog .picCanvas canvas{width:100%;height:auto;max-height:none}
 
 /* Группы каталога */
 #folders:empty {display:none}
+[data-form='codePolicy'] label.line {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  padding-inline:0;
+}
+.scanMatches {display:flex;align-items:center;gap:8px;overflow-wrap:anywhere;color:var(--muted);font-variant-numeric:tabular-nums}
+.scanMatches .ico {flex:none}
 .folderTrail, .folderArt, .folderForm .line, .folderOther {
   display:flex;
   align-items:center;
