@@ -3782,6 +3782,24 @@ window.demo = (key, r = 0) => {
     if (key === 'priceSource') doAction('addprice')
     return
   }
+  if (dir() && window.frameElement?.hasAttribute('data-comparison') &&
+    ['priceBuyer','priceStoreEdit','priceClose','storeSwipe','storeGuard'].includes(key)) {
+    if (key.startsWith('price')) {
+      db.rates = [{ name: 'Мастерская', values: Object.fromEntries(active().map(p => [p.id, round(p.sell * 0.9)])) }]
+      if (key === 'priceBuyer') {
+        doAction('buyers')
+        return create('people')
+      }
+      db.storeTariffs = { [db.wh]: 1 }
+    }
+    go('stock')
+    if (key === 'storeSwipe') return reveal($('[data-store="0"]'))
+    if (key === 'storeGuard') return doAction('storeRemove:0')
+    if (key === 'priceStoreEdit') return storeForm(db.wh)
+    storeForm()
+    $('dialog [name=name]').value = 'Запасной'
+    return dismissLayer()
+  }
   if (dir() && ['kitSteps', 'kitTree', 'kitTogether', 'kitResult'].includes(key)) {
     const parent = {
       ...product(0),
