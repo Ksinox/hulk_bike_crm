@@ -452,6 +452,14 @@ function workshopScene(key) {
 }
 window.warehouseBack = () => {
   if (overlay.open) return true
+  if (coach) {
+    leaveCoach()
+    return true
+  }
+  if (route === 'lesson') {
+    changeLesson(-1)
+    return true
+  }
   if ($('dialog').open) {
     dismissLayer()
     return true

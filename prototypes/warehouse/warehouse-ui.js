@@ -179,6 +179,7 @@ function warehouseHelp(a) {
       ]
     : admin()
       ? [
+          ...(dir() ? [['lesson','Пройти обучение','','BookOpen']] : []),
           ['operations', 'Создать документ', 'Приход, расход, пересчёт или возврат', 'FileText'],
           ['quick', 'Изменить плитки', 'Выбрать размер и назначение', 'LayoutGrid'],
           ['setup', 'Настроить склад', 'Поля, сканер и документы', 'Settings'],
@@ -566,6 +567,7 @@ function runAction(a, s, n) {
           (dir() ? row('columns:goods', 'Свои поля', '', 'Plus') : '') +
             row('codeOptions', 'Штрихкод', '', 'Barcode') +
             row('units', 'Единицы измерения', '', 'Ruler', esc(pref.unit || 'шт.')) +
+            '<label class="line"><b class="grow">Знаков после запятой в количестве</b><select style="width:68px" id="qtyDigits">' + [0,1,2,3].map(d=>'<option '+(d===(pref.qtyDigits??3)?'selected':'')+'>'+d+'</option>').join('') + '</select></label>' +
             Object.entries(optionalFields)
               .map(([k, t]) => toggle('show_' + k, t, '', pref['show_' + k] !== false))
               .join(''),
@@ -598,6 +600,7 @@ const optionalFields = {
   photo: 'Фотография',
   alt: 'Дополнительные коды',
   tags: 'Метки',
+  unit: 'Единица измерения',
   fit: 'Совместимость',
   field: 'Дополнительное поле',
   note: 'Описание',

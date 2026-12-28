@@ -805,7 +805,7 @@ function checkQty() {
   const p = product(part),
     max = modal === 'qty' ? available(p) : modal === 'editqty' ? stock(p) : Infinity
   const v = Number($('#qty').value.replace(',', '.'))
-  const good = validQty(p, v) && v <= max
+  const good = enteredQty(p, v) && v <= max
   qty = v
   let b = $('dialog .primary')
   b.disabled = !good
@@ -814,10 +814,14 @@ function checkQty() {
     ? v > max
       ? 'Можно взять только ' + itemQty(p, max)
       : 'Укажите ' +
-        (p.unit === 'шт.' || p.unit === 'компл.' ? 'целое количество от 1' : 'количество больше нуля')
+        (p.unit === 'шт.' || p.unit === 'компл.' ? 'целое количество от 1' : 'количество больше нуля. Знаков после запятой до ' + (pref.qtyDigits ?? 3))
     : ''
   if ($('#after')) $('#after b').textContent = good ? itemQty(p, max - v) : '—'
   if (modal === 'qty') b.innerHTML = I('Plus') + ' Добавить' + (good ? ' ' + itemQty(p, v) : '')
+}
+function enteredQty(p, v) {
+  const scale = 10 ** (pref.qtyDigits ?? 3)
+  return validQty(p, v) && Math.abs(v * scale - Math.round(v * scale)) < 0.00001
 }
 function validQty(p, v) {
   return (
@@ -1157,9 +1161,12 @@ function storeProduct(f, quick = null) {
   )
     return fail('Единицу нельзя изменить после начала учёта.')
   if (quick) return saveQuickProduct(p, quick)
+  const firstProduct = !old && id === -1 && dir() && pref.stockGuide === 'waiting' && trail.at(-1)?.route === 'catalog'
+  if (firstProduct) pref.stockGuide = 'folderAdd'
   db.items[p.id] = p
   codeFor = ''
   record((old ? 'Изменён' : 'Создан') + ' товар · ' + p.name)
+  if (firstProduct) return back()
   const addParts = id === NEW_KIT && permit('kit')
   go('part', p.id, true)
   if (addParts) openComposition(p.id)
@@ -1248,7 +1255,7 @@ function calcLine() {
   const missingPrice =
     ['sale', 'quote'].includes(k) && doc.tariff && f.elements.price && !(Number(f.elements.price.value) > 0)
   const ok =
-    !missingPrice && f.elements.q.value !== '' && ((k === 'count' && v === 0) || validQty(p, v)) && after >= 0
+    !missingPrice && f.elements.q.value !== '' && ((k === 'count' && v === 0) || enteredQty(p, v)) && after >= 0
   f.querySelector('[type=submit]').disabled = !ok
   $('#calc').innerHTML = ok
     ? bill([
@@ -1260,7 +1267,7 @@ function calcLine() {
           ? 'В этом прайс-листе нет цены. Укажите её для документа.'
           : after < 0
             ? 'Доступно только ' + itemQty(p)
-            : 'Проверьте количество и единицу измерения.',
+            : 'Проверьте количество. Знаков после запятой до ' + (pref.qtyDigits ?? 3) + '. Для штук и комплектов введите целое число.',
         'bad',
       )
 }
@@ -1845,7 +1852,7 @@ function secondary() {
       body =
         title('Настройки') +
         card(
-          (dir() ? row('periodSettings', 'Общие', '', 'Settings') : '') +
+          (dir() ? row('periodSettings', 'Общие', '', 'Settings') + row('lesson', 'Пройти обучение', '', 'BookOpen') : '') +
             row('look', 'Внешний вид', '', 'LayoutGrid') +
             (canEdit() ? row('fields', 'Поля товаров', '', 'Boxes') : '') +
             (canFiles() ? row('files', 'Загрузка и выгрузка в Excel', '', 'FileSpreadsheet') : '') +
@@ -2088,9 +2095,11 @@ function printPage(html) {
   else window.print()
 }
 function render(y = 0) {
+  leaveCoach(false)
   stop()
   shut()
   $('#toast').textContent = ''
+  if (route === 'lesson' && dir() && lesson) return drawLesson()
   choosing = route === 'choose'
   if (
     (!admin() &&
@@ -2182,6 +2191,7 @@ function render(y = 0) {
       secondary()
   }
   $('.body')?.scrollTo(0, y)
+  showCoach()
   for (const t of $$('.filter .on'))
     t.parentNode.scrollLeft = Math.max(0, t.offsetLeft - t.parentNode.offsetLeft - 30)
 }
@@ -2292,7 +2302,7 @@ function inScanArea(code, vid) {
     (!pref.checkSize || Math.max(b.width, b.height) * scale >= (w * (pref.codeSize || 50)) / 100)
   )
 }
-async function camera(forProduct = false) {
+async function camera(forProduct = false, trial = false) {
   if (forProduct) {
     if (route !== 'edit' || !canEdit()) return deny()
     sheet(
@@ -2301,14 +2311,20 @@ async function camera(forProduct = false) {
         btn('typeProduct', 'Ввести вручную', 'Keyboard'),
       'readProduct',
     )
-  } else if (route !== 'scan') go('scan')
+  } else if (!trial && route !== 'scan') go('scan')
   stop()
-  const unavailable = () =>
-    forProduct ? sheet('Камера недоступна', primary('typeProduct', 'Ввести штрихкод', 'Keyboard')) : denied()
+  const unavailable = () => {
+    if (trial) {
+      stop()
+      $('#lessonTest').textContent='Камера недоступна. Разрешите доступ к камере или выберите внешний сканер.'
+      return
+    }
+    return forProduct ? sheet('Камера недоступна', primary('typeProduct', 'Ввести штрихкод', 'Keyboard')) : denied()
+  }
   if (!navigator.mediaDevices?.getUserMedia) return unavailable()
   let token = scanToken
   try {
-    const detector = stockDecoder()
+    const detector = stockDecoder(trial ? lesson.mode : pref.mode)
     const [width, height] = selectedScan('resolution')[0].split('x').map(Number)
     const src = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: { ideal: 'environment' }, width: { ideal: width }, height: { ideal: height } },
@@ -2324,7 +2340,7 @@ async function camera(forProduct = false) {
     $('.demo').textContent = 'Наведите на штрихкод'
     await vid.play()
     const track = stream.getVideoTracks()[0]
-    if (pref.mode === 'Камера (ZXing)' && track?.getCapabilities?.().focusMode) {
+    if ((trial ? lesson.mode : pref.mode) === 'Камера (ZXing)' && track?.getCapabilities?.().focusMode) {
       const mode = pref.scanFocus === false ? 'manual' : 'continuous'
       if (track.getCapabilities().focusMode.includes(mode))
         await track
@@ -2337,9 +2353,10 @@ async function camera(forProduct = false) {
         .catch(() => toast('Не удалось включить фонарик'))
     while (token === scanToken) {
       const detected = await detector.detect(vid)
-      const res = forProduct ? detected[0] : detected.find((code) => inScanArea(code, vid))
+      const res = forProduct || trial ? detected[0] : detected.find((code) => inScanArea(code, vid))
       if (token !== scanToken) return
-      if (res && (!batch || Date.now() - lastScan >= pref.delay * 1000)) {
+      if (res && (trial || !batch || Date.now() - lastScan >= pref.delay * 1000)) {
+        if (trial) return readLessonCode(res.rawValue)
         lastScan = Date.now()
         if (forProduct) {
           shut()
@@ -2440,6 +2457,7 @@ function doAction(value) {
     d = findDoc(id)
   if (route === 'editor' && doc) syncDoc()
   if (overlay.open) return
+  if (a.startsWith('lesson')) return lessonAction(a, n)
   if (['pinTime', 'pinEdit', 'pinRemove'].includes(a)) return pinSetup(a)
   if (a === 'contactLink') return contactLink(s)
   if (a === 'takeContact') return takeContact()
@@ -2616,7 +2634,7 @@ function doAction(value) {
       $('#qty').value = Math.max(0, roundQty((qty || 0) + (a === 'plus' ? 1 : -1)))
       return checkQty()
     case 'add':
-      if (!validQty(p, qty) || qty > available(p)) return checkQty()
+      if (!enteredQty(p, qty) || qty > available(p)) return checkQty()
       putCart(p, qty)
       if (batch && route === 'scan') {
         refresh()
@@ -2631,7 +2649,7 @@ function doAction(value) {
       save()
       return refresh()
     case 'setqty':
-      if (!validQty(p, qty) || qty > stock(p)) return checkQty()
+      if (!enteredQty(p, qty) || qty > stock(p)) return checkQty()
       Object.assign(
         db.cart.find((l) => l.p === part),
         { q: qty, demoConflict: false },
@@ -3031,12 +3049,13 @@ function manage(a, s, n, d) {
       return photoSize()
     case 'restoreTips':
       if (!dir()) return deny()
+      pref.stockGuide = 'catalog'
       delete pref.hideFieldSetup
       delete pref['asked' + role]
       save()
       return sheet(
         'Подсказки включены',
-        note('При следующем открытии товара и первом пакетном сканировании вы снова увидите подсказки.') +
+        note('На главном экране появится подсказка о товарах. Подсказки в карточке и при пакетном сканировании тоже включены.') +
           primary('periodSettings', 'Понятно', 'Check'),
         'generalChild',
       )
@@ -3214,7 +3233,7 @@ document.addEventListener('submit', (e) => {
       const p = product(part),
         old = doc.lines.find((l) => l.p === part)
       if (
-        !((doc.k === 'count' && f.q !== '' && +f.q === 0) || validQty(p, +f.q)) ||
+        !((doc.k === 'count' && f.q !== '' && +f.q === 0) || enteredQty(p, +f.q)) ||
         (types[doc.k][2] < 0 && +f.q > stock(p, doc.wh))
       )
         return fail('Проверьте количество и доступный остаток.')
@@ -3413,6 +3432,10 @@ document.addEventListener('change', async (e) => {
   const t = e.target,
     k = t.dataset.tog,
     v = t.checked
+  if (t.id === 'qtyDigits' && canEdit()) {
+    pref.qtyDigits = Number(t.value)
+    return save()
+  }
   if (k) {
     if (k === 'periodActive') return changeLock(t)
     if (k.startsWith('decode_') && !v && !$('dialog [data-tog^="decode_"]:checked')) {
@@ -3537,6 +3560,7 @@ window.demo = (key, r = 0) => {
   modeChart = false
   if (db.cart.some((l) => l.demoConflict)) db.cart = db.cart.filter((l) => !l.demoConflict)
   root()
+  if (key === 'lesson' && dir()) return startLesson()
   if (key === 'home') return
   if (['plChoose', 'plTable', 'plFields', 'plChart', 'plGraphRules', 'plMonth'].includes(key)) {
     if (!plAllowed()) return restricted()

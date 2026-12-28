@@ -17,9 +17,9 @@ const codeFormats = [
 ]
 const selectedFormats = () =>
   codeFormats.flatMap(([k, , enabled, formats]) => ((pref['decode_' + k] ?? enabled) ? formats : []))
-function stockDecoder() {
+function stockDecoder(mode = pref.mode) {
   // В системном WebView BarcodeDetector требует Google Play Services.
-  if (!window.WarehousePreview && pref.mode !== 'Камера (ZXing)' && window.BarcodeDetector) {
+  if (!window.WarehousePreview && mode !== 'Камера (ZXing)' && window.BarcodeDetector) {
     try {
       return new BarcodeDetector()
     } catch {}
@@ -28,7 +28,7 @@ function stockDecoder() {
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
   const reader = new MultiFormatReader()
   const hints = new Map([[DecodeHintType.TRY_HARDER, true]])
-  if (pref.mode === 'Камера (ZXing)')
+  if (mode === 'Камера (ZXing)')
     hints.set(
       DecodeHintType.POSSIBLE_FORMATS,
       selectedFormats().map((key) => BarcodeFormat[key]),
@@ -49,7 +49,7 @@ function stockDecoder() {
       }
       ctx.drawImage(video, 0, 0, w, h)
       const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data
-      if (pref.mode === 'Камера (ZXing)' && pref.invertCode) {
+      if (mode === 'Камера (ZXing)' && pref.invertCode) {
         const pixels = new Uint32Array(data.buffer)
         for (let i = 0; i < pixels.length; i++) pixels[i] ^= 0xffffff
       }
@@ -59,7 +59,7 @@ function stockDecoder() {
         const rawValue = result.getText()
         if (
           !rawValue ||
-          (pref.mode === 'Камера (ZXing)' &&
+          (mode === 'Камера (ZXing)' &&
             !selectedFormats().includes(BarcodeFormat[result.getBarcodeFormat()]))
         )
           return []
@@ -79,7 +79,7 @@ function stockDecoder() {
           },
         ]
       } catch {
-        rotate = pref.mode === 'Камера (ZXing)' && pref.lockCodeAngle ? false : !rotate
+        rotate = mode === 'Камера (ZXing)' && pref.lockCodeAngle ? false : !rotate
         return []
       }
     },

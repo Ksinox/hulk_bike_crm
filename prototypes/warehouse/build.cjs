@@ -60,7 +60,7 @@ const js = pkg('esbuild').buildSync({
       read('columns.js') +
       '\n' +
       read('printing.js') + '\n' + read('device.js') +
-      '\nif(window.WarehousePreview)window.demo("home",2);else render();startDevice()',
+      '\n' + read('onboarding.js') + '\nbootStock()',
     resolveDir: __dirname,
     sourcefile: 'warehouse.js',
   },
@@ -78,7 +78,7 @@ const src =
   read('style.css') +
   read('terminal.css') +
   read('workshop.css') +
-  read('printing.css') +read('profit.css') + read('device.css')+
+  read('printing.css') +read('profit.css') + read('device.css')+read('onboarding.css')+
   '</style><body><main></main><dialog></dialog><div id="toast" role="status"></div><script>window.logo=' +
   JSON.stringify(logo) +
   ';window.IC=' +
