@@ -127,11 +127,13 @@ function assignedTo(i) {
     ...db.parties.filter((p) => p.tariff === i).map((p) => p.name),
   ]
 }
-function rateItems() {
-  return active().filter((p) => belongsToFolder(p.cat,group))
-}
 function rateFolder() {
-  const groups = db.groups.filter((c) => active().some((p) => belongsToFolder(p.cat,c)))
+  const present = new Set()
+  for (const p of active()) if (aggregate() || folderVisible(p.cat)) {
+    present.add(p.cat)
+    for (const k of folderLineage(p.cat)) present.add(k)
+  }
+  const groups = db.groups.filter(c=>present.has(c))
   sheet(
     'Группа товаров',
     card(
@@ -186,7 +188,7 @@ function rateSourceSheet() {
     const empty = base.value === '-1'
     cut.disabled = empty
     cut.closest('label').hidden = empty
-    const sample = rateItems().find((p) => sell(p, +base.value) > 0)
+    const sample = active().find((p) => (aggregate() || folderVisible(p.cat)) && sell(p, +base.value) > 0)
     const preview = f.querySelector('output')
     preview.hidden = empty || !sample || !cut.validity.valid || +cut.value < 0
     if (!preview.hidden) {
@@ -282,9 +284,8 @@ function priceList() {
   }
   priceKey = id - 1
   const name = tariffs()[priceKey]
-  const visibleRates = rateItems()
   return (
-    titleBar +
+    title(esc(name),'',icon('print','Printer','Распечатать') + (canEdit()?addButton('addprice'):'')) +
     (canEdit() && tariffs().length > 1
       ? '<div class="priceControls">' +
         btn('rateBindings', 'Где применять', 'SlidersHorizontal', 'link') +
@@ -295,23 +296,7 @@ function priceList() {
         '</div>'
       : '') +
     (canEdit() && tariffs().length > 1 ? rateLabels(priceKey) : '') +
-    '<nav aria-label="Группа товаров" class="ratePath">' +
-    (group === 'Все' ? '' : btn('rateFolder:-1', 'Все группы', 'Folder', 'link') + I('ChevronRight', 16)) +
-    btn('rateGroup', group === 'Все' ? 'Все группы' : esc(folderPath(group)), 'ChevronDown', 'link') +
-    '</nav>' +
-    `<div id="paper" class="stack${visibleRates.length > 48 ? ' priceLong' : ''}">${headline(esc(name) + (group === 'Все' ? '' : ' · ' + esc(folderPath(group))), icon('print', 'Printer', 'Распечатать'))}${card(
-      visibleRates
-        .map((p) =>
-          row(
-            canEdit() ? 'rate:' + p.id : 'part:' + p.id,
-            esc(p.name),
-            esc(p.sku),
-            art(p),
-            `<b>${money(sell(p, priceKey))}</b>`,
-          ),
-        )
-        .join(''),
-    )}</div>`
+    '<div class="priceQuery">' + lookupBar() + '</div>' + rateArea()
   )
 }
 function extraAction(a, s, n) {
@@ -332,9 +317,15 @@ function extraAction(a, s, n) {
       return extraAction(a === 'listRename' ? 'rateEdit' : 'deleteRate', s, n)
     case 'rateGroup':
       return rateFolder() || true
+    case 'rateEnter':
     case 'rateFolder':
-      group = db.groups[n] ?? 'Все'
-      render()
+    case 'rateFlat':
+      if (route !== 'prices' || !id || !cashVisible('sale')) return deny()
+      if (a !== 'rateFlat') { enterRateFolder(n); return true }
+      pref['rateFlat' + role] = !rateFlat()
+      save()
+      updateRateRows()
+      $('[data-a=rateFlat]')?.focus({preventScroll:true})
       return true
     case 'rateEdit':
       if (!n || priceKey !== n || !tariffs()[n]) return deny()

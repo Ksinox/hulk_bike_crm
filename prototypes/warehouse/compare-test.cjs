@@ -57,6 +57,18 @@ const out = path.resolve(process.argv[2])
           }
         })
         if (width === 1376) console.log(i + 1, state.text.replace(/\s+/g, ' ').slice(0, 66))
+        const sample = await page.evaluate(() => document.querySelector('iframe').dataset.comparison)
+        const find = {
+          findWhere: 'Точное совпадение',
+          findTags: 'Выберите метки',
+          findTagged: 'CR7-Test',
+          findWords: 'CR7-Test',
+          findExact: 'Ничего не найдено',
+          findLocal: 'Ничего не найдено',
+          findFolders: 'Parts165',
+        }
+        if (find[sample] && !state.text.includes(find[sample]))
+          errors.push(sample + ' ' + state.text.slice(0, 90))
         if (state.overflow > 1) errors.push('overflow ' + width + ' ' + i)
         if (i === 7 || i === 10) await screen('page' + i + '-' + width)
         if (i === 7 && !state.text.includes('2 шт')) errors.push('qty')

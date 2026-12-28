@@ -140,8 +140,8 @@ function goodsScreen() {
     '<div id="folders">'+rows+'</div><div id="results" class="size' + mode + '">' + results() + '</div>',
     fabs,
     '<span id="goodsTotal">' + esc(goodsTotal()) + '</span>',
-    queryField('Во всех полях') +
-      ((folderParent() && view==='all' && !query) ? folderTrail() : group !== 'Все' || view !== 'all'
+    (searchIn === route || query ? lookupBar() : '') +
+      ((folderParent() && view==='all') ? folderTrail() : group !== 'Все' || view !== 'all'
         ? btn('resetfilter', group === 'Все' ? 'Сбросить отбор' : esc(folderPath(group)), 'X', 'link')
         : ''),
     selecting ? 'multi' : copyMode ? 'cloneMode' : '',
@@ -776,7 +776,7 @@ function terminalAction(a, s, n, d) {
       searchIn = open ? route : ''
       query = ''
       refresh()
-      if (open) $('#search')?.focus()
+      if (open) $('#search,.lookupChoice')?.focus()
       return
     }
     case 'searchLines':
@@ -1063,7 +1063,7 @@ function chooseScreen() {
     '<div id="results">' + results() + '</div>',
     btn('editor', 'В документ · ' + doc.lines.length, 'FileText', 'btn primary'),
     '<span id="goodsTotal">' + esc(goodsTotal()) + '</span>',
-    '<div class="termQuery">' + search('Во всех полях') + icon('filters', 'Filter', 'Фильтры') + '</div>',
+    lookupBar(),
     'editor',
   )
 }

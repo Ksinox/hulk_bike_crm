@@ -610,7 +610,8 @@ function stop() {
 }
 function go(next, nextId = 0, replace = false) {
   if (next === 'home') resetTerminal()
-  if (!replace && route !== next) trail.push({ route, id, y: $('.body')?.scrollTop || 0, q: query, g: group })
+  if (!replace && route !== next) trail.push({ route, id, y: $('.body')?.scrollTop || 0, q: query, g: group, scannedRate })
+  scannedRate = false
   route = next
   id = nextId
   query = ''
@@ -632,6 +633,7 @@ function back() {
   let item = trail.pop()
   route = item.route
   id = item.id
+  scannedRate = !!item.scannedRate
   query = item.q
   group = item.g
   render(item.y)
@@ -728,8 +730,8 @@ function scanPage() {
         (!admin() && db.cart.length ? basketSummary() : ''),
       btn('manual', 'Ввести код', 'Keyboard', 'btn') +
         primary(
-          scanMode === 'doc' ? 'back' : admin() ? 'catalog' : 'basket',
-          scanMode === 'doc' ? 'К документу' : admin() ? 'Каталог' : 'К набору',
+          scanMode === 'doc' || scanMode === 'rate' ? 'back' : admin() ? 'catalog' : 'basket',
+          scanMode === 'doc' ? 'К документу' : scanMode === 'rate' ? 'К прайс-листу' : admin() ? 'Каталог' : 'К набору',
         ),
       true,
     )
@@ -748,10 +750,10 @@ function scanPage() {
  ${!admin() && db.cart.length ? basketSummary() : ''}${headline('Проверить другой код')}${card([1, 2, 4].map(product).filter((p) => p?.code && active().includes(p)).map((p) => partRow(p, 'sample')).join('') + row('unknown', 'Неизвестный штрихкод', '4600000000000', 'Barcode'))}`,
     btn('manual', 'Ввести код', 'Keyboard', 'btn') +
       primary(
-        scanMode === 'doc' ? 'back' : admin() ? 'catalog' : 'basket',
+        scanMode === 'doc' || scanMode === 'rate' ? 'back' : admin() ? 'catalog' : 'basket',
         scanMode === 'doc'
           ? 'К документу' + (doc?.lines.length ? ' · ' + doc.lines.length : '')
-          : admin()
+          : scanMode === 'rate' ? 'К прайс-листу' : admin()
             ? 'Каталог'
             : 'К набору' + (db.cart.length ? ' · ' + db.cart.length : ''),
       ),
@@ -1004,34 +1006,21 @@ let view = 'all',
 function filtered() {
   if (route === 'catalog' && query && id?.scanned === query && group === 'Все' && view === 'all')
     return scanMatches(query).matches
-  const key = query.toLowerCase().trim()
+  const matches = lookupPredicate()
+  const scope = lookupScope()
   return (route === 'equip' ? db.items.filter((p) => p.equipment) : active())
     .filter(
       (p) =>
-        (route === 'catalog' ? inCatalog(p) : belongsToFolder(p.cat,group)) &&
+        (route === 'catalog'
+          ? inCatalog(p, scope)
+          : (route !== 'choose' || aggregate() || folderVisible(p.cat)) && belongsToFolder(p.cat, scope)) &&
         (!pref.hideZero || stock(p) > 0) &&
         (view === 'all' ||
           (view === 'fav' && pref.stars.includes(p.id)) ||
           (view === 'low' && stock(p) < p.min) ||
           (view === 'empty' && !stock(p)) ||
           (view === 'expiry' && expires().includes(p))) &&
-        [
-          p.name,
-          p.sku,
-          p.place,
-          p.code,
-          p.alt,
-          p.fit,
-          p.note,
-          p.tags,
-          p.field,
-          ...columnList('goods')
-            .filter((x) => x.enabled)
-            .map((x) => p[x.id]),
-        ]
-          .join(' ')
-          .toLowerCase()
-          .includes(key),
+        matches(p),
     )
     .sort((a, b) =>
       ['catalog', 'choose'].includes(route) && pref['goodsSort' + role]
@@ -1047,7 +1036,7 @@ function results() {
   const products = filtered()
   return products.length
     ? `<div class="catalog ${route === 'catalog' && setting('mode', 0) ? 'gridmode' : 'card'}${products.length > 48 ? ' manyGoods' : ''}">${products.map(catalogEntry).join('')}</div>`
-    : route === 'catalog' && !query && view==='all' && (folderParent() || folderList()) ? ''
+    : route === 'catalog' && view==='all' && ((!query && folderParent()) || folderList()) ? ''
     : route === 'catalog' && !active().length && !query
       ? box(empty('На складе пока нет товаров', canEdit() ? 'Создайте первую карточку товара.' : 'Товары появятся после добавления на склад.', canEdit() ? goLink('edit', 'Создать товар') : '', 'Package'))
       : box(noMatch())
@@ -1829,6 +1818,7 @@ function secondary() {
         )
       break
     case 'prices':
+      scanMode = ''
       body = priceList()
       footer = id && canFiles() ? primary('export:price', 'Скачать Excel', 'Download') : ''
       break
@@ -2245,6 +2235,10 @@ function render(y = 0) {
   }
   $('.body')?.scrollTo(0, y)
   showCoach()
+  if (route === 'prices' && id) {
+    positionRatePath()
+    if (!$('#paper')) for (const button of $$('[data-a="export:price"],[data-a="print"]')) button.disabled = true
+  }
   for (const t of $$('.filter .on'))
     t.parentNode.scrollLeft = Math.max(0, t.offsetLeft - t.parentNode.offsetLeft - 30)
 }
@@ -2255,7 +2249,7 @@ function denied() {
     'Камера недоступна',
     note('Проверьте разрешение на камеру и поддержку сканирования в браузере.') +
       primary('manual', 'Ввести код', 'Keyboard') +
-      btn('catalog', 'Поиск по названию', 'Search'),
+      btn(scanMode === 'rate' ? 'back' : 'catalog', 'Поиск по названию', 'Search'),
   )
 }
 function manual() {
@@ -2297,6 +2291,13 @@ function scanned(code) {
     go('catalog')
     group = folder[0]
     return refresh()
+  }
+  if (scanMode === 'rate' && route === 'scan' && trail.at(-1)?.route === 'prices') {
+    const target = trail.at(-1)
+    target.q = String(code).trim()
+    target.scannedRate = true
+    target.y = 0
+    return back()
   }
   const { matches, q } = scanMatches(code)
   const p = matches[0]
@@ -2541,6 +2542,7 @@ function doAction(value) {
     d = findDoc(id)
   if (route === 'editor' && doc) syncDoc()
   if (overlay.open) return
+  if (lookupAction(a, n) !== false) return
   if(['invMissing','invOpen','invAll','invPick','invAppend'].includes(a))return inventoryCheck(a,n)
   if(a==='removeRow'&&route==='editor'&&doc?.lines[n])return removeEditorLine(n)
   if(a==='retEdit'&&route==='editor'&&doc?.lines[n])return addLine(doc.lines[n].p,doc.lines[n].sourceDoc)
@@ -2622,6 +2624,10 @@ function doAction(value) {
     case 'shut':
       return dismissLayer()
     case 'back':
+      if (route === 'prices' && id && !$('dialog').open) {
+        if (query) return lookupAction('lookupClear', 0)
+        if (group !== 'Все') return enterRateFolder(db.groups.indexOf(folderData(group)?.parent))
+      }
       if (route === 'folder') return confirmSheet('Закрыть без сохранения?', 'Изменения группы не сохранятся.', 'leaveFolder', 'Закрыть')
       if (route === 'editor' && doc?.lines.length)
         return sheet(
@@ -2683,7 +2689,7 @@ function doAction(value) {
       return ['catalog', 'docs', 'orders', 'reportHub', 'expenses'].includes(route) ? refresh() : root()
     case 'scan':
     case 'docscan':
-      scanMode =
+      scanMode = route === 'prices' && id ? 'rate' :
         (route === 'scan' && scanMode === 'doc') ||
         a === 'docscan' ||
         route === 'choose' ||
@@ -2709,21 +2715,8 @@ function doAction(value) {
       return selectScanned(n)
     case 'manual':
       return manual()
-    case 'mic': {
-      const Rec = window.SpeechRecognition || window.webkitSpeechRecognition
-      if (!Rec) return toast('Голосовой поиск здесь недоступен. Введите текст.')
-      let rec = new Rec()
-      rec.lang = 'ru-RU'
-      rec.onresult = (e) => {
-        if ($('#search')) {
-          $('#search').value = e.results[0][0].transcript
-          $('#search').dispatchEvent(new Event('input', { bubbles: true }))
-        }
-      }
-      rec.onerror = () => toast('Не удалось распознать речь')
-      rec.start()
-      return toast('Говорите')
-    }
+    case 'mic':
+      return lookupSpeech()
     case 'batch':
       return beginBatch()
     case 'example':
@@ -2794,6 +2787,7 @@ function doAction(value) {
       pref.grid = !pref.grid
       save()
       return refresh()
+    case 'catalogView':
     case 'filters':
       return sheet(
         'Вид каталога',
@@ -2834,6 +2828,10 @@ function doAction(value) {
         ),
       )
     case 'resetfilter':
+      if (['catalog','choose'].includes(route)) {
+        delete pref[lookupKey()]
+        save()
+      }
       view = 'all'
       group = 'Все'
       query = ''
@@ -3254,6 +3252,7 @@ function manage(a, s, n, d) {
     case 'printlabels':
       return printPage(printBody)
     case 'print':
+      if (route === 'prices') return ratePrint()
       if (route === 'doc') return pfSelect(d)
       return printPage(`<h2>${esc(pref.company)}</h2>` + $('#paper').innerHTML)
     case 'share':
@@ -3540,10 +3539,13 @@ document.addEventListener('input', (e) => {
   }
   if (t.id === 'search') {
     query = t.value
+    if (route === 'prices' && id) return updateRateRows()
     if ($('#retList'))return drawPool()
     if ($('#returnMatches'))return drawReturnRows()
     if ($('#results')) {
+      if ($('.folderTrail')) $('.folderTrail').hidden = lookupScope() === 'Все'
       if ($('#folders')) $('#folders').innerHTML = folderList()
+      if ($('.lookupBar')) $('.body').scrollTop = 0
       $('#results').innerHTML = results()
       if ($('#goodsTotal')) $('#goodsTotal').textContent = goodsTotal()
     } else {
@@ -3797,6 +3799,7 @@ window.demo = (key, r = 0) => {
     }
     return
   }
+  if (admin() && window.frameElement?.hasAttribute('data-comparison') && lookupScene(key)) return
   if (admin() && pfScene(key)) return
   if (admin() && workshopScene(key)) return
   if (admin() && terminalScene(key)) return

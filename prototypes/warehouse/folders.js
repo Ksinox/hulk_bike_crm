@@ -51,10 +51,10 @@ function folderParent() {
 function belongsToFolder(cat, key) {
   return key === 'Все' || cat === key || (folderData(key) && folderLineage(cat).includes(key))
 }
-function inCatalog(p) {
+function inCatalog(p, scope = group) {
   if (!aggregate() && !folderVisible(p.cat)) return false
   if (query || view !== 'all' || setting('hideFolders', false) || selecting || copyMode)
-    return belongsToFolder(p.cat, group)
+    return belongsToFolder(p.cat, scope)
   return group === 'Все' ? !folderData(p.cat) : group === p.cat
 }
 function folderBadge(k) {
@@ -66,7 +66,7 @@ function folderBadge(k) {
 function folderTrail() {
   const keys = folderLineage(group)
   return (
-    '<nav class="folderTrail" aria-label="Путь к группе">' +
+    '<nav class="folderTrail" aria-label="Путь к группе"' + (lookupScope() === 'Все' ? ' hidden' : '') + '>' +
     icon('folderOpen:-1', 'Home', 'Все товары') +
     keys
       .map(
@@ -82,7 +82,6 @@ function folderTrail() {
 }
 function folderList() {
   if (
-    query ||
     view !== 'all' ||
     setting('hideFolders', false) ||
     selecting ||
@@ -91,16 +90,23 @@ function folderList() {
   )
     return ''
   const parent = folderParent()
+  const matches = query.trim() && lookupPredicate()
+  const scope = lookupScope()
+  const field = lookupState().field
   const keys = db.groups
     .filter((k) => {
       const f = folderData(k)
-      return f && (f.parent || '') === parent && (aggregate() || folderVisible(k))
+      if (!f || (!aggregate() && !folderVisible(k))) return false
+      if (!matches) return (f.parent || '') === parent
+      return ['name','code','all'].includes(field) && k !== scope && belongsToFolder(k,scope)
+        && matches({name:folderName(k),code:f.code})
+
     })
     .sort((a, b) => folderName(a).localeCompare(folderName(b), 'ru', { numeric: true }))
   if (!keys.length) return ''
   const inventory = new Map()
   for (const p of active()) {
-    if (!folderData(p.cat)) continue
+    if (!folderData(p.cat) || (!aggregate() && !folderVisible(p.cat))) continue
     for (const k of folderLineage(p.cat)) {
       const stat = inventory.get(k) || { q: 0, units: new Set(), count: 0 }
       stat.q = roundQty(stat.q + stock(p))
@@ -152,7 +158,6 @@ function openFolder(i) {
   group = destination
   query = ''
   view = 'all'
-  searchIn = ''
   render()
   if (goesUp) {
     const focus = $('[data-a="folderOpen:' + db.groups.indexOf(from) + '"]')
