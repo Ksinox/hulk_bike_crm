@@ -112,7 +112,11 @@ function paymentDialog(d, a, i) {
     ]) +
       form(
         'payment',
-        number('v', currencyLabel('Сумма'), x?.v ?? limit, 0, limit) +
+        '<div class="payAmount">' +
+          number('v', currencyLabel('Сумма'), x?.v ?? limit, 0, limit) +
+          icon('moneyCalc', 'Calculator', 'Рассчитать сумму платежа') +
+          '</div>' +
+          '<output class="paymentDue" aria-live="polite"></output>' +
           inp(
             'date',
             'Дата',
@@ -122,13 +126,17 @@ function paymentDialog(d, a, i) {
             'min="' + d.date + '" max="' + day() + '" required',
           ) +
           sel('method', 'Способ', methods, x?.method) +
-          inp('comment', 'Комментарий', x?.comment || '', '', 'text', 'maxlength="300"') +
-          (x ? inp('reason', 'Причина изменения', '', '', 'text', 'required maxlength="200"') : '') +
-          '<output class="paymentDue" aria-live="polite"></output>',
+          '<label>Комментарий<textarea name="comment" rows="2" maxlength="300">' +
+          esc(x?.comment || '') +
+          '</textarea></label>' +
+          (x ? inp('reason', 'Причина изменения', '', '', 'text', 'required maxlength="200"') : ''),
         x ? 'Сохранить изменения' : 'Записать оплату',
       ),
     x ? 'payEdit:' + i : 'payment',
   )
+  const amount = $('dialog [name=v]')
+  amount.onfocus = () => amount.select()
+  if (document.activeElement === amount) amount.select()
   recalcDue()
 }
 function recalcDue() {
@@ -139,6 +147,7 @@ function recalcDue() {
   const invalid = !Number.isFinite(v) || v <= 0 || v > amount || round(v) !== v
   field.form.querySelector('button[type=submit]').disabled = invalid
   const caption = field.form.querySelector('.paymentDue')
+  field.setAttribute('aria-invalid', String(invalid))
   caption.classList.toggle('warn', invalid)
   caption.textContent =
     v > amount

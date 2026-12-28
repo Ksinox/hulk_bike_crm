@@ -583,14 +583,18 @@ function saveCategory() {
 }
 function closeExpensePanel() {
   $('#kindForm')?.remove()
-  $('#cashPad')?.remove()
+  const calc = $('#cashPad')
+  calc?.remove()
   $('dialog .error').textContent = ''
   $('dialog form').hidden = false
+  if(calc) $('dialog [data-a="moneyCalc"]')?.focus({preventScroll:true})
 }
 function cashPad() {
-  const form = $('dialog form:has([name=q]),dialog [data-form="expenses"]')
-  const quantity = !!form.elements.q,
-    field = quantity ? form.elements.q : form.elements.amount,
+  const form = $('dialog form:has([name=q]),dialog [data-form="expenses"],dialog [data-form="payment"]')
+  if(!form || $('#cashPad'))return
+  const payment = form.dataset.form === 'payment',
+    quantity = !!form.elements.q,
+    field = payment ? form.elements.v : quantity ? form.elements.q : form.elements.amount,
     precision = quantity ? roundQty : round
   let current = field.value || '0',
     carry = null,
@@ -690,6 +694,12 @@ function cashPad() {
     if (e.target.dataset.key) press(e.target.dataset.key)
   })
   panel.onkeydown = (e) => {
+    if(e.ctrlKey||e.altKey||e.metaKey)return
+    if(e.key==='Enter'&&e.target.matches('output')){
+      e.preventDefault()
+      press('=')
+      return
+    }
     const k = { '/': '÷', '*': '×', '-': '−', '.': ',', Backspace: '⌫' }[e.key] || e.key
     if (keys.includes(k)) {
       e.preventDefault()
@@ -704,7 +714,7 @@ function cashPad() {
         !Number.isFinite(v) ||
         v < 0 ||
         v < Number(field.dataset.min || 0) ||
-        (form.dataset.form === 'line' && !(v === 0 && doc?.k === 'count') && !validQty(product(part), v)) ||
+        (form.dataset.form === 'line' && !(v === 0 && doc?.k === 'count') && !enteredQty(product(part), v)) ||
         v > Number(field.max)
       )
         return fail('Проверьте количество и доступный остаток.')
@@ -714,12 +724,25 @@ function cashPad() {
       field.focus()
       return
     }
+    if (payment) {
+      const v=+current
+      if (!Number.isFinite(v) || v<=0 || v!==round(v))return fail('Введите сумму в рублях и копейках.')
+      if (v>Number(field.max))return fail('Можно внести до '+money(Number(field.max)))
+      field.value=String(v)
+      closeExpensePanel()
+      field.dispatchEvent(new Event('input',{bubbles:true}))
+      field.focus()
+      return
+    }
     if (+current <= 0 || +current > 99999999) return fail('Проверьте сумму затрат.')
     form.elements.amount.value = round(+current)
     closeExpensePanel()
   }
   show()
-  panel.querySelector('[data-key="C"]').focus()
+  const output = panel.querySelector('output')
+  output.tabIndex = -1
+  output.setAttribute('aria-label','Результат вычисления')
+  output.focus()
 }
 function storeForm(w = -1) {
   if (!dir()) return deny()

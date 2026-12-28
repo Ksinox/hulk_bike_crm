@@ -1,0 +1,82 @@
+.payAmount {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 48px;
+  align-items: end;
+  gap: 8px;
+}
+.payAmount button {
+  width: 48px;
+  height: 48px;
+  color: var(--blue);
+  background: var(--bg);
+  border-radius: 14px;
+}
+.payAmount input {
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+}
+[data-form='payment'] {
+  gap: 12px;
+}
+[data-form='payment'] textarea {
+  resize: vertical;
+  min-height: 48px;
+  padding: 10px 12px;
+  line-height: 1.35;
+}
+.paymentDue {
+  font-size: 14px;
+  margin-top: -4px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.paymentDue.warn {
+  color: var(--red, #b92534);
+}
+dialog:has([data-form='payment']) #cashPad output {
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(20px, 5vw, 26px);
+}
+dialog:has([data-form='payment']) #cashPad output:focus-visible {
+  outline: 0;
+  color: var(--blue);
+}
+@media (min-width: 320px) {
+  [data-form='payment'] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  [data-form='payment'] > * {
+    grid-column: 1/-1;
+  }
+  [data-form='payment'] > label:has([name='date']),
+  [data-form='payment'] > label:has([name='method']) {
+    grid-column: auto;
+    min-width: 0;
+  }
+  [data-form='payment'] input[type='date'] {
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+@media (max-height: 700px) {
+  dialog .pad:has([data-form='payment']) {
+    gap: 10px;
+  }
+  [data-form='payment'] {
+    gap: 8px;
+  }
+  [data-form='payment'] textarea {
+    height: 48px;
+  }
+  dialog .pad:has([data-form='payment']):has(#cashPad) > .bill {
+    display: none;
+  }
+}
+@media (max-width: 359px) {
+  [data-form='payment'] input[type='date'],
+  [data-form='payment'] [name='method'] {
+    padding-inline: 8px;
+    font-size: 15px;
+  }
+}
