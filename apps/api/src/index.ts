@@ -23,6 +23,7 @@ import { usersRoutes } from "./routes/users.js";
 import { approvalsRoutes } from "./routes/approvals.js";
 import { scooterModelsRoutes } from "./routes/scooter-models.js";
 import { financeRoutes } from "./routes/finance.js";
+import { stockRoutes } from "./routes/stock.js";
 import { equipmentRoutes } from "./routes/equipment.js";
 import { scooterMaintenanceRoutes } from "./routes/scooter-maintenance.js";
 import { activityRoutes } from "./routes/activity.js";
@@ -254,6 +255,7 @@ async function bootstrap() {
     });
     // Каталоги
     await protectedApp.register(scooterModelsRoutes, { prefix: "/api/scooter-models" });
+    await protectedApp.register(stockRoutes, { prefix: "/api/stock" });
     await protectedApp.register(equipmentRoutes, { prefix: "/api/equipment" });
     await protectedApp.register(scooterMaintenanceRoutes, {
       prefix: "/api/scooter-maintenance",
