@@ -14,6 +14,7 @@ import {
   users,
 } from "../db/schema.js";
 import { logActivity, type DiffPayload } from "../services/activityLog.js";
+import { requireDirectorApproval } from "./approvals.js";
 import { requireRole } from "../auth/plugin.js";
 
 /**
@@ -318,7 +319,7 @@ type SavedToPrice = { name: string; kind: "service" | "part"; created: boolean }
  * Своя позиция → прайс (2.0.2). Такая же позиция (без учёта регистра и «ё»)
  * уже есть — просто привязываем к ней, цену в прайсе не трогаем. Нет —
  * заводим в группе «Добавлено из ремонтов» с ценой и закупом из строки;
- * директор потом разнесёт по группам. Сохраняет любой, кто ведёт ремонт.
+ * директор потом разнесёт по группам. Для сохранения из наряда действует то же правило, что и в прайсе.
  */
 async function ensurePriceItem(
   tx: Tx | typeof db,
@@ -377,6 +378,22 @@ async function logSavedToPrice(req: FastifyRequest, saved: SavedToPrice[], order
 }
 
 export async function serviceOrderRoutes(app: FastifyInstance) {
+  async function approvePrice(req: FastifyRequest, reply: FastifyReply,
+    items: {name:string; kind:string; price:number; cost:number}[]) {
+    if (!items.length || req.user.role === "director" || req.user.role === "creator") return true;
+    if (req.user.role !== "admin" || items.some(i => i.cost && !req.perms?.["data.repairProfit"])) {
+      await reply.code(403).send({error:"forbidden",message:"Нет доступа к изменению прайса с этой закупочной ценой."});
+      return false;
+    }
+    return requireDirectorApproval(app,req,reply,"price_item_write",()=>({
+      summary:"Сохранить позиции из заказ-наряда в прейскурант",
+      facts:items.map(i=>({
+        label:(i.kind==="part"?"Запчасть · ":"Работа · ")+i.name,
+        value:money(i.price)+(i.cost?" · закуп "+money(i.cost):""),
+      })),
+    }));
+  }
+
   /** Список заказ-нарядов. ?status=in_work|done|paid|cancelled, ?from/?to (ISO). */
   app.get("/", async (req) => {
     const q = req.query as { status?: string; from?: string; to?: string };
@@ -556,6 +573,7 @@ export async function serviceOrderRoutes(app: FastifyInstance) {
       });
     }
 
+    if (!await approvePrice(req, reply, prepared.filter(i=>i.saveToPrice))) return reply;
     const created = await db.transaction(async (tx) => {
       // Номер — под замком, чтобы два одновременных приёма не взяли один.
       await tx.execute(sql`select pg_advisory_xact_lock(815002)`);
@@ -1218,6 +1236,7 @@ export async function serviceOrderRoutes(app: FastifyInstance) {
     }
     let saved: SavedToPrice | null = null;
     if (!priceItemId && body.saveToPrice) {
+      if (!await approvePrice(req,reply,[{kind:body.kind,name:body.name,price,cost}])) return reply;
       const r = await ensurePriceItem(db, { kind: body.kind, name: body.name, price, cost });
       priceItemId = r.priceItemId;
       saved = r.saved;

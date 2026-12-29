@@ -49,7 +49,7 @@ import {
 // Перечень серверных проверок. Неизвестные действия всегда требуют согласования.
 import { rules } from "../auth/approvalPolicy.js";
 const boundAction = (action: string) => action.startsWith("parking_") ||
-  ["rental_balance_correction","debt_adjust","damage_settlement","equipment_cash","period_refund","rental_change_cash","early_cash","swap_cash","wallet_payout","fine_forgive", "debt_forgive", "finance_edit", "finance_delete", "urgent_investment_remove", "buyout_custom", "buyout_settle", "buyout_agreed"].includes(action);
+  ["price_item_write","rental_balance_correction","debt_adjust","damage_settlement","equipment_cash","period_refund","rental_change_cash","early_cash","swap_cash","wallet_payout","fine_forgive", "debt_forgive", "finance_edit", "finance_delete", "urgent_investment_remove", "buyout_custom", "buyout_settle", "buyout_agreed"].includes(action);
 export async function keyRequired(action: string, userId: number) {
   if (!rules.some(([, id]) => id === action)) return true;
   const [user] = await db.select({ role:users.role, permissions:users.permissions }).from(users).where(eq(users.id,userId));
