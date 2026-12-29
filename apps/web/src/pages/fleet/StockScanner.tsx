@@ -1,10 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ScanLine } from "lucide-react";
 
-type Reader = new () => {
-  detect(video: HTMLVideoElement): Promise<{ rawValue: string }[]>;
-};
-
 export function StockScanner({ onCode }: { onCode: (code: string) => void }) {
   const [active, setActive] = useState(false);
   const [message, setMessage] = useState("");
@@ -19,15 +15,13 @@ export function StockScanner({ onCode }: { onCode: (code: string) => void }) {
     function stop() {
       stream?.getTracks().forEach((track) => track.stop());
     }
+    function onVisibility() { if (stream && document.hidden) close(); }
     function close() {
       setActive(false);
     }
     async function start() {
       try {
-        const Detector = (window as Window & { BarcodeDetector?: Reader })
-          .BarcodeDetector;
-        if (!Detector || !navigator.mediaDevices) throw Error();
-        const reader = new Detector();
+        if (!navigator.mediaDevices) throw Error();
         stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: { ideal: "environment" } },
         });
@@ -37,11 +31,18 @@ export function StockScanner({ onCode }: { onCode: (code: string) => void }) {
         }
         video.current.srcObject = stream;
         await video.current.play();
+        const { BrowserMultiFormatReader } = await import("@zxing/library");
+        const reader = new BrowserMultiFormatReader();
         while (!cancelled) {
-          const [code] = await reader.detect(video.current!);
+          let code: string | undefined;
+          try {
+            code = reader.decode(video.current!).getText();
+          } catch {
+            // В кадре пока нет читаемого кода.
+          }
           if (cancelled) return;
-          if (code?.rawValue) {
-            callback.current(code.rawValue);
+          if (code) {
+            callback.current(code);
             close();
             return;
           }
@@ -57,12 +58,12 @@ export function StockScanner({ onCode }: { onCode: (code: string) => void }) {
       }
     }
     void start();
-    document.addEventListener("visibilitychange", close);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       cancelled = true;
       clearTimeout(timer);
       stop();
-      document.removeEventListener("visibilitychange", close);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [active]);
   return (
