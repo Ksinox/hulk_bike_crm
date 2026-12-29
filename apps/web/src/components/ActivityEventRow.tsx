@@ -217,6 +217,7 @@ function paymentMethodLabel(m: unknown): string | null {
  */
 export function formatActivitySummary(
   item: ApiActivityItem,
+  {showFunding = true} = {},
 ): ActivitySummaryView {
   const view = buildActivitySummary(item);
   const m = readRecord(item.meta);
@@ -232,9 +233,9 @@ export function formatActivitySummary(
     const transfer = Number(m.transfer ?? split?.transfer ?? (m.method === "transfer" || m.method === "mixed" ? received - cash : 0));
     const detail = [`С депозита ${rub(m.depositSpent)}`, cash > 0 && `наличными ${rub(cash)}`,
       transfer > 0 && `переводом ${rub(transfer)}`].filter(Boolean).join(" · ");
-    view.extras = [detail, ...view.extras];
+    if (showFunding) view.extras = [detail, ...view.extras];
     if (item.action === "rental_extended" && m.extraDays) view.title = `Продление аренды на ${m.extraDays} дн.`;
-  } else if (method && !(item.entity === "buyout" && view.parkingFacts) && !view.extras.some((e) => e.startsWith("Оплата:"))) {
+  } else if (showFunding && method && !(item.entity === "buyout" && view.parkingFacts) && !view.extras.some((e) => e.startsWith("Оплата:"))) {
     view.extras = [...view.extras, `Оплата: ${method}`];
   }
   const period = readRecord(m?.paidPeriod);
@@ -283,7 +284,7 @@ export function formatActivitySummary(
       line(surplus?.destination==="cash" ? "Сдача" : "На депозит",surplus?.amount)].filter(Boolean);
     const funding = [line("С депозита",m.depositSpent),line("Наличными",m.cash),line("Переводом",m.transfer)].filter(Boolean);
     const receipt = period || m.paidOn ? view.extras[0] : "";
-    view.extras = [[receipt,...parts].filter(Boolean).join(" · "),funding.join(" · ")].filter(Boolean);
+    view.extras = [[receipt,...parts].filter(Boolean).join(" · "),showFunding ? funding.join(" · ") : ""].filter(Boolean);
     view.title = m.extraDays ? "Продление аренды на " + m.extraDays + " дн." : m.daysDebt ? "Принят платёж за аренду" : "Погашение долга";
     view.headline = {text:m.amount.toLocaleString("ru-RU")+" ₽",tone:"green"};
     view.change = null;

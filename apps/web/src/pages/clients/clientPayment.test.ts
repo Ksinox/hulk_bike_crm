@@ -1,5 +1,5 @@
 import {expect, it} from "vitest";
-import {clientPayment} from "./clientPayment";
+import {clientPayment, paymentInfo} from "./clientPayment";
 import type {ApiActivityItem} from "@/lib/api/activity";
 
 const method=(meta:unknown,action="payment",entity="rental",summary="")=>
@@ -28,4 +28,33 @@ it("не приписывает способ оплаты отменам, ски
   expect(method({amount:0,method:"deposit"},"service_order_paid","service_order")).toBe("");
   expect(method({},"created")).toBe("");
   expect(method({amount:300})).toBe("Способ не указан");
+});
+
+const info=(meta:unknown,action="payment",entity="rental")=>
+  paymentInfo({meta,action,entity,summary:""} as ApiActivityItem);
+
+it("сверяет три источника с итогом одной операции и не прибавляет split повторно",()=>{
+  const result=info({amount:1000,method:"mixed",cash:400,transfer:300,depositSpent:300,split:{cash:400,transfer:300}});
+  expect(result?.total).toBe(1000);
+  expect(result?.parts).toEqual([
+    {kind:"cash",label:"Наличные",amount:400},
+    {kind:"transfer",label:"Безнал",amount:300},
+    {kind:"deposit",label:"Депозит",amount:300},
+  ]);
+});
+
+it("читает суммы из прежних форматов без дублирования источников",()=>{
+  expect(info({amount:800,method:"mixed",cashAmount:300},"security_topped_up")?.parts.map(p=>p.amount)).toEqual([300,500]);
+  expect(info({method:"transfer",received:600,depositSpent:400},"created")?.parts.map(p=>p.amount)).toEqual([600,400]);
+  expect(info({amount:800,cash:300,transfer:500},"service_order_advance","service_order")?.parts.map(p=>p.amount)).toEqual([300,500]);
+  expect(info({amount:800,parts:[{method:"card",amount:350},{method:"transfer",amount:450}]})?.parts)
+    .toEqual([{kind:"transfer",label:"Безнал",amount:800}]);
+  expect(info({amount:500,cashPart:300,transferPart:200},"payment","buyout")?.parts.map(p=>p.amount)).toEqual([300,200]);
+});
+
+it("не придумывает доли, если их нет или они не сходятся",()=>{
+  for (const meta of [{method:"mixed"},{cash:300,transfer:400},{cash:-1,transfer:1001},{depositSpent:1100,method:"cash"},{cash:"1000"}]) {
+    expect(info({amount:1000,...meta})).toMatchObject({total:1000,parts:[]});
+  }
+  expect(info({payNow:false,totalDelta:200},"equipment_changed")).toBeUndefined();
 });
