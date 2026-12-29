@@ -1,4 +1,6 @@
-import type { FastifyInstance } from "fastify";
+import { requireDirectorApproval } from "./approvals.js";
+import type { ApprovalBrief } from "../services/approvalBrief.js";
+import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import { eq, asc } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.js";
@@ -16,13 +18,13 @@ import { requireRole } from "../auth/plugin.js";
  *   PATCH  /api/price-list/items/:id       — изменить позицию
  *   DELETE /api/price-list/items/:id       — удалить позицию
  *
- * Чтение — для всех аутентифицированных. Изменения — director/creator.
+ * Чтение — для всех аутентифицированных. Группы и шаблоны меняет директор. Для позиций действует правило согласования.
  */
 const staffOnly = requireRole("director");
 
 const GroupBody = z.object({
   name: z.string().min(1).max(100),
-  sortOrder: z.number().int().min(0).optional(),
+  sortOrder: z.number().int().min(0).max(2147483647).optional(),
   hasTwoPrices: z.boolean().optional(),
   priceALabel: z.string().min(1).max(50).optional(),
   priceBLabel: z.string().max(50).nullable().optional(),
@@ -37,12 +39,12 @@ const GroupBody = z.object({
 
 const ItemBody = z.object({
   groupId: z.number().int().positive(),
-  name: z.string().min(1).max(200),
-  priceA: z.number().int().min(0).nullable().optional(),
-  priceB: z.number().int().min(0).nullable().optional(),
+  name: z.string().trim().min(1).max(200),
+  priceA: z.number().int().min(0).max(2147483647).nullable().optional(),
+  priceB: z.number().int().min(0).max(2147483647).nullable().optional(),
   /** Закуп за штуку (прайс запчастей). */
-  cost: z.number().int().min(0).nullable().optional(),
-  sortOrder: z.number().int().min(0).optional(),
+  cost: z.number().int().min(0).max(2147483647).nullable().optional(),
+  sortOrder: z.number().int().min(0).max(2147483647).optional(),
   note: z.string().max(500).nullable().optional(),
 });
 
@@ -164,60 +166,70 @@ export async function priceListRoutes(app: FastifyInstance) {
     },
   );
 
-  app.post("/items", { preHandler: staffOnly }, async (req, reply) => {
-    const parsed = ItemBody.safeParse(req.body);
-    if (!parsed.success)
-      return reply
-        .code(400)
-        .send({ error: "validation", issues: parsed.error.issues });
-    const [row] = await db
-      .insert(priceItems)
-      .values({
-        groupId: parsed.data.groupId,
-        name: parsed.data.name,
-        priceA: parsed.data.priceA ?? null,
-        priceB: parsed.data.priceB ?? null,
-        cost: parsed.data.cost ?? null,
-        sortOrder: parsed.data.sortOrder ?? 0,
-        note: parsed.data.note ?? null,
-      })
-      .returning();
-    return row;
-  });
+  const itemAccess = { preHandler: requireRole("director", "admin") };
+  app.post("/items", itemAccess, (req, reply) => writeItem(req, reply, "created"));
+  app.patch("/items/:id", itemAccess, (req, reply) => writeItem(req, reply, "updated"));
+  app.delete("/items/:id", itemAccess, (req, reply) => writeItem(req, reply, "deleted"));
 
-  app.patch<{ Params: { id: string } }>(
-    "/items/:id",
-    { preHandler: staffOnly },
-    async (req, reply) => {
-      const id = Number(req.params.id);
-      if (!Number.isFinite(id))
-        return reply.code(400).send({ error: "bad id" });
-      const parsed = ItemBody.partial().safeParse(req.body);
-      if (!parsed.success)
-        return reply
-          .code(400)
-          .send({ error: "validation", issues: parsed.error.issues });
-      const [row] = await db
-        .update(priceItems)
-        .set({ ...parsed.data, updatedAt: new Date() })
-        .where(eq(priceItems.id, id))
-        .returning();
-      if (!row) return reply.code(404).send({ error: "not found" });
-      return row;
-    },
-  );
+  async function writeItem(req: FastifyRequest, reply: FastifyReply, action: "created" | "updated" | "deleted") {
+    const id = action === "created" ? null : Number((req.params as {id: string}).id);
+    if (id !== null && (!Number.isSafeInteger(id) || id < 1)) return reply.code(400).send({error:"bad id"});
+    const parsed = (action === "created" ? ItemBody : ItemBody.partial()).strict()
+      .safeParse(action === "deleted" ? {} : req.body);
+    if (!parsed.success) return reply.code(400).send({error:"validation", issues:parsed.error.issues});
+    const data = parsed.data;
+    const admin = req.user.role === "admin";
+    if (data.cost !== undefined && !req.perms?.["data.repairProfit"])
+      return reply.code(403).send({error:"no_permission"});
+    if (admin && (data.note !== undefined || (id && data.sortOrder !== undefined)))
+      return reply.code(403).send({error:"forbidden"});
 
-  app.delete<{ Params: { id: string } }>(
-    "/items/:id",
-    { preHandler: staffOnly },
-    async (req, reply) => {
-      const id = Number(req.params.id);
-      if (!Number.isFinite(id))
-        return reply.code(400).send({ error: "bad id" });
-      await db.delete(priceItems).where(eq(priceItems.id, id));
-      return reply.code(204).send();
-    },
-  );
+    const result = await db.transaction(async tx => {
+      const [old] = id ? await tx.select().from(priceItems).where(eq(priceItems.id,id)).for("update") : [];
+      if (id && !old) return {status:404, error:"not found"} as const;
+      const groupId = data.groupId ?? old!.groupId;
+      const [group] = await tx.select().from(priceGroups).where(eq(priceGroups.id,groupId)).for("share");
+      if (!group) return {status:404, error:"group not found"} as const;
+      if (old && groupId !== old.groupId) {
+        const [from] = await tx.select().from(priceGroups).where(eq(priceGroups.id,old.groupId));
+        if (from?.kind !== group.kind || admin) return {status:403,error:"forbidden"} as const;
+      }
+      if ((data.priceB != null && !group.hasTwoPrices) || (data.cost != null && group.kind !== "part"))
+        return {status:400,error:"invalid price columns"} as const;
+
+      const name = data.name ?? old!.name;
+      const summary = {created:"Добавить",updated:"Изменить",deleted:"Удалить"}[action]+" позицию «"+(old?.name ?? name)+"»";
+      const facts: ApprovalBrief["facts"] = [
+        {label:"Раздел",value:({service:"Работы",part:"Запчасти",damage:"Ущерб"} as Record<string,string>)[group.kind]},
+        {label:"Группа",value:group.name+" №"+group.id},
+        {label:"Позиция",value:old ? "№"+old.id+" · "+old.name : name},
+      ];
+      if (old && old.name !== name) facts.push({label:"Название",from:old.name,to:name});
+      const money = (n: number | null | undefined) => n == null ? "Без цены" : n.toLocaleString("ru-RU")+" ₽";
+      for (const key of ["priceA","priceB","cost"] as const) {
+        if (key === "priceB" && !group.hasTwoPrices || key === "cost" && (group.kind !== "part" || !req.perms?.["data.repairProfit"])) continue;
+        const label = key === "cost" ? "Закуп" : key === "priceA" ? group.priceALabel : group.priceBLabel || "Цена 2";
+        const value = money(data[key] === undefined ? old?.[key] : data[key]);
+        facts.push(old && data[key] !== undefined && data[key] !== old[key]
+          ? {label,from:money(old[key]),to:value} : {label,value});
+      }
+      let decision: {requestId?:number;directorId?:number;name:string}|undefined;
+      if (admin && !await requireDirectorApproval(app,req,reply,"price_item_write",()=>({summary,facts}),d=>{decision=d}))
+        return null;
+      const [row] = !id ? await tx.insert(priceItems).values({...data,groupId,name}).returning()
+        : action === "deleted" ? await tx.delete(priceItems).where(eq(priceItems.id,id)).returning()
+        : await tx.update(priceItems).set({...data,updatedAt:new Date()}).where(eq(priceItems.id,id)).returning();
+      await logActivity(req,{
+        entity:"price_item",entityId:row!.id,action,
+        summary:"Прейскурант · "+group.name+" · "+({created:"добавлена",updated:"изменена",deleted:"удалена"})[action]+" позиция «"+row!.name+"»",
+        meta:{facts:facts.filter(f=>f.label!=="Закуп"),decision,groupId,previousGroupId:old?.groupId},
+      },tx);
+      return {row} as const;
+    });
+    if (!result) return reply;
+    if (result.status !== undefined) return reply.code(result.status).send({error:result.error});
+    return action === "deleted" ? reply.code(204).send() : result.row;
+  }
 
   /**
    * POST /api/price-list/_seed — заполнить дефолтным прейскурантом

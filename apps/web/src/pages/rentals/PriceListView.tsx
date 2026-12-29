@@ -1,4 +1,5 @@
 import { parseWholeRubles } from "@/lib/wholeRubles";
+import { ApiError } from "@/lib/api";
 import { useState } from "react";
 import {
   Pencil,
@@ -44,7 +45,7 @@ function fmt(n: number | null) {
 
 /**
  * Прейскурант. Список групп → внутри каждой таблица позиций.
- * Изменять может director/creator. Остальные — только смотрят.
+ * Права на группы и позиции проверяются раздельно.
  */
 /** На пальце иконки-кнопки должны быть не меньше 44px, на мыши — компактные. */
 const TOUCH_HIT = isTouchPrimary()
@@ -56,6 +57,7 @@ const TOUCH_TALL = isTouchPrimary() ? "min-h-[44px]" : "";
 export function PriceListView() {
   const me = useMe();
   const canEdit = me.data?.role === "director" || me.data?.role === "creator";
+  const canWrite = canEdit || me.data?.role === "admin";
   const list = useApiPriceList();
   const seed = useSeedPriceList();
   const reseed = useReseedPriceList();
@@ -264,9 +266,10 @@ export function PriceListView() {
           )}
           <PriceGroupCard
             group={g}
+            canWrite={canWrite}
             canEdit={canEdit}
             withCost={kind === "part" && canCost}
-            moveTargets={kind === "damage" ? [] : kindGroups}
+            moveTargets={!canEdit || kind === "damage" ? [] : kindGroups}
             modelOptions={models.data ?? []}
           />
           </div>
@@ -351,12 +354,14 @@ export function PriceListView() {
 
 function PriceGroupCard({
   group,
+  canWrite,
   canEdit,
   withCost,
   moveTargets,
   modelOptions,
 }: {
   group: ApiPriceGroup;
+  canWrite: boolean;
   canEdit: boolean;
   /** Колонка «Закуп» (прайс запчастей, есть право на прибыль ремонтов). */
   withCost: boolean;
@@ -474,20 +479,20 @@ function PriceGroupCard({
                   {group.priceBLabel}
                 </th>
               )}
-              {canEdit && <th className="w-[80px] px-3 py-1.5"></th>}
+              {canWrite && <th className="w-[80px] px-3 py-1.5"></th>}
             </tr>
           </thead>
           <tbody>
             {group.items.map((it) => (
               <PriceItemRow
-                key={it.id}
+                key={it.id + "-" + it.updatedAt}
                 item={it}
                 hasTwoPrices={group.hasTwoPrices}
                 labelA={group.kind === "part" ? "Цена клиенту" : group.priceALabel}
                 labelB={group.priceBLabel ?? "Цена 2"}
                 withCost={withCost}
                 moveTargets={moveTargets}
-                canEdit={canEdit}
+                canEdit={canWrite}
               />
             ))}
             {group.items.length === 0 && (
@@ -504,13 +509,13 @@ function PriceGroupCard({
         </table>
       </div>
 
-      {canEdit && (
+      {canWrite && (
         <div className="border-t border-border px-3 py-2">
           {addingItem ? (
             <NewItemForm
               withCost={withCost}
               hasTwoPrices={group.hasTwoPrices}
-              priceALabel={group.priceALabel}
+              priceALabel={group.kind === "part" ? "Цена клиенту" : group.priceALabel}
               priceBLabel={group.priceBLabel}
               busy={createItem.isPending}
               onCancel={() => setAddingItem(false)}
@@ -518,11 +523,12 @@ function PriceGroupCard({
                 try {
                   await createItem.mutateAsync({
                     groupId: group.id,
-                    sortOrder: group.items.length,
+                    sortOrder: Math.max(-1, ...group.items.map(i => i.sortOrder)) + 1,
                     ...input,
                   });
                   setAddingItem(false);
                 } catch (e) {
+                  if (e instanceof ApiError && e.status === 428) return;
                   toast.error(
                     "Не удалось добавить",
                     (e as Error).message ?? "",
@@ -579,12 +585,12 @@ function PriceItemRow({
 
   const error = parseWholeRubles(a).error || (hasTwoPrices && parseWholeRubles(b).error) || (withCost && parseWholeRubles(c).error);
   const save = async () => {
-    if (error || patch.isPending) return;
+    if (!name.trim() || error || patch.isPending || del.isPending) return;
     try {
       await patch.mutateAsync({
         id: item.id,
         patch: {
-          name: name.trim() || item.name,
+          name: name.trim(),
           priceA: parseWholeRubles(a).value,
           priceB: hasTwoPrices ? parseWholeRubles(b).value : null,
           ...(withCost ? { cost: parseWholeRubles(c).value } : {}),
@@ -593,6 +599,7 @@ function PriceItemRow({
       });
       setEditing(false);
     } catch (e) {
+      if (e instanceof ApiError && e.status === 428) return;
       toast.error("Не удалось сохранить", (e as Error).message ?? "");
     }
   };
@@ -606,6 +613,7 @@ function PriceItemRow({
         try {
           await del.mutateAsync(item.id);
         } catch (e) {
+          if (e instanceof ApiError && e.status === 428) return;
           toast.error(
             "Не удалось удалить",
             (e as Error).message ?? "",
@@ -614,7 +622,7 @@ function PriceItemRow({
       }}
       disabled={del.isPending || patch.isPending}
       className={cn("grid place-items-center rounded-lg p-1.5 text-muted hover:bg-red-soft hover:text-red-600", TOUCH_HIT, editing ? "mr-auto text-red-600 sm:hidden" : "max-sm:hidden")}
-      title="Удалить"
+      aria-label={"Удалить «"+item.name+"»"} title="Удалить"
     >
       <Trash2 size={16} />
     </button>
@@ -627,6 +635,7 @@ function PriceItemRow({
 
         <td className="px-3 py-1.5">
           <input
+            autoFocus maxLength={200} aria-label="Название позиции"
             value={name}
             onChange={(e) => setName(e.target.value)}
             className="w-full rounded-[8px] border border-border bg-white px-2 py-1 text-[13px]"
@@ -687,7 +696,7 @@ function PriceItemRow({
             <button
               type="button"
               onClick={save}
-              disabled={patch.isPending || del.isPending || !!error}
+              disabled={patch.isPending || del.isPending || !name.trim() || !!error}
               className="inline-flex items-center justify-center gap-1.5 rounded-[10px] bg-blue-600 p-1.5 text-white hover:bg-blue-700 disabled:opacity-50 max-sm:px-3"
               title="Сохранить"
             >
@@ -744,7 +753,7 @@ function PriceItemRow({
               type="button"
               onClick={() => setEditing(true)}
               className={cn("rounded-[8px] p-1.5 text-muted max-sm:size-11 max-sm:grid max-sm:place-items-center max-sm:[&_svg]:size-4", TOUCH_HIT, "hover:bg-surface-soft hover:text-ink")}
-              title="Изменить"
+              aria-label={"Изменить «"+item.name+"»"} title="Изменить"
             >
               <Pencil size={12} />
             </button>
@@ -788,21 +797,30 @@ function NewItemForm({
   const error = parseWholeRubles(a).error || (hasTwoPrices && parseWholeRubles(b).error) || (withCost && parseWholeRubles(cost).error);
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      {error && <p role="alert" className="w-full text-[13px] text-red-600">{error}</p>}
+    <form className="grid grid-cols-2 items-center gap-2 [&_input]:min-w-0 [&_input]:w-full [&_input]:min-h-11 [&_button]:min-h-11 sm:flex sm:flex-wrap sm:[&_input]:w-32"
+      onSubmit={event => {
+        event.preventDefault();
+        if (!busy && name.trim() && !error) onSave({
+          name: name.trim(),
+          priceA: parseWholeRubles(a).value,
+          priceB: hasTwoPrices ? parseWholeRubles(b).value : null,
+          ...(withCost ? {cost: parseWholeRubles(cost).value} : {}),
+        });
+      }}>
+      {error && <p role="alert" className="col-span-2 w-full text-[13px] text-red-600">{error}</p>}
       <input
-        autoFocus
+        autoFocus maxLength={200} aria-label="Название позиции"
         value={name}
         onChange={(e) => setName(e.target.value)}
         placeholder="Название позиции"
-        className="min-w-[160px] flex-1 rounded-[8px] border border-border bg-white px-2 py-1 text-[13px]"
+        className="col-span-2 sm:basis-48 sm:flex-1 rounded-[8px] border border-border bg-white px-2 py-1 text-[13px]"
       />
       {withCost && (
         <input
           value={cost} aria-invalid={!!parseWholeRubles(cost).error}
           onChange={(e) => setCost(e.target.value)}
           inputMode="numeric"
-          placeholder="Закуп"
+          aria-label="Закуп" placeholder="Закуп"
           className="w-[100px] rounded-[8px] border border-border bg-white px-2 py-1 text-right text-[13px] tabular-nums"
         />
       )}
@@ -810,41 +828,33 @@ function NewItemForm({
         value={a} aria-invalid={!!parseWholeRubles(a).error}
         onChange={(e) => setA(e.target.value)}
         inputMode="numeric"
-        placeholder={priceALabel}
-        className="w-[120px] rounded-[8px] border border-border bg-white px-2 py-1 text-right text-[13px] tabular-nums"
+        aria-label={priceALabel} placeholder={priceALabel}
+        className={cn(!withCost && !hasTwoPrices && "col-span-2", "w-[120px] rounded-[8px] border border-border bg-white px-2 py-1 text-right text-[13px] tabular-nums")}
       />
       {hasTwoPrices && (
         <input
           value={b} aria-invalid={!!parseWholeRubles(b).error}
           onChange={(e) => setB(e.target.value)}
           inputMode="numeric"
-          placeholder={priceBLabel ?? "Цена 2"}
+          aria-label={priceBLabel ?? "Цена 2"} placeholder={priceBLabel ?? "Цена 2"}
           className="w-[120px] rounded-[8px] border border-border bg-white px-2 py-1 text-right text-[13px] tabular-nums"
         />
       )}
       <button
-        type="button"
+        type="submit"
         disabled={busy || !name.trim() || !!error}
-        onClick={() =>
-          onSave({
-            name: name.trim(),
-            priceA: parseWholeRubles(a).value,
-            priceB: hasTwoPrices ? parseWholeRubles(b).value : null,
-            ...(withCost ? { cost: parseWholeRubles(cost).value } : {}),
-          })
-        }
         className="rounded-[8px] bg-ink px-3 py-1 text-[12px] font-bold text-white hover:bg-blue-600 disabled:opacity-50"
       >
         Сохранить
       </button>
       <button
         type="button"
-        onClick={onCancel}
+        disabled={busy} onClick={onCancel}
         className="rounded-[8px] bg-surface-soft px-3 py-1 text-[12px] font-semibold text-ink-2 hover:bg-surface"
       >
         Отмена
       </button>
-    </div>
+    </form>
   );
 }
 
