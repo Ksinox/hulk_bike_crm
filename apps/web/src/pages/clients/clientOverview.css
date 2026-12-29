@@ -374,7 +374,8 @@ body:has(.clients-workspace),.cp-drawer:not(.cp-inline),.cp-mobile{background:#e
 .cp-description{flex:1;min-width:0;font-size:13px;line-height:1.45}
 .cp-description strong,.cp-description span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cp-description span{color:#50617e;font-size:12.5px}
-.cp-event b{font-size:15px;white-space:nowrap}
+.cp-payment{display:grid;justify-items:end;gap:2px;max-width:42%;text-align:right;color:#50617e;font-size:12.5px;line-height:1.35}
+.cp-event b{color:hsl(var(--ink));font-size:15px;white-space:nowrap}
 .cp-event b[data-tone=green]{color:hsl(var(--green-ink))}
 .cp-event b[data-tone=red]{color:hsl(var(--red-ink))}
 .cp-more{flex:none}
@@ -385,12 +386,13 @@ body:has(.clients-workspace),.cp-drawer:not(.cp-inline),.cp-mobile{background:#e
  .cp-symbol{height:32px;width:32px;border-radius:10px}
  .cp-event time{font-size:11px;min-width:0}
  .cp-description span{font-size:12px}
- .cp-event b{grid-column:3;font-size:13px}
+ .cp-payment{grid-column:3;max-width:none;display:flex;align-items:baseline;gap:2px 8px;flex-wrap:wrap;text-align:left}
+ .cp-event b{font-size:14px}
  .cp-more{grid-column:4;grid-row:1;width:14px}
 }
 @container section (width < 310px){
  .cp-event>button{grid-template-columns:40px minmax(0,1fr) 14px}
  .cp-symbol{display:none}
- .cp-event b{grid-column:2}
+ .cp-payment{grid-column:2}
  .cp-more{grid-column:3}
 }

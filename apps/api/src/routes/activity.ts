@@ -269,9 +269,38 @@ export async function activityRoutes(app: FastifyInstance) {
         // При откате последним должен идти платёж, как при проверке по id в rentals.
         .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
         .limit(limit);
+      // В старых событиях ремонта нет разбивки. Принимаем только оплату этого
+      // наряда по её ID или единственный аванс при оформлении с той же суммой.
+      const legacy = rows.filter(r=>r.entity==="service_order" &&
+        ["service_order_paid","service_order_advance","service_order_created"].includes(r.action) &&
+        (r.meta as {cash?:number}|null)?.cash == null);
+      const receipts = new Map<number,Record<string,unknown>>();
+      if (legacy.length) {
+        const ids=sql.join(legacy.map(r=>sql`${r.id}::bigint`),sql`,`);
+        const found=await db.execute<{id:number;receipt:Record<string,unknown>}>(sql`
+          select l.id, jsonb_build_object('amount',max(p.amount),'method',max(p.method),
+            'cash',max(p.cash_amount),'transfer',max(p.transfer_amount),'depositSpent',max(p.deposit_spent)) as receipt
+          from activity_log l join service_order_payments p on p.order_id=l.entity_id
+          where l.id in (${ids}) and (
+            (l.action='service_order_created' and p.kind='advance' and p.note='аванс при приёме'
+              and p.amount::text=l.meta->>'advance')
+            or (p.id::text=l.meta->>'paymentId' and p.kind=case when l.action='service_order_paid' then 'payment' else 'advance' end))
+          group by l.id having count(*)=1
+        `);
+        for (const r of found) receipts.set(Number(r.id),r.receipt);
+      }
       return {
         items: (await paymentPeriods(rows)).map(row=>{
           const meta = (row.meta ?? {}) as Record<string,unknown>;
+          // Передаём только поля расчёта. В исходном событии есть внутренняя прибыль и комиссии.
+          const paymentMeta = (amount:unknown) => {
+            const m=receipts.get(row.id) ?? meta;
+            const data = Object.fromEntries(["cash","transfer","cashPart","transferPart","depositSpent","left"]
+              .filter(k=>typeof m[k]==="number").map(k=>[k,m[k]]));
+            const method = typeof m.method==="string" && ["cash","transfer","mixed","deposit","card"].includes(m.method)
+              ? m.method : undefined;
+            return {...data,method,amount:typeof amount==="number"?amount:m.amount};
+          };
           const rub = (n: unknown) => typeof n==="number"?n.toLocaleString("ru-RU")+" ₽":"";
           const deposit = typeof meta.depositSpent==="number"&&meta.depositSpent>0?" · с депозита "+rub(meta.depositSpent):"";
           if(row.entity==="buyout"){
@@ -280,16 +309,17 @@ export async function activityRoutes(app: FastifyInstance) {
             const payment=row.action==="signed"
               ? "Договор на "+rub(meta.total)+(meta.downPayment?" · взнос "+rub(meta.downPayment):"")
               : [row.action==="closed"?"Закрыта":"Платёж",rub(meta.amount),typeof meta.left==="number"?"остаток "+rub(meta.left):""].filter(Boolean).join(" · ");
-            return {...row,meta:null,summary:label+" · "+payment+deposit};
+            return {...row,meta:{...paymentMeta(meta.amount),downPayment:meta.downPayment},summary:label+" · "+payment+deposit};
           }
           if(row.entity==="service_order"){
-            return {...row,meta:null,summary:row.action==="service_order_created"
+            const incoming=["service_order_paid","service_order_advance","service_order_created"].includes(row.action);
+            return {...row,meta:incoming ? paymentMeta(meta.advance ?? meta.amount) : null,summary:row.action==="service_order_created"
               ?"Ремонт №"+row.entityId+" · аванс "+rub(meta.advance)+deposit:row.summary};
           }
           if(row.entity!=="sale_deal")return row;
           const sale=purchases.find(s=>s.id===row.entityId)!;
           const name=sale.name??"Скутер";
-          return {...row,meta:null,summary:row.action==="cancelled"
+          return {...row,meta:row.action==="signed" ? {...paymentMeta(sale.price),price:meta.price??sale.price} : null,summary:row.action==="cancelled"
             ? "Отменена продажа №"+sale.id+" · "+name+(sale.deposit?" · на депозит возвращено "+rub(sale.deposit):"")
             : "Покупка · "+name+" · "+rub(meta.price??sale.price)+" · сделка №"+sale.id+deposit};
         }),

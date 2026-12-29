@@ -53,6 +53,7 @@ const stamp = (at: string) =>
     second: "2-digit",
   });
 type Meta = {
+  depositSpent?: number;
   cash?: number;
   transfer?: number;
   amount?: number;
@@ -73,10 +74,11 @@ type Meta = {
 function breakdown(meta: Meta) {
   const cash = meta.cash ?? meta.cashPart,
     transfer = meta.transfer ?? meta.transferPart;
-  if (cash != null || transfer != null)
+  if (cash != null || transfer != null || meta.depositSpent === meta.amount && !!meta.amount)
     return [
       cash ? "Наличные · " + money(cash) : "",
       transfer ? "Перевод · " + money(transfer) : "",
+      meta.depositSpent ? "Депозит · " + money(meta.depositSpent) : "",
     ]
       .filter(Boolean)
       .join("   /   ");
