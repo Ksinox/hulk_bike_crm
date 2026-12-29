@@ -646,7 +646,7 @@ export async function serviceOrderRoutes(app: FastifyInstance) {
       entity: "service_order",
       entityId: created.row.id,
       meta: adv
-        ? { method: adv.method === "mixed" ? undefined : adv.method, advance: adv.amount, depositSpent:adv.wallet?.amount }
+        ? { method: adv.wallet?.amount === adv.amount ? "deposit" : adv.method, advance: adv.amount, depositSpent:adv.wallet?.amount, cash:created.advPart?.cash, transfer:created.advPart?.transfer }
         : undefined,
     });
     const order = await loadOne(created.row.id);
@@ -826,7 +826,7 @@ export async function serviceOrderRoutes(app: FastifyInstance) {
       summary: `Ремонт ${num(order.number)}: аванс ${money(body.amount)} (${methodRu(body.method, part.cash, part.transfer,part.depositSpent)}) · остаток ${money(left)}`,
       entity: "service_order",
       entityId: id,
-      meta: { method: body.method === "mixed" ? undefined : body.method, paymentId: payment.id },
+      meta: { method: payment.method, paymentId: payment.id, amount: payment.amount, cash: payment.cashAmount, transfer: payment.transferAmount, depositSpent: payment.depositSpent },
       diff: {
         paid: { label: "Внесено", from: order.totals.paid, to: order.totals.paid + body.amount, kind: "money" },
         left: { label: "Остаток", from: order.totals.left, to: left, kind: "money" },
@@ -904,7 +904,7 @@ export async function serviceOrderRoutes(app: FastifyInstance) {
       }${discount > 0 ? ` · скидка ${money(discount)}` : ""}`,
       entity: "service_order",
       entityId: id,
-      meta: { method: input.method === "mixed" ? undefined : input.method, paymentId: payment.id },
+      meta: { method: payment.method, paymentId: payment.id, amount: payment.amount, cash: payment.cashAmount, transfer: payment.transferAmount, depositSpent: payment.depositSpent },
       diff: {
         status: { label: "Статус", from: STATUS_RU[order.status] ?? order.status, to: "оплачен", kind: "text" },
         left: { label: "Остаток", from: left, to: 0, kind: "money" },

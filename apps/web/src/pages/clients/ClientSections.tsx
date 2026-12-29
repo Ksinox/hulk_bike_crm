@@ -1,6 +1,7 @@
 import { useTabScroll } from "@/lib/useTabScroll";
 import {createPortal} from "react-dom";
 import {EventDetails} from "../dashboard/JournalDetail";
+import {clientPayment} from "./clientPayment";
 import {journalLine} from "../dashboard/journalLine";
 import "../dashboard/journal.css";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -113,7 +114,10 @@ function ClientEvent({item}:{item:ApiActivityItem}) {
   const line=journalLine(item);
   const {extras}=formatted;
   const title=line.title;
-  const headline=line.amount??formatted.headline;
+  const method=clientPayment(item);
+  const received=(item.meta as {amount?:number}|null)?.amount;
+  const headline=line.amount??(method && item.entity==="service_order" && received
+    ? {text:"+" + received.toLocaleString("ru-RU") + " ₽",tone:"green"} : formatted.headline);
   const date = new Date(item.createdAt);
   const rentalId = item.links?.rentalId ?? (item.entity==="rental"?item.entityId:null);
   const ref = rentalId ? "Аренда №"+String(rentalId).padStart(4,"0") : item.links?.caseNumber;
@@ -135,7 +139,10 @@ function ClientEvent({item}:{item:ApiActivityItem}) {
       <time dateTime={item.createdAt}>{shortDay.format(date)}<small>{clock.format(date)}</small></time>
       <span className={"cp-symbol "+EVENT_TONE_CLASS[tone]}><Icon size={17}/></span>
       <span className="cp-description"><strong>{heading}</strong><span>{detail}</span></span>
-      {headline&&<b data-tone={headline.tone}>{headline.text}</b>}
+      {(headline || method) && <span className="cp-payment">
+        {headline&&<b data-tone={headline.tone}>{headline.text}</b>}
+        {method&&<span>{method}</span>}
+      </span>}
       <ChevronRight className="cp-more" size={16}/>
     </button>
     {expanded&&<ClientEventDialog item={item} close={()=>setExpanded(false)}/>}
@@ -149,7 +156,7 @@ export function ClientTimelineTab({ clientId }: { clientId: number }) {
   const norm=(s:string)=>s.toLowerCase().replace(/[\s₽№]+/g,"");
   const term=norm(query);
   const items=q.data?.items??[];
-  const result=term?items.filter(i=>norm([i.summary,...(i.meta && typeof i.meta==="object" && "backdate" in i.meta ? ["задним числом", ...formatActivitySummary(i).extras] : []),i.userName,i.links?.caseNumber,i.links?.rentalId,i.links?.rentalId?String(i.links.rentalId).padStart(4,"0"):"",i.entityId,
+  const result=term?items.filter(i=>norm([i.summary,clientPayment(i),...(i.meta && typeof i.meta==="object" && "backdate" in i.meta ? ["задним числом", ...formatActivitySummary(i).extras] : []),i.userName,i.links?.caseNumber,i.links?.rentalId,i.links?.rentalId?String(i.links.rentalId).padStart(4,"0"):"",i.entityId,
     new Date(i.createdAt).toLocaleDateString("ru-RU")].join(" ")).includes(term)):items;
   if(q.isError)return <button type="button" onClick={()=>void q.refetch()}>События не загрузились. Повторить</button>;
   return <div>

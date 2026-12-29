@@ -1915,7 +1915,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
               await logActivity(req, { entity: "rental", entityId: id, action: "parking_paid",
                 summary: `${title} · аренда #${id} · ${paid.map(f => f.label).join(", ")}` +
                   (parkingApprover ? " · подтверждено директором" : ""),
-                meta: { paidOn: d.dateActual, parking: { amount: due }, parkingTitle: title, parkingFacts: paid,
+                meta: { paidOn: d.dateActual, amount: due, cash, transfer: due - cash, parking: { amount: due }, parkingTitle: title, parkingFacts: paid,
                   ...(parkingApprover ? { directorApproved: true, confirmed: "Подтверждено директором · " + parkingApprover } : {}) },
               }, tx);
             }
@@ -2484,7 +2484,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
             } as unknown as object,
           });
         }
-        return updated;
+        return { updated, extraSum };
       });
 
       const summary = await summaryForRental(id);
@@ -2492,16 +2492,18 @@ export async function rentalsRoutes(app: FastifyInstance) {
         entity: "rental",
         entityId: id,
         action: "rental_extended",
-        summary: `Продление аренды ${summary} на ${d.extraDays} дн (${result.rate} ₽/${result.rateUnit === "week" ? "нед" : "сут"})`,
+        summary: `Продление аренды ${summary} на ${d.extraDays} дн (${result.updated.rate} ₽/${result.updated.rateUnit === "week" ? "нед" : "сут"})`,
         meta: {
           extraDays: d.extraDays,
           newRate: d.newRate,
           newRateUnit: d.newRateUnit ?? "day",
-          newEndPlannedAt: result.endPlannedAt,
+          newEndPlannedAt: result.updated.endPlannedAt,
+          amount: result.extraSum,
+          method: result.extraSum > 0 ? (result.updated.paymentMethod === "deposit" ? "cash" : result.updated.paymentMethod) : undefined,
           legacyAlias: true,
         },
       });
-      return reply.code(201).send(result);
+      return reply.code(201).send(result.updated);
     },
   );
 

@@ -11,10 +11,10 @@ export async function paymentPeriods(rows: LogRow[], conn: Pick<typeof db,"execu
   });
   if (!relevant.length) return rows;
   const ids = sql.join(relevant.map(r=>sql`${r.id}::bigint`),sql`,`);
-  const result = await conn.execute<{id:number; period:unknown; audit:HistoricalPayment|null}>(sql`
+  const result = await conn.execute<{id:number; method:string; period:unknown; audit:HistoricalPayment|null}>(sql`
     with matches as (
       select l.id, l.created_at, l.entity_id, l.action, l.meta,
-        p.id as payment_id, p.type, p.amount, p.rollback_snapshot as snap,
+        p.id as payment_id, p.method, p.type, p.amount, p.rollback_snapshot as snap,
         (l.created_at at time zone 'Europe/Moscow')::date as entered_on,
         (p.paid_at at time zone 'Europe/Moscow')::date as paid_on,
         count(*) over (partition by l.id) as candidates
@@ -77,7 +77,7 @@ export async function paymentPeriods(rows: LogRow[], conn: Pick<typeof db,"execu
         else 0 end as paired_fine
       from matches where candidates=1
     )
-    select m.id, case when m.type='rent' and m.snap is not null then jsonb_build_object(
+    select m.id, m.method, case when m.type='rent' and m.snap is not null then jsonb_build_object(
       'paymentId', m.payment_id, 'endBefore', ((m.snap->>'endPlannedAt')::timestamptz at time zone 'Europe/Moscow')::date,
       'paidOn', m.paid_on, 'amount', m.amount, 'finePaid', m.paired_fine,
       'days', coalesce(m.meta->'endPlannedShift',m.meta->'extraDays')
@@ -123,7 +123,6 @@ export async function paymentPeriods(rows: LogRow[], conn: Pick<typeof db,"execu
     if (!matched) return row;
     const meta = row.meta as object;
     const backdate = matched.audit && historicalBackdate(matched.audit,meta);
-    if (!matched.period && !backdate) return row;
-    return {...row,meta:{...meta,...(matched.period ? {paidPeriod:matched.period}:{}),...(backdate ? {backdate}:{})}};
+    return {...row,meta:{method:matched.method,...meta,...(matched.period ? {paidPeriod:matched.period}:{}),...(backdate ? {backdate}:{})}};
   });
 }
