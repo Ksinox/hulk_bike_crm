@@ -1,0 +1,361 @@
+import { StockScanner } from "./StockScanner";
+import { useState, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { api, ApiError } from "@/lib/api";
+import { useMe, useLogout } from "@/lib/api/auth";
+
+type Part = {
+  id: number;
+  name: string;
+  sku: string;
+  quantity: number;
+  held: number;
+};
+const labels = {
+  create: "Добавить",
+  receive: "Принять",
+  issue: "Выдать",
+  return: "Вернуть",
+};
+type Kind = keyof typeof labels;
+type Move = Part & {
+  kind: Kind;
+  amount: number;
+  balance: number;
+  employee: string;
+  created_at: string;
+};
+const btn =
+  "shrink-0 whitespace-nowrap min-h-11 rounded-xl px-3 font-semibold disabled:opacity-50";
+const primary = btn + " bg-blue text-white";
+const field =
+  "block w-full min-w-0 min-h-12 rounded-xl border border-current/20 bg-surface px-3 text-base";
+const endpoint = "/api/stock";
+
+export function MechanicStock() {
+  const logout = useLogout();
+  return (
+    <main className="min-h-dvh bg-surface-soft p-3 text-ink">
+      <div className="mx-auto max-w-2xl">
+        <header className="flex items-center justify-between">
+          <h1 className="text-xl font-bold">Склад · Механик</h1>
+          <button className={btn} onClick={() => logout.mutate()}>
+            Выйти
+          </button>
+        </header>
+        <Stock />
+      </div>
+    </main>
+  );
+}
+
+export function Stock() {
+  const { data: me } = useMe();
+  const manager = me?.role === "director" || me?.role === "creator";
+  const { data, isError, refetch, isLoading, isPaused } = useQuery({
+    queryKey: ["stock", me?.id, me?.role],
+    queryFn: () => api.get<{ items: Part[]; history: Move[] }>(endpoint),
+    retry: false,
+    refetchInterval: 2500,
+    networkMode: "always",
+  });
+  const [history, showHistory] = useState(false);
+  const [search, find] = useState("");
+  const [selected, select] = useState<number>();
+  const [kind, choose] = useState<Kind>();
+  const [amount, count] = useState("1");
+  const [result, report] = useState("");
+  const [error, warn] = useState("");
+  const [busy, wait] = useState(false);
+  const pending = useRef(false);
+  const retry = useRef<{ body: string; token: string } | undefined>(undefined);
+  const item = data?.items.find((i) => i.id === selected);
+  const query = search.trim().toLowerCase();
+  const items =
+    data?.items.filter((i) =>
+      [i.sku, i.name].some((v) => v.toLowerCase().includes(query)),
+    ) ?? [];
+  const offline = isError || isPaused;
+  const limit =
+    kind === "issue" ? item?.quantity : kind === "return" ? item?.held : 100000;
+  function open(action?: Kind, id?: number) {
+    choose(action);
+    select(id);
+    count("1");
+    warn("");
+    report("");
+  }
+  async function submit(form: HTMLFormElement) {
+    if (!kind || pending.current || offline) return;
+    const values = new FormData(form);
+    const input = {
+      kind,
+      amount: Number(amount),
+      ...(item
+        ? { part: item.id }
+        : { name: values.get("name"), sku: values.get("sku") }),
+    };
+    const body = JSON.stringify(input);
+    if (retry.current?.body !== body)
+      retry.current = { body, token: crypto.randomUUID() };
+    pending.current = true;
+    wait(true);
+    warn("");
+    try {
+      await api.post(endpoint, { ...input, token: retry.current.token });
+      retry.current = undefined;
+      const name = item?.name ?? String(values.get("name"));
+      open();
+      find("");
+      report("Сохранено • " + name + " · " + amount + " шт.");
+      await refetch();
+    } catch (e) {
+      warn(
+        e instanceof ApiError
+          ? e.message
+          : "Нет ответа. Повторите с теми же данными — операция не задвоится.",
+      );
+      void refetch();
+    } finally {
+      wait(false);
+      pending.current = false;
+    }
+  }
+  return (
+    <section className="space-y-2 py-2 text-sm [overflow-wrap:anywhere]">
+      {offline && (
+        <div role="alert" className="text-red-600">
+          Нет связи со складом. Остатки могут устареть.
+          <button className={btn} onClick={() => refetch()}>
+            Повторить
+          </button>
+        </div>
+      )}
+      {isLoading && <p>Получаем остатки…</p>}
+      {result && (
+        <p role="status" className="font-bold">
+          {result}
+        </p>
+      )}
+      {kind ? (
+        <form
+          className="max-w-lg space-y-3 rounded-2xl bg-surface p-4 shadow-card-sm"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit(e.currentTarget);
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-lg font-bold">
+              {item?.name ?? "Новая деталь"}
+            </h2>
+            <button
+              type="button"
+              className={btn}
+              disabled={busy}
+              onClick={() => open()}
+            >
+              Отмена
+            </button>
+          </div>
+          {item ? (
+            <p>
+              {item.sku} · В наличии {item.quantity} · У вас {item.held}
+            </p>
+          ) : (
+            <>
+              <label className="block">
+                Название
+                <input
+                  className={field}
+                  name="name"
+                  autoComplete="off"
+                  required
+                  maxLength={120}
+                />
+              </label>
+              <label className="block">
+                Артикул или штрихкод
+                <input className={field} name="sku" required maxLength={64} />
+              </label>
+            </>
+          )}
+          <label className="block">
+            Количество, шт.
+            <input
+              className={field}
+              type="number"
+              inputMode="numeric"
+              min="1"
+              max={Math.min(limit ?? 0, 100000)}
+              required
+              value={amount}
+              onChange={(e) => count(e.target.value)}
+            />
+          </label>
+          {item && +amount > 0 && +amount <= (limit ?? 0) && (
+            <p>
+              Остаток после операции —{" "}
+              <b>
+                {item.quantity + (kind === "issue" ? -1 : 1) * Number(amount)}{" "}
+                шт.
+              </b>
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="text-red-600">
+              {error}
+            </p>
+          )}
+          {Number(amount) > (limit ?? 0) && (
+            <p role="alert">Доступно только {limit} шт.</p>
+          )}
+          <button
+            className={primary + " w-full"}
+            disabled={
+              busy ||
+              offline ||
+              !Number.isInteger(+amount) ||
+              +amount < 1 ||
+              +amount > (limit ?? 0)
+            }
+          >
+            {busy ? "Сохраняем…" : labels[kind] + " " + amount + " шт."}
+          </button>
+        </form>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <h2
+              className={
+                manager && !history ? "sr-only" : "text-base font-bold"
+              }
+            >
+              {history
+                ? manager
+                  ? "Журнал склада"
+                  : "Мои операции"
+                : "Запчасти"}
+            </h2>
+            <button
+              className={btn + " text-blue"}
+              onClick={() => {
+                showHistory(!history);
+                report("");
+              }}
+            >
+              {history ? "К деталям" : manager ? "Журнал" : "Мои операции"}
+            </button>
+            {!history && manager && (
+              <button
+                className={primary}
+                disabled={!data || offline}
+                onClick={() => open("create")}
+              >
+                Добавить деталь
+              </button>
+            )}
+          </div>
+          {history ? (
+            <div>
+              {data?.history.map((m) => (
+                <article key={m.id} className="border-b border-current/10 py-3">
+                  <b>
+                    {m.name} · {m.sku}
+                  </b>
+                  <p>
+                    {
+                      {
+                        create: "Добавлено",
+                        receive: "Приход",
+                        issue: "Выдача",
+                        return: "Возврат",
+                      }[m.kind]
+                    }{" "}
+                    {m.amount} шт. · Остаток {m.balance}
+                  </p>
+                  <p className="text-muted">
+                    {m.employee} ·{" "}
+                    {new Date(m.created_at).toLocaleString("ru-RU")}
+                  </p>
+                </article>
+              ))}
+              {!data?.history.length
+                ? "Операций пока нет"
+                : "Последние 100 операций"}
+            </div>
+          ) : (
+            <>
+              <input
+                type="search"
+                aria-label="Поиск запчастей"
+                placeholder="Название или код"
+                className={field}
+                value={search}
+                onChange={(e) => {
+                  find(e.target.value);
+                  report("");
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.currentTarget.blur();
+                }}
+              />
+              <StockScanner
+                onCode={(code) => {
+                  find(code);
+                  report("");
+                }}
+              />
+              {data && !items.length && (
+                <p>
+                  {query
+                    ? "Ничего не найдено. Проверьте код."
+                    : "Запчастей пока нет"}
+                </p>
+              )}
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {items.map((i) => (
+                  <article
+                    key={i.id}
+                    className="min-w-0 rounded-2xl bg-surface p-4 shadow-card-sm"
+                  >
+                    <h3 className="text-base font-bold">{i.name}</h3>
+                    <p className="text-muted">{i.sku}</p>
+                    <p className="my-2">
+                      В наличии <b>{i.quantity} шт.</b> · У вас {i.held}
+                    </p>
+                    <div className="flex flex-wrap gap-1">
+                      <button
+                        className={primary}
+                        disabled={offline || !i.quantity}
+                        onClick={() => open("issue", i.id)}
+                      >
+                        Выдать
+                      </button>
+                      <button
+                        className={btn + " text-blue"}
+                        disabled={offline || !i.held}
+                        onClick={() => open("return", i.id)}
+                      >
+                        Вернуть
+                      </button>
+                      {manager && (
+                        <button
+                          className={btn}
+                          disabled={offline}
+                          onClick={() => open("receive", i.id)}
+                        >
+                          Принять
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

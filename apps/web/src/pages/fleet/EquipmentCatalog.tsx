@@ -17,7 +17,24 @@ import { fileUrl } from "@/lib/files";
 import { AvatarUpload } from "./AvatarUpload";
 import { confirmDialog } from "@/lib/toast";
 
-export function EquipmentCatalog({ embedded = false }: { embedded?: boolean }) {
+import { useMe } from "@/lib/api/auth";
+import { Stock } from "./Stock";
+
+export function EquipmentCatalog(props: { embedded?: boolean }) {
+  const { data: me } = useMe();
+  const [parts, setParts] = useState(location.hash === "#/stock");
+  if (me?.role !== "creator" && me?.role !== "director") return <Equipment {...props}/>;
+  return <div className="min-w-0">
+    <nav aria-label="Раздел склада" className="mb-2 flex flex-wrap gap-2">
+      {["Экипировка", "Запчасти"].map((name,i)=><button key={name}
+        aria-pressed={parts===!!i} onClick={()=>setParts(!!i)}
+        className={cn("min-h-11 rounded-xl px-3 text-sm font-bold",parts===!!i?"bg-ink text-surface":"bg-surface text-ink")}>{name}</button>)}
+    </nav>
+    {parts?<Stock/>:<Equipment {...props}/>}
+  </div>;
+}
+
+function Equipment({ embedded = false }: { embedded?: boolean }) {
   const { data: items = [], isLoading, isError, refetch } = useApiEquipment();
   const [editing, setEditing] = useState<ApiEquipmentItem | null>(null);
   const [addOpen, setAddOpen] = useState(false);

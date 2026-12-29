@@ -1,3 +1,4 @@
+import { MechanicStock } from "@/pages/fleet/Stock";
 import {saveSettingsTab} from "./sectionTabs";
 import { SectionLoader } from "@/components/SectionLoader";
 import { EquipmentCatalog } from "@/pages/fleet/EquipmentCatalog";
@@ -87,11 +88,11 @@ export function App() {
   //
   // 15.09: только после входа. На экране входа эти запросы получали 401 раз
   // в 30 секунд и на каждый фокус окна (на телефоне — открытие клавиатуры).
-  useAppSettings({ enabled: !!me });
+  useAppSettings({ enabled: !!me && me.role !== "mechanic" });
   // v0.7: источник правды расчётного периода — якоря (anchors). Хук грузит
   // их с сервера и прокидывает в lib/billingPeriod, перетирая плоское
   // значение app_settings. Так смена дня старта не переписывает прошлое.
-  useBillingPeriodAnchors({ enabled: !!me });
+  useBillingPeriodAnchors({ enabled: !!me && me.role !== "mechanic" });
   /**
    * Новая сборка на сервере. `version` — номер для людей (2.0.3); `same` —
    * номер тот же, что у открытой страницы: вышли исправления без новой
@@ -99,7 +100,7 @@ export function App() {
    * версия 2.0.2», хотя человек уже на 2.0.2).
    */
   const [webUpdate, setWebUpdate] = useState<{ version: string; same: boolean } | null>(null);
-  const [route, setRoute] = useState<RouteId>(() => location.hash.startsWith("#/fitting") ? "fitting" : loadRoute());
+  const [route, setRoute] = useState<RouteId>(() => location.hash === "#/stock" ? "warehouse" : location.hash.startsWith("#/fitting") ? "fitting" : loadRoute());
 
   // Синхронизация роли в UI-сторе (lib/role) с реальной ролью из сессии.
   // - director/admin: role фиксируется = me.role
@@ -169,6 +170,7 @@ export function App() {
     return <ForceChangePassword />;
   }
 
+  if (me.role === "mechanic") return <MechanicStock />;
   // Тост «Доступна новая версия» — ОБЩИЙ для мобилы и десктопа. Одна
   // кнопка «Обновить» (18.09, заказчик): после обновления и так открывается
   // полноэкранный показ того, что изменилось, — «Что нового» было лишним.
@@ -194,7 +196,7 @@ export function App() {
           ? <MobileApp route={route} onSelect={onSelect} />
           : <AppShell route={route} onSelect={onSelect} />}
       </DealJournalProvider>
-      <ReleaseTour route={route} onSelect={onSelect} isMobile={isMobile} />
+      {route !== "warehouse" && <ReleaseTour route={route} onSelect={onSelect} isMobile={isMobile} />}
       {updateToastNode}
       <NewApplicationDetector />
       <RentalCalculator />

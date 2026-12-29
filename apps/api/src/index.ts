@@ -188,6 +188,11 @@ async function bootstrap() {
   // Файлы (стрим из MinIO) — тоже защищаем.
   await app.register(async (protectedApp) => {
     protectedApp.addHook("preHandler", requireAuth);
+    protectedApp.addHook("preHandler", async (req,reply) => {
+      if (req.user.role === "mechanic" && !/^\/api\/stock\/?$/.test(req.routeOptions.url ?? "")) {
+        return reply.code(403).send({ error: "forbidden" });
+      }
+    });
     protectedApp.addHook("onSend", async (req,reply,payload) => {
       const receipt = rentalReceipts.get(req);
       if (receipt && reply.statusCode < 300) reply.header("X-Rental-Action", receipt);
