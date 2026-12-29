@@ -39,6 +39,7 @@ type Props = {
   parts?: ActivityContextParts;
   scope?: JournalSubject;
   embedded?:boolean;
+  paymentDetails?: React.ReactNode;
   subject?: (s: JournalSubject) => void;
   actor?: (id: number, name: string) => void;
   exit: () => void;
@@ -162,11 +163,11 @@ export function EventDetails({
   subject,
   scope,
   actor,
-  exit, embedded,
+  exit, embedded, paymentDetails,
 }: Props) {
   const line = journalLine(item),
     Icon = line.icon;
-  const view = formatActivitySummary(item);
+  const view = formatActivitySummary(item, {showFunding: !paymentDetails});
   const meta = { ...((item.meta ?? {}) as Meta), ...receiptDetails(item) };
   const go = target(item, parts),
     approval = item.entity === "approval",
@@ -201,7 +202,7 @@ export function EventDetails({
       view.buyoutDiscount ||
       allocated ||
       item.action === "parking_paid");
-  const method = op && !!amounts;
+  const method = !paymentDetails && op && !!amounts;
   return (
     <div className="jr-detail" data-event-detail={item.id}>
       <div className="jr-content">
@@ -218,7 +219,8 @@ export function EventDetails({
           </span>
           <h2>{title}</h2>
         </div>
-        {payment && (
+        {paymentDetails}
+        {!paymentDetails && payment && (
           <section className="jr-deal-receipt" aria-label="Состав оплаты">
             <div className="jr-paid">
               <span>{payment.initial ? "Первоначальный взнос" : "Оплачено"}</span>
@@ -238,7 +240,7 @@ export function EventDetails({
             </div>}
           </section>
         )}
-        {amounts && (
+        {!paymentDetails && amounts && (
           <div className="jr-value" data-tone={line.amount?.tone}>
             {line.amount?.text}
           </div>
@@ -285,7 +287,7 @@ export function EventDetails({
             Часть уже принятого платежа из раздела «Должники».
           </p>
         )}
-        {!payment && typeof remaining === "number" && (
+        {(!payment || paymentDetails) && typeof remaining === "number" && (
           <div className="jr-remains">
             Остаток после операции <b>{money(remaining)}</b>
           </div>
@@ -325,7 +327,7 @@ export function EventDetails({
                 <ParkingFacts
                   facts={
                     view.buyoutDiscount
-                      ? view.parkingFacts.filter((f) => f.label !== "Принято" && (!payment || f.label !== "Остаток"))
+                      ? view.parkingFacts.filter((f) => f.label !== "Принято" && (!paymentDetails || f.label !== "Способ") && (!payment || f.label !== "Остаток"))
                       : view.parkingFacts
                   }
                 />

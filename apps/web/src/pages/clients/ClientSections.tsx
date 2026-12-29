@@ -1,11 +1,11 @@
 import { useTabScroll } from "@/lib/useTabScroll";
 import {createPortal} from "react-dom";
 import {EventDetails} from "../dashboard/JournalDetail";
-import {clientPayment} from "./clientPayment";
-import {journalLine} from "../dashboard/journalLine";
+import {clientPayment, paymentInfo, type ClientPayment} from "./clientPayment";
+import {journalLine, money} from "../dashboard/journalLine";
 import "../dashboard/journal.css";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { StickyNote, Calculator, Bike, ChevronRight, FileText, History, Search, ShieldAlert, Wallet, Scale, X } from "lucide-react";
+import { Banknote, CreditCard, StickyNote, Calculator, Bike, ChevronRight, FileText, History, Search, ShieldAlert, Wallet, Scale, X } from "lucide-react";
 import { useActivityTimeline, type ApiActivityItem } from "@/lib/api/activity";
 import { eventVisual, EVENT_TONE_CLASS, formatActivitySummary } from "@/components/ActivityEventRow";
 import { ActivityTimelineSection } from "@/pages/rentals/ActivityTimelineSection";
@@ -88,7 +88,31 @@ export function ClientSections({tab,select,client,rentals,details,now}:{
 const shortDay = new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"short",timeZone:"Europe/Moscow"});
 const clock = new Intl.DateTimeFormat("ru-RU",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Moscow"});
 
-function ClientEventDialog({item,close}:{item:ApiActivityItem;close:()=>void}){
+const paymentIcons = {cash:Banknote, transfer:CreditCard, deposit:Wallet};
+
+function PaymentIcon({part}:{part:ClientPayment["parts"][number]}) {
+  const Icon=paymentIcons[part.kind];
+  return <span className="cp-pay-icon" data-kind={part.kind} title={part.label} aria-hidden="true">
+    <Icon size={16} strokeWidth={2.2}/>
+  </span>;
+}
+
+function PaymentDetails({payment}:{payment:ClientPayment}) {
+  return <section className="cp-receipt" aria-label="Состав оплаты">
+    {payment.total != null && <div>
+      <span>{payment.initial ? "Первоначальный взнос" : "Оплачено"}</span>
+      <strong>{money(payment.total)}</strong>
+    </div>}
+    {payment.parts.length ? payment.parts.map(part=><div key={part.kind}>
+      <PaymentIcon part={part}/><span>{part.label}</span>
+      {part.amount != null && <b>{money(part.amount)}</b>}
+    </div>) : <p>{payment.label === "Смешанная оплата"
+      ? "Смешанная оплата. В записи нет сумм по способам оплаты."
+      : "В записи нет точной разбивки платежа."}</p>}
+  </section>;
+}
+
+function ClientEventDialog({item,close,payment}:{item:ApiActivityItem;close:()=>void;payment?:ClientPayment}){
   const dialog=useRef<HTMLDialogElement>(null);
   useLayoutEffect(()=>{
     const d=dialog.current!;
@@ -103,6 +127,8 @@ function ClientEventDialog({item,close}:{item:ApiActivityItem;close:()=>void}){
       onClick={e=>{e.stopPropagation();if(e.target===dialog.current)close()}}>
     <header><span>Детали события</span><button type="button" aria-label="Закрыть детали" onClick={close}><X size={20}/></button></header>
     <EventDetails embedded item={item} exit={close}
+      paymentDetails={payment && (payment.total != null || !journalLine(item).amount)
+        ? <PaymentDetails payment={payment}/> : undefined}
       parts={rental?{rental:{id:rental,label:"Аренда №"+String(rental).padStart(4,"0")}}:undefined}/>
   </dialog>,document.body);
 }
@@ -114,7 +140,8 @@ function ClientEvent({item}:{item:ApiActivityItem}) {
   const line=journalLine(item);
   const {extras}=formatted;
   const title=line.title;
-  const method=clientPayment(item);
+  const payment=paymentInfo(item);
+  const method=payment?.label;
   const received=(item.meta as {amount?:number}|null)?.amount;
   const headline=line.amount??(method && item.entity==="service_order" && received
     ? {text:"+" + received.toLocaleString("ru-RU") + " ₽",tone:"green"} : formatted.headline);
@@ -141,11 +168,15 @@ function ClientEvent({item}:{item:ApiActivityItem}) {
       <span className="cp-description"><strong>{heading}</strong><span>{detail}</span></span>
       {(headline || method) && <span className="cp-payment">
         {headline&&<b data-tone={headline.tone}>{headline.text}</b>}
-        {method&&<span>{method}</span>}
+        {payment && (payment.parts.length
+          ? <span className="cp-pay-icons" role="img" aria-label={method}>
+              {payment.parts.map(part=><PaymentIcon key={part.kind} part={part}/>)}
+            </span>
+          : <span>{method}</span>)}
       </span>}
       <ChevronRight className="cp-more" size={16}/>
     </button>
-    {expanded&&<ClientEventDialog item={item} close={()=>setExpanded(false)}/>}
+    {expanded&&<ClientEventDialog item={item} payment={payment} close={()=>setExpanded(false)}/>}
   </li>;
 }
 
