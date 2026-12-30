@@ -21,7 +21,7 @@ const norm = s=>s.trim().toLowerCase().replace(/ё/g,'е')
 function refreshList(){
   const text=norm(query)
   const tokens=browse.phrase?[text]:text.split(/\s+/)
-  const exact=scanLookup&&db.items.find(p=>(skuKey(p.sku)===skuKey(query)||p.codes?.includes(skuKey(query))))
+  const exact=scanLookup&&db.items.find(p=>(skuKey(p.sku)===skuKey(query)||p.codes?.some(c=>skuKey(c)===skuKey(query))))
   const items=db.items.filter(p=>{
     if(kind==='return'&&!p.held)return false
     if(browse.stock==='available'&&!p.quantity)return false

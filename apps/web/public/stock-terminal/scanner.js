@@ -32,7 +32,7 @@ function openScanner(field) {
     <div class="finder" aria-hidden="true"><span></span></div>
     <div class="scanHelp">
       <p role="status" id="scanStatus">Поместите весь штрихкод в рамку</p>
-      <section id="scanReview" hidden><strong id="scanValue"></strong><div>
+      <section id="scanReview" hidden><input aria-label="Исправить считанный код" type="text" id="scanValue" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false"><div>
         <button type="button" id="againScan">Ещё раз</button>
         <button type="button" id="useScan">Подставить</button>
       </div></section>
@@ -116,9 +116,18 @@ function reviewScan(session,code,format,shot){
   panel.hidden=false
   $('#manualScan').hidden=true
   status.textContent='Сверьте с этикеткой · '+format.replaceAll('_','-')
-  $('#scanValue').textContent=code
+  const value=$('#scanValue')
+  value.value=code
+  value.inputMode=/^[0-9]+$/.test(code)?'numeric':'text'
+  status.textContent+=' · нажмите на код для правки'
+  value.oninput=()=>{
+    const changed=value.value.trim()
+    $('#useScan').disabled=!skuKey(changed)
+    status.textContent=changed===code?'Сверьте с этикеткой':'Исправлено вручную · было '+code
+  }
+  value.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();value.blur()}}
   $('#useScan').textContent='Подтвердить'
-  $('#useScan').onclick=()=>acceptCode(code)
+  $('#useScan').onclick=()=>acceptCode(value.value)
   $('#againScan').onclick=()=>{
     panel.hidden=true
     $('#manualScan').hidden=false

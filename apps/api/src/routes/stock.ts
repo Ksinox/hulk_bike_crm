@@ -42,11 +42,23 @@ async function setDetails(tx: StockTransaction, part: number, values: z.infer<ty
 
 
 const skuKey = (sku: string) => sku.normalize("NFKC").toLowerCase().replace(/\s/g, "");
+// Both identifiers share one lookup namespace. Serialise against desk saves and
+// quick creates/edits before checking normalized codes, retaining the exact label.
+async function duplicateCode(tx: StockTransaction, sku: string, barcode: string, part=0) {
+  const keys = [skuKey(sku),skuKey(barcode)].filter(Boolean);
+  if (!keys.length) return "Укажите артикул или штрихкод";
+  const [existing] = await tx.execute(sql`SELECT archived_at FROM stock_parts
+    WHERE id<>${part} AND sku_key IN (${keys[0]},${keys[1]??keys[0]})`);
+  if(existing) return existing.archived_at ? "Код закреплён за архивным товаром" : "Такой артикул уже есть или код используется другим товаром";
+  const aliases = await tx.execute(sql`SELECT code FROM stock_aliases WHERE part<>${part}`);
+  if(aliases.some(a=>keys.includes(skuKey(String(a.code)))))return "Этот штрихкод уже используется другим товаром";
+}
 const identity = z.object({
   name: z.string().trim().min(1).max(120),
-  sku: z.string().trim().min(1).max(64),
+  sku: z.string().trim().max(64),
 }).strict();
 const editBody = identity.extend({
+  barcode:z.string().trim().max(64).optional(),
   extra: details.extend({ version: z.number().int().nonnegative() }).optional(),
   part: z.number().int().positive().max(2147483647),
   previous: identity,
@@ -85,9 +97,10 @@ const body = z.discriminatedUnion("kind", [
     .object({
       ...common,
       kind: z.literal("create"),
+      barcode:z.string().trim().max(64).optional(),
       extra: details.optional(),
       name: z.string().trim().min(1).max(120),
-      sku: z.string().trim().min(1).max(64),
+      sku: z.string().trim().max(64),
     })
     .strict(),
   z
@@ -196,7 +209,7 @@ export async function stockRoutes(app: FastifyInstance) {
         FROM stock_moves WHERE actor=${userId} AND kind IN ('issue','return') GROUP BY part,location_id
         HAVING sum(CASE WHEN kind='issue' THEN amount ELSE -amount END)>0 ORDER BY location_id`) : [];
       const items = await tx.execute(sql`
-        SELECT p.id,p.sku,p.name,p.description,p.detail_version,
+        SELECT p.id,p.sku,coalesce((SELECT code FROM stock_aliases WHERE part=p.id ORDER BY code LIMIT 1),'') AS barcode,p.name,p.description,p.detail_version,
           (SELECT coalesce(json_agg(a.code),'[]'::json) FROM stock_aliases a WHERE a.part=p.id) AS codes,
           EXISTS(SELECT 1 FROM stock_part_photos f WHERE f.part=p.id) AS has_photo,
           ${role === "mechanic" ? sql`NULL::text` : sql`p.supplier_ref`} AS supplier_ref,
@@ -210,7 +223,7 @@ export async function stockRoutes(app: FastifyInstance) {
             AND kind IN ('issue','return') GROUP BY part
         ) o ON p.id=o.part WHERE p.archived_at IS NULL ORDER BY p.id DESC`);
       const history = await tx.execute(sql`
-        SELECT m.id,m.part,m.created_at,m.kind,m.amount,m.balance,p.name,p.sku,
+        SELECT m.id,m.part,m.created_at,m.kind,m.amount,m.balance,p.name,p.sku,(SELECT code FROM stock_aliases WHERE part=p.id LIMIT 1) AS barcode,
                u.name AS employee, m.other_location_id,
              (SELECT name FROM stock_locations WHERE id=m.other_location_id) AS other_location,
              m.pair_id, m.payload->>'document' AS document,m.payload->>'job' AS job,m.payload->>'memo' AS memo, (m.payload ? 'previewDirector') AS tested,l.name AS location
@@ -366,11 +379,11 @@ export async function stockRoutes(app: FastifyInstance) {
     if (until) filters.push(sql`m.created_at < ${until}::timestamptz`);
     if (q) {
       // Literal substring. A SKU may itself contain SQL wildcard characters.
-      filters.push(sql`strpos(lower(p.name || ' ' || p.sku || ' ' || u.name), lower(${q})) > 0`);
+      filters.push(sql`strpos(lower(p.name || ' ' || p.sku || ' ' || coalesce((SELECT code FROM stock_aliases WHERE part=p.id LIMIT 1),'') || ' ' || u.name), lower(${q})) > 0`);
     }
     const rows = await db.execute(sql`
       SELECT m.id::text AS id, m.part, m.created_at, m.kind, m.amount, m.balance,
-             p.name, p.sku, u.name AS employee, m.other_location_id,
+             p.name, p.sku,(SELECT code FROM stock_aliases WHERE part=p.id LIMIT 1) AS barcode, u.name AS employee, m.other_location_id,
              (SELECT name FROM stock_locations WHERE id=m.other_location_id) AS other_location,
              m.pair_id, m.payload->>'document' AS document,m.payload->>'job' AS job,m.payload->>'memo' AS memo, (m.payload ? 'previewDirector') AS tested, l.name AS location, l.id AS location_id, p.archived_at IS NOT NULL AS archived
       FROM stock_moves m
@@ -394,11 +407,17 @@ export async function stockRoutes(app: FastifyInstance) {
     catch { return reply.code(400).send({message:"Не удалось обработать фото"}); }
     try {
       const error = await db.transaction(async (tx) => {
+        await tx.execute(sql`LOCK TABLE stock_parts IN SHARE ROW EXCLUSIVE MODE`);
         const [row] = await tx.execute(sql`
           SELECT name, sku, detail_version, supplier_ref FROM stock_parts WHERE id = ${part} AND archived_at IS NULL FOR UPDATE`);
         if (!row) return "Товар не найден";
-        if((await tx.execute(sql`SELECT 1 FROM stock_aliases WHERE code=${skuKey(sku)} AND part<>${part}`)).length)return "Штрихкод уже используется";
-        if (!extra && row.name === name && row.sku === sku) return null;
+        const [alias] = await tx.execute(sql`SELECT code FROM stock_aliases WHERE part=${part}`);
+        const before=String(alias?.code??"");
+        const barcode=parsed.data.barcode??before;
+        const conflict=await duplicateCode(tx,sku,barcode,part);
+        if(conflict)return conflict;
+        if(!extra && row.name===name && row.sku===sku && barcode===before)return null;
+        if(!extra && before!==barcode)return "Обновите карточку перед изменением штрихкода";
         if (extra?.supplier && extra.supplier !== row.supplier_ref) {
           const suppliers = await tx.execute(sql`SELECT source_id FROM stock_supplier_directory
             WHERE source_id=${extra.supplier} AND NOT hidden FOR SHARE`);
@@ -409,14 +428,19 @@ export async function stockRoutes(app: FastifyInstance) {
         if (row.name !== previous.name || row.sku !== previous.sku)
           return "Карточка изменилась. Откройте товар заново и проверьте данные";
         await tx.execute(sql`UPDATE stock_parts SET name = ${name}, sku = ${sku},
-          sku_key = ${skuKey(sku)} WHERE id = ${part}`);
+          sku_key = ${skuKey(sku||barcode)},detail_version=detail_version+${extra?0:1} WHERE id = ${part}`);
+        if(barcode!==before){
+          await tx.execute(sql`DELETE FROM stock_aliases WHERE part=${part}`);
+          if(barcode)await tx.execute(sql`INSERT INTO stock_aliases(part,code) VALUES (${part},${barcode})`);
+        }
         if (extra) await setDetails(tx,part,extra,photo);
         await logActivity(req, {
           entity: "stock_part", entityId: part, action: "updated",
           summary: `Изменена карточка запчасти «${name}»`,
           diff: {
             name: { label: "Название", kind: "text", from: row.name, to: name },
-            sku: { label: "Артикул или штрихкод", kind: "text", from: row.sku, to: sku },
+            barcode: { label: "Штрихкод", kind: "text", from: before, to: barcode },
+            sku: { label: "Артикул", kind: "text", from: row.sku, to: sku },
           },
         }, tx);
         return null;
@@ -470,8 +494,9 @@ export async function stockRoutes(app: FastifyInstance) {
       let part: number, balance: number;
       let pairId: string | null = null, otherLocation: number | null = null;
       if (input.kind === "create") {
-        await tx.execute(sql`LOCK TABLE stock_parts IN ROW EXCLUSIVE MODE`);
-        if((await tx.execute(sql`SELECT 1 FROM stock_aliases WHERE code=${skuKey(input.sku)}`)).length)return "Штрихкод уже используется";
+        await tx.execute(sql`LOCK TABLE stock_parts IN SHARE ROW EXCLUSIVE MODE`);
+        const conflict=await duplicateCode(tx,input.sku,input.barcode??"");
+        if(conflict)return conflict;
         if (extra?.supplier) {
           const suppliers = await tx.execute(sql`SELECT source_id FROM stock_supplier_directory
             WHERE source_id=${extra.supplier} AND NOT hidden FOR SHARE`);
@@ -479,13 +504,14 @@ export async function stockRoutes(app: FastifyInstance) {
         }
         const [row] =
           await tx.execute(sql`INSERT INTO stock_parts(name,sku,sku_key,quantity)
-          VALUES (${input.name},${input.sku},${skuKey(input.sku)},${location === 1 ? amount : 0})
+          VALUES (${input.name},${input.sku},${skuKey(input.sku||input.barcode||"")},${location === 1 ? amount : 0})
           ON CONFLICT (sku_key) DO NOTHING RETURNING id`);
         if (!row) {
-          const [existing] = await tx.execute(sql`SELECT archived_at FROM stock_parts WHERE sku_key=${skuKey(input.sku)}`);
+          const [existing] = await tx.execute(sql`SELECT archived_at FROM stock_parts WHERE sku_key=${skuKey(input.sku||input.barcode||"")}`);
           return existing?.archived_at ? "Код закреплён за архивным товаром" : "Такой артикул уже есть. Используйте приёмку";
         }
         part = Number(row.id);
+        if(input.barcode)await tx.execute(sql`INSERT INTO stock_aliases(part,code) VALUES (${part},${input.barcode})`);
         balance = amount;
         if(extra)await setDetails(tx,part,extra,photo);
       } else {

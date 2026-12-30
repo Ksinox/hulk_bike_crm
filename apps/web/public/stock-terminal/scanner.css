@@ -73,3 +73,6 @@
   .scanScreen.review #scanValue{font-size:18px}
   .scanScreen.review #scanReview button{font-size:14px}
 }
+.scanScreen.review #scanValue{font-family:monospace;text-align:center;height:54px;padding:5px;width:100%;margin:8px 0;color:#122137;border-radius:12px;background:white}
+#useScan:disabled{opacity:.55}
+@media(max-height:490px) and (orientation:portrait){.scanScreen.review header{padding-block:3px}.scanScreen.review .scanHelp{padding-block:4px}.scanScreen.review #scanStatus{font-size:14px}}

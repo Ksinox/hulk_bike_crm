@@ -13,7 +13,7 @@ function journalPage(product) {
     '<div class="datePair"><label>С<input type="date" name="from"></label>'+
     '<label>По включительно<input type="date" name="until"></label></div>'+
     '<label>Операция<select name="kind"><option value="">Все операции</option>'+types+'</select></label></details>'
-  const content = (admin()&&!product?deskButton():'')+(product ? headline(esc(product.name),chip(num(product.quantity)+' шт.'))+chip(esc(product.sku)) : '')+
+  const content = (admin()&&!product?deskButton():'')+(product ? headline(esc(product.name),chip(num(product.quantity)+' шт.'))+chip(esc(productCodes(product))) : '')+
     '<form data-type="journal" class="journalForm">'+
     '<label>Поиск<input type="search" name="q" maxlength="120" placeholder="'+
     (admin()?'Товар, код или сотрудник':'Название или код')+'"></label>'+filters+
@@ -54,7 +54,7 @@ function filterJournal(form) {
 function movementCard(m) {
   const when=new Date(m.created_at).toLocaleString('ru-RU')
   const sign=moveOut(m.kind)?-1:1
-  return '<details class="movement"><summary><span><b>'+esc(m.name)+'</b><small>'+esc(m.sku)+
+  return '<details class="movement"><summary><span><b>'+esc(m.name)+'</b><small>'+esc(productCodes(m))+
     '</small><small>'+esc(direction(m))+' · '+when+'</small></span><strong>'+movementNames[m.kind]+'<br>'+
     (sign===1?'+':'−')+num(m.amount)+' шт.</strong></summary>'+
     (m.document&&admin()?btn('desk:'+m.document,'Документ №'+esc(m.document)):'')+bill([...(m.job?[['Ремонт','№'+esc(m.job)]]:[]),...(m.memo?[['Примечание',esc(m.memo)]]:[]),['Операция','№ '+esc(m.id)],['Склад',esc(m.location)],['Сотрудник',esc(m.employee)+(m.tested?' · тест':'')],...(m.pair_id?[['Связь',esc(m.pair_id.slice(0,8))]]:[]),

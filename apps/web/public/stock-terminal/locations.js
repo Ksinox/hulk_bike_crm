@@ -93,7 +93,7 @@ async function confirmRemoval(p){
     if(!target.isConnected||!modal.open||!admin())return
     const {item,issues,balances,reference}=review
     const history=btn('archiveHistory:'+item.id,'История товара','History','btn full')
-    const heading=headline(esc(item.name))+'<p>'+esc(item.sku)+'</p>'
+    const heading=headline(esc(item.name))+'<p>'+esc(productCodes(item))+'</p>'
     if(item.archived)return sheet('Товар уже в архиве',heading+history)
     if(item.sku!==p.sku||item.name!==p.name)return sheet('Товар изменился','<p>Обновите список перед удалением.</p>')
     let why=''

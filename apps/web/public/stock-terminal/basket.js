@@ -23,7 +23,7 @@ function basketPage(){
  const lines=b.lines.map(l=>{
   const p=itemById(l.part),max=p?.quantity||0
   return box('<div class="stack"><b>'+esc(p?.name||'Позиция недоступна')+'</b>'+
-   '<small>'+esc(p?.sku)+' · доступно '+max+' шт.</small><label>Количество<input required inputmode="numeric" name="basketQty" data-id="'+l.part+'" type="number" step="1" min="1" max="'+max+'" value="'+l.amount+'"></label>'+
+   '<small>'+esc(p?productCodes(p):'')+' · доступно '+max+' шт.</small><label>Количество<input required inputmode="numeric" name="basketQty" data-id="'+l.part+'" type="number" step="1" min="1" max="'+max+'" value="'+l.amount+'"></label>'+
    btn('dropLine:'+l.part,'Убрать из набора','Trash2')+'</div>')
  }).join('')
  const body='<div class="stack"><b>'+esc(warehouse())+' → Мастерская</b>'+

@@ -9,6 +9,7 @@ type Part = {
   id: number;
   name: string;
   sku: string;
+  barcode?:string;
   codes?:string[];
   quantity: number;
   held: number;
@@ -120,7 +121,7 @@ export function Stock() {
       ...(item
         ? { part: item.id }
         : {
-            name: values.get("name"), sku: values.get("sku"),
+            name: values.get("name"), sku: values.get("sku"), barcode: values.get("barcode"),
             extra: {
               description: String(values.get("description") ?? "").trim(),
               supplier: values.get("supplier") || null,
@@ -238,7 +239,7 @@ export function Stock() {
           )}
           {item ? (
             <p>
-              {item.sku} · В наличии {item.quantity} · У вас {item.held}
+              {[item.sku && "Арт. " + item.sku, item.barcode && "Штрихкод " + item.barcode].filter(Boolean).join(" · ")} · В наличии {item.quantity} · У вас {item.held}
             </p>
           ) : (
             <>
@@ -253,8 +254,13 @@ export function Stock() {
                 />
               </label>
               <label className="block">
-                Артикул или штрихкод
-                <input className={field} name="sku" required maxLength={64} />
+                Артикул
+                <input className={field} name="sku" maxLength={64} />
+              </label>
+              <label className="block">
+                Штрихкод
+                <input className={field} name="barcode" maxLength={64} />
+                <small>Заполните артикул, штрихкод или оба поля.</small>
               </label>
                 <label className="block">
                   Описание
@@ -354,7 +360,7 @@ export function Stock() {
               {data?.history.map((m) => (
                 <article key={m.id} className="border-b border-current/10 py-3">
                   <b>
-                    {m.name} · {m.sku} · {!m.other_location ? m.location :
+                    {m.name} · {[m.sku && "Арт. " + m.sku, m.barcode && "Штрихкод " + m.barcode].filter(Boolean).join(" · ")} · {!m.other_location ? m.location :
                       ["doc_out","issue","transfer_out","workshop_out"].includes(m.kind)
                         ? m.location+" → "+m.other_location : m.other_location+" → "+m.location}
                   </b>
@@ -420,7 +426,7 @@ export function Stock() {
                     className="min-w-0 rounded-2xl bg-surface p-4 shadow-card-sm"
                   >
                     <h3 className="text-base font-bold">{i.name}</h3>
-                    <p className="text-muted">{i.sku}</p>
+                    <p className="text-muted">{[i.sku && "Арт. " + i.sku, i.barcode && "Штрихкод " + i.barcode].filter(Boolean).join(" · ")}</p>
                     {i.has_photo && (
                       <img crossOrigin="use-credentials" alt="Фото товара" loading="lazy" className="my-2 max-h-44 w-full rounded-lg object-contain"
                         src={(import.meta.env.VITE_API_URL?.replace(/\/$/, "") ?? "http://localhost:4000") +

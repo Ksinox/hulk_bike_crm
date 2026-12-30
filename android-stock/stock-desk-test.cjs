@@ -23,13 +23,27 @@ async function client(login){
  await m('/desk',null,403);await demo('/desk',null,403)
  await m('/desk',{},403);await demo('/desk',{},403)
  const token=()=>crypto.randomUUID()
- const write=(view)=>({token:token(),data:view.data,version:view.version})
+ const write=(view)=>({identifiers:2,token:token(),data:view.data,version:view.version})
  const load=()=>d('/desk')
  const post=(body,status=200)=>d('/desk',body,status)
  const create=async n=>{
   await d('',{kind:'create',token:token(),sku:tag+n,name:tag+n,amount:6})
   return (await d()).items.find(p=>p.sku===tag+n).id
  }
+ const make=(sku,barcode)=>({kind:'create',token:token(),sku,barcode,name:tag+' id',amount:3})
+ const first=make('','00z-'+tag)
+ await d('',first);await d('',first)
+ await d('',make(first.barcode.toUpperCase(),''),409)
+ await d('',make('other'+tag,' '+first.barcode+' '),409)
+ await d('',make('',''),409)
+ await m('',make('','000'+tag),403)
+ const hit=(await d()).items.filter(p=>p.barcode===first.barcode)
+ assert.equal(hit.length,1);assert.equal(hit[0].quantity,3);assert.equal(hit[0].sku,'')
+ const collision='shared-'+tag
+ const race=await Promise.allSettled([d('',make(collision,'')),d('',make('SKU'+tag,collision))])
+ assert.equal(race.filter(r=>r.status==='fulfilled').length,1)
+ assert.equal((await d()).items.filter(p=>p.sku===collision||p.barcode===collision).length,1)
+ console.log('PASS barcode-only, normalized collisions, retry, race, permissions')
  const a=await create('a'),b=await create('b')
  const shop=(await d()).locations.find(x=>x.workshop).id
  const inspect=async(loc)=>(await d('?location='+loc)).items.filter(x=>[a,b].includes(x.id)).sort((x,y)=>x.id-y.id).map(x=>x.quantity)
@@ -52,12 +66,12 @@ async function client(login){
  v=await load()
  const code='000'+Date.now()
  v.data.items[i].code=code
- if(process.env.STOCK_ALIASES_TEST==="1"){
+ {
  const settings=write(v)
  await post(settings);await post(settings)
  await d('',{kind:'create',token:token(),sku:code,name:'collision',amount:3},409)
  assert((await m()).items.find(p=>p.id===a).codes.includes(code))
- }else await post(write(v),409)
+ }
  const w=(await load()).ids.indexOf(shop)
  const document=async(k,lines,expect=200)=>{
   const view=await load(),data=view.data

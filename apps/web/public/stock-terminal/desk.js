@@ -32,7 +32,7 @@ async function showDesk(open=''){
  async function flush(){
   if(d!==desk||!d.queue||d.writing||d.failure)return
   d.writing=true;frame.inert=true
-  const body=d.queue;d.queue=null;body.version=d.version
+  const body=d.queue;d.queue=null;body.version=d.version;body.identifiers=2
   label.textContent='Сохранение…'
   try{
    const result=await request('stock/desk',body)
@@ -49,7 +49,7 @@ async function showDesk(open=''){
   }finally{d.writing=false;if(!d.failure){frame.inert=false;void flush()}}
  }
  try{
-  const [view,src]=await Promise.all([request('stock/desk'),fetch('desk.html?v=17',{cache:'no-store'}).then(r=>r.text())])
+  const [view,src]=await Promise.all([request('stock/desk'),fetch('desk.html?v=20',{cache:'no-store'}).then(r=>r.text())])
   if(d!==desk)return
   d.version=view.version
   if(open.startsWith('item:'))open='edit:'+view.partIds.indexOf(+open.split(':')[1])

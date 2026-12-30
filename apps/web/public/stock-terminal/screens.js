@@ -178,7 +178,7 @@ function movementButtons(p) {
 }
 function goodsEntry(p) {
   const meta = [
-    setting('sku') && esc(p.sku),
+    setting('sku') && esc(productCodes(p)),
     setting('code') && p.code && '<span class="codeNum">' + I('Barcode', 15) + esc(p.code) + '</span>',
     setting('tags') && pref.show_tags !== false && p.tags && tagsHTML(p.tags),
     setting('fit', false) && esc(p.note || ''),
@@ -200,3 +200,7 @@ function goodsEntry(p) {
   )
 }
 const entry = (k,t,v,attrs) => inp(k,t,v,'','text',attrs)
+
+function productCodes(p){
+ return [p.sku&&'Арт. '+p.sku,p.barcode&&'Штрихкод '+p.barcode].filter(Boolean).join(' · ')
+}

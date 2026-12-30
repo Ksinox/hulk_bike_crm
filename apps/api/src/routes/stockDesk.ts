@@ -24,10 +24,9 @@ const doc=z.object({id:idx.positive(), k:z.enum(["inc","sale","back","vendor","c
 const model=z.object({items:z.array(item),places:z.array(name).min(1),docs:z.array(doc),next:idx.positive(),
  parties:z.array(z.object({kind:z.enum(["Покупатель","Поставщик"]),name,hidden:z.boolean().optional()}).passthrough()),
  settings:z.record(z.string(),z.unknown()),groups:z.array(z.string()),expenses:z.array(z.object({wh:idx,amount:z.number().nonnegative()}).passthrough())}).passthrough();
-const update=z.object({version:z.string().length(64),token:z.string().uuid(),data:model});
+const update=z.object({identifiers:z.literal(2).optional(),version:z.string().length(64),token:z.string().uuid(),data:model});
 class Conflict extends Error {}
 function check(ok:unknown,msg:string):asserts ok {if(!ok) throw new Conflict(msg)}
-const aliases=process.env.NODE_ENV==="development"&&new URL(process.env.DATABASE_URL!).hostname==="127.0.0.1"&&process.env.STOCK_ALIASES_TEST==="1";
 const jpeg="data:image/jpeg;base64,";
 const key=(s:string)=>s.normalize("NFKC").toLowerCase().replace(/\s/g,"");
 async function snapshot(tx:Tx, lightweight=false) {
@@ -38,7 +37,7 @@ async function snapshot(tx:Tx, lightweight=false) {
     quick:["inc","sale","move","count"],showMin:false,above:true,trained:true},
    ...rest,cart:[],offline:false,places:[],items:[]};
  const locations=await tx.execute(sql`SELECT id,name,color,workshop FROM stock_locations ORDER BY id`);
- const parts=await tx.execute(sql`SELECT p.*,CASE WHEN ${lightweight} THEN NULL ELSE replace(encode(f.jpeg,'base64'),chr(10),'') END AS photo
+ const parts=await tx.execute(sql`SELECT p.*, (SELECT a.code FROM stock_aliases a WHERE a.part=p.id) AS barcode,CASE WHEN ${lightweight} THEN NULL ELSE replace(encode(f.jpeg,'base64'),chr(10),'') END AS photo
    FROM stock_parts p LEFT JOIN stock_part_photos f ON f.part=p.id ORDER BY p.id`);
  const suppliers=await tx.execute(sql`SELECT * FROM stock_supplier_directory ORDER BY source_id`);
  const balances=await tx.execute(sql`SELECT * FROM stock_location_balances ORDER BY part,location_id`);
@@ -57,8 +56,8 @@ async function snapshot(tx:Tx, lightweight=false) {
  for(const [i,p] of parts.entries()){
    const stock=locations.map(l=>l.id===1?Number(p.quantity):quantities.get(p.id+":"+l.id)||0);
    const attrs=extras[i]||{};
-   data.items.push({code:"",unit:"шт.",buy:0,sell:0,min:0,place:"",tags:"",cat:"Без группы",fit:"",field:"",expiry:"",
-    ...attrs,id:i,name:p.name,sku:p.sku,note:p.description,hidden:!!p.archived_at,stock,
+   data.items.push({unit:"шт.",buy:0,sell:0,min:0,place:"",tags:"",cat:"Без группы",fit:"",field:"",expiry:"",
+    ...attrs,id:i,name:p.name,code:p.barcode||"",sku:p.sku,note:p.description,hidden:!!p.archived_at,stock,
     photo:p.photo?jpeg+p.photo:""});
    for(const [w,value] of stock.entries())if(value!==counts[i]?.[w]&&data.valuation)delete data.valuation[w+":"+i];
  }
@@ -170,8 +169,8 @@ async function commit(tx:Tx,view:View,next:Row,actor:number,token:string,hash:st
    const prev=old.items[i],part=parts[i];
    check(id===i&&stock.length===wids.length,"Проверьте позиции и склады");
    const article=sku||p.code;
-   check(aliases||(!p.alt?.trim()&&(!p.code||!sku||key(p.code)===key(sku))),"CRM использует один уникальный код на товар. Объедините артикул и штрихкод.");
-   if(!aliases){delete extra.code;delete extra.alt}
+   check(!p.alt?.trim(),"Поддерживается один штрихкод на товар");
+   delete extra.code;delete extra.alt;
    check(article&&key(article),"Укажите артикул или штрихкод");
    for(const v of [article,p.code,...(p.alt||"").split(/[,\s]+/)].filter(Boolean)){
      const code=key(v);
@@ -183,9 +182,9 @@ async function commit(tx:Tx,view:View,next:Row,actor:number,token:string,hash:st
    if(!part){
      check(!hidden,"Новая позиция не может быть скрытой");
      const [added]=await tx.execute(sql`INSERT INTO stock_parts(name,sku,sku_key,quantity,description) VALUES
-       (${name},${article},${key(article)},0,${note}) RETURNING id`);
+       (${name},${sku},${key(article)},0,${note}) RETURNING id`);
      partId=Number(added!.id);
-   }else if(prev.name!==name||prev.sku!==article||prev.note!==note||(prev.photo||"")!==(photo||"")||!!hidden!==prev.hidden){
+   }else if(prev.name!==name||prev.sku!==sku||(prev.code||"")!==(p.code||"")||prev.note!==note||(prev.photo||"")!==(photo||"")||!!hidden!==prev.hidden){
      check(!prev.hidden,"Позиция в архиве");
      if(hidden){
        const reference=archiveReference(old,i)||archiveReference(next,i);
@@ -194,7 +193,7 @@ async function commit(tx:Tx,view:View,next:Row,actor:number,token:string,hash:st
          GROUP BY actor,location_id HAVING sum(CASE WHEN kind='issue' THEN amount ELSE -amount END)<>0`);
        check(!open.length&&!prev.stock.some(Boolean)&&!stock.some(Boolean),"Остались детали или открытые выдачи");
      }
-     await tx.execute(sql`UPDATE stock_parts SET name=${name},sku=${article},sku_key=${key(article)},description=${note},
+     await tx.execute(sql`UPDATE stock_parts SET name=${name},sku=${sku},sku_key=${key(article)},description=${note},
       archived_at=CASE WHEN ${!!hidden} THEN now() ELSE NULL END,detail_version=detail_version+1 WHERE id=${partId}`);
    }
    if((prev?.photo||"")!==(photo||"")){
@@ -210,8 +209,8 @@ async function commit(tx:Tx,view:View,next:Row,actor:number,token:string,hash:st
    ids.push(partId);extras.push(extra);
    counts.push(wids.map((_,w)=>prev?.stock[w]??0));
  }
- for(const [code,i] of used)if(code!==key(next.items[i].sku||next.items[i].code)){
-   await tx.execute(sql`INSERT INTO stock_aliases(code,part) VALUES (${code},${ids[i]})`);
+ for(const [i,p] of next.items.entries())if(p.code){
+   await tx.execute(sql`INSERT INTO stock_aliases(code,part) VALUES (${p.code},${ids[i]})`);
  }
  async function move(op:Delta,w:number,q:number,pair:string|null,other?:number){
    const b=counts[op.i]!,part=ids[op.i]!,loc=wids[w]!,balance=b[w]!+q;
@@ -264,6 +263,8 @@ export function registerDesk(app:FastifyInstance){
      await tx.execute(sql`LOCK TABLE stock_desk,stock_parts,stock_moves,stock_locations,stock_location_balances,stock_part_photos,stock_supplier_directory IN SHARE ROW EXCLUSIVE MODE`);
      const [prior]=await tx.execute(sql`SELECT * FROM stock_desk_commits WHERE token=${token}`);
      const view=await snapshot(tx);
+     if(!parsed.data.identifiers&&view.data.items.some((p:Row)=>p.code))
+       throw new Conflict("Обновите приложение для работы с раздельными кодами");
      if(prior){
        check(prior.digest===hash&&Number(prior.employee)===req.user.userId,"Запрос уже обработан");
        return {reload:true};

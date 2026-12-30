@@ -129,7 +129,7 @@ function render(){
   }else if(route==='reports'){
     terminal('Отчёты','',box(deskButton()+headline('Остатки')+bill([['Товаров',db.items.length],['В наличии',num(db.items.reduce((s,v)=>s+v.quantity,0))+' шт.']])+db.items.map(goodsEntry).join('')),'','','','home')
   }else if(route==='part'&&p){
-    terminal('Товар',locationButton(),box(title(esc(p.name),esc(p.sku))+(admin()?btn('editProduct','Редактировать','','btn full')+btn('openCard:'+p.id,'Поля, цены и метки','Boxes','btn full'):'')+partExtra(p)+movementButtons(p)+bill([['У вас',p.held+' шт.']])+
+    terminal('Товар',locationButton(),box(title(esc(p.name),esc(productCodes(p)))+(admin()?btn('editProduct','Редактировать','','btn full')+btn('openCard:'+p.id,'Поля, цены и метки','Boxes','btn full'):'')+partExtra(p)+movementButtons(p)+bill([['У вас',p.held+' шт.']])+
       (admin()?btn('move:'+id,'Переместить','ArrowUpRight','btn full primary'):'')+
       (admin()||!isShop()?primary('quick:sale',admin()?'Выдать':'Взять в мастерскую','Minus'):'')+(p.held?primary('quick:return','Вернуть','RotateCcw'):'')+
       (admin()?btn('quick:inc','Принять','Plus'):'')+btn('movement:'+id,'Движения товара','History')+
@@ -141,8 +141,8 @@ function render(){
     const creating=kind==='create'
     const start=creating?'<div class="createItem stack">'+
       entry('name','Название товара','','required maxlength="120"')+
-      '<div>'+entry('sku','Артикул или штрихкод','','required maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false"')+
-      btn('scanSku','Сканировать код','ScanBarcode','btn full codeAction')+'</div>'+extraFields():title(esc(p.name),esc(p.sku))
+      entry('sku','Артикул','','maxlength=64')+'<div>'+entry('barcode','Штрихкод','','maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false"')+
+      btn('scanSku','Сканировать код','ScanBarcode','btn full codeAction')+'</div>'+extraFields():title(esc(p.name),esc(productCodes(p)))
     terminal(!admin()&&kind==='issue'?'Взять в мастерскую':keys[kind],'',form(box(start+moveFields()+
       countButtons('amount',creating?'Приход, шт.':'Количество, шт.',1,1,100000)+'<div id="balance"></div>'+(creating?photoFields():'')+submit(!admin()&&kind==='issue'?'Взять в мастерскую':actions[kind])+(!admin()&&kind==='issue'?btn('putInBasket','Добавить в набор','Plus','btn full'):'')+(creating?'</div>':''))),'','','',kind==='create'?'home':'catalog')
     updateQty()
@@ -187,7 +187,7 @@ document.addEventListener('click',async e=>{
   if(a==='openCard')return showDesk('item:'+n)
   if(a==='pickMore'&&!admin())return go('catalog','issue')
   if(a==='basketScan'&&!admin())return openScanner(code=>{
-    const p=db.items.find(v=>skuKey(v.sku)===skuKey(code)||v.codes?.includes(skuKey(code)))
+    const p=db.items.find(v=>skuKey(v.sku)===skuKey(code)||v.codes?.some(c=>skuKey(c)===skuKey(code)))
     if(p)go('edit','issue',p.id);else alertUser('Товар не найден')
   })
   if(a==='putInBasket')return addToBasket(Number($('[name=amount]').value))
@@ -232,11 +232,11 @@ document.addEventListener('click',async e=>{
   if(a==='takePhoto'&&admin())return takePhoto()
   if(a==='clearPhoto'&&admin())return setPhoto(null)
   if(a==='editProduct'&&admin())return go('editProduct','',id)
-  if(a==='scanSku'&&admin()&&(kind==='create'||route==='editProduct'))return openScanner($('[name=sku]'))
+  if(a==='scanSku'&&admin()&&(kind==='create'||route==='editProduct'))return openScanner($('[name=barcode]'))
   if(a==='create'&&admin()){
     const code=scanLookup?query:''
     go('edit','create')
-    if(code)$('[name=sku]').value=code
+    if(code)$('[name=barcode]').value=code
     return
   }
   go(a,a==='scan'?kind:'')
@@ -260,7 +260,8 @@ document.addEventListener('submit',async e=>{
     if(form.dataset.type==='location'&&admin())return await saveLocation(fields)
     if(form.dataset.type==='archive'&&admin())return await archiveProduct(form)
     if(form.dataset.type==='editProduct'&&admin())return await saveProduct(form,fields)
-    const input={kind,location:shopReturn()?Number(fields.origin):locationId,...(kind==='transfer'?{to:Number(fields.to)}:{}),amount:Number(fields.amount),...(kind==='create'?{sku:fields.sku.trim(),name:fields.name.trim(),extra:productExtra(form,fields)}:{part:id})}
+    if(kind==='create'&&!fields.sku.trim()&&!fields.barcode.trim())return alertUser('Укажите артикул или штрихкод')
+    const input={kind,location:shopReturn()?Number(fields.origin):locationId,...(kind==='transfer'?{to:Number(fields.to)}:{}),amount:Number(fields.amount),...(kind==='create'?{sku:fields.sku.trim(),barcode:fields.barcode.trim(),name:fields.name.trim(),extra:productExtra(form,fields)}:{part:id})}
     const signature=JSON.stringify([me.id,testingMechanic,input])
     if(requestKey?.signature!==signature)requestKey={signature,token:crypto.randomUUID()}
     await request('stock',{...input,token:requestKey.token})

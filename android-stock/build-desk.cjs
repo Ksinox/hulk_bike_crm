@@ -21,7 +21,7 @@ const captureSwipe=(s,el,end)=>{
 for(const n of fs.readdirSync(src).filter(n=>/\.(css|js)$/.test(n)||['appearance.cjs','icons.txt'].includes(n))){
  let s=read(n)
  if(n==='app.js'){
-  s=s.replace("  const codes = codeList(p)", "  p.sku=(p.code||'').trim();p.code='';p.alt=''; if(!p.sku)return fail('Укажите артикул или штрихкод'); const codes=codeList(p)")
+  s=s.replace("  const codes = codeList(p)", "  p.alt=''; if(!p.sku&&!p.code)return fail('Укажите артикул или штрихкод'); const codes=codeList(p)")
   s=s.replace('name="unique" ', 'name="unique" disabled checked ').replace("pref.uniqueBarcodes = f.unique === 'on'","pref.uniqueBarcodes = true")
   s=s.split('window.demo =')[0].replaceAll('staff[d.who]',"(d.employee?esc(window.hbInput.staff[d.employee]||'Директор'):staff[d.who])")
   s=s.replace(/^[ ]*\['(rights|backup|equip)',.*$/gm,'').replace(/^[ ]*row\('(backup|rights)',.*$/gm,'')
@@ -84,33 +84,26 @@ for(const n of fs.readdirSync(src).filter(n=>/\.(css|js)$/.test(n)||['appearance
   s=s.replaceAll("'shelve' + k, 'В архив'","'shelve' + k, 'Удалить'")
     .replace("'Вернуть в каталог', 'RotateCcw'", "'История товара', 'History'")
  }
- if(n==='goods-search.js')s=s.replaceAll('codeList(p)','[p.sku || p.code].filter(Boolean)')
+ if(n==='goods-search.js')s=s.replaceAll('codeList(p)','[p.sku, p.code].filter(Boolean)')
  if(n==='printing.js'){
-  s=s.replace('barcode: p.code,','code: p.sku || p.code, barcode: p.sku || p.code,')
-    .replace('qr: p.code,','qr: p.sku || p.code,')
-  assert(s.includes('code: p.sku || p.code, barcode:'))
+  s=s.replace('barcode: p.code,','code: p.code || p.sku, barcode: p.code || p.sku,')
+    .replace('qr: p.code,','qr: p.code || p.sku,')
+  assert(s.includes('code: p.code || p.sku, barcode:'))
  }
- if(n==='terminal.js')s=s.replace('p.name, p.sku, p.code, stock(p)','p.name, p.sku, p.sku || p.code, stock(p)')
  if(n==='app.js'){
   s=s.replace("['Гайка М6', 'MT006', '4600000000000', 'Ходовая']", "['Гайка М6', 'MT006', '', 'Ходовая']")
     .replace("sku:'MT006',code:'4600000000000'","sku:'MT006',code:'MT006'")
-    .replace('p.sku,\n      p.code,\n      folderPath','p.sku,\n      p.sku || p.code,\n      folderPath')
  }
  if(n==='exchange.js'){
-  // Артикул и штрихкод в этой CRM обозначают один и тот же уникальный ключ.
   // Не показывать успешный импорт, если запись заведомо отвергнет сервер.
   s=replace(s,'    const { name, code =', '    if (!name || name.length',`
     const { name, wh = '', cat = '', unit = '', expiry = '' } = data
-    const sku = data.sku || data.code || ''
-    if (!crmKey(sku)) {
+    const sku = data.sku || '', code = data.code || ''
+    if (!crmKey(sku||code)) {
       error('Укажите артикул или штрихкод')
       continue
     }
-    if (data.code && data.sku && crmKey(data.code) !== crmKey(data.sku)) {
-      error('У товара разные артикул и штрихкод. Выберите один столбец кода.')
-      continue
-    }
-    if (sku.length > 64 || (data.note || '').length > 2000) {
+    if (code.length > 64 || sku.length > 64 || (data.note || '').length > 2000) {
       error('Код до 64 символов, описание до 2000')
       continue
     }
@@ -124,18 +117,16 @@ for(const n of fs.readdirSync(src).filter(n=>/\.(css|js)$/.test(n)||['appearance
     }
 `)
   s=replace(s,"    if (code && !/","    if (keys.some((k) => folderCodes.has(k)))",
-    "    const keys = [crmKey(sku)]\n")
+    "    const keys = [...new Set([sku,code].map(crmKey).filter(Boolean))]\n")
     .replace('  const existing = new Map()',String.raw`  const crmKey = s => String(s || '').normalize('NFKC').toLowerCase().replace(/\s/g,'')
   const existing = new Map()`)
-    .replace("k==='cat' ? folderPath(p.cat)", "k==='code' || k==='sku' ? (p.sku || p.code || '') : k==='cat' ? folderPath(p.cat)")
     .replace('...codeList(p)].map(norm)','...codeList(p)].map(crmKey)')
     .replace('.map((f) => norm(f.code))','.map((f) => crmKey(f.code))')
     .replace('name.length > 200','name.length > 120')
-    .replace("        code,\n        cat:", "        code: '',\n        cat:")
     .replace("return toast('Добавлено ' + plan.newItems.length", "return toast('Проверяем в CRM · ' + plan.newItems.length")
-  s=replace(s,"        (sku && p.sku && norm(sku)", "        (unit && unit !== p.unit)",'')
+  s=replace(s,"        (sku && p.sku && norm(sku)", "        (unit && unit !== p.unit)","        (sku && crmKey(sku)!==crmKey(p.sku)) || (code && crmKey(code)!==crmKey(p.code)) ||\n")
   s=replace(s,"    if (!keys.length) found.push", "    if (found.length > 1", '')
-  assert(s.includes('const crmKey')&&s.includes("code: '',\n        cat:"))
+  assert(s.includes('const crmKey')&&s.includes("code,\n        cat:"))
  }
  if(n==='pictures.js'){
   s=s.replace("'Закрытый период',","'Закрытый период документов',")
@@ -145,8 +136,8 @@ for(const n of fs.readdirSync(src).filter(n=>/\.(css|js)$/.test(n)||['appearance
     .replace("'Запрет изменений по '","'Закрытие документов по '")
  }
  if(n==='quantity.js')s=s.replace('if (result >= 0 || change >= 0) return true','return result >= 0')
- if(n==='workshop.js')s=s.replace("entry('sku', 'Артикул', p.sku) +","").replace("entry('code', 'Штрих-код', p.code)","entry('code', 'Артикул или штрихкод', p.sku||p.code, 'required maxlength=64')").replace("inp('alt', 'Дополнительные коды', p.alt, 'Через запятую') +","")
- if(n==='warehouse-ui.js')s=s.replace("  sku: 'Артикул',","").replace("  alt: 'Дополнительные коды',","").replace("  code: 'Штрихкод',","")
+ if(n==='workshop.js')s=s.replace("inp('alt', 'Дополнительные коды', p.alt, 'Через запятую') +","")
+ if(n==='warehouse-ui.js')s=s.replace("  alt: 'Дополнительные коды',","")
  if(n==='reader.js')s=s.replace('if (window.WarehousePreview) return camera()', 'return camera()')
  if(n==='quantity.js')s=s.replace('function quantitySheet() {', 'function quantitySheet() {return sheet("Количество",note("CRM принимает только целые количества. Отрицательный остаток запрещён."));')
  if(n==='warehouse-ui.js')s=s.replace("'scan',\n  'support',","'scan',\n  'new:count',")
