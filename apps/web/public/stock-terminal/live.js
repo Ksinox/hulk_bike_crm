@@ -80,7 +80,7 @@ async function sync(force=false,targetId=locationId){
     const switched=locationId!==next.location
     locations=next.locations;locationId=next.location
     try{localStorage.setItem(locationKey(),String(locationId))}catch{}
-    prior=data;db.items=next.items.map(p=>({...p,unit:'шт.',min:0}));db.history=next.history
+    prior=data;db.items=next.items.map(p=>({...p,unit:'шт.',min:0}));db.history=next.history;db.suppliers=next.suppliers
     if(route==='docs'&&journal){
       if(switched){journalPage(part());return}
       void loadJournal(false,true);return
@@ -121,7 +121,7 @@ function render(){
   }else if(route==='reports'){
     terminal('Отчёты','',box(headline('Остатки')+bill([['Товаров',db.items.length],['В наличии',num(db.items.reduce((s,v)=>s+v.quantity,0))+' шт.']])+db.items.map(goodsEntry).join('')),'','','','home')
   }else if(route==='part'&&p){
-    terminal('Товар',locationButton(),box(title(esc(p.name),esc(p.sku))+(admin()?btn('editProduct','Редактировать','','btn full'):'')+movementButtons(p)+bill([['У вас',p.held+' шт.']])+
+    terminal('Товар',locationButton(),box(title(esc(p.name),esc(p.sku))+(admin()?btn('editProduct','Редактировать','','btn full'):'')+partExtra(p)+movementButtons(p)+bill([['У вас',p.held+' шт.']])+
       primary('quick:sale','Выдать','Minus')+(p.held?primary('quick:return','Вернуть','RotateCcw'):'')+
       (admin()?btn('quick:inc','Принять','Plus'):'')+btn('movement:'+id,'Движения товара','History')+
       headline('Наличие на складах')+'<div id="balances">Загрузка…</div>'+headline('Последние движения')+docRows(id)),'','','','catalog')
@@ -133,9 +133,9 @@ function render(){
     const start=creating?'<div class="createItem stack">'+
       entry('name','Название товара','','required maxlength="120"')+
       '<div>'+entry('sku','Артикул или штрихкод','','required maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false"')+
-      btn('scanSku','Сканировать код','ScanBarcode','btn full codeAction')+'</div>':title(esc(p.name),esc(p.sku))
+      btn('scanSku','Сканировать код','ScanBarcode','btn full codeAction')+'</div>'+extraFields():title(esc(p.name),esc(p.sku))
     terminal(keys[kind],'',form(box(start+
-      countButtons('amount',creating?'Приход, шт.':'Количество, шт.',1,1,100000)+'<div id="balance"></div>'+submit(actions[kind])+(creating?'</div>':''))),'','','',kind==='create'?'home':'catalog')
+      countButtons('amount',creating?'Приход, шт.':'Количество, шт.',1,1,100000)+'<div id="balance"></div>'+(creating?photoFields():'')+submit(actions[kind])+(creating?'</div>':''))),'','','',kind==='create'?'home':'catalog')
     updateQty()
   }else go('home')
 }
@@ -198,6 +198,8 @@ document.addEventListener('click',async e=>{
   if(a==='quick')return go('edit',({sale:'issue',inc:'receive',return:'return'})[n],id)
   if(a==='new'||a==='return')return go('catalog',a==='return'?'return':n==='inc'?'receive':'issue')
   if(a==='scan')return openScanner()
+  if(a==='takePhoto'&&admin())return takePhoto()
+  if(a==='clearPhoto'&&admin())return setPhoto(null)
   if(a==='editProduct'&&admin())return go('editProduct','',id)
   if(a==='scanSku'&&admin()&&(kind==='create'||route==='editProduct'))return openScanner($('[name=sku]'))
   if(a==='create'&&admin()){
@@ -225,7 +227,7 @@ document.addEventListener('submit',async e=>{
     if(form.dataset.type==='location'&&admin())return await saveLocation(fields)
     if(form.dataset.type==='archive'&&admin())return await archiveProduct(form)
     if(form.dataset.type==='editProduct'&&admin())return await saveProduct(form,fields)
-    const input={kind,location:locationId,amount:Number(fields.amount),...(kind==='create'?{sku:fields.sku.trim(),name:fields.name.trim()}:{part:id})}
+    const input={kind,location:locationId,amount:Number(fields.amount),...(kind==='create'?{sku:fields.sku.trim(),name:fields.name.trim(),extra:productExtra(form,fields)}:{part:id})}
     const signature=JSON.stringify([me.id,input])
     if(requestKey?.signature!==signature)requestKey={signature,token:crypto.randomUUID()}
     await request('stock',{...input,token:requestKey.token})

@@ -89,7 +89,7 @@ function confirmRemoval(p){
   sheet('Удалить товар?',form(headline(esc(p.name))+'<p>'+esc(p.sku)+'</p>'+
     '<p>Товар уйдёт в архив на всех складах. История сохранится. При остатке или незакрытой выдаче удалить нельзя.</p>'+
     btn('dismiss','Отмена')+submit('Удалить'),'archive'))
-  modal.querySelector('form').original={part:p.id,previous:{name:p.name,sku:p.sku}}
+  modal.querySelector('form').original={part:p.id,version:p.detail_version,previous:{name:p.name,sku:p.sku}}
 }
 async function archiveProduct(form){
   await request('stock/archive',form.original)

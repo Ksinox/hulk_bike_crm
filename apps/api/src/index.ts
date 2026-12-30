@@ -191,7 +191,7 @@ async function bootstrap() {
     protectedApp.addHook("preHandler", async (req,reply) => {
       const stockPath = req.routeOptions.url ?? "";
       const stockRead = req.method === "GET" && [
-        "/api/stock/history", "/api/stock/availability/:part",
+        "/api/stock/history", "/api/stock/availability/:part", "/api/stock/photo/:part",
       ].includes(stockPath);
       if (req.user.role === "mechanic" && !stockRead && !/^\/api\/stock\/?$/.test(stockPath)) {
         return reply.code(403).send({ error: "forbidden" });

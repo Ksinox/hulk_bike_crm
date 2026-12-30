@@ -6,12 +6,46 @@ import { requireRole } from "../auth/plugin.js";
 
 import { logActivity } from "../services/activityLog.js";
 
+import sharp from "sharp";
+import { createHash } from "node:crypto";
+
+const details = z.object({
+  description: z.string().trim().max(2000),
+  supplier: z.string().min(1).max(128).nullable(),
+  photo: z.string().max(800000).regex(/^[A-Za-z0-9+/]+={0,2}$/).nullable().optional(),
+}).strict();
+
+type StockTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function photoBytes(photo: string | null | undefined) {
+  if (photo == null) return photo;
+  const input = Buffer.from(photo, "base64");
+  const image = sharp(input, { limitInputPixels: 4096 * 4096 });
+  if ((await image.metadata()).format !== "jpeg") throw new Error("format");
+  const buffer = await image.rotate().resize(1024, 1024, {fit:"inside", withoutEnlargement:true})
+    .jpeg({quality:80}).toBuffer();
+  if (buffer.length > 600000) throw new Error("size");
+  return buffer;
+}
+
+async function setDetails(tx: StockTransaction, part: number, values: z.infer<typeof details>,
+  photo: Buffer | null | undefined) {
+  await tx.execute(sql`UPDATE stock_parts SET description=${values.description},
+    supplier_ref=${values.supplier},detail_version=detail_version+1 WHERE id=${part}`);
+  if (photo === null) await tx.execute(sql`DELETE FROM stock_part_photos WHERE part=${part}`);
+  if (photo) await tx.execute(sql`
+    INSERT INTO stock_part_photos(part,jpeg) VALUES (${part},decode(${photo.toString("base64")},'base64'))
+    ON CONFLICT (part) DO UPDATE SET jpeg=excluded.jpeg`);
+}
+
+
 const skuKey = (sku: string) => sku.normalize("NFKC").toLowerCase().replace(/\s/g, "");
 const identity = z.object({
   name: z.string().trim().min(1).max(120),
   sku: z.string().trim().min(1).max(64),
 }).strict();
 const editBody = identity.extend({
+  extra: details.extend({ version: z.number().int().nonnegative() }).optional(),
   part: z.number().int().positive().max(2147483647),
   previous: identity,
 });
@@ -46,6 +80,7 @@ const body = z.discriminatedUnion("kind", [
     .object({
       ...common,
       kind: z.literal("create"),
+      extra: details.optional(),
       name: z.string().trim().min(1).max(120),
       sku: z.string().trim().min(1).max(64),
     })
@@ -72,7 +107,9 @@ export async function stockRoutes(app: FastifyInstance) {
       const locations = await tx.execute(sql`SELECT id,name,color FROM stock_locations ORDER BY name`);
       if (!locations.some(l => l.id === location)) return null;
       const items = await tx.execute(sql`
-        SELECT p.id,p.sku,p.name,
+        SELECT p.id,p.sku,p.name,p.description,p.detail_version,
+          EXISTS(SELECT 1 FROM stock_part_photos f WHERE f.part=p.id) AS has_photo,
+          ${role === "mechanic" ? sql`NULL::text` : sql`p.supplier_ref`} AS supplier_ref,
           CASE WHEN ${location}::int=1 THEN p.quantity ELSE coalesce(b.quantity,0) END AS quantity,
           coalesce(o.held,0)::int AS held
         FROM stock_parts p
@@ -88,11 +125,24 @@ export async function stockRoutes(app: FastifyInstance) {
         FROM stock_moves m JOIN stock_parts p ON m.part=p.id JOIN users u ON u.id=m.actor
         JOIN stock_locations l ON l.id=m.location_id
         WHERE ${scope} AND m.location_id=${location} ORDER BY m.id DESC LIMIT 100`);
-      return { items, history, locations, location };
+      const suppliers = role === "mechanic" ? [] : await tx.execute(sql`
+        SELECT source_id AS id,name FROM stock_supplier_directory ORDER BY name,source_id`);
+      return { items, history, locations, location, suppliers };
     });
     if (!result) return reply.code(404).send({ message: "Склад не найден" });
     return result;
   });
+
+  app.get("/photo/:part", async (req,reply) => {
+    const parsed = z.object({part:positiveId}).safeParse(req.params);
+    if(!parsed.success)return reply.code(400).send({message:"Проверьте товар"});
+    const [photo] = await db.execute(sql`
+      SELECT f.jpeg FROM stock_part_photos f JOIN stock_parts p ON p.id=f.part
+      WHERE f.part=${parsed.data.part} AND p.archived_at IS NULL`);
+    if(!photo)return reply.code(404).send({message:"Фото не найдено"});
+    return reply.header("Cache-Control","private, no-store").type("image/jpeg").send(photo.jpeg);
+  });
+
 
   app.get("/availability/:part", async (req, reply) => {
     const parsed = z.object({ part: positiveId }).safeParse(req.params);
@@ -129,7 +179,7 @@ export async function stockRoutes(app: FastifyInstance) {
 
   app.post("/archive", { preHandler: requireRole("director") }, async (req, reply) => {
     const parsed = z.object({
-      part: z.number().int().positive().max(2147483647), previous: identity,
+      part: z.number().int().positive().max(2147483647), previous: identity, version: z.number().int().nonnegative(),
     }).strict().safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ message: "Проверьте товар" });
     const { part, previous } = parsed.data;
@@ -138,7 +188,7 @@ export async function stockRoutes(app: FastifyInstance) {
       const [row] = await tx.execute(sql`SELECT * FROM stock_parts WHERE id=${part} FOR UPDATE`);
       if (!row) return "Товар не найден";
       if (row.archived_at) return null;
-      if (row.name !== previous.name || row.sku !== previous.sku)
+      if (row.name !== previous.name || row.sku !== previous.sku || row.detail_version !== parsed.data.version)
         return "Карточка изменилась. Проверьте товар перед удалением";
       const elsewhere = await tx.execute(sql`SELECT 1 FROM stock_location_balances
         WHERE part=${part} AND quantity<>0 LIMIT 1`);
@@ -194,17 +244,23 @@ export async function stockRoutes(app: FastifyInstance) {
     const parsed = editBody.safeParse(req.body);
     if (!parsed.success)
       return reply.code(400).send({ message: "Проверьте название и код товара" });
-    const { part, name, sku, previous } = parsed.data;
+    const { part, name, sku, previous, extra } = parsed.data;
+    let photo: Buffer | null | undefined;
+    try { photo = await photoBytes(extra?.photo); }
+    catch { return reply.code(400).send({message:"Не удалось обработать фото"}); }
     try {
       const error = await db.transaction(async (tx) => {
         const [row] = await tx.execute(sql`
-          SELECT name, sku FROM stock_parts WHERE id = ${part} AND archived_at IS NULL FOR UPDATE`);
+          SELECT name, sku, detail_version FROM stock_parts WHERE id = ${part} AND archived_at IS NULL FOR UPDATE`);
         if (!row) return "Товар не найден";
-        if (row.name === name && row.sku === sku) return null;
+        if (!extra && row.name === name && row.sku === sku) return null;
+        if (extra && row.detail_version !== extra.version)
+          return "Карточка изменилась. Проверьте данные и обновите товар";
         if (row.name !== previous.name || row.sku !== previous.sku)
           return "Карточка изменилась. Откройте товар заново и проверьте данные";
         await tx.execute(sql`UPDATE stock_parts SET name = ${name}, sku = ${sku},
           sku_key = ${skuKey(sku)} WHERE id = ${part}`);
+        if (extra) await setDetails(tx,part,extra,photo);
         await logActivity(req, {
           entity: "stock_part", entityId: part, action: "updated",
           summary: `Изменена карточка запчасти «${name}»`,
@@ -220,6 +276,8 @@ export async function stockRoutes(app: FastifyInstance) {
     } catch (error) {
       // The unique constraint also covers two simultaneous edits and create vs edit.
       const cause = (error as { cause?: unknown })?.cause ?? error;
+      if ((cause as { code?: string })?.code === "23503")
+        return reply.code(409).send({message:"Поставщик недоступен"});
       if ((cause as { code?: string })?.code === "23505")
         return reply.code(409).send({ message: "Этот код уже используется другим товаром" });
       throw error;
@@ -235,7 +293,13 @@ export async function stockRoutes(app: FastifyInstance) {
     const { kind, token, amount } = input;
     if (role === "mechanic" && (kind === "create" || kind === "receive"))
       return reply.code(403).send({ message: "Приёмка доступна директору" });
-    const payload = JSON.stringify(input);
+    const extra = input.kind === "create" ? input.extra : undefined;
+    let photo: Buffer | null | undefined;
+    try { photo = await photoBytes(extra?.photo); }
+    catch { return reply.code(400).send({message:"Не удалось обработать фото"}); }
+    // Retain a fingerprint for retries, never duplicate the photograph in stock_moves.
+    const payload = JSON.stringify(extra?.photo ?
+      {...input, extra: {...extra, photo:createHash("sha256").update(extra.photo).digest("hex")}} : input);
     const error = await db.transaction(async (tx) => {
       // Повтор после обрыва связи ждёт исходную транзакцию.
       await tx.execute(
@@ -253,6 +317,11 @@ export async function stockRoutes(app: FastifyInstance) {
       if (!stores.length) return "Склад не найден";
       let part: number, balance: number;
       if (input.kind === "create") {
+        if (extra?.supplier) {
+          const suppliers = await tx.execute(sql`SELECT source_id FROM stock_supplier_directory
+            WHERE source_id=${extra.supplier} FOR KEY SHARE`);
+          if (!suppliers.length) return "Поставщик недоступен";
+        }
         const [row] =
           await tx.execute(sql`INSERT INTO stock_parts(name,sku,sku_key,quantity)
           VALUES (${input.name},${input.sku},${skuKey(input.sku)},${location === 1 ? amount : 0})
@@ -263,6 +332,7 @@ export async function stockRoutes(app: FastifyInstance) {
         }
         part = Number(row.id);
         balance = amount;
+        if(extra)await setDetails(tx,part,extra,photo);
       } else {
         part = input.part;
         const [row] = await tx.execute(

@@ -11,6 +11,10 @@ type Part = {
   sku: string;
   quantity: number;
   held: number;
+  description?: string;
+  has_photo?: boolean;
+  detail_version?: number;
+  supplier_ref?: string;
 };
 const labels = {
   create: "Добавить",
@@ -61,7 +65,7 @@ export function Stock() {
   });
   const { data, isError, refetch, isLoading, isPaused } = useQuery({
     queryKey: ["stock", me?.id, me?.role, locationId],
-    queryFn: () => api.get<{ items: Part[]; history: Move[]; locations: Location[] }>(
+    queryFn: () => api.get<{ items: Part[]; history: Move[]; locations: Location[]; suppliers: {id:string; name:string}[] }>(
       endpoint + "?location=" + locationId,
     ),
     retry: false,
@@ -355,6 +359,13 @@ export function Stock() {
                   >
                     <h3 className="text-base font-bold">{i.name}</h3>
                     <p className="text-muted">{i.sku}</p>
+                    {i.has_photo && (
+                      <img crossOrigin="use-credentials" alt="Фото товара" loading="lazy" className="my-2 max-h-44 w-full rounded-lg object-contain"
+                        src={(import.meta.env.VITE_API_URL?.replace(/\/$/, "") ?? "http://localhost:4000") +
+                          endpoint + "/photo/" + i.id + "?v=" + i.detail_version} />
+                    )}
+                    {i.description && <p className="whitespace-pre-wrap">{i.description}</p>}
+                    {manager && i.supplier_ref && <p>Поставщик · {data?.suppliers?.find(s => s.id === i.supplier_ref)?.name}</p>}
                     <p className="my-2">
                       В наличии <b>{i.quantity} шт.</b> · У вас {i.held}
                     </p>
