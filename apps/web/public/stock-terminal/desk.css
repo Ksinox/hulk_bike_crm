@@ -5,3 +5,8 @@
 .deskPane span{flex:1;min-width:78px;text-align:center;overflow-wrap:anywhere;font-weight:600;font-size:13px;color:#065f46}
 .deskPane iframe{flex:1;width:100%;border:0;min-height:0}
 .deskPane iframe[inert]{opacity:.45}
+/* У Chrome с сенсорным вводом синтетический click в iframe может повторно
+   вычесть высоту шапки. Оставляем фрейм сверху, панель под ним. */
+@media (any-pointer:coarse){
+ .deskPane header{order:1;border-bottom:0;border-top:1px solid #dfe5f0}
+}

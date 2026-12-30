@@ -6,6 +6,18 @@ const work=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'hb-desk-'))
 const read=n=>fs.readFileSync(path.join(src,n),'utf8').replace(/\r\n/g,'\n')
 const write=(n,s)=>fs.writeFileSync(path.join(work,n),s)
 const replace=(s,a,b,val)=>{const i=s.indexOf(a),j=s.indexOf(b,i+1);assert(i>=0&&j>i,a);return s.slice(0,i)+val+s.slice(j)}
+// Внутри WebView жест должен прийти до обработчиков строк и прокрутки.
+const captureSwipe=(s,el,end)=>{
+  const start='  '+el+'.ontouchstart = ',i=s.indexOf(start),j=s.indexOf(end,i)
+  assert(i>0&&j>i,el)
+  const gesture=s.slice(i,j).trim().split('\n  '+el+'.on')
+  assert.equal(gesture.length,3)
+  return s.slice(0,i)+gesture.map((body,n)=>{
+    const type=['touchstart','touchcancel','touchend'][n]
+    const handler=body.slice(body.indexOf(' = ')+3).trim()
+    return '  '+el+".addEventListener('"+type+"', "+handler+", {capture:true, passive:false})"
+  }).join('\n')+'\n'+s.slice(j)
+}
 for(const n of fs.readdirSync(src).filter(n=>/\.(css|js)$/.test(n)||['appearance.cjs','icons.txt'].includes(n))){
  let s=read(n)
  if(n==='app.js'){
@@ -25,7 +37,37 @@ for(const n of fs.readdirSync(src).filter(n=>/\.(css|js)$/.test(n)||['appearance
   s=s.replace('role = 0,','role = 2,').replace("function doAction(value) {","function doAction(value) {"+fs.readFileSync(path.join(__dirname,'desk-actions.inc'),'utf8'))
   s=s.replace("toast(order(d.k) ? 'Заказ сохранён' : 'Остатки обновлены')","toast('Проверяем документ в CRM…')")
  }
- if(n==='onboarding.js')s=s.split('function bootStock()')[0]
+ if(n==='intro.js'){
+  // Только иллюстрации для обучения. Они не попадают в db, каталоги и движения.
+  s=replace(s,'    button.ontouchstart =','    button.addEventListener(',
+    "    button.addEventListener('touchstart', e=>{press=e.touches.length===1?e.touches[0]:null},true)\n"+
+    "    button.addEventListener('touchcancel', ()=>{press=null},true)\n")
+  s=`function lessonExamples(){
+    return [
+      ['Свеча зажигания NGK','4627102211058',12,'шт.'],
+      ['Колодки передние','4627102211065',2,'шт.'],
+      ['Ремень вариатора','4627102211072',0,'шт.'],
+      ['Масло 4Т 10W-40','4627102211089',8,'л'],
+      ['Фильтр','4627102211096',2,'шт.'],
+      ['Подшипник','4627102211102',1,'шт.']
+    ].map(([name,code,count,unit],img)=>({name,code,stock:[count],unit,img}))
+  }\n`+s.replace('seed().items','lessonExamples()')
+    .replace('Печать и копии','Печатные формы')
+    .replace('Печатайте этикетки и накладные. Сохраните копию склада для переноса данных.','Откройте CRM в браузере, чтобы сохранить или распечатать этикетки и накладные.')
+    .replace('Копия сохранена','Пример накладной')
+    .replace('Сегодня, 14:30','Печатная форма')
+    .replace('Склад → Мастерская','Между складами')
+ }
+ if(n==='onboarding.js'){
+  s=s.split('function bootStock()')[0]
+    .replace(/seed\(\)\s*\.items\.slice/,'lessonExamples().slice')
+    .replace('digits: pref.qtyDigits ?? (db.log.length ? 3 : 0)','digits: 0')
+  s=replace(s,"'<label>Знаков после запятой в количестве", "\n      )", "'<p>В CRM количество указывается целыми единицами.</p></div>'")
+    .replace("if (t.id === 'lessonDigits') lesson.digits = Number(t.value)","")
+ }
+ if(n==='intro.js'||n==='onboarding.js')assert(!/\bseed\(|lessonDigits/.test(s),n)
+ if(n==='intro.js')s=captureSwipe(s,'node',"  $('.introCopy h1')")
+ if(n==='onboarding.js')s=captureSwipe(s,'el',"  const heading = $('.lesson h1')")
  if(n==='pictures.js')s=s.replace('securityRows() +', "'' +")
  if(n==='quantity.js')s=s.replace('if (result >= 0 || change >= 0) return true','return result >= 0')
  if(n==='workshop.js')s=s.replace("entry('sku', 'Артикул', p.sku) +","").replace("entry('code', 'Штрих-код', p.code)","entry('code', 'Артикул или штрихкод', p.sku||p.code, 'required maxlength=64')").replace("inp('alt', 'Дополнительные коды', p.alt, 'Через запятую') +","")

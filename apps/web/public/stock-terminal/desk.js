@@ -49,7 +49,7 @@ async function showDesk(open=''){
   }finally{d.writing=false;if(!d.failure){frame.inert=false;void flush()}}
  }
  try{
-  const [view,src]=await Promise.all([request('stock/desk'),fetch('desk.html?v=13',{cache:'no-store'}).then(r=>r.text())])
+  const [view,src]=await Promise.all([request('stock/desk'),fetch('desk.html?v=15',{cache:'no-store'}).then(r=>r.text())])
   if(d!==desk)return
   d.version=view.version
   if(open.startsWith('item:'))open='edit:'+view.partIds.indexOf(+open.split(':')[1])
