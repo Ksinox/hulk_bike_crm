@@ -4,6 +4,18 @@ import { z } from "zod";
 import { db } from "../db/index.js";
 import { requireRole } from "../auth/plugin.js";
 
+import { logActivity } from "../services/activityLog.js";
+
+const skuKey = (sku: string) => sku.normalize("NFKC").toLowerCase().replace(/\s/g, "");
+const identity = z.object({
+  name: z.string().trim().min(1).max(120),
+  sku: z.string().trim().min(1).max(64),
+}).strict();
+const editBody = identity.extend({
+  part: z.number().int().positive().max(2147483647),
+  previous: identity,
+});
+
 const common = {
   token: z.string().uuid(),
   amount: z.number().int().positive().max(100000),
@@ -46,6 +58,43 @@ export async function stockRoutes(app: FastifyInstance) {
       return { items, history };
     });
   });
+  app.post("/edit", { preHandler: requireRole("director") }, async (req, reply) => {
+    // Compare only the editable fields. A concurrent receipt must not be lost.
+    const parsed = editBody.safeParse(req.body);
+    if (!parsed.success)
+      return reply.code(400).send({ message: "Проверьте название и код товара" });
+    const { part, name, sku, previous } = parsed.data;
+    try {
+      const error = await db.transaction(async (tx) => {
+        const [row] = await tx.execute(sql`
+          SELECT name, sku FROM stock_parts WHERE id = ${part} FOR UPDATE`);
+        if (!row) return "Товар не найден";
+        if (row.name === name && row.sku === sku) return null;
+        if (row.name !== previous.name || row.sku !== previous.sku)
+          return "Карточка изменилась. Откройте товар заново и проверьте данные";
+        await tx.execute(sql`UPDATE stock_parts SET name = ${name}, sku = ${sku},
+          sku_key = ${skuKey(sku)} WHERE id = ${part}`);
+        await logActivity(req, {
+          entity: "stock_part", entityId: part, action: "updated",
+          summary: `Изменена карточка запчасти «${name}»`,
+          diff: {
+            name: { label: "Название", kind: "text", from: row.name, to: name },
+            sku: { label: "Артикул или штрихкод", kind: "text", from: row.sku, to: sku },
+          },
+        }, tx);
+        return null;
+      });
+      if (error) return reply.code(409).send({ message: error });
+      return { ok: true };
+    } catch (error) {
+      // The unique constraint also covers two simultaneous edits and create vs edit.
+      const cause = (error as { cause?: unknown })?.cause ?? error;
+      if ((cause as { code?: string })?.code === "23505")
+        return reply.code(409).send({ message: "Этот код уже используется другим товаром" });
+      throw error;
+    }
+  });
+
   app.post("/", async (req, reply) => {
     const parsed = body.safeParse(req.body);
     if (!parsed.success)
@@ -72,7 +121,7 @@ export async function stockRoutes(app: FastifyInstance) {
       if (input.kind === "create") {
         const [row] =
           await tx.execute(sql`INSERT INTO stock_parts(name,sku,sku_key,quantity)
-          VALUES (${input.name},${input.sku},${input.sku.normalize("NFKC").toLowerCase().replace(/\s/g, "")},${amount})
+          VALUES (${input.name},${input.sku},${skuKey(input.sku)},${amount})
           ON CONFLICT (sku_key) DO NOTHING RETURNING id`);
         if (!row) return "Такой артикул уже есть. Используйте приёмку";
         part = Number(row.id);

@@ -117,9 +117,11 @@ function render(){
   }else if(route==='reports'){
     terminal('Отчёты','',box(headline('Остатки')+bill([['Товаров',db.items.length],['В наличии',num(db.items.reduce((s,v)=>s+v.quantity,0))+' шт.']])+db.items.map(goodsEntry).join('')),'','','','home')
   }else if(route==='part'&&p){
-    terminal('Товар','',box(title(esc(p.name),esc(p.sku))+movementButtons(p)+bill([['У вас',p.held+' шт.']])+
+    terminal('Товар','',box(title(esc(p.name),esc(p.sku))+(admin()?btn('editProduct','Редактировать','','btn full'):'')+movementButtons(p)+bill([['У вас',p.held+' шт.']])+
       primary('quick:sale','Выдать','Minus')+(p.held?primary('quick:return','Вернуть','RotateCcw'):'')+
       (admin()?btn('quick:inc','Принять','Plus'):'')+headline('Движение товара')+docRows(p.sku)),'','','','catalog')
+  }else if(route==='editProduct'&&p&&admin()){
+    editProduct(p)
   }else if(route==='edit'&&(kind==='create'||p)){
     const creating=kind==='create'
     const start=creating?'<div class="createItem stack">'+
@@ -150,6 +152,7 @@ window.addEventListener('popstate',()=>{
   if(!me||route==='home')return
   if(pending){history.pushState({terminal:true},'');return}
   const back=$('.launchHead button')?.dataset.a
+  if(back?.startsWith('part:'))return go('part','',+back.slice(5))
   go(back==='catalog'?'catalog':'home')
 })
 window.addEventListener('offline',offline)
@@ -171,7 +174,8 @@ document.addEventListener('click',async e=>{
   if(a==='quick')return go('edit',({sale:'issue',inc:'receive',return:'return'})[n],id)
   if(a==='new'||a==='return')return go('catalog',a==='return'?'return':n==='inc'?'receive':'issue')
   if(a==='scan')return openScanner()
-  if(a==='scanSku'&&admin()&&kind==='create')return openScanner($('[name=sku]'))
+  if(a==='editProduct'&&admin())return go('editProduct','',id)
+  if(a==='scanSku'&&admin()&&(kind==='create'||route==='editProduct'))return openScanner($('[name=sku]'))
   if(a==='create'&&admin()){
     const code=scanLookup?query:''
     go('edit','create')
@@ -193,6 +197,7 @@ document.addEventListener('submit',async e=>{
       await init();return
     }
     if(db.offline){offline();return}
+    if(form.dataset.type==='editProduct'&&admin())return await saveProduct(form,fields)
     const input={kind,amount:Number(fields.amount),...(kind==='create'?{sku:fields.sku.trim(),name:fields.name.trim()}:{part:id})}
     const signature=JSON.stringify([me.id,input])
     if(requestKey?.signature!==signature)requestKey={signature,token:crypto.randomUUID()}
