@@ -21,14 +21,14 @@ const norm = s=>s.trim().toLowerCase().replace(/ё/g,'е')
 function refreshList(){
   const text=norm(query)
   const tokens=browse.phrase?[text]:text.split(/\s+/)
-  const exact=scanLookup&&db.items.find(p=>skuKey(p.sku)===skuKey(query))
+  const exact=scanLookup&&db.items.find(p=>(skuKey(p.sku)===skuKey(query)||p.codes?.includes(skuKey(query))))
   const items=db.items.filter(p=>{
     if(kind==='return'&&!p.held)return false
     if(browse.stock==='available'&&!p.quantity)return false
     if(browse.stock==='empty'&&p.quantity)return false
     if(browse.stock==='held'&&!p.held)return false
     if(scanLookup)return exact===p
-    const values=(browse.field==='all'?[p.sku,p.name]:[p[browse.field]]).map(norm)
+    const values=(browse.field==='all'?[p.sku,p.name,p.description||"",...(p.codes||[])]:[p[browse.field],...(browse.field==="sku"?p.codes||[]:[])]).map(norm)
     return tokens.every(t=>values.some(v=>v.includes(t)))
   })
   if(browse.sort==='name'||browse.sort==='sku')items.sort((a,b)=>a[browse.sort].localeCompare(b[browse.sort],'ru',{numeric:true}))

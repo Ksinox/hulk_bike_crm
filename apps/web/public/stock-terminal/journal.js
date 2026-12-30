@@ -1,7 +1,7 @@
 'use strict'
 // Общий журнал и журнал товара читают один и тот же разрешённый сервером срез.
 let journal
-const movementNames = { transfer_out:'Перемещение со склада',transfer_in:'Перемещение на склад',
+const movementNames = {doc_in:'Приход по документу',doc_out:'Расход по документу', transfer_out:'Перемещение со склада',transfer_in:'Перемещение на склад',
   workshop_in:'В мастерскую',workshop_out:'Из мастерской',create: 'Новый товар', receive: 'Приход', issue: 'Выдача', return: 'Возврат' }
 
 function journalPage(product) {
@@ -13,7 +13,7 @@ function journalPage(product) {
     '<div class="datePair"><label>С<input type="date" name="from"></label>'+
     '<label>По включительно<input type="date" name="until"></label></div>'+
     '<label>Операция<select name="kind"><option value="">Все операции</option>'+types+'</select></label></details>'
-  const content = (product ? headline(esc(product.name),chip(num(product.quantity)+' шт.'))+chip(esc(product.sku)) : '')+
+  const content = (admin()&&!product?deskButton():'')+(product ? headline(esc(product.name),chip(num(product.quantity)+' шт.'))+chip(esc(product.sku)) : '')+
     '<form data-type="journal" class="journalForm">'+
     '<label>Поиск<input type="search" name="q" maxlength="120" placeholder="'+
     (admin()?'Товар, код или сотрудник':'Название или код')+'"></label>'+filters+
@@ -57,7 +57,7 @@ function movementCard(m) {
   return '<details class="movement"><summary><span><b>'+esc(m.name)+'</b><small>'+esc(m.sku)+
     '</small><small>'+esc(direction(m))+' · '+when+'</small></span><strong>'+movementNames[m.kind]+'<br>'+
     (sign===1?'+':'−')+num(m.amount)+' шт.</strong></summary>'+
-    bill([['Операция','№ '+esc(m.id)],['Склад',esc(m.location)],['Сотрудник',esc(m.employee)+(m.tested?' · тест':'')],...(m.pair_id?[['Связь',esc(m.pair_id.slice(0,8))]]:[]),
+    (m.document&&admin()?btn('desk:'+m.document,'Документ №'+esc(m.document)):'')+bill([...(m.job?[['Ремонт','№'+esc(m.job)]]:[]),...(m.memo?[['Примечание',esc(m.memo)]]:[]),['Операция','№ '+esc(m.id)],['Склад',esc(m.location)],['Сотрудник',esc(m.employee)+(m.tested?' · тест':'')],...(m.pair_id?[['Связь',esc(m.pair_id.slice(0,8))]]:[]),
       ['Остаток',num(m.balance-sign*m.amount)+' → '+num(m.balance)+' шт.']])+
     (m.archived?chip('В архиве'):btn('part:'+m.part,'Открыть товар','Package'))+'</details>'
 }

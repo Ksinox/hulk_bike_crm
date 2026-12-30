@@ -10,10 +10,11 @@ const setting=(key,def=true)=>def
 const keys={transfer:'Перемещение',create:'Добавить товар',receive:'Новый приход',issue:'Новый расход',return:'Возврат'}
 const actions={transfer:'Переместить',create:'Добавить',receive:'Принять',issue:'Выдать',return:'Вернуть'}
 const shortcuts=()=>new Map(Object.entries({
-  catalog:{t:'Товары',i:'Boxes'},docs:{t:admin()?'Документы':'Мои выдачи',i:'History'},
+  catalog:{t:'Товары',i:'Boxes'},docs:{t:admin()?'Журнал':'Мои выдачи',i:'History'},
   ...(admin()?{reports:{t:'Отчёты',i:'ChartNoAxesCombined'},create:{t:'Добавить товар',i:'Plus'},'new:inc':{t:'Новый приход',i:'Plus'}}:{}),
   ...(admin()||!isShop()?{'new:sale':{t:admin()?'Новый расход':'Взять',i:'Minus'}}:{}),
   ...(admin()?{'new:move':{t:'Перемещение',i:'ArrowUpRight'}}:{}),scan:{t:'Сканировать',i:'ScanBarcode'},
+  ...(!admin()&&!isShop()?{basket:{t:'Набор деталей'+(basket().lines.length?' · '+basket().lines.length:''),i:'Boxes'}}:{}),
   return:{t:'Возврат',i:'RotateCcw'}
 }))
 const part=()=>db.items.find(p=>p.id===id)
@@ -58,8 +59,9 @@ async function init(){
       terminal('Склад','',box(note('У этого профиля нет доступа к запчастям. Выберите директора или механика.')+primary('logout','Сменить профиль','UserRound')),'','','','logout')
       me=null;return
     }
-    try{locationId=Number(localStorage.getItem(locationKey()))||1}catch{}
+    try{locationId=Number(new URLSearchParams(location.search).get('store'))||Number(localStorage.getItem(locationKey()))||1}catch{}
     route='home';kind='';id=undefined;query='';await sync(true)
+    if(admin()&&location.hash==='#desk')void showDesk()
   }catch(e){offline()}
 }
 function offline(){
@@ -68,7 +70,7 @@ function offline(){
   const button=$('main form button[type=submit]');if(button)button.disabled=true
 }
 async function sync(force=false,targetId=locationId){
-  if(!me || (pending&&!force))return
+  if(desk||!me || (pending&&!force))return
   const ticket=++epoch
   try{
     const next=await request('stock?location='+targetId)
@@ -108,25 +110,26 @@ function form(html,type='stock'){return '<form class="stack liveForm" data-type=
 function submit(text){return '<button type="submit" class="btn full primary">'+text+'</button>'}
 function search(){return '<div class="termQuery"><div class="search">'+I('Search')+'<input type="search" id="search" placeholder="Название или код" aria-label="Найти товар" value="'+esc(query)+'"></div>'+icon('scan','ScanBarcode','Сканировать')+'</div>'}
 function docRows(pid){
-  return db.history.filter(m=>!pid||m.part===pid).map(m=>row('',esc(m.name),esc(direction(m))+' · '+esc(m.employee)+(m.tested?' · тест':'')+'<br>'+new Date(m.created_at).toLocaleString('ru-RU'),moveOut(m.kind)?'ArrowUpRight':'ArrowDownLeft',esc(movementNames[m.kind])+' '+m.amount+'<small>Остаток '+m.balance+'</small>')).join('')||empty('Нет операций')
+  return db.history.filter(m=>!pid||m.part===pid).map(m=>row('',esc(m.name),esc(direction(m))+' · '+esc(m.employee)+(m.job?" · ремонт №"+esc(m.job):"")+(m.document?" · документ №"+esc(m.document):"")+(m.tested?' · тест':'')+'<br>'+new Date(m.created_at).toLocaleString('ru-RU'),moveOut(m.kind)?'ArrowUpRight':'ArrowDownLeft',esc(movementNames[m.kind])+' '+m.amount+'<small>Остаток '+m.balance+'</small>')).join('')||empty('Нет операций')
 }
 function render(){
   const p=part()
   if(route==='home'){
     const head='<div class="launchHead">'+icon('drawer','Menu','Меню')+'<button data-a="locations" class="launchPlace"><strong>Халк Байк · '+(admin()?'Директор':'Механик')+'</strong><span><span>'+esc(warehouse())+'</span>'+I('ChevronDown',12)+'</span></button>'+icon('profile','UserRound','Мой профиль')+'</div>'
-    $('main').innerHTML='<div class="launchHome body" data-route="home"><div class="launchWidth">'+head+modeButton()+boardHtml([...shortcuts().keys()],10)+'</div></div>'
+    $('main').innerHTML='<div class="launchHome body" data-route="home"><div class="launchWidth">'+head+modeButton()+deskButton()+boardHtml([...shortcuts().keys()],10)+'</div></div>'
   }else if(route==='drawer'||route==='profile'){
     terminal('Халк Байк','',box(headline(esc(testingMechanic?'mechanic-demo':me.name),chip(admin()?'Директор':'Механик'))+modeButton()+
-      (admin()?btn('directory','Склады','Package')+btn('suppliers','Поставщики','Users'):'')+[...shortcuts()].map(([k,v])=>btn(k,launchSymbol(k,v.i)+v.t,'','drawerItem')).join('')+btn('logout','Выйти','LogOut')),'','','','home')
+      (admin()?deskButton()+btn('extend:docs','Документы')+btn('extend:count','Инвентаризация')+btn('extend:orders','Заказы')+btn('extend:expenses','Затраты')+btn('extend:groups','Группы товаров')+btn('extend:setup','Настройки')+btn('directory','Склады','Package')+btn('suppliers','Поставщики','Users'):'')+[...shortcuts()].map(([k,v])=>btn(k,launchSymbol(k,v.i)+v.t,'','drawerItem')).join('')+btn('logout','Выйти','LogOut')),'','','','home')
   }else if(route==='catalog'){
     terminal(keys[kind]||'Товары',locationButton()+icon('sort','ArrowDownAZ','Сортировка'),catalogOptions()+'<div id="results" class="size0"></div>',admin()&&!kind?fab('create','Plus','Добавить товар'):'','<span id="goodsTotal"></span>',search(),'home')
     refreshList()
   }else if(route==='docs'){
     journalPage(p)
+  }else if(route==='basket'&&!admin()&&!isShop()){basketPage()
   }else if(route==='reports'){
-    terminal('Отчёты','',box(headline('Остатки')+bill([['Товаров',db.items.length],['В наличии',num(db.items.reduce((s,v)=>s+v.quantity,0))+' шт.']])+db.items.map(goodsEntry).join('')),'','','','home')
+    terminal('Отчёты','',box(deskButton()+headline('Остатки')+bill([['Товаров',db.items.length],['В наличии',num(db.items.reduce((s,v)=>s+v.quantity,0))+' шт.']])+db.items.map(goodsEntry).join('')),'','','','home')
   }else if(route==='part'&&p){
-    terminal('Товар',locationButton(),box(title(esc(p.name),esc(p.sku))+(admin()?btn('editProduct','Редактировать','','btn full'):'')+partExtra(p)+movementButtons(p)+bill([['У вас',p.held+' шт.']])+
+    terminal('Товар',locationButton(),box(title(esc(p.name),esc(p.sku))+(admin()?btn('editProduct','Редактировать','','btn full')+btn('openCard:'+p.id,'Поля, цены и метки','Boxes','btn full'):'')+partExtra(p)+movementButtons(p)+bill([['У вас',p.held+' шт.']])+
       (admin()?btn('move:'+id,'Переместить','ArrowUpRight','btn full primary'):'')+
       (admin()||!isShop()?primary('quick:sale',admin()?'Выдать':'Взять в мастерскую','Minus'):'')+(p.held?primary('quick:return','Вернуть','RotateCcw'):'')+
       (admin()?btn('quick:inc','Принять','Plus'):'')+btn('movement:'+id,'Движения товара','History')+
@@ -141,7 +144,7 @@ function render(){
       '<div>'+entry('sku','Артикул или штрихкод','','required maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false"')+
       btn('scanSku','Сканировать код','ScanBarcode','btn full codeAction')+'</div>'+extraFields():title(esc(p.name),esc(p.sku))
     terminal(!admin()&&kind==='issue'?'Взять в мастерскую':keys[kind],'',form(box(start+moveFields()+
-      countButtons('amount',creating?'Приход, шт.':'Количество, шт.',1,1,100000)+'<div id="balance"></div>'+(creating?photoFields():'')+submit(!admin()&&kind==='issue'?'Взять в мастерскую':actions[kind])+(creating?'</div>':''))),'','','',kind==='create'?'home':'catalog')
+      countButtons('amount',creating?'Приход, шт.':'Количество, шт.',1,1,100000)+'<div id="balance"></div>'+(creating?photoFields():'')+submit(!admin()&&kind==='issue'?'Взять в мастерскую':actions[kind])+(!admin()&&kind==='issue'?btn('putInBasket','Добавить в набор','Plus','btn full'):'')+(creating?'</div>':''))),'','','',kind==='create'?'home':'catalog')
     updateQty()
   }else go('home')
 }
@@ -160,6 +163,7 @@ function findCode(v,exact=false){
 }
 window.addEventListener('popstate',()=>{
   if(modal.open){modal.close();if(route!=='home')history.pushState({terminal:true},'');return}
+  if(desk&&!scanner&&!closingScan){history.pushState({terminal:true},'');desk.port.postMessage({back:true});return}
   if(closingScan){closingScan=false;return}
   if(scanner){closeCamera(false);return}
   if(!me||route==='home')return
@@ -178,6 +182,18 @@ document.addEventListener('click',async e=>{
   if(!action||pending)return
   const [a,n]=action.split(':')
   if(a==='user')return
+  if(a==='extend')return showDesk(n==='count'?'new:count':n)
+  if(a==='desk')return showDesk(n?'doc:'+n:'')
+  if(a==='openCard')return showDesk('item:'+n)
+  if(a==='pickMore'&&!admin())return go('catalog','issue')
+  if(a==='basketScan'&&!admin())return openScanner(code=>{
+    const p=db.items.find(v=>skuKey(v.sku)===skuKey(code)||v.codes?.includes(skuKey(code)))
+    if(p)go('edit','issue',p.id);else alertUser('Товар не найден')
+  })
+  if(a==='putInBasket')return addToBasket(Number($('[name=amount]').value))
+  if(a==='dropLine'&&!admin()){
+    const b=basket();b.lines=b.lines.filter(x=>x.part!==+n);b.token=null;saveBasket(b);return render()
+  }
   if(a==='testProfile')return flipProfile()
   if(a==='move'&&admin())return go('edit','transfer',+n)
   if(a==='retry')return me?sync(true):init()
@@ -236,6 +252,7 @@ document.addEventListener('submit',async e=>{
       await init();return
     }
     if(db.offline){offline();return}
+    if(form.dataset.type==='basket')return await sendBasket(form)
     if(form.dataset.type==='supplier'&&admin())return await saveSupplier(form,fields)
     if(form.dataset.type==='location'&&admin())return await saveLocation(fields)
     if(form.dataset.type==='archive'&&admin())return await archiveProduct(form)

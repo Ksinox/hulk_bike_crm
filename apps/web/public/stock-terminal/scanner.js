@@ -70,6 +70,7 @@ function acceptCode(value) {
   const reuse=!field&&route==='home'
   if(reuse)history.replaceState({terminal:true},'')
   closeCamera(!reuse)
+  if(typeof field==="function")return field(code)
   if(field){
     field.value=code
     field.dispatchEvent(new Event('input',{bubbles:true}))

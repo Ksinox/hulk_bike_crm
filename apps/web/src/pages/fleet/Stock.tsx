@@ -9,6 +9,7 @@ type Part = {
   id: number;
   name: string;
   sku: string;
+  codes?:string[];
   quantity: number;
   held: number;
   description?: string;
@@ -25,7 +26,8 @@ const labels = {
 };
 type Kind = keyof typeof labels;
 type Move = Part & {
-  kind: Exclude<Kind,"transfer"> | "transfer_in" | "transfer_out" | "workshop_in" | "workshop_out";
+  kind: Exclude<Kind,"transfer"> | "transfer_in" | "transfer_out" | "workshop_in" | "workshop_out" | "doc_out" | "doc_in";
+  document?:string; job?:string; memo?:string;
   other_location?: string;
   tested?: boolean;
   amount: number;
@@ -89,7 +91,7 @@ export function Stock() {
   const query = search.trim().toLowerCase();
   const items =
     data?.items.filter((i) =>
-      [i.sku, i.name].some((v) => v.toLowerCase().includes(query)),
+      [i.sku, i.name, i.description || "", ...(i.codes || [])].some((v) => v.toLowerCase().includes(query)),
     ) ?? [];
   const offline = isError || isPaused;
   const place = data?.locations.find(l=>l.id===locationId);
@@ -335,6 +337,8 @@ export function Stock() {
             >
               {history ? "К деталям" : manager ? "Журнал" : "Мои операции"}
             </button>
+            {manager && ["localhost","crm-preview.104-128-128-96.sslip.io"].includes(window.location.hostname) &&
+              <a className={btn+" inline-flex items-center text-blue"} href={"/stock-terminal/index.html?store="+locationId+"#desk"} target="_blank" rel="noopener noreferrer">Все разделы склада</a>}
             {!history && manager && (
               <button
                 className={primary}
@@ -351,7 +355,7 @@ export function Stock() {
                 <article key={m.id} className="border-b border-current/10 py-3">
                   <b>
                     {m.name} · {m.sku} · {!m.other_location ? m.location :
-                      ["issue","transfer_out","workshop_out"].includes(m.kind)
+                      ["doc_out","issue","transfer_out","workshop_out"].includes(m.kind)
                         ? m.location+" → "+m.other_location : m.other_location+" → "+m.location}
                   </b>
                   <p>
@@ -360,6 +364,7 @@ export function Stock() {
                         create: "Добавлено",
                         receive: "Приход",
                         transfer_in: "Перемещение на склад +",
+                        doc_out:"Расход по документу −",doc_in:"Приход по документу +",
                         transfer_out: "Перемещение со склада −",
                         workshop_in: "В мастерскую +",
                         workshop_out: "Из мастерской −",
@@ -370,7 +375,7 @@ export function Stock() {
                     {m.amount} шт. · Остаток {m.balance}
                   </p>
                   <p className="text-muted">
-                    {m.employee}{m.tested?" · тест":""} ·{" "}
+                    {m.job && "Ремонт №"+m.job+" · "}{m.memo && m.memo+" · "}{m.document && "№ "+m.document+" · "}{m.employee}{m.tested?" · тест":""} ·{" "}
                     {new Date(m.created_at).toLocaleString("ru-RU")}
                   </p>
                 </article>

@@ -1,0 +1,7 @@
+.deskOpen{margin:8px 0;min-height:48px;color:#1547bd;background:#edf3ff}
+.deskPane{position:fixed;inset:0;display:flex;flex-direction:column;background:#fff;z-index:140;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+.deskPane header{display:flex;align-items:center;gap:4px;padding:4px;border-bottom:1px solid #dfe5f0;flex-wrap:wrap}
+.deskPane header .btn{min-height:44px;font-size:14px;padding:6px 10px}
+.deskPane span{flex:1;min-width:78px;text-align:center;overflow-wrap:anywhere;font-weight:600;font-size:13px;color:#065f46}
+.deskPane iframe{flex:1;width:100%;border:0;min-height:0}
+.deskPane iframe[inert]{opacity:.45}

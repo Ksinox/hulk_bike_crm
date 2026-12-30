@@ -4,7 +4,7 @@ const isShop=()=>!!locations.find(l=>l.id===locationId)?.workshop
 const shopReturn=()=>kind==='return'&&!admin()&&isShop()
 const sourceRows=()=>db.origins?.filter(r=>r.part===id)||[]
 const placeName=k=>locations.find(l=>l.id===+k)?.name||''
-const moveOut=k=>['issue','transfer_out','workshop_out'].includes(k)
+const moveOut=k=>['doc_out','issue','transfer_out','workshop_out'].includes(k)
 const direction=m=>!m.other_location?m.location:moveOut(m.kind)?
   m.location+' → '+m.other_location:m.other_location+' → '+m.location
 function modeButton(){

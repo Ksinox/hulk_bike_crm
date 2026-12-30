@@ -64,7 +64,7 @@ async function takePhoto(){
       if(jpeg.length>800000)jpeg=canvas.toDataURL('image/jpeg',0.55).split(',')[1]
       if(!jpeg||jpeg.length>800000){$('#photoStatus').textContent='Слишком большое фото. Снимите ещё раз.';return}
       closeCamera()
-      setPhoto(jpeg)
+      if(desk)desk.port.postMessage({photo:jpeg});else setPhoto(jpeg)
     }
   }catch{
     if(scanner!==session)return
