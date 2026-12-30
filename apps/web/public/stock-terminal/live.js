@@ -7,12 +7,12 @@ const active=()=>db.items,myDocs=()=>db.history,stock=p=>p.quantity,itemQty=p=>n
 const roundQty=Math.round,qtyText=num,admin=()=>!testingMechanic&&['director','creator'].includes(me?.role)
 const permit=k=>admin()||!['inc','sale'].includes(k),art=()=>'<span class="art noPicture">'+I('Package',24)+'</span>'
 const setting=(key,def=true)=>def
-const keys={transfer:'Перемещение',create:'Добавить товар',receive:'Новый приход',issue:'Новый расход',return:'Возврат'}
-const actions={transfer:'Переместить',create:'Добавить',receive:'Принять',issue:'Выдать',return:'Вернуть'}
+const keys={transfer:'Перемещение',create:'Добавить товар',receive:'Новый приход',issue:'Взять со склада',return:'Возврат'}
+const actions={transfer:'Переместить',create:'Добавить',receive:'Принять',issue:'Взять себе',return:'Вернуть'}
 const shortcuts=()=>new Map(Object.entries({
   catalog:{t:'Товары',i:'Boxes'},docs:{t:admin()?'Журнал':'Мои выдачи',i:'History'},
   ...(admin()?{reports:{t:'Отчёты',i:'ChartNoAxesCombined'},create:{t:'Добавить товар',i:'Plus'},'new:inc':{t:'Новый приход',i:'Plus'}}:{}),
-  ...(admin()||!isShop()?{'new:sale':{t:admin()?'Новый расход':'Взять',i:'Minus'}}:{}),
+  ...(admin()||!isShop()?{'new:sale':{t:admin()?'Взять со склада':'Взять',i:'Minus'}}:{}),
   ...(admin()?{'new:move':{t:'Перемещение',i:'ArrowUpRight'}}:{}),scan:{t:'Сканировать',i:'ScanBarcode'},
   ...(!admin()&&!isShop()?{basket:{t:'Набор деталей'+(basket().lines.length?' · '+basket().lines.length:''),i:'Boxes'}}:{}),
   return:{t:'Возврат',i:'RotateCcw'}
@@ -129,9 +129,10 @@ function render(){
   }else if(route==='reports'){
     terminal('Отчёты','',box(deskButton()+headline('Остатки')+bill([['Товаров',db.items.length],['В наличии',num(db.items.reduce((s,v)=>s+v.quantity,0))+' шт.']])+db.items.map(goodsEntry).join('')),'','','','home')
   }else if(route==='part'&&p){
-    terminal('Товар',locationButton(),box(title(esc(p.name),esc(productCodes(p)))+(admin()?btn('editProduct','Редактировать','','btn full')+btn('openCard:'+p.id,'Поля, цены и метки','Boxes','btn full'):'')+partExtra(p)+movementButtons(p)+bill([['У вас',p.held+' шт.']])+
+    terminal('Товар',locationButton(),box(title(esc(p.name),esc(productCodes(p)))+(admin()?btn('editProduct','Редактировать','','btn full')+btn('openCard:'+p.id,'Поля, цены и метки','Boxes','btn full'):'')+partExtra(p)+movementButtons(p)+bill([['На складе «'+esc(warehouse())+'»',p.quantity+' шт.'],['Выдано вам без возврата',p.held+' шт.']])+
+      (p.held?'<p>'+(admin()?'Вы взяли на руки. Возврат увеличит остаток этого склада.':isShop()?'Это ваши выдачи в общей мастерской.':'Ваши выдачи с этого склада учтены в мастерской.')+'</p>':'')+
       (admin()?btn('move:'+id,'Переместить','ArrowUpRight','btn full primary'):'')+
-      (admin()||!isShop()?primary('quick:sale',admin()?'Выдать':'Взять в мастерскую','Minus'):'')+(p.held?primary('quick:return','Вернуть','RotateCcw'):'')+
+      (admin()||!isShop()?primary('quick:sale',admin()?'Взять себе':'Взять в мастерскую','Minus'):'')+(p.held?primary('quick:return','Вернуть','RotateCcw'):'')+
       (admin()?btn('quick:inc','Принять','Plus'):'')+btn('movement:'+id,'Движения товара','History')+
       headline('Наличие на складах')+'<div id="balances">Загрузка…</div>'+headline('Последние движения')+docRows(id)),'','','','catalog')
     void showBalances(id)
@@ -144,6 +145,7 @@ function render(){
       entry('sku','Артикул','','maxlength=64')+'<div>'+entry('barcode','Штрихкод','','maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false"')+
       btn('scanSku','Сканировать код','ScanBarcode','btn full codeAction')+'</div>'+extraFields():title(esc(p.name),esc(productCodes(p)))
     terminal(!admin()&&kind==='issue'?'Взять в мастерскую':keys[kind],'',form(box(start+moveFields()+
+      (admin()&&kind==='issue'?'<p>Со склада «'+esc(warehouse())+'» на руки вам. Для отправки на другой склад используйте «Переместить».</p>':'')+
       countButtons('amount',creating?'Приход, шт.':'Количество, шт.',1,1,100000)+'<div id="balance"></div>'+(creating?photoFields():'')+submit(!admin()&&kind==='issue'?'Взять в мастерскую':actions[kind])+(!admin()&&kind==='issue'?btn('putInBasket','Добавить в набор','Plus','btn full'):'')+(creating?'</div>':''))),'','','',kind==='create'?'home':'catalog')
     updateQty()
   }else go('home')
