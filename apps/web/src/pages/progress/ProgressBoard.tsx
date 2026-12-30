@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { DevelopmentStudio } from "./DevelopmentStudio";
-import { Check, ChevronDown, Download, Loader2, Maximize2, X } from "lucide-react";
-import { createPortal } from "react-dom";
+import { Check, ChevronDown, Download, Loader2, Maximize2 } from "lucide-react";
+import { Lightbox, shotSrc } from "./ProgressImage";
 import { cn } from "@/lib/utils";
 import {
   completedStages,
@@ -14,16 +14,6 @@ import {
   type ProgressStep,
   type StoryImage,
 } from "@/data/progress";
-
-/**
- * Кадры пересъёмок живут под теми же именами файлов, из-за чего браузер
- * показывал старые версии из кэша (заказчик ловил «противоречие»: текст
- * новый — картинка старая). ?v=<билд> заставляет браузер перечитать
- * картинки после каждого деплоя; между деплоями кэш работает как обычно.
- */
-function shotSrc(src: string): string {
-  return `${src}?v=${__BUILD_VERSION__}`;
-}
 
 const MONTHS_RU = [
   "января", "февраля", "марта", "апреля", "мая", "июня",
@@ -226,51 +216,6 @@ function StageChapters({ stage, entries, renderItem }: {
           );
         })}
     </div>
-  );
-}
-
-/* ─────────────── Лайтбокс скриншота ─────────────── */
-
-function Lightbox({ img, onClose }: { img: StoryImage; onClose: () => void }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    // Блокируем прокрутку страницы под оверлеем.
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [onClose]);
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[200] flex cursor-zoom-out flex-col items-center justify-center gap-3 bg-ink/90 p-4 backdrop-blur-sm sm:p-8"
-      onClick={onClose}
-    >
-      <button
-        type="button"
-        onClick={onClose}
-        aria-label="Закрыть"
-        className="absolute right-4 top-4 flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/25"
-      >
-        <X size={20} />
-      </button>
-      <img
-        src={shotSrc(img.src)}
-        alt={img.label ?? "скриншот"}
-        className="max-h-[86vh] max-w-full rounded-xl shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      />
-      {img.label && (
-        <div className="max-w-2xl text-center text-[13px] leading-snug text-white/80">
-          {img.label}
-        </div>
-      )}
-    </div>,
-    document.body,
   );
 }
 

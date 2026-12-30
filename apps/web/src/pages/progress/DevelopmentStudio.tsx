@@ -3,11 +3,12 @@ import {useMe} from "@/lib/api/auth";
 import {api} from "@/lib/api";
 import {toast} from "@/lib/toast";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Check, Play, RotateCcw, ArrowLeft, ChevronLeft, ChevronRight, CircleHelp, Search, X } from "lucide-react";
-import { currentProgressItems as items, type ProgressItem } from "@/data/progress";
+import { Check, Play, RotateCcw, ArrowLeft, ChevronLeft, ChevronRight, CircleHelp, Maximize2, Search, X } from "lucide-react";
+import { currentProgressItems as items, type ProgressItem, type StoryImage } from "@/data/progress";
 import { ViewedFilter } from "./ViewedFilter";
 import { useProgressSeen, type ViewFilter } from "./useProgressSeen";
 import { demos } from "./demos";
+import { Lightbox, shotSrc } from "./ProgressImage";
 import { DemoLoop } from "./DemoLoop";
 import "./development.css";
 
@@ -45,6 +46,7 @@ export function DevelopmentStudio({ period, status }: { period: string; status: 
   const [compact, setCompact] = useState(() => matchMedia(compactSize).matches);
   const [show, setShow] = useState(!compact);
   const [replay, restart] = useState(0);
+  const [zoom, setZoom] = useState<StoryImage | null>(null);
   const [details, setDetails] = useState(false);
   const [current, setCurrent] = useState<string | undefined>(compact ? undefined : items[0]?.id);
   const [variants, setVariants] = useState<Record<string, number>>({});
@@ -165,16 +167,26 @@ export function DevelopmentStudio({ period, status }: { period: string; status: 
           <span>{index + 1} из {results.length}</span>
           <button aria-label="Следующая задача" disabled={index + 1 >= results.length} onClick={() => pick(results[index + 1]!)}>Дальше<ChevronRight size={17}/></button>
         </footer>}
-        <dialog ref={info} className="dev-detail" aria-label="О задаче" onClose={() => setDetails(false)}>
-          <div className="flex justify-between items-center text-muted text-sm">
+        <dialog ref={info} className="dev-detail" aria-label="О задаче" onClose={e => { if (e.target === e.currentTarget) setDetails(false); }}>
+          <div className="dev-detail-bar flex justify-between items-center text-muted text-sm">
             <div>{demo?.requests.length ? "ТЗ №" + demo.requests.join(", ") + " · " : ""}{status(item)}</div>
             <button aria-label="Закрыть описание" onClick={() => info.current?.close()}><X size={20}/></button>
           </div>
           <h3 className="font-display font-bold text-xl">{item.title}</h3>
           {item.quote && <blockquote>{item.quote}</blockquote>}
           {item.note && <p>{item.note}</p>}
-          {item.story?.map((step, i) => <p key={i}>{step.text}
-            {step.link && <a className="block text-blue-600" href={step.link.href}>{step.link.label}</a>}</p>)}
+          {item.story?.map((step, i) => <div key={i}><p>{step.text}
+            {step.link && <a className="block text-blue-600" href={step.link.href}>{step.link.label}</a>}</p>
+            {!!step.imgs?.length && <div className="dev-shots">
+              {step.imgs.map((img, n) => <button key={img.src} type="button" aria-haspopup="dialog"
+                aria-label={`Открыть снимок ${i+1}.${n+1} · ${img.label ?? item.title}`}
+                onClick={() => setZoom(img)}>
+                <img loading="lazy" src={shotSrc(img.src)} alt={img.label ?? "Снимок экрана"}/>
+                <span>{img.label ?? "Открыть снимок"}<Maximize2 size={15}/></span>
+              </button>)}
+            </div>}
+          </div>)}
+          {zoom && <Lightbox img={zoom} onClose={() => setZoom(null)}/>}
         </dialog>
       </dialog>}
     </div>
