@@ -61,6 +61,17 @@ export function DevelopmentStudio({ period, status }: { period: string; status: 
   const demo = item && demos[item.id];
   const selected = (item && variants[item.id]) ?? 0;
   const scenario = demo?.variants[selected];
+  const steps = [
+    ...(item?.story ?? []),
+    ...(item?.shots ?? []).map(shot => ({
+      text: shot.caption === item.title ? "" : shot.caption,
+      link: undefined,
+      imgs: [
+        ...(shot.before ? [{src:shot.before, label:"Было"}] : []),
+        ...(shot.after ? [{src:shot.after, label:shot.before ? "Стало" : undefined}] : []),
+      ],
+    })),
+  ];
   const visible = show && !!item;
   const full = visible && compact;
   useEffect(() => {
@@ -175,8 +186,8 @@ export function DevelopmentStudio({ period, status }: { period: string; status: 
           <h3 className="font-display font-bold text-xl">{item.title}</h3>
           {item.quote && <blockquote>{item.quote}</blockquote>}
           {item.note && <p>{item.note}</p>}
-          {item.story?.map((step, i) => <div key={i}><p>{step.text}
-            {step.link && <a className="block text-blue-600" href={step.link.href}>{step.link.label}</a>}</p>
+          {steps.map((step, i) => <div key={i}>{step.text && <p>{step.text}</p>}
+            {step.link && <a className="block text-blue-600" href={step.link.href}>{step.link.label}</a>}
             {!!step.imgs?.length && <div className="dev-shots">
               {step.imgs.map((img, n) => <button key={img.src} type="button" aria-haspopup="dialog"
                 aria-label={`Открыть снимок ${i+1}.${n+1} · ${img.label ?? item.title}`}
