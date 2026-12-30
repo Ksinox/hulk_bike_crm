@@ -1,3 +1,4 @@
+import { registerDesk } from "./stockDesk.js";
 import type { FastifyInstance } from "fastify";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
@@ -59,7 +60,7 @@ const journalQuery = locationQuery.extend({
     .refine((s) => s.length < 19 || s <= "9223372036854775807").optional(),
   part: z.string().regex(/^[1-9][0-9]{0,9}$/)
     .refine((s) => Number(s) <= 2147483647).optional(),
-  kind: z.enum(["create", "receive", "issue", "return", "transfer_out", "transfer_in", "workshop_out", "workshop_in"]).optional(),
+  kind: z.enum(["create", "receive", "issue", "return", "transfer_out", "transfer_in", "workshop_out", "workshop_in", "doc_out", "doc_in"]).optional(),
   q: z.string().trim().max(120).optional(),
   from: z.string().datetime().optional(),
   until: z.string().datetime().optional(),
@@ -112,15 +113,72 @@ export async function stockRoutes(app: FastifyInstance) {
   app.addHook("preHandler", async (req,reply) => {
     const mode = req.headers["x-stock-preview"];
     if (mode === undefined) return;
-    if (!preview || mode !== "mechanic-demo" ||
+    if (!preview || mode !== "mechanic-demo" || req.routeOptions.url?.includes("/desk") ||
         !["director","creator"].includes(req.user.role) ||
-        (req.method !== "GET" && !(req.method === "POST" && /^\/api\/stock\/?$/.test(req.routeOptions.url || ""))))
+        (req.method !== "GET" && !(req.method === "POST" && /^\/api\/stock(?:\/basket)?\/?$/.test(req.routeOptions.url || ""))))
       return reply.code(403).send({message:"Режим недоступен"});
     const target = await demo();
     if (!target) return reply.code(403).send({message:"Тестовый механик недоступен"});
     supervisors.set(req,req.user.userId);
     req.user = {...req.user,userId:Number(target.id),login:"mechanic-demo",role:"mechanic"};
   });
+  const batch=z.object({
+    token:z.string().uuid(), location:z.number().int().positive().max(2147483647),
+    job:z.number().int().positive().safe().optional(),memo:z.string().trim().max(300),
+    lines:z.array(z.object({part:z.number().int().positive().max(2147483647),
+      amount:z.number().int().positive().max(100000)}).strict()).min(1).max(100)
+  }).strict();
+  app.get("/jobs",async(req,reply)=>{
+    if(req.user.role!=="mechanic")return reply.code(403).send({message:"Только для механика"});
+    return db.execute(sql`SELECT id::text,scooter_id::text FROM repair_jobs WHERE status='in_progress' ORDER BY id DESC`);
+  });
+  app.post("/basket",async(req,reply)=>{
+    if(req.user.role!=="mechanic")return reply.code(403).send({message:"Только для механика"});
+    const parsed=batch.safeParse(req.body);
+    if(!parsed.success)return reply.code(400).send({message:"Проверьте детали и количество"});
+    const {token,lines,location,job}=parsed.data,actor=req.user.userId;
+    if(new Set(lines.map(l=>l.part)).size!==lines.length)return reply.code(400).send({message:"Объедините одинаковые детали"});
+    const record=JSON.stringify({...parsed.data,previewDirector:supervisors.get(req)});
+    try{
+      await db.transaction(async tx=>{
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${actor+":"+token},0))`);
+        const [prev]=await tx.execute(sql`SELECT payload=${record}::jsonb AS ok FROM stock_moves WHERE actor=${actor} AND token=${token}`);
+        if(prev){if(prev.ok)return;throw new Error("Повторный запрос с другими деталями")}
+        if(job){
+          const jobs=await tx.execute(sql`SELECT id FROM repair_jobs WHERE id=${job} AND status='in_progress' FOR SHARE`);
+          if(!jobs.length)throw new Error("Ремонт закрыт или удалён");
+        }
+        const [shop]=await tx.execute(sql`SELECT id FROM stock_locations WHERE workshop`);
+        const stores=await tx.execute(sql`SELECT 1 FROM stock_locations WHERE id=${location} AND NOT workshop`);
+        if(!shop||!stores.length)throw new Error("Выберите исходный склад");
+        let first=true;
+        for(const {part,amount} of [...lines].sort((a,b)=>a.part-b.part)){
+          const [p]=await tx.execute(sql`SELECT quantity FROM stock_parts WHERE id=${part} AND archived_at IS NULL FOR UPDATE`);
+          if(!p)throw new Error("Товар недоступен");
+          const [local]=location===1?[p]:await tx.execute(sql`SELECT quantity FROM stock_location_balances WHERE part=${part} AND location_id=${location}`);
+          const remaining=Number(local?.quantity??0)-amount;
+          if(remaining<0)throw new Error("Недостаточно деталей. Обновите набор.");
+          if(location===1)await tx.execute(sql`UPDATE stock_parts SET quantity=${remaining} WHERE id=${part}`);
+          else await tx.execute(sql`UPDATE stock_location_balances SET quantity=${remaining} WHERE part=${part} AND location_id=${location}`);
+          const [added]=await tx.execute(sql`INSERT INTO stock_location_balances(part,location_id,quantity)
+            VALUES(${part},${shop.id},${amount}) ON CONFLICT(part,location_id) DO UPDATE SET quantity=stock_location_balances.quantity+excluded.quantity
+            RETURNING quantity`);
+          if(Number(added?.quantity)>1000000000)throw new Error("Превышен допустимый остаток");
+          const pair=randomUUID();
+          await tx.execute(sql`INSERT INTO stock_moves(actor,token,payload,part,kind,amount,balance,location_id,other_location_id,pair_id)
+            VALUES(${actor},${randomUUID()},${record}::jsonb,${part},'workshop_in',${amount},${added!.quantity},${shop.id},${location},${pair}),
+             (${actor},${first?token:randomUUID()},${record}::jsonb,${part},'issue',${amount},${remaining},${location},${shop.id},${pair})`);
+          first=false;
+        }
+      });
+      return {ok:true};
+    }catch(e){
+      if(e instanceof Error&&/^(Ремонт |Товар |Недостаточно |Превышен |Повторный |Выберите )/.test(e.message))return reply.code(409).send({message:e.message});
+      throw e;
+    }
+  });
+
+  registerDesk(app);
   app.get("/", async (req, reply) => {
     const query = locationQuery.safeParse(req.query);
     if (!query.success) return reply.code(400).send({ message: "Проверьте склад" });
@@ -138,6 +196,7 @@ export async function stockRoutes(app: FastifyInstance) {
         HAVING sum(CASE WHEN kind='issue' THEN amount ELSE -amount END)>0 ORDER BY location_id`) : [];
       const items = await tx.execute(sql`
         SELECT p.id,p.sku,p.name,p.description,p.detail_version,
+          (SELECT coalesce(json_agg(a.code),'[]'::json) FROM stock_aliases a WHERE a.part=p.id) AS codes,
           EXISTS(SELECT 1 FROM stock_part_photos f WHERE f.part=p.id) AS has_photo,
           ${role === "mechanic" ? sql`NULL::text` : sql`p.supplier_ref`} AS supplier_ref,
           CASE WHEN ${location}::int=1 THEN p.quantity ELSE coalesce(b.quantity,0) END AS quantity,
@@ -153,7 +212,7 @@ export async function stockRoutes(app: FastifyInstance) {
         SELECT m.id,m.part,m.created_at,m.kind,m.amount,m.balance,p.name,p.sku,
                u.name AS employee, m.other_location_id,
              (SELECT name FROM stock_locations WHERE id=m.other_location_id) AS other_location,
-             m.pair_id, (m.payload ? 'previewDirector') AS tested,l.name AS location
+             m.pair_id, m.payload->>'document' AS document,m.payload->>'job' AS job,m.payload->>'memo' AS memo, (m.payload ? 'previewDirector') AS tested,l.name AS location
         FROM stock_moves m JOIN stock_parts p ON m.part=p.id JOIN users u ON u.id=m.actor
         JOIN stock_locations l ON l.id=m.location_id
         WHERE ${scope} AND m.location_id=${location} ORDER BY m.id DESC LIMIT 100`);
@@ -303,7 +362,7 @@ export async function stockRoutes(app: FastifyInstance) {
       SELECT m.id::text AS id, m.part, m.created_at, m.kind, m.amount, m.balance,
              p.name, p.sku, u.name AS employee, m.other_location_id,
              (SELECT name FROM stock_locations WHERE id=m.other_location_id) AS other_location,
-             m.pair_id, (m.payload ? 'previewDirector') AS tested, l.name AS location, l.id AS location_id, p.archived_at IS NOT NULL AS archived
+             m.pair_id, m.payload->>'document' AS document,m.payload->>'job' AS job,m.payload->>'memo' AS memo, (m.payload ? 'previewDirector') AS tested, l.name AS location, l.id AS location_id, p.archived_at IS NOT NULL AS archived
       FROM stock_moves m
       JOIN stock_parts p ON p.id = m.part
       JOIN users u ON u.id = m.actor JOIN stock_locations l ON l.id=m.location_id
@@ -328,6 +387,7 @@ export async function stockRoutes(app: FastifyInstance) {
         const [row] = await tx.execute(sql`
           SELECT name, sku, detail_version, supplier_ref FROM stock_parts WHERE id = ${part} AND archived_at IS NULL FOR UPDATE`);
         if (!row) return "Товар не найден";
+        if((await tx.execute(sql`SELECT 1 FROM stock_aliases WHERE code=${skuKey(sku)} AND part<>${part}`)).length)return "Штрихкод уже используется";
         if (!extra && row.name === name && row.sku === sku) return null;
         if (extra?.supplier && extra.supplier !== row.supplier_ref) {
           const suppliers = await tx.execute(sql`SELECT source_id FROM stock_supplier_directory
@@ -400,6 +460,8 @@ export async function stockRoutes(app: FastifyInstance) {
       let part: number, balance: number;
       let pairId: string | null = null, otherLocation: number | null = null;
       if (input.kind === "create") {
+        await tx.execute(sql`LOCK TABLE stock_parts IN ROW EXCLUSIVE MODE`);
+        if((await tx.execute(sql`SELECT 1 FROM stock_aliases WHERE code=${skuKey(input.sku)}`)).length)return "Штрихкод уже используется";
         if (extra?.supplier) {
           const suppliers = await tx.execute(sql`SELECT source_id FROM stock_supplier_directory
             WHERE source_id=${extra.supplier} AND NOT hidden FOR SHARE`);
