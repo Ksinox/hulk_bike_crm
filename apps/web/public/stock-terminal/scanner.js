@@ -32,6 +32,10 @@ function openScanner(field) {
     <div class="finder" aria-hidden="true"><span></span></div>
     <div class="scanHelp">
       <p role="status" id="scanStatus">Поместите весь штрихкод в рамку</p>
+      <section id="scanReview" hidden><strong id="scanValue"></strong><div>
+        <button type="button" id="againScan">Ещё раз</button>
+        <button type="button" id="useScan">Подставить</button>
+      </div></section>
       <button type="button" id="manualScan">Ввести вручную</button>
       <form id="manualCode" hidden data-type="scan">
         <input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" name="code"
@@ -82,6 +86,40 @@ function acceptCode(value) {
   }
   findCode(code,!manual)
 }
+// Require agreement across distinct frames. A partial ITF/Code39 hit can
+// otherwise replace a long EAN from a glossy label with a shorter number.
+function stableRead(){
+  let last='',count=0,at=0
+  return (value,format,now)=>{
+    if(!value||value.length>64||!skuKey(value)||/[\x00-\x1f\x7f]/.test(value))return
+    const ean=format==='EAN_13'||format==='EAN_8'
+    if(ean){
+      const size=format==='EAN_13'?13:8
+      if(value.length!==size||!/^[0-9]+$/.test(value)||
+        [...value].reverse().reduce((s,c,i)=>s+Number(c)*(i%2?3:1),0)%10)return
+    }
+    const key=format+'|'+value
+    count=last===key&&now-at<=900?count+1:1
+    last=key;at=now
+    return count>=(ean||format==='CODE_128'||format==='QR_CODE'?2:3)
+  }
+}
+function reviewScan(session,code,format,retry){
+  if(session!==scanner||session.manual)return
+  const panel=$('#scanReview'),status=$('#scanStatus')
+  panel.hidden=false
+  $('#manualScan').hidden=true
+  status.textContent='Сверьте с этикеткой · '+format.replaceAll('_','-')
+  $('#scanValue').textContent=code
+  $('#useScan').textContent=session.field?'Подставить':'Найти'
+  $('#useScan').onclick=()=>acceptCode(code)
+  $('#againScan').onclick=()=>{
+    panel.hidden=true
+    $('#manualScan').hidden=false
+    status.textContent='Поместите весь штрихкод в рамку'
+    retry()
+  }
+}
 async function readCamera(session) {
   const {video}=session
   const active=()=>scanner===session&&!session.manual
@@ -95,6 +133,8 @@ async function readCamera(session) {
     await video.play()
     if(!active())return
     const light=media.getVideoTracks()[0],toggle=session.el.querySelector('#stockTorch')
+    if(light?.getCapabilities?.().focusMode?.includes('continuous'))
+      void light.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{})
     if(light?.getCapabilities?.().torch&&light.applyConstraints){
       toggle.hidden=false
       toggle.onclick=async()=>{
@@ -128,14 +168,27 @@ async function readCamera(session) {
     const reader=new ZXing.BrowserMultiFormatReader(hints)
     // Keep the UPC/EAN check digit and leading zeroes. Do not cast the value to a number.
     const line=linearReader()
-    const tick=()=>{
-      if(!active())return
-      let code
-      try{code=line(video)||reader.decode(video).getText()}catch{}
-      if(code)acceptCode(code)
-      if(active())session.timer=setTimeout(tick,220)
+    function start(){
+      const stable=stableRead(),since=performance.now()
+      let frame=-1
+      const tick=()=>{
+        if(!active())return
+        if(video.currentTime!==frame){
+          frame=video.currentTime
+          let hit
+          try{hit=line(video)||reader.decode(video)}catch{}
+          if(hit){
+            const code=hit.getText(),format=ZXing.BarcodeFormat[hit.getBarcodeFormat()]
+            if(stable(code,format,performance.now()))return reviewScan(session,code,format,start)
+            $('#scanStatus').textContent='Проверяю код… Удерживайте этикетку в рамке'
+          }else if(performance.now()-since>1700)
+            $('#scanStatus').textContent='Не читается. Уберите блик, выровняйте код и немного отведите камеру'
+        }
+        session.timer=setTimeout(tick,65)
+      }
+      tick()
     }
-    tick()
+    start()
   }catch{
     if(!active())return
     stopStream(session)
@@ -168,7 +221,7 @@ function linearReader() {
     const row=new ZXing.BitArray(width)
     for(let x=0;x<width;x++)if(pixels[4*x+1]<(hi+lo)/2)row.set(x)
     for(const reader of readers){
-      try{return reader.decodeRow(0,row).getText()}catch{}
+      try{return reader.decodeRow(0,row)}catch{}
     }
   }
 }
