@@ -1,0 +1,212 @@
+'use strict'
+if(!['localhost','crm-preview.104-128-128-96.sslip.io'].includes(location.hostname))throw new Error('Только для Preview')
+const api=location.hostname==='localhost'?'http://localhost:45439/api/':'https://api-preview.104-128-128-96.sslip.io/api/'
+let me,route='home',id,query='',kind='',pending=false,requestKey,epoch=0,prior='',timer,stream,scanTimer,sorted=false
+const db={items:[],history:[],cart:[],offline:false},pref={},selecting=false,copyMode=false
+const active=()=>db.items,myDocs=()=>db.history,stock=p=>p.quantity,itemQty=p=>num(p.quantity)+' шт.'
+const roundQty=Math.round,qtyText=num,warehouse=()=>'Основной склад',admin=()=>['director','creator'].includes(me?.role)
+const permit=k=>k!=='inc'||admin(),art=()=>'<span class="art noPicture">'+I('Package',24)+'</span>'
+const setting=(key,def=true)=>def
+const keys={create:'Добавить товар',receive:'Новый приход',issue:'Новый расход',return:'Возврат'}
+const actions={create:'Добавить',receive:'Принять',issue:'Выдать',return:'Вернуть'}
+const shortcuts=()=>new Map(Object.entries({
+  catalog:{t:'Товары',i:'Boxes'},docs:{t:admin()?'Документы':'Мои выдачи',i:'History'},
+  ...(admin()?{reports:{t:'Отчёты',i:'ChartNoAxesCombined'},create:{t:'Добавить товар',i:'Plus'},'new:inc':{t:'Новый приход',i:'Plus'}}:{}),
+  'new:sale':{t:admin()?'Новый расход':'Выдать',i:'Minus'},scan:{t:'Сканировать',i:'ScanBarcode'},
+  return:{t:'Возврат',i:'RotateCcw'}
+}))
+const part=()=>db.items.find(p=>p.id===id)
+function alertUser(text){
+  clearTimeout(timer);$('#notice').textContent=text
+  timer=setTimeout(()=>$('#notice').textContent='',2200)
+}
+async function request(path,body){
+  const res=await fetch(api+path,{credentials:'include',cache:'no-store',signal:AbortSignal.timeout(12000),
+    ...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})})
+  const data=await res.json()
+  if(!res.ok)throw Object.assign(new Error(data.message||({401:'Проверьте профиль и пароль Preview',403:'Нет доступа к складу',429:'Слишком много попыток. Попробуйте позже'}[res.status]||'Не удалось выполнить операцию')),{status:res.status})
+  return data
+}
+function closeCamera(){
+  clearTimeout(scanTimer)
+  stream?.getTracks().forEach(t=>t.stop());stream=null
+}
+function go(next,op='',pid){
+  closeCamera();route=next;kind=op;id=pid;query=''
+  if(route!=='home'&&!history.state?.terminal)history.pushState({terminal:true},'')
+  if(route==='home'&&history.state?.terminal)history.back()
+  render()
+}
+function login(tiles){
+  const body=tiles.map(t=>row('user:'+t.id,esc(t.name),esc(t.login),'UserRound')).join('')
+  terminal('Вход в склад','',card(body),'','','','retry')
+  document.querySelectorAll('[data-a^="user:"]').forEach(el=>el.onclick=()=>{
+    const t=tiles.find(t=>t.id===+el.dataset.a.split(':')[1])
+    terminal('Вход в склад','',form(box(headline(esc(t.name))+inp('password','Пароль Preview','','','password','required autocomplete="current-password"')+submit('Войти')),'login'),'','','','retry')
+    $('form').dataset.login=t.login;$('input').focus()
+  })
+}
+async function init(){
+  ++epoch;me=null;prior='';closeCamera();db.items=[];db.history=[];db.offline=false
+  $('#status').textContent='';$('main').textContent='Открываем склад…'
+  try{
+    try{me=await request('auth/me')}catch(e){if(e.status!==401)throw e}
+    if(!me){route='login';login((await request('auth/tiles')).items);return}
+    if(me.mustChangePassword){location.replace('/#/account');return}
+    if(!admin()&&me.role!=='mechanic'){
+      terminal('Склад','',box(note('У этого профиля нет доступа к запчастям. Выберите директора или механика.')+primary('logout','Сменить профиль','UserRound')),'','','','logout')
+      me=null;return
+    }
+    route='home';kind='';id=undefined;query='';await sync(true)
+  }catch(e){offline()}
+}
+function offline(){
+  db.offline=true
+  $('#status').innerHTML='Нет связи со складом. '+btn('retry','Повторить')
+  const button=$('form button[type=submit]');if(button)button.disabled=true
+}
+async function sync(force=false){
+  if(!me || (pending&&!force))return
+  const ticket=++epoch
+  try{
+    const next=await request('stock')
+    if(ticket!==epoch)return
+    const data=JSON.stringify(next)
+    const changed=prior!==data
+    const wasOffline=db.offline;db.offline=false;$('#status').textContent=''
+    if(!changed&&!force&&!wasOffline)return
+    prior=data;db.items=next.items.map(p=>({...p,unit:'шт.',min:0}));db.history=next.history
+    if(!$('form')&&route!=='scan'){
+      const top=$('.body')?.scrollTop||0
+      if(route==='catalog' && $('#results'))refreshList()
+      else render()
+      if($('.body'))$('.body').scrollTop=top
+    }else{
+      if(!pending&&$('form button[type=submit]'))$('form button[type=submit]').disabled=false
+      updateQty()
+    }
+  }catch(e){if(ticket===epoch){if(e.status===401||e.status===403)return init();offline()}}
+}
+function form(html,type='stock'){return '<form class="stack liveForm" data-type="'+type+'">'+html+'</form>'}
+function submit(text){return '<button type="submit" class="btn full primary">'+text+'</button>'}
+function search(){return '<div class="termQuery"><div class="search">'+I('Search')+'<input type="search" id="search" placeholder="Название или код" aria-label="Найти товар" value="'+esc(query)+'"></div>'+icon('scan','ScanBarcode','Сканировать')+'</div>'}
+function docRows(sku){
+  return db.history.filter(m=>!sku||m.sku===sku).map(m=>row('',esc(m.name),esc(m.sku)+' · '+esc(m.employee)+'<br>'+new Date(m.created_at).toLocaleString('ru-RU'),m.kind==='issue'?'ArrowUpRight':'ArrowDownLeft',esc(({create:'Товар',issue:'Расход',receive:'Приход',return:'Возврат'})[m.kind])+' '+m.amount+'<small>Остаток '+m.balance+'</small>')).join('')||empty('Нет операций')
+}
+function refreshList(){
+  let items=db.items.filter(p=>(kind!=='return'||p.held>0)&&[p.sku,p.name].some(v=>v.toLowerCase().includes(query.trim().toLowerCase())))
+  if(sorted)items.sort((a,b)=>a.name.localeCompare(b.name,'ru'))
+  $('#results').innerHTML=items.map(goodsEntry).join('')||empty(query?'Товар не найден':kind==='return'?'Нет выданных вам товаров':'Пока нет товаров')
+  $('#goodsTotal').textContent='Кол-во: '+num(items.reduce((s,p)=>s+p.quantity,0))+' шт.'
+}
+function render(){
+  const p=part()
+  if(route==='home'){
+    const head='<div class="launchHead">'+icon('drawer','Menu','Меню')+'<button data-a="drawer" class="launchPlace"><strong>Халк Байк · '+(admin()?'Директор':'Механик')+'</strong><span><span>'+warehouse()+'</span>'+I('ChevronDown',12)+'</span></button>'+icon('profile','UserRound','Мой профиль')+'</div>'
+    $('main').innerHTML='<div class="launchHome body" data-route="home"><div class="launchWidth">'+head+boardHtml([...shortcuts().keys()],8)+'</div></div>'
+  }else if(route==='drawer'||route==='profile'){
+    terminal('Халк Байк','',box(headline(esc(me.name),chip(admin()?'Директор':'Механик'))+
+      [...shortcuts()].map(([k,v])=>btn(k,launchSymbol(k,v.i)+v.t,'','drawerItem')).join('')+btn('logout','Выйти','LogOut')),'','','','home')
+  }else if(route==='catalog'){
+    terminal(keys[kind]||'Товары',icon('sort','ArrowDownAZ','Сортировка'),'<div id="results" class="size0"></div>',admin()&&!kind?fab('create','Plus','Добавить товар'):'','<span id="goodsTotal"></span>',search(),'home')
+    refreshList()
+  }else if(route==='docs'){
+    terminal(admin()?'Документы':'Мои выдачи','',card(docRows())+'<p>Последние 100 операций</p>','','','','home')
+  }else if(route==='reports'){
+    terminal('Отчёты','',box(headline('Остатки')+bill([['Товаров',db.items.length],['В наличии',num(db.items.reduce((s,v)=>s+v.quantity,0))+' шт.']])+db.items.map(goodsEntry).join('')),'','','','home')
+  }else if(route==='part'&&p){
+    terminal('Товар','',box(title(esc(p.name),esc(p.sku))+movementButtons(p)+bill([['У вас',p.held+' шт.']])+
+      primary('quick:sale','Выдать','Minus')+(p.held?primary('quick:return','Вернуть','RotateCcw'):'')+
+      (admin()?btn('quick:inc','Принять','Plus'):'')+headline('Движение товара')+docRows(p.sku)),'','','','catalog')
+  }else if(route==='edit'&&(kind==='create'||p)){
+    terminal(keys[kind],'',form(box((kind==='create'?entry('name','Название товара','','required maxlength="120"')+entry('sku','Артикул или штрихкод','','required maxlength="64"'):title(esc(p.name),esc(p.sku)))+
+      countButtons('amount','Количество, шт.',1,1,100000)+'<div id="balance"></div>'+submit(actions[kind]))),'','','',kind==='create'?'home':'catalog')
+    updateQty()
+  }else if(route==='scan'){
+    terminal('Сканировать','',box('<video id="camera" muted playsinline></video><p id="scanStatus">Наведите камеру на код</p>'+form(inp('code','Введите код вручную','','','text','required')+submit('Найти'),'scan')),'','','','catalog')
+    void camera()
+  }else go('home')
+}
+function updateQty(){
+  const el=$('[name=amount]');if(!el)return
+  const p=part(),val=Number(el.value),max=kind==='return'?p.held:kind==='issue'?p.quantity:100000
+  el.max=Math.min(100000,max);el.step='1'
+  $('#balance').textContent=!el.checkValidity()?(val>max?'Доступно только '+max+' шт.':'Введите целое количество от 1 до '+el.max):p?'Остаток: '+p.quantity+' → '+(p.quantity+(kind==='issue'?-val:val))+' шт.':''
+  $('button[type=submit]').disabled=pending||db.offline||!el.checkValidity()
+}
+function findCode(v){
+  const op=kind
+  go('catalog',op);query=v.trim();$('#search').value=query;refreshList()
+}
+async function camera(){
+  try{
+    const video=$('#camera')
+    const media=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}})
+    if(!video.isConnected){media.getTracks().forEach(t=>t.stop());return}
+    stream=media;video.srcObject=media;await video.play()
+    if(!window.ZXing)await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='zxing-0.21.3.js';script.onload=resolve;script.onerror=reject;document.head.append(script)})
+    const reader=new ZXing.BrowserMultiFormatReader()
+    function tick(){
+      if(!video.isConnected||!stream)return
+      let code
+      try{code=reader.decode(video).getText()}catch{}
+      if(code)findCode(code);else scanTimer=setTimeout(tick,220)
+    }
+    tick()
+  }catch{closeCamera();if($('#scanStatus'))$('#scanStatus').textContent='Камера недоступна. Введите код вручную.'}
+}
+// The installed Android shell delegates its back key to WebView history.
+window.addEventListener('popstate',()=>{
+  if(!me||route==='home')return
+  if(pending){history.pushState({terminal:true},'');return}
+  const back=$('.launchHead button')?.dataset.a
+  go(back==='catalog'?'catalog':'home')
+})
+window.addEventListener('offline',offline)
+window.addEventListener('online',()=>me?sync(true):init())
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream)go('catalog',kind);else if(!document.hidden)void sync()})
+document.addEventListener('input',e=>{if(e.target.id==='search'){query=e.target.value;refreshList()}else if(e.target.name==='amount')updateQty()})
+document.addEventListener('click',async e=>{
+  const action=e.target.closest('[data-a]')?.dataset.a
+  if(!action||pending)return
+  const [a,n]=action.split(':')
+  if(a==='user')return
+  if(a==='retry')return me?sync(true):init()
+  if(a==='logout'){
+    try{await request('auth/logout',{});await init()}catch{offline()}return
+  }
+  if(a==='sort'){sorted=!sorted;refreshList();return}
+  if(a==='upCount'||a==='downCount'){const el=$('[name=amount]');el.value=Math.max(1,+el.value+(a==='upCount'?1:-1));updateQty();return}
+  if(a==='part'){return go(kind?'edit':'part',kind,+n)}
+  if(a==='quick')return go('edit',({sale:'issue',inc:'receive',return:'return'})[n],id)
+  if(a==='new'||a==='return')return go('catalog',a==='return'?'return':n==='inc'?'receive':'issue')
+  if(a==='create')return go('edit','create')
+  go(a,a==='scan'?kind:'')
+})
+document.addEventListener('submit',async e=>{
+  e.preventDefault()
+  if(pending)return
+  const form=e.target,fields=Object.fromEntries(new FormData(form))
+  if(form.dataset.type==='scan')return findCode(fields.code)
+  pending=true;++epoch
+  const button=form.querySelector('button[type=submit]');button.disabled=true
+  try{
+    if(form.dataset.type==='login'){
+      await request('auth/login',{login:form.dataset.login,password:fields.password,remember:true})
+      await init();return
+    }
+    if(db.offline){offline();return}
+    const input={kind,amount:Number(fields.amount),...(kind==='create'?{sku:fields.sku.trim(),name:fields.name.trim()}:{part:id})}
+    const signature=JSON.stringify([me.id,input])
+    if(requestKey?.signature!==signature)requestKey={signature,token:crypto.randomUUID()}
+    await request('stock',{...input,token:requestKey.token})
+    requestKey=null;await sync(true);if(!me)return;go('catalog');alertUser('Сохранено · '+input.amount+' шт.')
+  }catch(err){
+    if(err.status===401&&me)return init()
+    const msg=err.status?err.message:'Нет ответа. Повторите с теми же данными.'
+    const out=$('.error');if(out)out.textContent=msg
+    alertUser(msg)
+  }finally{pending=false;button.disabled=db.offline;updateQty()}
+})
+setInterval(()=>{if(!document.hidden)void sync()},2500)
+void init()

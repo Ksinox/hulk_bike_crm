@@ -13,6 +13,12 @@
       content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
     <title>Халк Байк CRM</title>
+    <script>
+      if (location.hostname === "crm-preview.104-128-128-96.sslip.io" &&
+          location.hash === "#/stock" && /Android.*; wv\)/i.test(navigator.userAgent)) {
+        location.replace("/stock-terminal/index.html");
+      }
+    </script>
   </head>
   <body class="bg-background text-foreground antialiased">
     <div id="root"></div>

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="icon" href="data:,">
+<title>Халк Байк · Склад</title>
+<link rel="stylesheet" href="terminal.css?v=5">
+<style>
+body{overflow-wrap:anywhere} .launchPlace{display:flex}
+.terminal .body{padding-bottom:18px}
+.terminal .body>.stack{padding:12px}
+.terminal .line .grow{min-width:0}
+.terminal .line .end{white-space:nowrap}
+.terminal .line small{display:block}
+input{font-size:16px;scroll-margin-block:14px}.terminal .body{scroll-padding-bottom:84px} .stack label{display:block}
+.countRow input{font-size:20px}
+#status:empty{display:none}
+#status{color:white;background:#a32d31;position:fixed;bottom:0;left:0;right:0;z-index:90;text-align:center;padding:12px}
+#status button{color:#852225;background:#fff;margin-left:6px;padding:6px;text-decoration:underline}
+#camera{width:100%;max-height:40dvh;object-fit:contain;background:#111}
+.liveForm{width:min(100%,540px);margin:auto}
+.launchBoard .minor{grid-template-columns:repeat(2,1fr)}
+.terminal .termQuery{padding:8px}
+#notice{background:#14653b;color:white;position:fixed;top:4px;border-radius:12px;left:10px;right:10px;z-index:80;padding:12px;pointer-events:none;text-align:center}
+#notice:empty{display:none}
+</style></head>
+<body><main>Открываем склад…</main><div id="notice" role="status"></div><div id="status" role="alert"></div>
+<script src="icons.js?v=5"></script><script src="screens.js?v=5"></script><script src="live.js?v=5"></script></body></html>
