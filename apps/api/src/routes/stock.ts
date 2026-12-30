@@ -1,3 +1,4 @@
+import { archiveReview } from "./stockArchive.js";
 import { registerDesk } from "./stockDesk.js";
 import type { FastifyInstance } from "fastify";
 import { sql } from "drizzle-orm";
@@ -113,7 +114,7 @@ export async function stockRoutes(app: FastifyInstance) {
   app.addHook("preHandler", async (req,reply) => {
     const mode = req.headers["x-stock-preview"];
     if (mode === undefined) return;
-    if (!preview || mode !== "mechanic-demo" || req.routeOptions.url?.includes("/desk") ||
+    if (!preview || mode !== "mechanic-demo" || req.routeOptions.url?.includes("/desk") || req.routeOptions.url?.includes("/archive") ||
         !["director","creator"].includes(req.user.role) ||
         (req.method !== "GET" && !(req.method === "POST" && /^\/api\/stock(?:\/basket)?\/?$/.test(req.routeOptions.url || ""))))
       return reply.code(403).send({message:"Режим недоступен"});
@@ -308,6 +309,20 @@ export async function stockRoutes(app: FastifyInstance) {
     return location;
   });
 
+  app.get("/archive/:part", { preHandler: requireRole("director") }, async (req, reply) => {
+    const params = z.object({ part: z.coerce.number().int().positive().max(2147483647) }).safeParse(req.params);
+    if (!params.success) return reply.code(400).send({ message: "Проверьте товар" });
+    const { part } = params.data;
+    const review = await db.transaction(async tx => {
+      const [row] = await tx.execute(sql`SELECT id,name,sku,detail_version,archived_at IS NOT NULL AS archived
+        FROM stock_parts WHERE id=${part} FOR SHARE`);
+      if (!row) return null;
+      return { item: row, ...await archiveReview(tx, part, req.user.userId) };
+    });
+    if (!review) return reply.code(404).send({ message: "Товар не найден" });
+    return review;
+  });
+
   app.post("/archive", { preHandler: requireRole("director") }, async (req, reply) => {
     const parsed = z.object({
       part: z.number().int().positive().max(2147483647), previous: identity, version: z.number().int().nonnegative(),
@@ -321,15 +336,10 @@ export async function stockRoutes(app: FastifyInstance) {
       if (row.archived_at) return null;
       if (row.name !== previous.name || row.sku !== previous.sku || row.detail_version !== parsed.data.version)
         return "Карточка изменилась. Проверьте товар перед удалением";
-      const openIssues = await tx.execute(sql`SELECT 1 FROM stock_moves WHERE part=${part}
-        AND kind IN ('issue','return') GROUP BY actor,location_id
-        HAVING sum(CASE WHEN kind='issue' THEN amount ELSE -amount END)<>0 LIMIT 1`);
-      if (openIssues.length)
-        return "Удаление невозможно. По товару есть незакрытые выдачи";
-      const elsewhere = await tx.execute(sql`SELECT 1 FROM stock_location_balances
-        WHERE part=${part} AND quantity<>0 LIMIT 1`);
-      if (row.quantity || elsewhere.length)
-        return "Удаление невозможно. На одном из складов есть остаток";
+      const review = await archiveReview(tx, part, req.user.userId);
+      if (review.issues.length) return "Есть незакрытые выдачи. Получатели должны оформить возврат.";
+      if (review.balances.length) return "Сначала спишите или переместите остаток. Проверьте все склады.";
+      if (review.reference) return review.reference;
       await tx.execute(sql`UPDATE stock_parts SET archived_at=now() WHERE id=${part}`);
       await logActivity(req, { entity: "stock_part", entityId: part, action: "archived",
         summary: `Товар «${row.name}» перемещён в архив` }, tx);

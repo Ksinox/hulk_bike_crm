@@ -70,6 +70,20 @@ for(const n of fs.readdirSync(src).filter(n=>/\.(css|js)$/.test(n)||['appearance
  if(n==='onboarding.js')s=captureSwipe(s,'el',"  const heading = $('.lesson h1')")
  if(n==='pictures.js')s=s.replace('securityRows() +', "'' +")
  // В stock_parts одно поле SKU. Выгрузка, поиск и печать читают его и после перезагрузки.
+ if(n==='workshop.js')s=s.replace("['movement:' + id, 'Движения товара', 'History'],",
+   "['movement:' + id, 'Движения товара', 'History'], ...(dir()?[[ 'shelve:'+id,'Удалить','Trash2']]:[]),")
+ if(n==='warehouse-ui.js'){
+  s+='\n'+fs.readFileSync(path.join(__dirname,'desk-grid.inc'),'utf8').replace(/\r\n/g,'\n')
+  s=replace(s,"    case 'shelve':","    case 'archived':",`
+    case 'shelve':
+    case 'restoreitem':
+      if (!dir() || !p) return deny()
+      shut()
+      return window.hbPort.postMessage({type:a==='shelve'?'archive':'archiveHistory',index:n})
+`)
+  s=s.replaceAll("'shelve' + k, 'В архив'","'shelve' + k, 'Удалить'")
+    .replace("'Вернуть в каталог', 'RotateCcw'", "'История товара', 'History'")
+ }
  if(n==='goods-search.js')s=s.replaceAll('codeList(p)','[p.sku || p.code].filter(Boolean)')
  if(n==='printing.js'){
   s=s.replace('barcode: p.code,','code: p.sku || p.code, barcode: p.sku || p.code,')

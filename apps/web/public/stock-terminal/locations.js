@@ -84,18 +84,75 @@ function actionsFor(p){
   sheet('','<div class="holdActions">'+btn('movement'+k,'Движения товара')+
     btn('where'+k,'Наличие на складах')+(admin()?btn('move'+k,'Переместить'):'')+(admin()?btn('remove'+k,'Удалить'):'')+'</div>')
 }
-function confirmRemoval(p){
+async function confirmRemoval(p){
   if(!admin()||!p)return
-  sheet('Удалить товар?',form(headline(esc(p.name))+'<p>'+esc(p.sku)+'</p>'+
-    '<p>Товар уйдёт в архив на всех складах. История сохранится. При остатке или незакрытой выдаче удалить нельзя.</p>'+
-    btn('dismiss','Отмена')+submit('Удалить'),'archive'))
-  modal.querySelector('form').original={part:p.id,version:p.detail_version,previous:{name:p.name,sku:p.sku}}
+  sheet('Удалить товар?', '<div id="archiveCheck" role="status">Проверяем выдачи и остатки…</div>')
+  const target=$('#archiveCheck')
+  try{
+    const review=await request('stock/archive/'+p.id)
+    if(!target.isConnected||!modal.open||!admin())return
+    const {item,issues,balances,reference}=review
+    const history=btn('archiveHistory:'+item.id,'История товара','History','btn full')
+    const heading=headline(esc(item.name))+'<p>'+esc(item.sku)+'</p>'
+    if(item.archived)return sheet('Товар уже в архиве',heading+history)
+    if(item.sku!==p.sku||item.name!==p.name)return sheet('Товар изменился','<p>Обновите список перед удалением.</p>')
+    let why=''
+    if(issues.length){
+      why+='<b>Незакрытые выдачи</b>'+issues.map(x=>
+        '<p>'+esc(x.employee)+(x.mine?' (вы)':'')+' · '+esc(x.location)+' · '+num(x.quantity)+' шт.</p>'+
+        (x.mine?btn('resolveReturn:'+x.location_id,'Вернуть мои детали','RotateCcw','btn full'):'')).join('')+
+        '<p>Каждый получатель открывает «Возврат» под своим профилем на складе выдачи. Механик возвращает деталь из «Мастерской».</p>'
+    }
+    if(reference)why+='<p>'+esc(reference)+'</p>'
+    if(balances.length){
+      why+='<b>Остатки по складам</b>'+balances.map(x=>
+        '<p>'+esc(x.name)+' · '+num(x.quantity)+' шт.</p>'+
+        (!issues.length&&!reference?btn('resolveLoss:'+x.id,'Оформить списание','Minus','btn full')+
+          (locations.length>1?btn('resolveMove:'+x.id,'Переместить','ArrowRight','btn full'):''):'')).join('')+
+        '<p>Для удаления нужен нулевой остаток везде. Перемещение меняет только склад. Списание оформляется отдельным документом.</p>'
+    }
+    if(why){
+      sheet('Сначала закройте операции',heading+why+history+btn('dismiss','Закрыть','','btn full'))
+      modal.archiveItem=item
+      return
+    }
+    sheet('Удалить товар?',form(heading+'<p>Товар исчезнет из каталога всех складов. История сохранится в журнале и в разделе «Настройки → Архив товаров».</p>'+
+      btn('dismiss','Отмена')+submit('Удалить'),'archive'))
+    modal.querySelector('form').original={part:item.id,version:item.detail_version,previous:{name:item.name,sku:item.sku}}
+  }catch(e){if(target.isConnected)target.textContent=e.message||'Не удалось проверить товар. Повторите при подключении.'}
+}
+async function resolveArchive(action,location){
+  const item=modal.archiveItem
+  if(!admin()||!item||!modal.open||desk?.writing||desk?.failure)return
+  modal.close()
+  if(desk)leaveDesk()
+  await sync(true,location)
+  if(locationId!==location||!itemById(item.id)||db.offline)return alertUser('Обновите склад и повторите')
+  if(action==='resolveLoss')return showDesk('lossItem:'+item.id)
+  go('edit',action==='resolveReturn'?'return':'transfer',item.id)
+}
+async function archiveHistory(part,before=''){
+  if(!admin()||!Number.isInteger(part)||part<1)return
+  if(!before)sheet('История товара','<div id="archiveRows" class="journal"></div>'+btn('dismiss','Закрыть','','btn full'))
+  const area=$('#archiveRows')
+  if(!area||area.dataset.busy)return
+  area.dataset.busy='1'
+  try{
+    const result=await request('stock/history?part='+part+(before?'&before='+encodeURIComponent(before):''))
+    if(!area.isConnected)return
+    area.querySelector('[data-a^=archiveMore]')?.remove()
+    area.insertAdjacentHTML('beforeend',result.items.map(movementCard).join('')||'<p>Движений нет</p>')
+    for(const button of area.querySelectorAll('button:not([data-a^=archiveMore])'))button.remove()
+    if(result.next)area.insertAdjacentHTML('beforeend',btn('archiveMore:'+part+':'+result.next,'Ещё','','btn full'))
+  }catch(e){if(area.isConnected)area.textContent='Не удалось открыть журнал. Повторите при подключении.'}
+  finally{delete area.dataset.busy}
 }
 async function archiveProduct(form){
   await request('stock/archive',form.original)
   modal.close()
+  if(desk)leaveDesk()
   await sync(true)
-  if(me){go('catalog');alertUser('Товар в архиве')}
+  if(me){go('catalog');alertUser('Товар в архиве. История сохранена')}
 }
 
 function interactiveRow(p){

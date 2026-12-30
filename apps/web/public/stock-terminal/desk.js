@@ -49,13 +49,24 @@ async function showDesk(open=''){
   }finally{d.writing=false;if(!d.failure){frame.inert=false;void flush()}}
  }
  try{
-  const [view,src]=await Promise.all([request('stock/desk'),fetch('desk.html?v=16',{cache:'no-store'}).then(r=>r.text())])
+  const [view,src]=await Promise.all([request('stock/desk'),fetch('desk.html?v=17',{cache:'no-store'}).then(r=>r.text())])
   if(d!==desk)return
   d.version=view.version
   if(open.startsWith('item:'))open='edit:'+view.partIds.indexOf(+open.split(':')[1])
+  if(open.startsWith('lossItem:'))open='archiveLoss:'+view.partIds.indexOf(+open.split(':')[1])
   view.data.wh=Math.max(view.ids.indexOf(locationId),0)
   port.onmessage=({data})=>{
    if(d!==desk||!admin()||d.failure)return
+   if(data.type==='archive'||data.type==='archiveHistory'){
+    if(d.writing||d.queue||!Number.isInteger(data.index))return
+    return void request('stock/desk').then(current=>{
+      if(d!==desk||d.failure||d.writing)return
+      const id=current.partIds[data.index],item=current.data.items[data.index]
+      if(!id||!item||d.version!==current.version)return fail('Обновите редактор. Склад изменился.')
+      if(data.type==='archiveHistory')return archiveHistory(id)
+      return confirmRemoval({id,name:item.name,sku:item.sku})
+    }).catch(()=>alertUser('Не удалось получить товар. Обновите склад.'))
+   }
    if(data.type==='leave')return leaveDesk()
    if(data.type==='save'){
     d.queue={data:JSON.parse(data.json),token:crypto.randomUUID()}

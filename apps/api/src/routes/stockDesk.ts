@@ -1,3 +1,4 @@
+import { archiveReference } from "./stockArchive.js";
 import type { FastifyInstance } from "fastify";
 import { sql } from "drizzle-orm";
 import { db } from "../db/index.js";
@@ -187,6 +188,8 @@ async function commit(tx:Tx,view:View,next:Row,actor:number,token:string,hash:st
    }else if(prev.name!==name||prev.sku!==article||prev.note!==note||(prev.photo||"")!==(photo||"")||!!hidden!==prev.hidden){
      check(!prev.hidden,"Позиция в архиве");
      if(hidden){
+       const reference=archiveReference(old,i)||archiveReference(next,i);
+       check(!reference,reference);
        const open=await tx.execute(sql`SELECT 1 FROM stock_moves WHERE part=${partId} AND kind IN ('issue','return')
          GROUP BY actor,location_id HAVING sum(CASE WHEN kind='issue' THEN amount ELSE -amount END)<>0`);
        check(!open.length&&!prev.stock.some(Boolean)&&!stock.some(Boolean),"Остались детали или открытые выдачи");

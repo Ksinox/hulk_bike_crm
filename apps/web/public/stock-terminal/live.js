@@ -213,6 +213,9 @@ document.addEventListener('click',async e=>{
   if(a==='movement')return go('docs','',+n)
   if(a==='where')return showBalances(+n,true)
   if(a==='change'&&admin())return go('editProduct','',+n)
+  if(a==='archiveHistory')return archiveHistory(+n)
+  if(a==='archiveMore')return archiveHistory(+n,action.split(':')[2])
+  if(['resolveReturn','resolveMove','resolveLoss'].includes(a))return resolveArchive(a,+n)
   if(a==='remove'&&admin())return confirmRemoval(itemById(n))
   if(a==='sort'){browse.sort=browse.sort==='name'?'new':'name';$('#sortBy').value=browse.sort;refreshList();return}
   if(a==='resetBrowse'){resetBrowse();query='';scanLookup=false;render();return}
