@@ -104,20 +104,30 @@ function stableRead(){
     return count>=(ean||format==='CODE_128'||format==='QR_CODE'?2:3)
   }
 }
-function reviewScan(session,code,format,retry){
+function reviewScan(session,code,format,shot){
   if(session!==scanner||session.manual)return
   const panel=$('#scanReview'),status=$('#scanStatus')
+  stopStream(session)
+  session.el.classList.add('review')
+  shot.id='frameShot'
+  shot.setAttribute('aria-label','Снимок кода. Нажмите для увеличения')
+  shot.onclick=()=>shot.classList.toggle('zoomShot')
+  panel.parentElement.before(shot)
   panel.hidden=false
   $('#manualScan').hidden=true
   status.textContent='Сверьте с этикеткой · '+format.replaceAll('_','-')
   $('#scanValue').textContent=code
-  $('#useScan').textContent=session.field?'Подставить':'Найти'
+  $('#useScan').textContent='Подтвердить'
   $('#useScan').onclick=()=>acceptCode(code)
   $('#againScan').onclick=()=>{
     panel.hidden=true
     $('#manualScan').hidden=false
     status.textContent='Поместите весь штрихкод в рамку'
-    retry()
+    session.el.classList.remove('review')
+    shot.remove()
+    $('#stockTorch').setAttribute('aria-pressed','false')
+    $('#stockTorch').textContent='Фонарик'
+    void readCamera(session)
   }
 }
 async function readCamera(session) {
@@ -168,6 +178,7 @@ async function readCamera(session) {
     const reader=new ZXing.BrowserMultiFormatReader(hints)
     // Keep the UPC/EAN check digit and leading zeroes. Do not cast the value to a number.
     const line=linearReader()
+    const frameImage=document.createElement('canvas'),ctx=frameImage.getContext('2d',{willReadFrequently:true})
     function start(){
       const stable=stableRead(),since=performance.now()
       let frame=-1
@@ -176,10 +187,19 @@ async function readCamera(session) {
         if(video.currentTime!==frame){
           frame=video.currentTime
           let hit
-          try{hit=line(video)||reader.decode(video)}catch{}
+          if(frameImage.width!==video.videoWidth||frameImage.height!==video.videoHeight){
+            frameImage.width=video.videoWidth
+            frameImage.height=video.videoHeight
+          }
+          // Decode the very pixels that the operator will review.
+          try{
+            ctx.drawImage(video,0,0)
+            hit=line(frameImage)||reader.decodeBitmap(new ZXing.BinaryBitmap(
+              new ZXing.HybridBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(frameImage,true))))
+          }catch{}
           if(hit){
             const code=hit.getText(),format=ZXing.BarcodeFormat[hit.getBarcodeFormat()]
-            if(stable(code,format,performance.now()))return reviewScan(session,code,format,start)
+            if(stable(code,format,performance.now()))return reviewScan(session,code,format,frameImage)
             $('#scanStatus').textContent='Проверяю код… Удерживайте этикетку в рамке'
           }else if(performance.now()-since>1700)
             $('#scanStatus').textContent='Не читается. Уберите блик, выровняйте код и немного отведите камеру'
@@ -207,10 +227,10 @@ function linearReader() {
   const ctx=canvas.getContext('2d',{willReadFrequently:true})
   const readers=[new ZXing.EAN13Reader(),new ZXing.Code128Reader()]
   return video=>{
-    const width=video.videoWidth
+    const width=video.width
     if(!width)return
     if(canvas.width!==width)canvas.width=width
-    ctx.drawImage(video,0,Math.floor(video.videoHeight/2),width,1,0,0,width,1)
+    ctx.drawImage(video,0,Math.floor(video.height/2),width,1,0,0,width,1)
     const pixels=ctx.getImageData(0,0,width,1).data
     let lo=255,hi=0
     for(let x=Math.floor(width/4);x<width*0.75;x++){
