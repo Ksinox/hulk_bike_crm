@@ -82,7 +82,7 @@ function actionsFor(p){
   if(!p)return
   const k=':'+p.id
   sheet('','<div class="holdActions">'+btn('movement'+k,'Движения товара')+
-    btn('where'+k,'Наличие на складах')+(admin()?btn('remove'+k,'Удалить'):'')+'</div>')
+    btn('where'+k,'Наличие на складах')+(admin()?btn('move'+k,'Переместить'):'')+(admin()?btn('remove'+k,'Удалить'):'')+'</div>')
 }
 function confirmRemoval(p){
   if(!admin()||!p)return

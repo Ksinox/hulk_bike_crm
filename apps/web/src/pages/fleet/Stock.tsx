@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import { useMe, useLogout } from "@/lib/api/auth";
 
-type Location = { id: number; name: string; color: string };
+type Location = { workshop: boolean; id: number; name: string; color: string };
 type Part = {
   id: number;
   name: string;
@@ -17,6 +17,7 @@ type Part = {
   supplier_ref?: string;
 };
 const labels = {
+  transfer: "Переместить",
   create: "Добавить",
   receive: "Принять",
   issue: "Выдать",
@@ -24,7 +25,9 @@ const labels = {
 };
 type Kind = keyof typeof labels;
 type Move = Part & {
-  kind: Kind;
+  kind: Exclude<Kind,"transfer"> | "transfer_in" | "transfer_out" | "workshop_in" | "workshop_out";
+  other_location?: string;
+  tested?: boolean;
   amount: number;
   balance: number;
   location: string;
@@ -65,7 +68,7 @@ export function Stock() {
   });
   const { data, isError, refetch, isLoading, isPaused } = useQuery({
     queryKey: ["stock", me?.id, me?.role, locationId],
-    queryFn: () => api.get<{ items: Part[]; history: Move[]; locations: Location[]; suppliers: {id:string; name:string; hidden:boolean}[] }>(
+    queryFn: () => api.get<{ items: Part[]; history: Move[]; locations: Location[]; origins: {part:number;origin:number;held:number}[]; suppliers: {id:string; name:string; hidden:boolean}[] }>(
       endpoint + "?location=" + locationId,
     ),
     retry: false,
@@ -89,9 +92,15 @@ export function Stock() {
       [i.sku, i.name].some((v) => v.toLowerCase().includes(query)),
     ) ?? [];
   const offline = isError || isPaused;
-  const limit =
-    kind === "issue" ? item?.quantity : kind === "return" ? item?.held : 100000;
+  const place = data?.locations.find(l=>l.id===locationId);
+  const fromWorkshop = !manager && !!place?.workshop && kind === "return";
+  const [origin, setOrigin] = useState(0);
+  const sources = data?.origins?.filter(r=>r.part===selected) ?? [];
+  const source = sources.find(r=>r.origin===origin) ?? sources[0];
+  const limit = fromWorkshop ? Math.min(source?.held ?? 0,item?.quantity ?? 0) :
+    kind === "issue" || kind === "transfer" ? item?.quantity : kind === "return" ? item?.held : 100000;
   function open(action?: Kind, id?: number) {
+    setOrigin(0);
     choose(action);
     select(id);
     count("1");
@@ -103,7 +112,8 @@ export function Stock() {
     const values = new FormData(form);
     const input = {
       kind,
-      location: locationId,
+      location: fromWorkshop ? source?.origin : locationId,
+      ...(kind === "transfer" ? {to:Number(values.get("to"))} : {}),
       amount: Number(amount),
       ...(item
         ? { part: item.id }
@@ -202,6 +212,28 @@ export function Stock() {
               Отмена
             </button>
           </div>
+          {kind === "transfer" && (
+            <label className="block">
+              Откуда · {place?.name}
+              <span className="block">Куда</span>
+              <select name="to" required className={field} defaultValue="">
+                <option value="">Выберите склад</option>
+                {data?.locations.filter(l=>l.id!==locationId).map(l=>
+                  <option value={l.id} key={l.id}>{l.name}</option>)}
+              </select>
+            </label>
+          )}
+          {kind === "issue" && !manager && <p>{place?.name} → Мастерская</p>}
+          {fromWorkshop && (
+            <label className="block">
+              Вернуть из мастерской на склад
+              <select className={field} required value={source?.origin ?? ""} onChange={e=>setOrigin(Number(e.target.value))}>
+                {sources.map(r=><option key={r.origin} value={r.origin}>
+                  {data?.locations.find(l=>l.id===r.origin)?.name} · у вас {r.held} шт.
+                </option>)}
+              </select>
+            </label>
+          )}
           {item ? (
             <p>
               {item.sku} · В наличии {item.quantity} · У вас {item.held}
@@ -254,7 +286,7 @@ export function Stock() {
             <p>
               Остаток после операции —{" "}
               <b>
-                {item.quantity + (kind === "issue" ? -1 : 1) * Number(amount)}{" "}
+                {item.quantity + (kind === "issue" || kind === "transfer" || fromWorkshop ? -1 : 1) * Number(amount)}{" "}
                 шт.
               </b>
             </p>
@@ -277,7 +309,7 @@ export function Stock() {
               +amount > (limit ?? 0)
             }
           >
-            {busy ? "Сохраняем…" : labels[kind] + " " + amount + " шт."}
+            {busy ? "Сохраняем…" : (!manager && kind==="issue"?"Взять в мастерскую":labels[kind]) + " " + amount + " шт."}
           </button>
         </form>
       ) : (
@@ -318,21 +350,27 @@ export function Stock() {
               {data?.history.map((m) => (
                 <article key={m.id} className="border-b border-current/10 py-3">
                   <b>
-                    {m.name} · {m.sku} · {m.location}
+                    {m.name} · {m.sku} · {!m.other_location ? m.location :
+                      ["issue","transfer_out","workshop_out"].includes(m.kind)
+                        ? m.location+" → "+m.other_location : m.other_location+" → "+m.location}
                   </b>
                   <p>
                     {
                       {
                         create: "Добавлено",
                         receive: "Приход",
-                        issue: "Выдача",
+                        transfer_in: "Перемещение на склад +",
+                        transfer_out: "Перемещение со склада −",
+                        workshop_in: "В мастерскую +",
+                        workshop_out: "Из мастерской −",
+                        issue: "Выдача −",
                         return: "Возврат",
                       }[m.kind]
                     }{" "}
                     {m.amount} шт. · Остаток {m.balance}
                   </p>
                   <p className="text-muted">
-                    {m.employee} ·{" "}
+                    {m.employee}{m.tested?" · тест":""} ·{" "}
                     {new Date(m.created_at).toLocaleString("ru-RU")}
                   </p>
                 </article>
@@ -389,13 +427,15 @@ export function Stock() {
                       В наличии <b>{i.quantity} шт.</b> · У вас {i.held}
                     </p>
                     <div className="flex flex-wrap gap-1">
-                      <button
+                      {manager && <button className={btn+" text-blue"} disabled={offline || !i.quantity}
+                        onClick={()=>open("transfer",i.id)}>Переместить</button>}
+                      {(manager || !place?.workshop) && <button
                         className={primary}
                         disabled={offline || !i.quantity}
                         onClick={() => open("issue", i.id)}
                       >
-                        Выдать
-                      </button>
+                        {manager?"Выдать":"Взять в мастерскую"}
+                      </button>}
                       <button
                         className={btn + " text-blue"}
                         disabled={offline || !i.held}

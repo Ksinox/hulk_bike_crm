@@ -1,12 +1,13 @@
 'use strict'
 // Общий журнал и журнал товара читают один и тот же разрешённый сервером срез.
 let journal
-const movementNames = { create: 'Новый товар', receive: 'Приход', issue: 'Выдача', return: 'Возврат' }
+const movementNames = { transfer_out:'Перемещение со склада',transfer_in:'Перемещение на склад',
+  workshop_in:'В мастерскую',workshop_out:'Из мастерской',create: 'Новый товар', receive: 'Приход', issue: 'Выдача', return: 'Возврат' }
 
 function journalPage(product) {
   const state = journal = { product, rows: [], params: new URLSearchParams({location:locationId}), seq: 0 }
   const types = Object.entries(movementNames)
-    .filter(([k]) => admin() || k === 'issue' || k === 'return')
+    .filter(([k]) => admin() || ['issue','return','workshop_in','workshop_out'].includes(k))
     .map(([k, label]) => '<option value="'+k+'">'+label+'</option>').join('')
   const filters = '<details class="journalFilters"><summary>Период и вид операции</summary>'+
     '<div class="datePair"><label>С<input type="date" name="from"></label>'+
@@ -52,11 +53,11 @@ function filterJournal(form) {
 
 function movementCard(m) {
   const when=new Date(m.created_at).toLocaleString('ru-RU')
-  const sign=m.kind==='issue'?-1:1
+  const sign=moveOut(m.kind)?-1:1
   return '<details class="movement"><summary><span><b>'+esc(m.name)+'</b><small>'+esc(m.sku)+
-    '</small><small>'+esc(m.location)+' · '+when+'</small></span><strong>'+movementNames[m.kind]+'<br>'+
+    '</small><small>'+esc(direction(m))+' · '+when+'</small></span><strong>'+movementNames[m.kind]+'<br>'+
     (sign===1?'+':'−')+num(m.amount)+' шт.</strong></summary>'+
-    bill([['Операция','№ '+esc(m.id)],['Склад',esc(m.location)],['Сотрудник',esc(m.employee)],
+    bill([['Операция','№ '+esc(m.id)],['Склад',esc(m.location)],['Сотрудник',esc(m.employee)+(m.tested?' · тест':'')],...(m.pair_id?[['Связь',esc(m.pair_id.slice(0,8))]]:[]),
       ['Остаток',num(m.balance-sign*m.amount)+' → '+num(m.balance)+' шт.']])+
     (m.archived?chip('В архиве'):btn('part:'+m.part,'Открыть товар','Package'))+'</details>'
 }
