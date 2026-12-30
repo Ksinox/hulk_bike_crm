@@ -20,6 +20,33 @@ async function client(login){
 ;(async()=>{
   const d=await client('director'),m=await client('mechanic')
   const op=(kind,part,location,amount=1)=>({kind,part,location,amount,token:crypto.randomUUID()})
+  const supplier=await d('/suppliers',{name:'Поставка '+tag})
+  await m('/suppliers',{name:tag},403)
+  await d('/suppliers',{name:' ПОСТАВКА   '+tag.toLowerCase()},409)
+  const lone={name:'Одна деталь '+tag,sku:'00-ONE-'+tag}
+  await d('',{...lone,kind:'create',token:crypto.randomUUID(),amount:1,
+    extra:{supplier:supplier.id,description:'Одна штука'}})
+  const one=(await d()).items.find(p=>p.sku===lone.sku)
+  assert.equal(one.supplier_ref,supplier.id)
+  const archive={part:one.id,previous:lone,version:one.detail_version}
+  await m('',op('issue',one.id,1))
+  assert.equal((await m()).items.find(p=>p.id===one.id).held,1)
+  assert.equal((await d()).items.find(p=>p.id===one.id).quantity,0)
+  assert.match((await d('/archive',archive,409)).message,/выдачи/)
+  await m('',op('return',one.id,1))
+  assert.equal((await d()).items.find(p=>p.id===one.id).quantity,1)
+  const historyOne='/history?part='+one.id+'&location=1'
+  assert.deepEqual((await d(historyOne)).items.map(x=>x.kind),['return','issue','create'])
+  assert.deepEqual((await m(historyOne)).items.map(x=>x.kind),['return','issue'])
+  const update={id:supplier.id,version:supplier.version,hidden:true,name:'Скрыт '+tag}
+  await m('/suppliers',update,403)
+  await d('/suppliers',update)
+  await d('/suppliers',update,409)
+  assert.equal((await d()).items.find(p=>p.id===one.id).supplier_ref,supplier.id)
+  await d('',{kind:'create',token:crypto.randomUUID(),amount:1,name:tag,sku:'hidden-'+tag,
+    extra:{supplier:supplier.id,description:''}},409)
+  assert(!(await d()).items.some(p=>p.sku==='hidden-'+tag))
+  console.log('PASS supplier rights, uniqueness, hidden link, lone item held, archive blocked, return and history')
   const form={name:tag,color:'#1155aa'}
   await m('/locations',form,403)
   const b=(await d('/locations',form)).id

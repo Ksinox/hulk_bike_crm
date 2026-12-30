@@ -126,7 +126,7 @@ export async function stockRoutes(app: FastifyInstance) {
         JOIN stock_locations l ON l.id=m.location_id
         WHERE ${scope} AND m.location_id=${location} ORDER BY m.id DESC LIMIT 100`);
       const suppliers = role === "mechanic" ? [] : await tx.execute(sql`
-        SELECT source_id AS id,name FROM stock_supplier_directory ORDER BY name,source_id`);
+        SELECT source_id AS id,name,hidden,version FROM stock_supplier_directory ORDER BY hidden,name,source_id`);
       return { items, history, locations, location, suppliers };
     });
     if (!result) return reply.code(404).send({ message: "Склад не найден" });
@@ -156,6 +156,45 @@ export async function stockRoutes(app: FastifyInstance) {
     if (!rows.length) return reply.code(404).send({ message: "Товар не найден" });
     return { locations: rows };
   });
+
+  app.post("/suppliers", { preHandler: requireRole("director") }, async (req, reply) => {
+    const name = z.string().transform(s => s.normalize("NFKC").trim().replace(/\s+/gu, " "))
+      .pipe(z.string().min(1).max(120).regex(/^[^\u0000-\u001f\u007f]+$/));
+    const parsed = z.union([
+      z.object({ name }).strict(),
+      z.object({ id: z.string().min(1).max(128), version: z.number().int().nonnegative(),
+        name, hidden: z.boolean() }).strict(),
+    ]).safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ message: "Проверьте название поставщика" });
+    const input = parsed.data;
+    try {
+      const saved = await db.transaction(async tx => {
+        const [supplier] = "id" in input
+          ? await tx.execute(sql`UPDATE stock_supplier_directory
+              SET name=${input.name}, hidden=${input.hidden}, version=version+1
+              WHERE source_id=${input.id} AND version=${input.version}
+              RETURNING source_id AS id,name,version,hidden`)
+          : await tx.execute(sql`INSERT INTO stock_supplier_directory(source_id,name)
+              VALUES (gen_random_uuid()::text,${input.name})
+              RETURNING source_id AS id,name,version,hidden`);
+        if (!supplier) return null;
+        await logActivity(req, {
+          entity: "stock_supplier", action: "id" in input ? "updated" : "created",
+          summary: ("id" in input ? "Изменён" : "Добавлен") + " поставщик «" + input.name + "»",
+          meta: { supplierId: supplier.id, hidden: supplier.hidden, version: supplier.version },
+        }, tx);
+        return supplier;
+      });
+      if (!saved) return reply.code(409).send({ message: "Запись изменилась. Откройте справочник заново" });
+      return saved;
+    } catch (error) {
+      const cause = (error as { cause?: unknown }).cause ?? error;
+      if ((cause as { code?: string }).code === "23505")
+        return reply.code(409).send({ message: "Такой поставщик уже есть. Проверьте также скрытые записи" });
+      throw error;
+    }
+  });
+
 
   app.post("/locations", { preHandler: requireRole("director") }, async (req, reply) => {
     const parsed = z.object({
@@ -251,9 +290,14 @@ export async function stockRoutes(app: FastifyInstance) {
     try {
       const error = await db.transaction(async (tx) => {
         const [row] = await tx.execute(sql`
-          SELECT name, sku, detail_version FROM stock_parts WHERE id = ${part} AND archived_at IS NULL FOR UPDATE`);
+          SELECT name, sku, detail_version, supplier_ref FROM stock_parts WHERE id = ${part} AND archived_at IS NULL FOR UPDATE`);
         if (!row) return "Товар не найден";
         if (!extra && row.name === name && row.sku === sku) return null;
+        if (extra?.supplier && extra.supplier !== row.supplier_ref) {
+          const suppliers = await tx.execute(sql`SELECT source_id FROM stock_supplier_directory
+            WHERE source_id=${extra.supplier} AND NOT hidden FOR SHARE`);
+          if (!suppliers.length) return "Поставщик недоступен";
+        }
         if (extra && row.detail_version !== extra.version)
           return "Карточка изменилась. Проверьте данные и обновите товар";
         if (row.name !== previous.name || row.sku !== previous.sku)
@@ -319,7 +363,7 @@ export async function stockRoutes(app: FastifyInstance) {
       if (input.kind === "create") {
         if (extra?.supplier) {
           const suppliers = await tx.execute(sql`SELECT source_id FROM stock_supplier_directory
-            WHERE source_id=${extra.supplier} FOR KEY SHARE`);
+            WHERE source_id=${extra.supplier} AND NOT hidden FOR SHARE`);
           if (!suppliers.length) return "Поставщик недоступен";
         }
         const [row] =

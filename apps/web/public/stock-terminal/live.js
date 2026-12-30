@@ -45,7 +45,7 @@ function login(tiles){
   })
 }
 async function init(){
-  ++epoch;me=null;journal=null;modal.close();resetBrowse();locations=[];locationId=1;prior='';closeCamera();db.items=[];db.history=[];db.offline=false
+  ++epoch;me=null;journal=null;modal.close();resetBrowse();locations=[];locationId=1;prior='';closeCamera();db.items=[];db.history=[];db.suppliers=[];modal.supplierList=[];db.offline=false
   $('#status').textContent='';$('main').textContent='Открываем склад…'
   try{
     try{me=await request('auth/me')}catch(e){if(e.status!==401)throw e}
@@ -112,7 +112,7 @@ function render(){
     $('main').innerHTML='<div class="launchHome body" data-route="home"><div class="launchWidth">'+head+boardHtml([...shortcuts().keys()],8)+'</div></div>'
   }else if(route==='drawer'||route==='profile'){
     terminal('Халк Байк','',box(headline(esc(me.name),chip(admin()?'Директор':'Механик'))+
-      (admin()?btn('directory','Склады','Package'):'')+[...shortcuts()].map(([k,v])=>btn(k,launchSymbol(k,v.i)+v.t,'','drawerItem')).join('')+btn('logout','Выйти','LogOut')),'','','','home')
+      (admin()?btn('directory','Склады','Package')+btn('suppliers','Поставщики','Users'):'')+[...shortcuts()].map(([k,v])=>btn(k,launchSymbol(k,v.i)+v.t,'','drawerItem')).join('')+btn('logout','Выйти','LogOut')),'','','','home')
   }else if(route==='catalog'){
     terminal(keys[kind]||'Товары',locationButton()+icon('sort','ArrowDownAZ','Сортировка'),catalogOptions()+'<div id="results" class="size0"></div>',admin()&&!kind?fab('create','Plus','Добавить товар'):'','<span id="goodsTotal"></span>',search(),'home')
     refreshList()
@@ -175,6 +175,9 @@ document.addEventListener('click',async e=>{
   if(a==='logout'){
     try{await request('auth/logout',{});await init()}catch{offline()}return
   }
+  if(a==='suppliers'&&admin())return suppliersDialog()
+  if(a==='newSupplier'&&admin())return supplierEditor()
+  if(a==='supplierEdit'&&admin())return supplierEditor(modal.supplierList[+n])
   if(a==='dismiss')return modal.close()
   if(a==='locations')return locationPicker()
   if(a==='chooseLocation')return switchLocation(+n)
@@ -224,6 +227,7 @@ document.addEventListener('submit',async e=>{
       await init();return
     }
     if(db.offline){offline();return}
+    if(form.dataset.type==='supplier'&&admin())return await saveSupplier(form,fields)
     if(form.dataset.type==='location'&&admin())return await saveLocation(fields)
     if(form.dataset.type==='archive'&&admin())return await archiveProduct(form)
     if(form.dataset.type==='editProduct'&&admin())return await saveProduct(form,fields)

@@ -65,7 +65,7 @@ export function Stock() {
   });
   const { data, isError, refetch, isLoading, isPaused } = useQuery({
     queryKey: ["stock", me?.id, me?.role, locationId],
-    queryFn: () => api.get<{ items: Part[]; history: Move[]; locations: Location[]; suppliers: {id:string; name:string}[] }>(
+    queryFn: () => api.get<{ items: Part[]; history: Move[]; locations: Location[]; suppliers: {id:string; name:string; hidden:boolean}[] }>(
       endpoint + "?location=" + locationId,
     ),
     retry: false,
@@ -107,7 +107,13 @@ export function Stock() {
       amount: Number(amount),
       ...(item
         ? { part: item.id }
-        : { name: values.get("name"), sku: values.get("sku") }),
+        : {
+            name: values.get("name"), sku: values.get("sku"),
+            extra: {
+              description: String(values.get("description") ?? "").trim(),
+              supplier: values.get("supplier") || null,
+            },
+          }),
     };
     const body = JSON.stringify(input);
     if (retry.current?.body !== body)
@@ -216,6 +222,19 @@ export function Stock() {
                 Артикул или штрихкод
                 <input className={field} name="sku" required maxLength={64} />
               </label>
+                <label className="block">
+                  Описание
+                  <textarea name="description" rows={2} maxLength={2000} className={field} />
+                </label>
+                <label className="block">
+                  Поставщик
+                  <select name="supplier" className={field} defaultValue="">
+                    <option value="">Не выбран</option>
+                    {data?.suppliers?.filter(s => !s.hidden).map(s =>
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    )}
+                  </select>
+                </label>
             </>
           )}
           <label className="block">

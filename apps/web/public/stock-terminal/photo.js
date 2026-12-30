@@ -7,11 +7,9 @@ function partExtra(p){
     (supplier?bill([['Поставщик',esc(supplier.name)]]):'')
 }
 function extraFields(p){
-  const options=db.suppliers.map(s=>'<option value="'+esc(s.id)+'"'+
-    (s.id===p?.supplier_ref?' selected':'')+'>'+esc(s.name)+'</option>').join('')
   return '<label>Описание<textarea name="description" rows="2" maxlength="2000">'+esc(p?.description)+'</textarea></label>'+
-    '<label>Поставщик<select name="supplier" '+(options?'':'disabled')+'><option value="">'+
-    (options?'Не выбран':'Справочник не подключён')+'</option>'+options+'</select></label>'
+    '<label>Поставщик<select name="supplier">'+supplierOptions(p?.supplier_ref)+'</select></label>'+
+    btn('newSupplier','Добавить поставщика','Plus','btn full')+btn('suppliers','Справочник поставщиков','','btn full')
 }
 function photoFields(p){
   return '<section class="photoHolder"><div id="photoPreview">'+
