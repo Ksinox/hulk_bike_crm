@@ -1,0 +1,50 @@
+/* Android WebView uses the available viewport inside the app's own system bars. */
+.scanScreen{
+  position:fixed;inset:0;z-index:200;background:#101827;color:#fff;
+  display:flex;flex-direction:column;justify-content:space-between;
+  overflow:hidden;isolation:isolate;box-sizing:border-box
+}
+.scanScreen #camera{position:absolute;inset:0;width:100%;height:100%;max-height:none;object-fit:cover;z-index:-2}
+.scanScreen header,.scanHelp{display:flex;align-items:center;gap:10px;z-index:1;box-sizing:border-box}
+.scanScreen header{
+  justify-content:space-between;font-size:17px;background:linear-gradient(#08111bf2,transparent);
+  padding:calc(env(safe-area-inset-top) + 12px) max(12px,env(safe-area-inset-right)) 28px max(14px,env(safe-area-inset-left))
+}
+.scanScreen button{border-radius:15px;background:white;color:#183563;min-height:52px;font-size:16px;font-weight:600;padding:10px 16px}
+.scanScreen #closeScan{flex:none;color:white;background:#172537e6;border:1px solid #ffffff88}
+.scanScreen .finder{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:min(87%,560px);height:min(25%,205px);border:3px solid white;border-radius:20px;
+  box-shadow:0 0 0 200vmax #06122570;pointer-events:none
+}
+.finder span{position:absolute;top:50%;left:4%;right:4%;height:2px;background:#66ffbb;box-shadow:0 0 5px #164337}
+.scanHelp{
+  align-self:stretch;flex-direction:column;text-align:center;
+  background:linear-gradient(transparent,#08111bef 32%);padding:32px 14px calc(env(safe-area-inset-bottom) + 18px)
+}
+.scanHelp p{margin:0;font-size:16px;line-height:1.35;color:white}
+.scanHelp button,.scanHelp form{width:min(100%,460px)}
+.scanScreen [hidden],.scanScreen.manual .finder,.scanScreen.unavailable .finder{display:none}
+.scanScreen.manual{overflow-y:auto}
+.scanScreen.manual header{padding-bottom:6px}
+.scanScreen.manual .scanHelp{padding-top:8px}
+.scanHelp input{width:100%;min-height:54px;margin:0 0 10px;border-radius:14px;background:white;padding:12px;color:#10203b;font-size:18px}
+.liveForm .createItem{gap:16px;padding:6px 4px}
+.liveForm .createItem label{font-size:16px;font-weight:600;color:#16243d}
+.liveForm .createItem input{margin-top:7px;min-width:0;width:100%;font-size:18px;font-weight:400}
+.liveForm .createItem input[name=name]{min-height:64px;font-size:21px;padding:12px}
+.liveForm .createItem input[name=sku]{min-height:56px}
+.liveForm .createItem .btn{min-height:54px;font-size:17px}
+.createItem .countRow{align-items:flex-end}
+.createItem .countRow .icbtn{margin-bottom:2px}
+.createItem #balance:empty{display:none}
+.createItem .codeAction{margin-top:9px;color:#1748c5;background:#edf3ff}
+.scanMissing{margin:0 auto;max-width:480px;padding:24px 16px;text-align:center}
+.scanMissing p{margin:12px 0;overflow-wrap:anywhere}
+.scanMissing .btn{min-height:56px;font-size:17px}
+@media(max-height:440px) and (orientation:landscape){
+  .scanHelp{padding:4px 14px 6px;flex-direction:row;justify-content:center}
+  .scanHelp button{width:auto}
+  .scanScreen header{padding-block:4px}
+  .scanScreen.manual form{display:flex;gap:8px}
+}

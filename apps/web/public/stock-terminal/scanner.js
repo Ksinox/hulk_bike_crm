@@ -1,0 +1,152 @@
+'use strict'
+let scanner, decoderReady, closingScan=false
+const skuKey = value => value.normalize('NFKC').toLowerCase().replace(/\s/g,'')
+function stopStream(session) {
+  clearTimeout(session.timer)
+  session.stream?.getTracks().forEach(track=>track.stop())
+  session.stream=null
+  session.video.srcObject=null
+}
+function closeCamera(back=true) {
+  const current=scanner
+  if(!current)return
+  scanner=null
+  stopStream(current)
+  window.visualViewport?.removeEventListener('resize',current.resize)
+  current.el.remove()
+  $('main').inert=false
+  if(back&&history.state?.camera){closingScan=true;history.back()}
+}
+function openScanner(field) {
+  if(scanner)return
+  document.activeElement?.blur()
+  const el=document.createElement('section')
+  el.className='scanScreen'
+  el.setAttribute('role','dialog')
+  el.setAttribute('aria-modal','true')
+  el.setAttribute('aria-label','Сканирование кода')
+  el.innerHTML=`
+    <video autoplay muted playsinline id="camera"></video>
+    <header><b>Сканировать код</b><button type="button" id="closeScan">✕  Закрыть</button></header>
+    <div class="finder" aria-hidden="true"><span></span></div>
+    <div class="scanHelp">
+      <p role="status" id="scanStatus">Поместите весь штрихкод в рамку</p>
+      <button type="button" id="manualScan">Ввести вручную</button>
+      <form id="manualCode" hidden data-type="scan">
+        <input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" name="code"
+               placeholder="Артикул или штрихкод" aria-label="Артикул или штрихкод" maxlength="64" required>
+        <button type="submit">${field?'Подставить':'Найти'}</button>
+      </form>
+    </div>`
+  $('main').inert=true
+  document.body.append(el)
+  history.pushState({camera:true},'')
+  const session=scanner={el,field,video:$('#camera'),resize(){
+    el.style.height=(window.visualViewport?.height||innerHeight)+'px'
+  }}
+  session.resize()
+  window.visualViewport?.addEventListener('resize',session.resize)
+  $('#closeScan').onclick=()=>closeCamera()
+  $('#closeScan').focus({preventScroll:true})
+  $('#manualScan').onclick=()=>{
+    session.manual=true
+    stopStream(session)
+    el.classList.add('manual')
+    $('#manualScan').hidden=true
+    $('#manualCode').hidden=false
+    $('#scanStatus').textContent='Введите артикул или штрихкод'
+    $('#manualCode input').focus()
+  }
+  void readCamera(session)
+}
+function acceptCode(value) {
+  const code=value.trim()
+  if(!scanner)return
+  if(!skuKey(code)||code.length>64||/[\r\n]/.test(code)){
+    $('#scanStatus').textContent='Нужен код товара длиной до 64 символов'
+    return
+  }
+  const {field,manual}=scanner
+  const reuse=!field&&route==='home'
+  if(reuse)history.replaceState({terminal:true},'')
+  closeCamera(!reuse)
+  if(field){
+    field.value=code
+    field.dispatchEvent(new Event('input',{bubbles:true}))
+    field.scrollIntoView({block:'nearest'})
+    alertUser('Код подставлен')
+    return
+  }
+  findCode(code,!manual)
+}
+async function readCamera(session) {
+  const {video}=session
+  const active=()=>scanner===session&&!session.manual
+  try{
+    const media=await navigator.mediaDevices.getUserMedia({
+      video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false
+    })
+    if(!active()){media.getTracks().forEach(t=>t.stop());return}
+    session.stream=media
+    video.srcObject=media
+    await video.play()
+    if(!window.ZXing){
+      decoderReady??=new Promise((resolve,reject)=>{
+        const script=document.createElement('script')
+        script.src='zxing-0.21.3.js'
+        script.onload=resolve
+        script.onerror=()=>{decoderReady=null;reject(new Error('decoder'))}
+        document.head.append(script)
+      })
+      await decoderReady
+    }
+    if(!active())return
+    const formats=['EAN_13','EAN_8','CODE_128','CODE_39','CODE_93','CODABAR','ITF','UPC_E','QR_CODE','DATA_MATRIX','AZTEC','PDF_417']
+    // Without an explicit format list ZXing converts EAN-13 beginning in 0 into UPC-A.
+    const hints=new Map([[ZXing.DecodeHintType.POSSIBLE_FORMATS,formats.map(key=>ZXing.BarcodeFormat[key])]])
+    const reader=new ZXing.BrowserMultiFormatReader(hints)
+    // Keep the UPC/EAN check digit and leading zeroes. Do not cast the value to a number.
+    const line=linearReader()
+    const tick=()=>{
+      if(!active())return
+      let code
+      try{code=line(video)||reader.decode(video).getText()}catch{}
+      if(code)acceptCode(code)
+      if(active())session.timer=setTimeout(tick,220)
+    }
+    tick()
+  }catch{
+    if(!active())return
+    stopStream(session)
+    session.el.classList.add('unavailable')
+    $('#scanStatus').textContent='Камера недоступна. Проверьте разрешение или введите код вручную.'
+  }
+}
+
+
+// A dark counter outside the label can bias the full-frame threshold.
+// Sample the centre of the finder separately, keeping the symbology's checksum.
+function linearReader() {
+  const canvas=document.createElement('canvas')
+  canvas.height=1
+  const ctx=canvas.getContext('2d',{willReadFrequently:true})
+  const readers=[new ZXing.EAN13Reader(),new ZXing.Code128Reader()]
+  return video=>{
+    const width=video.videoWidth
+    if(!width)return
+    if(canvas.width!==width)canvas.width=width
+    ctx.drawImage(video,0,Math.floor(video.videoHeight/2),width,1,0,0,width,1)
+    const pixels=ctx.getImageData(0,0,width,1).data
+    let lo=255,hi=0
+    for(let x=Math.floor(width/4);x<width*0.75;x++){
+      const level=pixels[4*x+1]
+      lo=Math.min(lo,level);hi=Math.max(hi,level)
+    }
+    if(hi-lo<24)return
+    const row=new ZXing.BitArray(width)
+    for(let x=0;x<width;x++)if(pixels[4*x+1]<(hi+lo)/2)row.set(x)
+    for(const reader of readers){
+      try{return reader.decodeRow(0,row).getText()}catch{}
+    }
+  }
+}

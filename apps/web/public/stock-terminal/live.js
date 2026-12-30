@@ -1,7 +1,7 @@
 'use strict'
 if(!['localhost','crm-preview.104-128-128-96.sslip.io'].includes(location.hostname))throw new Error('Только для Preview')
 const api=location.hostname==='localhost'?'http://localhost:45439/api/':'https://api-preview.104-128-128-96.sslip.io/api/'
-let me,route='home',id,query='',kind='',pending=false,requestKey,epoch=0,prior='',timer,stream,scanTimer,sorted=false
+let me,route='home',id,query='',kind='',pending=false,requestKey,epoch=0,prior='',timer,scanLookup=false,sorted=false
 const db={items:[],history:[],cart:[],offline:false},pref={},selecting=false,copyMode=false
 const active=()=>db.items,myDocs=()=>db.history,stock=p=>p.quantity,itemQty=p=>num(p.quantity)+' шт.'
 const roundQty=Math.round,qtyText=num,warehouse=()=>'Основной склад',admin=()=>['director','creator'].includes(me?.role)
@@ -27,12 +27,8 @@ async function request(path,body){
   if(!res.ok)throw Object.assign(new Error(data.message||({401:'Проверьте профиль и пароль Preview',403:'Нет доступа к складу',429:'Слишком много попыток. Попробуйте позже'}[res.status]||'Не удалось выполнить операцию')),{status:res.status})
   return data
 }
-function closeCamera(){
-  clearTimeout(scanTimer)
-  stream?.getTracks().forEach(t=>t.stop());stream=null
-}
 function go(next,op='',pid){
-  closeCamera();route=next;kind=op;id=pid;query=''
+  closeCamera();scanLookup=false;route=next;kind=op;id=pid;query=''
   if(route!=='home'&&!history.state?.terminal)history.pushState({terminal:true},'')
   if(route==='home'&&history.state?.terminal)history.back()
   render()
@@ -63,7 +59,7 @@ async function init(){
 function offline(){
   db.offline=true
   $('#status').innerHTML='Нет связи со складом. '+btn('retry','Повторить')
-  const button=$('form button[type=submit]');if(button)button.disabled=true
+  const button=$('main form button[type=submit]');if(button)button.disabled=true
 }
 async function sync(force=false){
   if(!me || (pending&&!force))return
@@ -76,13 +72,13 @@ async function sync(force=false){
     const wasOffline=db.offline;db.offline=false;$('#status').textContent=''
     if(!changed&&!force&&!wasOffline)return
     prior=data;db.items=next.items.map(p=>({...p,unit:'шт.',min:0}));db.history=next.history
-    if(!$('form')&&route!=='scan'){
+    if(!$('main form')){
       const top=$('.body')?.scrollTop||0
       if(route==='catalog' && $('#results'))refreshList()
       else render()
       if($('.body'))$('.body').scrollTop=top
     }else{
-      if(!pending&&$('form button[type=submit]'))$('form button[type=submit]').disabled=false
+      if(!pending&&$('main form button[type=submit]'))$('main form button[type=submit]').disabled=false
       updateQty()
     }
   }catch(e){if(ticket===epoch){if(e.status===401||e.status===403)return init();offline()}}
@@ -94,9 +90,15 @@ function docRows(sku){
   return db.history.filter(m=>!sku||m.sku===sku).map(m=>row('',esc(m.name),esc(m.sku)+' · '+esc(m.employee)+'<br>'+new Date(m.created_at).toLocaleString('ru-RU'),m.kind==='issue'?'ArrowUpRight':'ArrowDownLeft',esc(({create:'Товар',issue:'Расход',receive:'Приход',return:'Возврат'})[m.kind])+' '+m.amount+'<small>Остаток '+m.balance+'</small>')).join('')||empty('Нет операций')
 }
 function refreshList(){
-  let items=db.items.filter(p=>(kind!=='return'||p.held>0)&&[p.sku,p.name].some(v=>v.toLowerCase().includes(query.trim().toLowerCase())))
+  const exact=scanLookup&&db.items.find(p=>skuKey(p.sku)===skuKey(query))
+  let items=db.items.filter(p=>(kind!=='return'||p.held>0)&&(scanLookup?p===exact:[p.sku,p.name].some(v=>v.toLowerCase().includes(query.trim().toLowerCase()))))
   if(sorted)items.sort((a,b)=>a.name.localeCompare(b.name,'ru'))
   $('#results').innerHTML=items.map(goodsEntry).join('')||empty(query?'Товар не найден':kind==='return'?'Нет выданных вам товаров':'Пока нет товаров')
+  const addButton=document.querySelector(".roundAdd");if(addButton)addButton.style.display=scanLookup?'none':''
+  if(!items.length&&scanLookup){
+    $('#results').innerHTML='<div class="scanMissing"><h2>'+(exact?'Товар не выдавался вам':'Товар не найден')+'</h2><p>'+esc(query)+'</p>'+
+      (admin()&&!exact?primary('create','Добавить товар','Plus'):'')+'</div>'
+  }
   $('#goodsTotal').textContent='Кол-во: '+num(items.reduce((s,p)=>s+p.quantity,0))+' шт.'
 }
 function render(){
@@ -119,12 +121,14 @@ function render(){
       primary('quick:sale','Выдать','Minus')+(p.held?primary('quick:return','Вернуть','RotateCcw'):'')+
       (admin()?btn('quick:inc','Принять','Plus'):'')+headline('Движение товара')+docRows(p.sku)),'','','','catalog')
   }else if(route==='edit'&&(kind==='create'||p)){
-    terminal(keys[kind],'',form(box((kind==='create'?entry('name','Название товара','','required maxlength="120"')+entry('sku','Артикул или штрихкод','','required maxlength="64"'):title(esc(p.name),esc(p.sku)))+
-      countButtons('amount','Количество, шт.',1,1,100000)+'<div id="balance"></div>'+submit(actions[kind]))),'','','',kind==='create'?'home':'catalog')
+    const creating=kind==='create'
+    const start=creating?'<div class="createItem stack">'+
+      entry('name','Название товара','','required maxlength="120"')+
+      '<div>'+entry('sku','Артикул или штрихкод','','required maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false"')+
+      btn('scanSku','Сканировать код','ScanBarcode','btn full codeAction')+'</div>':title(esc(p.name),esc(p.sku))
+    terminal(keys[kind],'',form(box(start+
+      countButtons('amount',creating?'Приход, шт.':'Количество, шт.',1,1,100000)+'<div id="balance"></div>'+submit(actions[kind])+(creating?'</div>':''))),'','','',kind==='create'?'home':'catalog')
     updateQty()
-  }else if(route==='scan'){
-    terminal('Сканировать','',box('<video id="camera" muted playsinline></video><p id="scanStatus">Наведите камеру на код</p>'+form(inp('code','Введите код вручную','','','text','required')+submit('Найти'),'scan')),'','','','catalog')
-    void camera()
   }else go('home')
 }
 function updateQty(){
@@ -134,29 +138,15 @@ function updateQty(){
   $('#balance').textContent=!el.checkValidity()?(val>max?'Доступно только '+max+' шт.':'Введите целое количество от 1 до '+el.max):p?'Остаток: '+p.quantity+' → '+(p.quantity+(kind==='issue'?-val:val))+' шт.':''
   $('button[type=submit]').disabled=pending||db.offline||!el.checkValidity()
 }
-function findCode(v){
+function findCode(v,exact=false){
   const op=kind
-  go('catalog',op);query=v.trim();$('#search').value=query;refreshList()
+  go('catalog',op);query=v.trim()
+  scanLookup=exact||!db.items.some(p=>[p.sku,p.name].some(s=>s.toLowerCase().includes(query.toLowerCase())))
+  $('#search').value=query;refreshList()
 }
-async function camera(){
-  try{
-    const video=$('#camera')
-    const media=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}})
-    if(!video.isConnected){media.getTracks().forEach(t=>t.stop());return}
-    stream=media;video.srcObject=media;await video.play()
-    if(!window.ZXing)await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='zxing-0.21.3.js';script.onload=resolve;script.onerror=reject;document.head.append(script)})
-    const reader=new ZXing.BrowserMultiFormatReader()
-    function tick(){
-      if(!video.isConnected||!stream)return
-      let code
-      try{code=reader.decode(video).getText()}catch{}
-      if(code)findCode(code);else scanTimer=setTimeout(tick,220)
-    }
-    tick()
-  }catch{closeCamera();if($('#scanStatus'))$('#scanStatus').textContent='Камера недоступна. Введите код вручную.'}
-}
-// The installed Android shell delegates its back key to WebView history.
 window.addEventListener('popstate',()=>{
+  if(closingScan){closingScan=false;return}
+  if(scanner){closeCamera(false);return}
   if(!me||route==='home')return
   if(pending){history.pushState({terminal:true},'');return}
   const back=$('.launchHead button')?.dataset.a
@@ -164,8 +154,8 @@ window.addEventListener('popstate',()=>{
 })
 window.addEventListener('offline',offline)
 window.addEventListener('online',()=>me?sync(true):init())
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream)go('catalog',kind);else if(!document.hidden)void sync()})
-document.addEventListener('input',e=>{if(e.target.id==='search'){query=e.target.value;refreshList()}else if(e.target.name==='amount')updateQty()})
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&scanner)closeCamera();else if(!document.hidden)void sync()})
+document.addEventListener('input',e=>{if(e.target.id==='search'){scanLookup=false;query=e.target.value;refreshList()}else if(e.target.name==='amount')updateQty()})
 document.addEventListener('click',async e=>{
   const action=e.target.closest('[data-a]')?.dataset.a
   if(!action||pending)return
@@ -180,14 +170,21 @@ document.addEventListener('click',async e=>{
   if(a==='part'){return go(kind?'edit':'part',kind,+n)}
   if(a==='quick')return go('edit',({sale:'issue',inc:'receive',return:'return'})[n],id)
   if(a==='new'||a==='return')return go('catalog',a==='return'?'return':n==='inc'?'receive':'issue')
-  if(a==='create')return go('edit','create')
+  if(a==='scan')return openScanner()
+  if(a==='scanSku'&&admin()&&kind==='create')return openScanner($('[name=sku]'))
+  if(a==='create'&&admin()){
+    const code=scanLookup?query:''
+    go('edit','create')
+    if(code)$('[name=sku]').value=code
+    return
+  }
   go(a,a==='scan'?kind:'')
 })
 document.addEventListener('submit',async e=>{
   e.preventDefault()
   if(pending)return
   const form=e.target,fields=Object.fromEntries(new FormData(form))
-  if(form.dataset.type==='scan')return findCode(fields.code)
+  if(form.dataset.type==='scan')return acceptCode(fields.code)
   pending=true;++epoch
   const button=form.querySelector('button[type=submit]');button.disabled=true
   try{
