@@ -1,0 +1,25 @@
+.stockSheet{margin:auto;width:min(94%,460px);border-radius:18px;max-height:90dvh}
+.stockSheet::backdrop{background:#0009}
+.stockSheet .pad{padding:14px}
+.stockSheet h2{font-size:20px}
+.stockSheet form{padding:0}
+.stockSheet [hidden]{display:none}
+.stockSheet input[type=color]{padding:5px;width:100%;height:48px}
+.storeDot{height:24px;width:24px;border-radius:8px;flex:none}
+.stockSheet .sheetError{color:#a02b24}
+.stockSheet .sheetError:empty{display:none}
+.stockSheet .holdActions{display:grid;padding:8px 0}
+.stockSheet .holdActions button{text-align:left;justify-content:flex-start;font-size:17px;min-height:52px;border:0;padding:12px 20px;background:white}
+.stockSheet .holdActions button:active{background:#e8efff}
+.stockSheet [data-type=archive] button[type=submit]{background:#b82727}
+.locationChip{max-width:45%;margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:16px;color:#1243ad;background:#edf3ff;min-height:44px;padding:6px 12px;font-size:14px}
+.gesture,.gesture *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.gesture .face>.icbtn,.gesture .behind>.icbtn{min-width:44px;min-height:46px}
+.terminal .gesture .face>.line{flex:1 1 auto;width:calc(100% - 48px);min-width:0}.terminal .gesture:not(.open) .face>.icbtn{display:flex;flex:none;width:44px}
+.gesture .face .end{flex-shrink:0}
+.gesture .face{background:white}
+.gesture .behind .icbtn{font-size:23px}
+.gesture.open .face{transform:none}
+#balances .line,#byLocation .line{padding-inline:0}
+#places .line{padding-inline:2px}
+.journal .line small{white-space:normal}

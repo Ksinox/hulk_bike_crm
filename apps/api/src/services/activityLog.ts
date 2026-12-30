@@ -12,6 +12,7 @@ import { activityLog, users } from "../db/schema.js";
 import { eq } from "drizzle-orm";
 
 export type ActivityEntity =
+  | "stock_location"
   | "stock_part"
   | "client"
   | "scooter"

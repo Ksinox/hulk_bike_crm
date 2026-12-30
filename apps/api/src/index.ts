@@ -189,7 +189,11 @@ async function bootstrap() {
   await app.register(async (protectedApp) => {
     protectedApp.addHook("preHandler", requireAuth);
     protectedApp.addHook("preHandler", async (req,reply) => {
-      if (req.user.role === "mechanic" && !/^\/api\/stock\/?$/.test(req.routeOptions.url ?? "")) {
+      const stockPath = req.routeOptions.url ?? "";
+      const stockRead = req.method === "GET" && [
+        "/api/stock/history", "/api/stock/availability/:part",
+      ].includes(stockPath);
+      if (req.user.role === "mechanic" && !stockRead && !/^\/api\/stock\/?$/.test(stockPath)) {
         return reply.code(403).send({ error: "forbidden" });
       }
     });

@@ -16,7 +16,28 @@ const editBody = identity.extend({
   previous: identity,
 });
 
+// The dashboard still reads its 100-row snapshot. Older movements use a stable
+// descending cursor. A bigint sequence must never round-trip through Number.
+const positiveId = z.string().regex(/^[1-9][0-9]{0,9}$/).refine(s => Number(s)<=2147483647);
+const locationQuery = z.object({ location: positiveId.optional() }).strict();
+const journalQuery = locationQuery.extend({
+  before: z.string().regex(/^[1-9][0-9]{0,18}$/)
+    .refine((s) => s.length < 19 || s <= "9223372036854775807").optional(),
+  part: z.string().regex(/^[1-9][0-9]{0,9}$/)
+    .refine((s) => Number(s) <= 2147483647).optional(),
+  kind: z.enum(["create", "receive", "issue", "return"]).optional(),
+  q: z.string().trim().max(120).optional(),
+  from: z.string().datetime().optional(),
+  until: z.string().datetime().optional(),
+}).strict().refine(({ from, until }) =>
+  !from || !until || Date.parse(from) < Date.parse(until),
+);
+
+const pageSize = 50;
+
+
 const common = {
+  location: z.number().int().positive().max(2147483647).optional(),
   token: z.string().uuid(),
   amount: z.number().int().positive().max(100000),
 };
@@ -40,24 +61,134 @@ const body = z.discriminatedUnion("kind", [
 
 export async function stockRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireRole("director", "mechanic"));
-  app.get("/", async (req) => {
+  app.get("/", async (req, reply) => {
+    const query = locationQuery.safeParse(req.query);
+    if (!query.success) return reply.code(400).send({ message: "Проверьте склад" });
+    const location = Number(query.data.location ?? 1);
     const { userId, role } = req.user;
     const scope = role === "mechanic" ? sql`m.actor = ${userId}` : sql`true`;
-    return db.transaction(async (tx) => {
+    const result = await db.transaction(async (tx) => {
       await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`);
+      const locations = await tx.execute(sql`SELECT id,name,color FROM stock_locations ORDER BY name`);
+      if (!locations.some(l => l.id === location)) return null;
       const items = await tx.execute(sql`
-        SELECT p.id,p.sku,p.name,p.quantity,coalesce(o.held,0)::int AS held
-        FROM stock_parts p LEFT JOIN (
+        SELECT p.id,p.sku,p.name,
+          CASE WHEN ${location}::int=1 THEN p.quantity ELSE coalesce(b.quantity,0) END AS quantity,
+          coalesce(o.held,0)::int AS held
+        FROM stock_parts p
+        LEFT JOIN stock_location_balances b ON b.part=p.id AND b.location_id=${location}
+        LEFT JOIN (
           SELECT part,sum(CASE WHEN kind='issue' THEN amount ELSE -amount END) held
-          FROM stock_moves WHERE actor=${userId} AND kind IN ('issue','return') GROUP BY part
-        ) o ON p.id=o.part ORDER BY p.id DESC`);
+          FROM stock_moves WHERE actor=${userId} AND location_id=${location}
+            AND kind IN ('issue','return') GROUP BY part
+        ) o ON p.id=o.part WHERE p.archived_at IS NULL ORDER BY p.id DESC`);
       const history = await tx.execute(sql`
-        SELECT m.id,m.created_at,m.kind,m.amount,m.balance,p.name,p.sku,u.name AS employee
+        SELECT m.id,m.part,m.created_at,m.kind,m.amount,m.balance,p.name,p.sku,
+               u.name AS employee,l.name AS location
         FROM stock_moves m JOIN stock_parts p ON m.part=p.id JOIN users u ON u.id=m.actor
-        WHERE ${scope} ORDER BY m.id DESC LIMIT 100`);
-      return { items, history };
+        JOIN stock_locations l ON l.id=m.location_id
+        WHERE ${scope} AND m.location_id=${location} ORDER BY m.id DESC LIMIT 100`);
+      return { items, history, locations, location };
     });
+    if (!result) return reply.code(404).send({ message: "Склад не найден" });
+    return result;
   });
+
+  app.get("/availability/:part", async (req, reply) => {
+    const parsed = z.object({ part: positiveId }).safeParse(req.params);
+    if (!parsed.success) return reply.code(400).send({ message: "Проверьте товар" });
+    const rows = await db.execute(sql`
+      SELECT l.id,l.name,l.color,
+        CASE WHEN l.id=1 THEN p.quantity ELSE coalesce(b.quantity,0) END AS quantity
+      FROM stock_parts p CROSS JOIN stock_locations l
+      LEFT JOIN stock_location_balances b ON b.part=p.id AND b.location_id=l.id
+      WHERE p.id=${parsed.data.part} AND p.archived_at IS NULL ORDER BY l.name`);
+    if (!rows.length) return reply.code(404).send({ message: "Товар не найден" });
+    return { locations: rows };
+  });
+
+  app.post("/locations", { preHandler: requireRole("director") }, async (req, reply) => {
+    const parsed = z.object({
+      name: z.string().trim().min(1).max(90),
+      color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+    }).strict().safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ message: "Проверьте название и цвет" });
+    const { name, color } = parsed.data;
+    const location = await db.transaction(async (tx) => {
+      const [row] = await tx.execute(sql`INSERT INTO stock_locations (name,color) VALUES (${name},${color})
+        ON CONFLICT DO NOTHING RETURNING id,name,color`);
+      if (row) await logActivity(req, {
+        entity: "stock_location", entityId: Number(row.id), action: "created",
+        summary: `Добавлен склад «${name}»`,
+      }, tx);
+      return row;
+    });
+    if (!location) return reply.code(409).send({ message: "Такой склад уже есть" });
+    return location;
+  });
+
+  app.post("/archive", { preHandler: requireRole("director") }, async (req, reply) => {
+    const parsed = z.object({
+      part: z.number().int().positive().max(2147483647), previous: identity,
+    }).strict().safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ message: "Проверьте товар" });
+    const { part, previous } = parsed.data;
+    const error = await db.transaction(async (tx) => {
+      // All stock operations take the same part lock before changing any location.
+      const [row] = await tx.execute(sql`SELECT * FROM stock_parts WHERE id=${part} FOR UPDATE`);
+      if (!row) return "Товар не найден";
+      if (row.archived_at) return null;
+      if (row.name !== previous.name || row.sku !== previous.sku)
+        return "Карточка изменилась. Проверьте товар перед удалением";
+      const elsewhere = await tx.execute(sql`SELECT 1 FROM stock_location_balances
+        WHERE part=${part} AND quantity<>0 LIMIT 1`);
+      if (row.quantity || elsewhere.length)
+        return "Удаление невозможно. На одном из складов есть остаток";
+      const openIssues = await tx.execute(sql`SELECT 1 FROM stock_moves WHERE part=${part}
+        AND kind IN ('issue','return') GROUP BY actor,location_id
+        HAVING sum(CASE WHEN kind='issue' THEN amount ELSE -amount END)<>0 LIMIT 1`);
+      if (openIssues.length)
+        return "Удаление невозможно. По товару есть незакрытые выдачи";
+      await tx.execute(sql`UPDATE stock_parts SET archived_at=now() WHERE id=${part}`);
+      await logActivity(req, { entity: "stock_part", entityId: part, action: "archived",
+        summary: `Товар «${row.name}» перемещён в архив` }, tx);
+      return null;
+    });
+    if (error) return reply.code(409).send({ message: error });
+    return { ok: true };
+  });
+
+  app.get("/history", async (req, reply) => {
+    const parsed = journalQuery.safeParse(req.query);
+    if (!parsed.success)
+      return reply.code(400).send({ message: "Проверьте фильтры журнала и период" });
+
+    const { userId, role } = req.user;
+    const { before, part, kind, q, from, until } = parsed.data;
+    const filters = [role === "mechanic" ? sql`m.actor = ${userId}` : sql`true`];
+    if (parsed.data.location) filters.push(sql`m.location_id=${parsed.data.location}::int`);
+    if (before) filters.push(sql`m.id < ${before}::bigint`);
+    if (part) filters.push(sql`m.part = ${part}::integer`);
+    if (kind) filters.push(sql`m.kind = ${kind}`);
+    if (from) filters.push(sql`m.created_at >= ${from}::timestamptz`);
+    if (until) filters.push(sql`m.created_at < ${until}::timestamptz`);
+    if (q) {
+      // Literal substring. A SKU may itself contain SQL wildcard characters.
+      filters.push(sql`strpos(lower(p.name || ' ' || p.sku || ' ' || u.name), lower(${q})) > 0`);
+    }
+    const rows = await db.execute(sql`
+      SELECT m.id::text AS id, m.part, m.created_at, m.kind, m.amount, m.balance,
+             p.name, p.sku, u.name AS employee, l.name AS location, l.id AS location_id, p.archived_at IS NOT NULL AS archived
+      FROM stock_moves m
+      JOIN stock_parts p ON p.id = m.part
+      JOIN users u ON u.id = m.actor JOIN stock_locations l ON l.id=m.location_id
+      WHERE ${sql.join(filters, sql` AND `)}
+      ORDER BY m.id DESC LIMIT ${pageSize + 1}
+    `);
+    const items = rows.slice(0, pageSize);
+    return { items, next: rows.length > pageSize ? items[pageSize - 1]?.id : null };
+  });
+
   app.post("/edit", { preHandler: requireRole("director") }, async (req, reply) => {
     // Compare only the editable fields. A concurrent receipt must not be lost.
     const parsed = editBody.safeParse(req.body);
@@ -67,7 +198,7 @@ export async function stockRoutes(app: FastifyInstance) {
     try {
       const error = await db.transaction(async (tx) => {
         const [row] = await tx.execute(sql`
-          SELECT name, sku FROM stock_parts WHERE id = ${part} FOR UPDATE`);
+          SELECT name, sku FROM stock_parts WHERE id = ${part} AND archived_at IS NULL FOR UPDATE`);
         if (!row) return "Товар не найден";
         if (row.name === name && row.sku === sku) return null;
         if (row.name !== previous.name || row.sku !== previous.sku)
@@ -117,37 +248,49 @@ export async function stockRoutes(app: FastifyInstance) {
         return old.same
           ? null
           : "Этот запрос уже выполнен с другими параметрами";
+      const location = input.location ?? 1;
+      const stores = await tx.execute(sql`SELECT 1 FROM stock_locations WHERE id=${location}`);
+      if (!stores.length) return "Склад не найден";
       let part: number, balance: number;
       if (input.kind === "create") {
         const [row] =
           await tx.execute(sql`INSERT INTO stock_parts(name,sku,sku_key,quantity)
-          VALUES (${input.name},${input.sku},${skuKey(input.sku)},${amount})
+          VALUES (${input.name},${input.sku},${skuKey(input.sku)},${location === 1 ? amount : 0})
           ON CONFLICT (sku_key) DO NOTHING RETURNING id`);
-        if (!row) return "Такой артикул уже есть. Используйте приёмку";
+        if (!row) {
+          const [existing] = await tx.execute(sql`SELECT archived_at FROM stock_parts WHERE sku_key=${skuKey(input.sku)}`);
+          return existing?.archived_at ? "Код закреплён за архивным товаром" : "Такой артикул уже есть. Используйте приёмку";
+        }
         part = Number(row.id);
         balance = amount;
       } else {
         part = input.part;
         const [row] = await tx.execute(
-          sql`SELECT quantity FROM stock_parts WHERE id=${part} FOR UPDATE`,
+          sql`SELECT quantity FROM stock_parts WHERE id=${part} AND archived_at IS NULL FOR UPDATE`,
         );
         if (!row) return "Деталь не найдена";
-        balance = Number(row.quantity) + (kind === "issue" ? -amount : amount);
+        const [local] = location === 1 ? [row] : await tx.execute(sql`
+          SELECT quantity FROM stock_location_balances WHERE part=${part} AND location_id=${location}`);
+        balance = Number(local?.quantity ?? 0) + (kind === "issue" ? -amount : amount);
         if (balance < 0 || balance > 1000000000)
           return "Проверьте остаток и количество";
         if (kind === "return") {
           const [own] =
             await tx.execute(sql`SELECT coalesce(sum(CASE WHEN kind='issue' THEN amount ELSE -amount END),0) held
-            FROM stock_moves WHERE part=${part} AND actor=${userId} AND kind IN ('issue','return')`);
+            FROM stock_moves WHERE part=${part} AND location_id=${location} AND actor=${userId} AND kind IN ('issue','return')`);
           if (Number(own?.held) < amount)
             return "Можно вернуть только выданное вам количество";
         }
-        await tx.execute(
+        if (location === 1) await tx.execute(
           sql`UPDATE stock_parts SET quantity=${balance} WHERE id=${part}`,
         );
       }
-      await tx.execute(sql`INSERT INTO stock_moves(actor,token,payload,part,kind,amount,balance)
-        VALUES (${userId},${token},${payload}::jsonb,${part},${kind},${amount},${balance})`);
+      if (location !== 1) await tx.execute(sql`
+        INSERT INTO stock_location_balances (part,location_id,quantity)
+        VALUES (${part},${location},${balance})
+        ON CONFLICT (part,location_id) DO UPDATE SET quantity=excluded.quantity`);
+      await tx.execute(sql`INSERT INTO stock_moves(actor,token,payload,part,kind,amount,balance,location_id)
+        VALUES (${userId},${token},${payload}::jsonb,${part},${kind},${amount},${balance},${location})`);
       return null;
     });
     if (error) return reply.code(409).send({ message: error });

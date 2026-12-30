@@ -1,10 +1,10 @@
 'use strict'
 if(!['localhost','crm-preview.104-128-128-96.sslip.io'].includes(location.hostname))throw new Error('Только для Preview')
 const api=location.hostname==='localhost'?'http://localhost:45439/api/':'https://api-preview.104-128-128-96.sslip.io/api/'
-let me,route='home',id,query='',kind='',pending=false,requestKey,epoch=0,prior='',timer,scanLookup=false,sorted=false
+let me,route='home',id,query='',kind='',pending=false,requestKey,epoch=0,prior='',timer,scanLookup=false
 const db={items:[],history:[],cart:[],offline:false},pref={},selecting=false,copyMode=false
 const active=()=>db.items,myDocs=()=>db.history,stock=p=>p.quantity,itemQty=p=>num(p.quantity)+' шт.'
-const roundQty=Math.round,qtyText=num,warehouse=()=>'Основной склад',admin=()=>['director','creator'].includes(me?.role)
+const roundQty=Math.round,qtyText=num,admin=()=>['director','creator'].includes(me?.role)
 const permit=k=>k!=='inc'||admin(),art=()=>'<span class="art noPicture">'+I('Package',24)+'</span>'
 const setting=(key,def=true)=>def
 const keys={create:'Добавить товар',receive:'Новый приход',issue:'Новый расход',return:'Возврат'}
@@ -28,7 +28,9 @@ async function request(path,body){
   return data
 }
 function go(next,op='',pid){
-  closeCamera();scanLookup=false;route=next;kind=op;id=pid;query=''
+  const keep=next==='catalog'&&route==='part'||next==='part'&&route==='catalog'
+  if(!keep){query='';scanLookup=false;if(next==='catalog')resetBrowse()}
+  closeCamera();modal.close();journal=null;route=next;kind=op;id=pid
   if(route!=='home'&&!history.state?.terminal)history.pushState({terminal:true},'')
   if(route==='home'&&history.state?.terminal)history.back()
   render()
@@ -43,7 +45,7 @@ function login(tiles){
   })
 }
 async function init(){
-  ++epoch;me=null;prior='';closeCamera();db.items=[];db.history=[];db.offline=false
+  ++epoch;me=null;journal=null;modal.close();resetBrowse();locations=[];locationId=1;prior='';closeCamera();db.items=[];db.history=[];db.offline=false
   $('#status').textContent='';$('main').textContent='Открываем склад…'
   try{
     try{me=await request('auth/me')}catch(e){if(e.status!==401)throw e}
@@ -53,6 +55,7 @@ async function init(){
       terminal('Склад','',box(note('У этого профиля нет доступа к запчастям. Выберите директора или механика.')+primary('logout','Сменить профиль','UserRound')),'','','','logout')
       me=null;return
     }
+    try{locationId=Number(localStorage.getItem(locationKey()))||1}catch{}
     route='home';kind='';id=undefined;query='';await sync(true)
   }catch(e){offline()}
 }
@@ -61,65 +64,68 @@ function offline(){
   $('#status').innerHTML='Нет связи со складом. '+btn('retry','Повторить')
   const button=$('main form button[type=submit]');if(button)button.disabled=true
 }
-async function sync(force=false){
+async function sync(force=false,targetId=locationId){
   if(!me || (pending&&!force))return
   const ticket=++epoch
   try{
-    const next=await request('stock')
+    const next=await request('stock?location='+targetId)
     if(ticket!==epoch)return
     const data=JSON.stringify(next)
     const changed=prior!==data
     const wasOffline=db.offline;db.offline=false;$('#status').textContent=''
-    if(!changed&&!force&&!wasOffline)return
+    if(!changed&&!force&&!wasOffline){
+      if(route==='part')void showBalances(id)
+      return
+    }
+    const switched=locationId!==next.location
+    locations=next.locations;locationId=next.location
+    try{localStorage.setItem(locationKey(),String(locationId))}catch{}
     prior=data;db.items=next.items.map(p=>({...p,unit:'шт.',min:0}));db.history=next.history
+    if(route==='docs'&&journal){
+      if(switched){journalPage(part());return}
+      void loadJournal(false,true);return
+    }
+    if(route==='edit'&&kind!=='create'&&!part()){go('catalog');alertUser('Товар в архиве');return}
     if(!$('main form')){
       const top=$('.body')?.scrollTop||0
-      if(route==='catalog' && $('#results'))refreshList()
+      if(!switched&&route==='catalog' && $('#results'))refreshList()
       else render()
       if($('.body'))$('.body').scrollTop=top
     }else{
       if(!pending&&$('main form button[type=submit]'))$('main form button[type=submit]').disabled=false
       updateQty()
     }
-  }catch(e){if(ticket===epoch){if(e.status===401||e.status===403)return init();offline()}}
+  }catch(e){if(ticket===epoch){if(e.status===401||e.status===403)return init()
+    if(e.status===404&&targetId!==1&&targetId===locationId)return sync(true,1)
+    offline()}}
 }
 function form(html,type='stock'){return '<form class="stack liveForm" data-type="'+type+'">'+html+'</form>'}
 function submit(text){return '<button type="submit" class="btn full primary">'+text+'</button>'}
 function search(){return '<div class="termQuery"><div class="search">'+I('Search')+'<input type="search" id="search" placeholder="Название или код" aria-label="Найти товар" value="'+esc(query)+'"></div>'+icon('scan','ScanBarcode','Сканировать')+'</div>'}
-function docRows(sku){
-  return db.history.filter(m=>!sku||m.sku===sku).map(m=>row('',esc(m.name),esc(m.sku)+' · '+esc(m.employee)+'<br>'+new Date(m.created_at).toLocaleString('ru-RU'),m.kind==='issue'?'ArrowUpRight':'ArrowDownLeft',esc(({create:'Товар',issue:'Расход',receive:'Приход',return:'Возврат'})[m.kind])+' '+m.amount+'<small>Остаток '+m.balance+'</small>')).join('')||empty('Нет операций')
-}
-function refreshList(){
-  const exact=scanLookup&&db.items.find(p=>skuKey(p.sku)===skuKey(query))
-  let items=db.items.filter(p=>(kind!=='return'||p.held>0)&&(scanLookup?p===exact:[p.sku,p.name].some(v=>v.toLowerCase().includes(query.trim().toLowerCase()))))
-  if(sorted)items.sort((a,b)=>a.name.localeCompare(b.name,'ru'))
-  $('#results').innerHTML=items.map(goodsEntry).join('')||empty(query?'Товар не найден':kind==='return'?'Нет выданных вам товаров':'Пока нет товаров')
-  const addButton=document.querySelector(".roundAdd");if(addButton)addButton.style.display=scanLookup?'none':''
-  if(!items.length&&scanLookup){
-    $('#results').innerHTML='<div class="scanMissing"><h2>'+(exact?'Товар не выдавался вам':'Товар не найден')+'</h2><p>'+esc(query)+'</p>'+
-      (admin()&&!exact?primary('create','Добавить товар','Plus'):'')+'</div>'
-  }
-  $('#goodsTotal').textContent='Кол-во: '+num(items.reduce((s,p)=>s+p.quantity,0))+' шт.'
+function docRows(pid){
+  return db.history.filter(m=>!pid||m.part===pid).map(m=>row('',esc(m.name),esc(m.location)+' · '+esc(m.employee)+'<br>'+new Date(m.created_at).toLocaleString('ru-RU'),m.kind==='issue'?'ArrowUpRight':'ArrowDownLeft',esc(({create:'Товар',issue:'Расход',receive:'Приход',return:'Возврат'})[m.kind])+' '+m.amount+'<small>Остаток '+m.balance+'</small>')).join('')||empty('Нет операций')
 }
 function render(){
   const p=part()
   if(route==='home'){
-    const head='<div class="launchHead">'+icon('drawer','Menu','Меню')+'<button data-a="drawer" class="launchPlace"><strong>Халк Байк · '+(admin()?'Директор':'Механик')+'</strong><span><span>'+warehouse()+'</span>'+I('ChevronDown',12)+'</span></button>'+icon('profile','UserRound','Мой профиль')+'</div>'
+    const head='<div class="launchHead">'+icon('drawer','Menu','Меню')+'<button data-a="locations" class="launchPlace"><strong>Халк Байк · '+(admin()?'Директор':'Механик')+'</strong><span><span>'+esc(warehouse())+'</span>'+I('ChevronDown',12)+'</span></button>'+icon('profile','UserRound','Мой профиль')+'</div>'
     $('main').innerHTML='<div class="launchHome body" data-route="home"><div class="launchWidth">'+head+boardHtml([...shortcuts().keys()],8)+'</div></div>'
   }else if(route==='drawer'||route==='profile'){
     terminal('Халк Байк','',box(headline(esc(me.name),chip(admin()?'Директор':'Механик'))+
-      [...shortcuts()].map(([k,v])=>btn(k,launchSymbol(k,v.i)+v.t,'','drawerItem')).join('')+btn('logout','Выйти','LogOut')),'','','','home')
+      (admin()?btn('directory','Склады','Package'):'')+[...shortcuts()].map(([k,v])=>btn(k,launchSymbol(k,v.i)+v.t,'','drawerItem')).join('')+btn('logout','Выйти','LogOut')),'','','','home')
   }else if(route==='catalog'){
-    terminal(keys[kind]||'Товары',icon('sort','ArrowDownAZ','Сортировка'),'<div id="results" class="size0"></div>',admin()&&!kind?fab('create','Plus','Добавить товар'):'','<span id="goodsTotal"></span>',search(),'home')
+    terminal(keys[kind]||'Товары',locationButton()+icon('sort','ArrowDownAZ','Сортировка'),catalogOptions()+'<div id="results" class="size0"></div>',admin()&&!kind?fab('create','Plus','Добавить товар'):'','<span id="goodsTotal"></span>',search(),'home')
     refreshList()
   }else if(route==='docs'){
-    terminal(admin()?'Документы':'Мои выдачи','',card(docRows())+'<p>Последние 100 операций</p>','','','','home')
+    journalPage(p)
   }else if(route==='reports'){
     terminal('Отчёты','',box(headline('Остатки')+bill([['Товаров',db.items.length],['В наличии',num(db.items.reduce((s,v)=>s+v.quantity,0))+' шт.']])+db.items.map(goodsEntry).join('')),'','','','home')
   }else if(route==='part'&&p){
-    terminal('Товар','',box(title(esc(p.name),esc(p.sku))+(admin()?btn('editProduct','Редактировать','','btn full'):'')+movementButtons(p)+bill([['У вас',p.held+' шт.']])+
+    terminal('Товар',locationButton(),box(title(esc(p.name),esc(p.sku))+(admin()?btn('editProduct','Редактировать','','btn full'):'')+movementButtons(p)+bill([['У вас',p.held+' шт.']])+
       primary('quick:sale','Выдать','Minus')+(p.held?primary('quick:return','Вернуть','RotateCcw'):'')+
-      (admin()?btn('quick:inc','Принять','Plus'):'')+headline('Движение товара')+docRows(p.sku)),'','','','catalog')
+      (admin()?btn('quick:inc','Принять','Plus'):'')+btn('movement:'+id,'Движения товара','History')+
+      headline('Наличие на складах')+'<div id="balances">Загрузка…</div>'+headline('Последние движения')+docRows(id)),'','','','catalog')
+    void showBalances(id)
   }else if(route==='editProduct'&&p&&admin()){
     editProduct(p)
   }else if(route==='edit'&&(kind==='create'||p)){
@@ -147,6 +153,7 @@ function findCode(v,exact=false){
   $('#search').value=query;refreshList()
 }
 window.addEventListener('popstate',()=>{
+  if(modal.open){modal.close();if(route!=='home')history.pushState({terminal:true},'');return}
   if(closingScan){closingScan=false;return}
   if(scanner){closeCamera(false);return}
   if(!me||route==='home')return
@@ -168,7 +175,24 @@ document.addEventListener('click',async e=>{
   if(a==='logout'){
     try{await request('auth/logout',{});await init()}catch{offline()}return
   }
-  if(a==='sort'){sorted=!sorted;refreshList();return}
+  if(a==='dismiss')return modal.close()
+  if(a==='locations')return locationPicker()
+  if(a==='chooseLocation')return switchLocation(+n)
+  if(a==='directory'&&admin())return locationPicker(true)
+  if(a==='sortLocations'&&admin()){reverseNames=!reverseNames;return locationPicker(true)}
+  if(a==='createLocation'&&admin())return newLocation()
+  if(a==='actions')return actionsFor(itemById(n))
+  if(a==='movement')return go('docs','',+n)
+  if(a==='where')return showBalances(+n,true)
+  if(a==='change'&&admin())return go('editProduct','',+n)
+  if(a==='remove'&&admin())return confirmRemoval(itemById(n))
+  if(a==='sort'){browse.sort=browse.sort==='name'?'new':'name';$('#sortBy').value=browse.sort;refreshList();return}
+  if(a==='resetBrowse'){resetBrowse();query='';scanLookup=false;render();return}
+  if(a==='older')return loadJournal(true)
+  if(a==='refreshDocs')return loadJournal()
+  if(a==='clearDocs'){$('.journalForm').reset();return filterJournal($('.journalForm'))}
+
+
   if(a==='upCount'||a==='downCount'){const el=$('[name=amount]');el.value=Math.max(1,+el.value+(a==='upCount'?1:-1));updateQty();return}
   if(a==='part'){return go(kind?'edit':'part',kind,+n)}
   if(a==='quick')return go('edit',({sale:'issue',inc:'receive',return:'return'})[n],id)
@@ -188,6 +212,7 @@ document.addEventListener('submit',async e=>{
   e.preventDefault()
   if(pending)return
   const form=e.target,fields=Object.fromEntries(new FormData(form))
+  if(form.dataset.type==='journal')return filterJournal(form)
   if(form.dataset.type==='scan')return acceptCode(fields.code)
   pending=true;++epoch
   const button=form.querySelector('button[type=submit]');button.disabled=true
@@ -197,8 +222,10 @@ document.addEventListener('submit',async e=>{
       await init();return
     }
     if(db.offline){offline();return}
+    if(form.dataset.type==='location'&&admin())return await saveLocation(fields)
+    if(form.dataset.type==='archive'&&admin())return await archiveProduct(form)
     if(form.dataset.type==='editProduct'&&admin())return await saveProduct(form,fields)
-    const input={kind,amount:Number(fields.amount),...(kind==='create'?{sku:fields.sku.trim(),name:fields.name.trim()}:{part:id})}
+    const input={kind,location:locationId,amount:Number(fields.amount),...(kind==='create'?{sku:fields.sku.trim(),name:fields.name.trim()}:{part:id})}
     const signature=JSON.stringify([me.id,input])
     if(requestKey?.signature!==signature)requestKey={signature,token:crypto.randomUUID()}
     await request('stock',{...input,token:requestKey.token})
@@ -206,8 +233,8 @@ document.addEventListener('submit',async e=>{
   }catch(err){
     if(err.status===401&&me)return init()
     const msg=err.status?err.message:'Нет ответа. Повторите с теми же данными.'
-    const out=$('.error');if(out)out.textContent=msg
-    alertUser(msg)
+    const out=modal.open?$('.sheetError'):$('.error');if(out)out.textContent=msg
+    if(!modal.open)alertUser(msg)
   }finally{pending=false;button.disabled=db.offline;updateQty()}
 })
 setInterval(()=>{if(!document.hidden)void sync()},2500)

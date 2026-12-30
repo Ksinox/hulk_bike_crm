@@ -1,0 +1,26 @@
+.journal,.catalogOptions{padding:8px 12px;max-width:720px;margin:auto;width:100%;font-size:15px}
+.journalForm,.journalForm label,.catalogOptions label{display:grid;gap:6px;min-width:0}
+.journalForm input,.journalForm select,.catalogOptions select{
+  appearance:none;background:#fff;color:inherit;border:1px solid #c7d5f1;padding:9px;
+  border-radius:12px;font:inherit;font-size:16px;min-height:46px;width:100%;min-width:0;box-sizing:border-box
+}
+.datePair,.journalButtons,.catalogGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:6px}
+.journal summary,.catalogOptions summary{color:#1848b6;min-height:44px;padding:12px 0;cursor:pointer}
+.movement{border-top:1px solid #dce5f3;padding:4px 0}
+.movement summary{display:flex;align-items:center;justify-content:space-between;gap:8px;color:inherit}
+.movement summary span{min-width:0}
+.movement summary strong{color:#1848b6;text-align:right;flex-shrink:0}
+.movement summary::after{content:'+';color:#1848b6;font-size:20px}
+.movement[open] summary::after{content:'−'}
+.movement summary small{display:block;color:#506280;font-size:13px;margin-top:3px}
+.journal #scope,.journal #older{margin-block:10px;color:#415578}
+#older button,#journalHint button{width:100%}
+.terminal .catalogOptions{padding:0 10px}
+.terminal .catalogOptions[open]{max-height:32dvh;overflow:auto;padding-bottom:8px}
+.catalogOptions .catalogGrid label{font-size:14px}
+.catalogOptions .catalogGrid select{font-size:15px;padding:7px}
+.catalogOptions .match{display:flex;align-items:center;min-height:44px}
+.catalogOptions input[type=checkbox]{width:21px;height:21px;accent-color:#2456cc}
+@media(max-width:350px){.datePair{grid-template-columns:1fr}}
+
+.heldNote{padding:0 16px 8px;color:#1848b6;font-weight:600}

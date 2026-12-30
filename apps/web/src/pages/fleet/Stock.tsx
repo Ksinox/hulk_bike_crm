@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import { useMe, useLogout } from "@/lib/api/auth";
 
+type Location = { id: number; name: string; color: string };
 type Part = {
   id: number;
   name: string;
@@ -22,6 +23,7 @@ type Move = Part & {
   kind: Kind;
   amount: number;
   balance: number;
+  location: string;
   employee: string;
   created_at: string;
 };
@@ -52,9 +54,16 @@ export function MechanicStock() {
 export function Stock() {
   const { data: me } = useMe();
   const manager = me?.role === "director" || me?.role === "creator";
+  const locationKey = "stock-location-" + me?.id;
+  const [locationId, setLocation] = useState(() => {
+    try { return Number(localStorage.getItem(locationKey)) || 1; }
+    catch { return 1; }
+  });
   const { data, isError, refetch, isLoading, isPaused } = useQuery({
-    queryKey: ["stock", me?.id, me?.role],
-    queryFn: () => api.get<{ items: Part[]; history: Move[] }>(endpoint),
+    queryKey: ["stock", me?.id, me?.role, locationId],
+    queryFn: () => api.get<{ items: Part[]; history: Move[]; locations: Location[] }>(
+      endpoint + "?location=" + locationId,
+    ),
     retry: false,
     refetchInterval: 2500,
     networkMode: "always",
@@ -90,6 +99,7 @@ export function Stock() {
     const values = new FormData(form);
     const input = {
       kind,
+      location: locationId,
       amount: Number(amount),
       ...(item
         ? { part: item.id }
@@ -123,9 +133,33 @@ export function Stock() {
   }
   return (
     <section className="space-y-2 py-2 text-sm [overflow-wrap:anywhere]">
+      {data?.locations && (
+        <label className="block max-w-lg font-semibold">
+          Склад
+          <select
+            className={field}
+            disabled={busy || !!kind}
+            value={locationId}
+            onChange={(event) => {
+              const next = Number(event.target.value);
+              setLocation(next);
+              try { localStorage.setItem(locationKey, String(next)); } catch {}
+              open();
+            }}
+          >
+            {data.locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+          </select>
+        </label>
+      )}
       {offline && (
         <div role="alert" className="text-red-600">
           Нет связи со складом. Остатки могут устареть.
+          {locationId !== 1 && !kind && (
+            <button className={btn} onClick={() => {
+              setLocation(1);
+              try { localStorage.removeItem(locationKey); } catch {}
+            }}>Основной склад</button>
+          )}
           <button className={btn} onClick={() => refetch()}>
             Повторить
           </button>
@@ -261,7 +295,7 @@ export function Stock() {
               {data?.history.map((m) => (
                 <article key={m.id} className="border-b border-current/10 py-3">
                   <b>
-                    {m.name} · {m.sku}
+                    {m.name} · {m.sku} · {m.location}
                   </b>
                   <p>
                     {
