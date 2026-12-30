@@ -28,6 +28,7 @@ function openScanner(field) {
   el.innerHTML=`
     <video autoplay muted playsinline id="camera"></video>
     <header><b>Сканировать код</b><button type="button" id="closeScan">✕  Закрыть</button></header>
+    <button id="stockTorch" hidden type="button" aria-pressed="false">Фонарик</button>
     <div class="finder" aria-hidden="true"><span></span></div>
     <div class="scanHelp">
       <p role="status" id="scanStatus">Поместите весь штрихкод в рамку</p>
@@ -52,6 +53,7 @@ function openScanner(field) {
     session.manual=true
     stopStream(session)
     el.classList.add('manual')
+    $('#stockTorch').hidden=true
     $('#manualScan').hidden=true
     $('#manualCode').hidden=false
     $('#scanStatus').textContent='Введите артикул или штрихкод'
@@ -91,6 +93,24 @@ async function readCamera(session) {
     session.stream=media
     video.srcObject=media
     await video.play()
+    if(!active())return
+    const light=media.getVideoTracks()[0],toggle=session.el.querySelector('#stockTorch')
+    if(light?.getCapabilities?.().torch&&light.applyConstraints){
+      toggle.hidden=false
+      toggle.onclick=async()=>{
+        if(!active()||toggle.disabled)return
+        const on=toggle.getAttribute('aria-pressed')!=='true'
+        toggle.disabled=true
+        try{
+          await light.applyConstraints({advanced:[{torch:on}]})
+          if(!active())return
+          toggle.setAttribute('aria-pressed',String(on))
+          toggle.textContent=on?'Выключить фонарик':'Фонарик'
+        }catch{
+          if(active())$('#scanStatus').textContent='Камера не поддерживает переключение фонарика'
+        }finally{toggle.disabled=false}
+      }
+    }
     if(!window.ZXing){
       decoderReady??=new Promise((resolve,reject)=>{
         const script=document.createElement('script')
@@ -119,6 +139,7 @@ async function readCamera(session) {
   }catch{
     if(!active())return
     stopStream(session)
+    session.el.querySelector('#stockTorch').hidden=true
     session.el.classList.add('unavailable')
     $('#scanStatus').textContent='Камера недоступна. Проверьте разрешение или введите код вручную.'
   }

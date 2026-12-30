@@ -48,3 +48,7 @@
   .scanScreen header{padding-block:4px}
   .scanScreen.manual form{display:flex;gap:8px}
 }
+.scanScreen #stockTorch{position:absolute;z-index:2;right:max(12px,env(safe-area-inset-right));top:calc(env(safe-area-inset-top) + 77px);background:#172537ed;color:white;border:1px solid #ffffff88}
+.scanScreen #stockTorch[aria-pressed=true]{background:#fff5be;color:#1b2436}
+.scanScreen #stockTorch[hidden]{display:none}
+@media(max-height:440px) and (orientation:landscape){.scanScreen #stockTorch{top:60px;font-size:14px;min-height:44px}}
