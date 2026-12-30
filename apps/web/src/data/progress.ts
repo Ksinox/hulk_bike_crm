@@ -7930,10 +7930,12 @@ export const progressItems: ProgressItem[] = [
         "text": "Сравните строку о выдаче в договорах с комплектом и без него.",
         "imgs": [
           {
-            "src": "/progress/dec-2026/eq-system-contract_full-60.png"
+            "src": "/progress/dec-2026/eq-system-contract_full-60.png",
+            "label": "С экипировкой"
           },
           {
-            "src": "/progress/dec-2026/eq-system-contract_full-63.png"
+            "src": "/progress/dec-2026/eq-system-contract_full-63.png",
+            "label": "Без экипировки"
           }
         ]
       },
@@ -7941,10 +7943,12 @@ export const progressItems: ProgressItem[] = [
         "text": "В акте возврата должен быть тот же состав, без лишних позиций.",
         "imgs": [
           {
-            "src": "/progress/dec-2026/eq-system-act_return-60.png"
+            "src": "/progress/dec-2026/eq-system-act_return-60.png",
+            "label": "С экипировкой"
           },
           {
-            "src": "/progress/dec-2026/eq-system-act_return-63.png"
+            "src": "/progress/dec-2026/eq-system-act_return-63.png",
+            "label": "Без экипировки"
           }
         ]
       }
@@ -8517,7 +8521,8 @@ export const progressItems: ProgressItem[] = [
         "text": "Разверните строку. В примере две операции на 8 900 ₽ и 3 100 ₽ дают общий расход 12 000 ₽.",
         "imgs": [
           {
-            "src": "/progress/dec-2026/cats390.png"
+            "src": "/progress/dec-2026/cats390.png",
+            "label": "Категории"
           }
         ]
       }
@@ -8536,7 +8541,8 @@ export const progressItems: ProgressItem[] = [
         "text": "Задайте месячный лимит для категории расходов.",
         "imgs": [
           {
-            "src": "/progress/dec-2026/cats390.png"
+            "src": "/progress/dec-2026/cats390.png",
+            "label": "Категории"
           }
         ]
       },
@@ -8544,7 +8550,8 @@ export const progressItems: ProgressItem[] = [
         "text": "Откройте обзор за тот же период. При лимите 10 000 ₽ и расходе 12 000 ₽ будет виден перерасход 2 000 ₽.",
         "imgs": [
           {
-            "src": "/progress/dec-2026/budgets390.png"
+            "src": "/progress/dec-2026/budgets390.png",
+            "label": "Бюджеты"
           }
         ]
       }
@@ -8598,7 +8605,8 @@ export const progressItems: ProgressItem[] = [
         "text": "От имени администратора поправьте тестовую запись. После согласования сверьте сумму в детализации и обзоре.",
         "imgs": [
           {
-            "src": "/progress/dec-2026/cats390.png"
+            "src": "/progress/dec-2026/cats390.png",
+            "label": "Категории"
           }
         ]
       }
@@ -8625,10 +8633,12 @@ export const progressItems: ProgressItem[] = [
         "text": "Ниже бюджета проверьте доли и суммы по категориям доходов и расходов. Сравните их с детализацией.",
         "imgs": [
           {
-            "src": "/progress/dec-2026/budgets390.png"
+            "src": "/progress/dec-2026/budgets390.png",
+            "label": "Бюджеты"
           },
           {
-            "src": "/progress/dec-2026/cats390.png"
+            "src": "/progress/dec-2026/cats390.png",
+            "label": "Категории"
           }
         ]
       }
