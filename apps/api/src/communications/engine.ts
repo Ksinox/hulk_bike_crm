@@ -137,7 +137,7 @@ export class Engine {
           const [t] = await tx<
             Thread[]
           >`insert into msg_threads(account,remote,person,name,avatar,item,updated,assignee)
- values(${account},${chat.id},${chat.person ?? null},${chat.name},${chat.avatar ?? null},${tx.json(chat.item)},${chat.updated},${rules.assignee})
+ values(${account},${chat.id},${chat.person ?? null},${chat.name},${chat.avatar ?? null},${JSON.stringify(chat.item)},${chat.updated},${rules.assignee})
  on conflict(account,remote) do update set name=excluded.name,avatar=excluded.avatar,item=excluded.item,updated=excluded.updated,refreshed=null returning *`;
           if (!before) await host.first(tx, org, t!, rules);
           return t!.id;

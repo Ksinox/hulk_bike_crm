@@ -72,7 +72,7 @@ export async function registerInbox(app: FastifyInstance, options: Options) {
     return u;
   };
   const access = (u: Actor) =>
-    db`a.org=${u.org} and a.provider=${provider.id} and (${u.manage} or (a.enabled and a.settings->'members' @> ${db.json([u.id])}::jsonb))`;
+    db`a.org=${u.org} and a.provider=${provider.id} and (${u.manage} or (a.enabled and a.settings->'members' @> ${JSON.stringify([u.id])}::jsonb))`;
   async function thread(req: FastifyRequest) {
     const u = actor(req);
     const [t] =
@@ -178,7 +178,7 @@ export async function registerInbox(app: FastifyInstance, options: Options) {
     });
     const [a] =
       await db`insert into msg_accounts(org,provider,slot,remote,name,avatar,capabilities)
- values(${org},${provider.id},${s.key},${profile.id},${profile.name},${profile.avatar ?? null},${db.json(profile.capabilities)})
+ values(${org},${provider.id},${s.key},${profile.id},${profile.name},${profile.avatar ?? null},${JSON.stringify(profile.capabilities)})
  on conflict(org,provider,slot) do update set enabled=true,error=null,name=excluded.name,avatar=excluded.avatar,capabilities=excluded.capabilities
  where msg_accounts.remote=excluded.remote returning id`.catch((e) => {
         if (e.code === "23505")
@@ -226,7 +226,7 @@ export async function registerInbox(app: FastifyInstance, options: Options) {
         !data.settings.members.includes(data.settings.assignee))
     )
       throw new Issue("Проверьте доступ ответственного.");
-    await db`update msg_accounts set alias=${data.alias},settings=${db.json(data.settings)} where id=${a.id}`;
+    await db`update msg_accounts set alias=${data.alias},settings=${JSON.stringify(data.settings)} where id=${a.id}`;
     await audit(u, a.id, "Настройки доступа и автоматизации");
     return { ok: true };
   });
