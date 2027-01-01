@@ -7,9 +7,9 @@ import {
   Settings2,
   X,
 } from "lucide-react";
-import { Avatar, Source, channels, label, type Account } from "./data";
+import { channels, label, type Account, type Channel } from "./data";
 
-import { AvitoFilter } from "./AvitoFilter";
+import { ChannelFilter } from "./ChannelFilter";
 const filters: Record<string, string> = {
   all: "Все диалоги",
   unread: "Непрочитанные",
@@ -19,7 +19,6 @@ const filters: Record<string, string> = {
   free: "Без ответственного",
   archive: "Архив",
 };
-const priority = { avito: 0, max: 1, telegram: 2, whatsapp: 3 };
 export function InboxHeader({
   accounts,
   account,
@@ -45,19 +44,7 @@ export function InboxHeader({
     trigger = useRef<HTMLButtonElement>(null),
     magnifier = useRef<HTMLButtonElement>(null),
     rail = useRef<HTMLDivElement>(null);
-  const options = [
-    null,
-    ...accounts
-      .slice()
-      .sort(
-        (a, b) =>
-          priority[a.provider] - priority[b.provider] ||
-          label(a).localeCompare(label(b), "ru"),
-      ),
-  ];
-  const profiles = accounts
-    .filter((a) => a.provider === "avito")
-    .sort((a, b) => label(a).localeCompare(label(b), "ru"));
+  const providers = Object.keys(channels) as Channel[];
   const total = accounts.reduce((v, a) => v + a.unread, 0);
   function closeSearch() {
     find(false);
@@ -194,49 +181,31 @@ export function InboxHeader({
               }
             }}
           >
-            {options.map((a) => {
-              if (a?.provider === "avito")
-                return a.id === profiles[0]?.id ? (
-                  <AvitoFilter
-                    key="avito"
-                    profiles={profiles}
-                    account={account}
-                    choose={choose}
-                  />
-                ) : null;
-              const id = a?.id || "",
-                count = a ? a.unread : total,
-                name = a ? label(a) : "Все",
-                title = a
-                  ? channels[a.provider] +
-                    " · " +
-                    name +
-                    (a.test ? " · Тест" : "")
-                  : "Все аккаунты";
-              return (
-                <button
-                  key={id}
-                  title={title}
-                  aria-label={title + ", непрочитанных сообщений " + count}
-                  aria-pressed={account === id}
-                  onClick={() => choose(id)}
-                >
-                  <span className="im-orb">
-                    {!a ? (
-                      <MessagesSquare />
-                    ) : a.avatar ? (
-                      <>
-                        <Avatar name={name} url={a.avatar} />
-                        <Source provider={a.provider} />
-                      </>
-                    ) : (
-                      <Source provider={a.provider} />
-                    )}
-                    {count > 0 && <strong>{count > 99 ? "99+" : count}</strong>}
-                  </span>
-                  <span>{name}</span>
-                </button>
-              );
+            <button
+              title="Все аккаунты"
+              aria-label={"Все аккаунты, непрочитанных сообщений " + total}
+              aria-pressed={!account}
+              onClick={() => choose("")}
+            >
+              <span className="im-orb">
+                <MessagesSquare />
+                {total > 0 && <strong>{total > 99 ? "99+" : total}</strong>}
+              </span>
+              <span>Все</span>
+            </button>
+            {providers.map((provider) => {
+              const profiles = accounts
+                .filter((a) => a.provider === provider)
+                .sort((a, b) => label(a).localeCompare(label(b), "ru"));
+              return profiles.length ? (
+                <ChannelFilter
+                  key={provider}
+                  provider={provider}
+                  profiles={profiles}
+                  account={account}
+                  choose={choose}
+                />
+              ) : null;
             })}
           </div>
         </div>

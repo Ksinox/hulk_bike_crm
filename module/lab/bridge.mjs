@@ -31,9 +31,9 @@ export function bridge(tokens, port = 19878) {
   const sources = {
     north: ["avito", "Север", 0, 0],
     city: ["avito", "Центр", 4, 15],
-    telegram: ["telegram", "Аренда", 1, 3],
-    max: ["max", "Сервис", 3, 6],
-    whatsapp: ["whatsapp", "Продажи", 6, 12],
+    telegram: ["telegram", "Telegram", 1, 3],
+    max: ["max", "MAX", 3, 6],
+    whatsapp: ["whatsapp", "WhatsApp", 6, 12],
   };
   for (const [a, token] of Object.entries(tokens)) {
     const [provider, alias, shift, minutes] = sources[a];

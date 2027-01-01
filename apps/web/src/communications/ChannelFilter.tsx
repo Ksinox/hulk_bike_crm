@@ -1,12 +1,21 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Check } from "lucide-react";
-import { Avatar, label, Source, type Account } from "./data";
+import {
+  Avatar,
+  label,
+  Source,
+  channels,
+  type Account,
+  type Channel,
+} from "./data";
 
-export function AvitoFilter({
+export function ChannelFilter({
+  provider,
   profiles,
   account,
   choose,
 }: {
+  provider: Channel;
   profiles: Account[];
   account: string;
   choose: (id: string) => void;
@@ -22,8 +31,11 @@ export function AvitoFilter({
   const timer = useRef<number>();
   const start = useRef<{ x: number; y: number }>();
   const suppress = useRef(false);
-  const name = selected ? label(selected) : "Авито";
-  const title = selected ? "Авито · " + name : "Все профили Авито";
+  const name = selected && multiple ? label(selected) : channels[provider];
+  const title =
+    selected && multiple
+      ? channels[provider] + " · " + name
+      : channels[provider];
   function cancel() {
     window.clearTimeout(timer.current);
     start.current = undefined;
@@ -97,10 +109,10 @@ export function AvitoFilter({
     <>
       <button
         ref={trigger}
-        className="im-avito"
+        className={"im-channel im-" + provider}
         title={title + (multiple ? " — удерживайте для выбора профиля" : "")}
         aria-label={title + ", непрочитанных сообщений " + count}
-        aria-pressed={account === "avito" || !!selected}
+        aria-pressed={account === provider || !!selected}
         aria-haspopup={multiple ? "menu" : undefined}
         aria-expanded={multiple ? open : undefined}
         aria-controls={multiple ? id : undefined}
@@ -154,12 +166,12 @@ export function AvitoFilter({
             return;
           }
           setOpen(false);
-          choose("avito");
+          choose(provider);
         }}
       >
         <span className="im-orb">
           {selected && multiple && <Avatar name={name} url={selected.avatar} />}
-          <Source provider="avito" />
+          <Source provider={provider} />
           {count > 0 && <strong>{count > 99 ? "99+" : count}</strong>}
         </span>
         <span>{name}</span>
@@ -170,7 +182,7 @@ export function AvitoFilter({
           className="im-menu im-profiles"
           id={id}
           role="menu"
-          aria-label="Профили Авито"
+          aria-label={"Профили " + channels[provider]}
           data-open={open}
           aria-hidden={!open}
           onKeyDown={(e) => {
@@ -200,7 +212,7 @@ export function AvitoFilter({
           }}
         >
           {[null, ...profiles].map((a) => {
-            const key = a?.id ?? "avito",
+            const key = a?.id ?? provider,
               checked = a ? selected?.id === a.id : !selected;
             return (
               <button
@@ -216,7 +228,7 @@ export function AvitoFilter({
                 {a ? (
                   <Avatar name={label(a)} url={a.avatar} />
                 ) : (
-                  <Source provider="avito" />
+                  <Source provider={provider} />
                 )}
                 <span>{a ? label(a) : "Все профили"}</span>
                 <small>{(a?.unread ?? unread) || ""}</small>

@@ -8,6 +8,7 @@ import {
   label,
   Notice,
   Source,
+  channels,
   fresh,
   prefix,
   root,
@@ -53,8 +54,8 @@ export function Inbox({ host: h }: { host: Host }) {
     new URLSearchParams({
       filter,
       q: query,
-      ...(account === "avito"
-        ? { provider: "avito" }
+      ...(Object.hasOwn(channels, account)
+        ? { provider: account }
         : account
           ? { account }
           : {}),
@@ -134,9 +135,7 @@ export function Inbox({ host: h }: { host: Host }) {
       data &&
       account &&
       !data.accounts.some(
-        (a) =>
-          a.enabled &&
-          (account === "avito" ? a.provider === "avito" : a.id === account),
+        (a) => a.enabled && (a.provider === account || a.id === account),
       )
     ) {
       switchList("", filter);
@@ -307,9 +306,7 @@ export function Inbox({ host: h }: { host: Host }) {
                   !items.some(
                     (t) =>
                       t.id === id &&
-                      (next === "avito"
-                        ? t.provider === "avito"
-                        : t.account === next),
+                      (t.provider === next || t.account === next),
                   )
                 ) {
                   setThread("");
@@ -408,7 +405,8 @@ export function Inbox({ host: h }: { host: Host }) {
                           </time>
                         </span>
                         <span className="im-sr">
-                          {label(a)} {t.item.title}
+                          {a.provider === "avito" ? label(a) : ""}{" "}
+                          {t.item.title}
                         </span>
                         <span className="im-preview">
                           <span>{t.preview || "Нет сообщений"}</span>

@@ -367,13 +367,20 @@ export function Conversation({
               <small>
                 <Source provider={account.provider} />{" "}
                 {account.provider === "avito" ? (
-                  <Avatar name={label(account)} url={account.avatar} />
-                ) : (
                   <>
-                    {channels[account.provider]} <i />
+                    <Avatar name={label(account)} url={account.avatar} />
+                    <span title={label(account)}>{label(account)}</span>
                   </>
+                ) : (
+                  <span>
+                    {channels[account.provider]}
+                    {data.accounts.filter(
+                      (a) => a.enabled && a.provider === account.provider,
+                    ).length > 1
+                      ? " · " + label(account)
+                      : ""}
+                  </span>
                 )}
-                <span title={label(account)}>{label(account)}</span>
                 {account.test ? " · Тест" : ""}
               </small>
             </span>
