@@ -84,8 +84,12 @@ abstract class Launcher extends Terminal {
         heading("Блоки под кнопками");android.widget.Switch[] controls=new android.widget.Switch[3];
         for(int i=0;i<3;i++){
             LinearLayout r=row(new String[]{"Последние операции","Заявки на ремонт","Текущие ремонты"}[i],"",new String[]{"History","ClipboardList","Wrench"}[i],null);
-            android.widget.Switch sw=controls[i]=new android.widget.Switch(this);sw.setChecked(enabledBlock(i));sw.setThumbTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
-            sw.setTrackTintList(new android.content.res.ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{BLUE,DIM}));sw.setMinHeight(dp(44));r.addView(sw);
+            android.widget.Switch sw=controls[i]=new android.widget.Switch(this);
+            GradientDrawable track=new GradientDrawable();track.setSize(dp(46),dp(26));track.setCornerRadius(dp(15));
+            track.setColor(new android.content.res.ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{0xff2054f4,dark?0xff505565:0xffccd2de}));
+            GradientDrawable thumb=new GradientDrawable();thumb.setColor(Color.WHITE);thumb.setShape(GradientDrawable.OVAL);thumb.setSize(dp(22),dp(22));
+            sw.setShowText(false);sw.setTrackDrawable(track);sw.setThumbDrawable(new InsetDrawable(thumb,dp(2)));
+            sw.setSwitchMinWidth(dp(50));sw.setMinHeight(dp(44));sw.setChecked(enabledBlock(i));r.addView(sw);
             r.setOnClickListener(v->sw.toggle());add(body,r,0);divider(body);
         }
         pin(button("Сохранить",BLUE,()->{
@@ -178,8 +182,17 @@ abstract class Launcher extends Terminal {
             ((View)tabs.getParent()).setBackgroundColor(WHITE);tabs.setBackgroundColor(WHITE);
             navigate(3);appearance();
         }));
-        heading("Вид каталога");add(segments(new String[]{"Сетка","Список"},prefs.getBoolean("grid",false)?0:1,i->prefs.edit().putBoolean("grid",i==0).apply()));
-        int n=0;for(JSONObject p:rows(array(db,"items"))){productRow(body,p,"");if(++n==2)break;}
+        heading("Вид каталога");LinearLayout example=column();
+        Runnable preview=()->{
+            example.removeAllViews();boolean grid=prefs.getBoolean("grid",false);
+            LinearLayout rows=grid?line():column();example.addView(rows,MATCH,WRAP);
+            int n=0;for(JSONObject p:rows(array(db,"items"))){productRow(rows,p,"");if(++n==2)break;}
+            if(grid&&n==1)flex(rows,new Space(this));
+        };
+        add(segments(new String[]{"Сетка","Список"},prefs.getBoolean("grid",false)?0:1,i->{
+            prefs.edit().putBoolean("grid",i==0).apply();preview.run();motion(example,0,6,170);
+        }));
+        add(example);preview.run();
         pin(button("Открыть склад",BLUE,()->catalog("")));
     }
 
@@ -189,14 +202,18 @@ abstract class Launcher extends Terminal {
         LinearLayout head=line();titleLine("Выбор склада",head);head.addView(roundButton("X","Закрыть",SURFACE,sheet::dismiss));l.addView(head);
         ScrollView scroll=new ScrollView(this);LinearLayout rows=column();scroll.addView(rows);l.addView(scroll,new LinearLayout.LayoutParams(MATCH,WRAP,1));
         for(JSONObject loc:rows(array(db,"locations"))){
-            int id=loc.optInt("id");LinearLayout r=row(name(id),id==location?"Активный склад":"",loc.optBoolean("workshop")?"Wrench":"Warehouse",()->{sheet.dismiss();switchLocation(id,0);});
+            int id=loc.optInt("id");LinearLayout r=row(name(id),id==location?"Активный склад":"",null,()->{sheet.dismiss();switchLocation(id,0);});
+            r.addView(art17("work_art",loc.optInt("avatar",3),48),0);
             if(id==location){r.removeViewAt(r.getChildCount()-1);r.addView(symbol("Check",20,BLUE));}
             rows.addView(r);divider(rows);
         }
         if(admin())rows.addView(row("Склады","Добавить или переименовать","Boxes",()->{sheet.dismiss();locations(0);}));
         sheet.setContentView(l);Window w=sheet.getWindow();w.setBackgroundDrawable(new ColorDrawable(0));w.setGravity(Gravity.BOTTOM);w.setWindowAnimations(0);
         sheet.setOnDismissListener(d->{if(filterDialog==sheet)filterDialog=null;});
-        sheet.show();w.setLayout(Math.min(shell.getWidth(),dp(510)),WRAP);motion(l,0,166,235);
+        sheet.show();w.setLayout(Math.min(shell.getWidth(),dp(510)),Math.min(shell.getHeight()*82/100,dp(94+rows.getChildCount()*36)));
+        if(ValueAnimator.areAnimatorsEnabled()){
+            l.setTranslationY(shell.getHeight()*.82f);l.animate().translationY(0).setDuration(248).setInterpolator(new DecelerateInterpolator(1.7f)).start();
+        }
     }
     void catalogue(){
         screen("Товары");topAction("Ellipsis","Действия",()->menu(toolbar));
@@ -231,7 +248,7 @@ abstract class Launcher extends Terminal {
         watch(query,()->{
             result.removeAllViews();String key=normal(value(query));categories.setVisibility(key.isEmpty()?0:8);
             if(key.isEmpty())return;
-            for(JSONObject p:rows(array(db,"items")))if((!shop()||p.optInt("quantity")>0)&&normal(s(p,"name")+codes(p)+(location==1?s(p,"shelf"):"")).contains(key))productRow(result,p,"");
+            for(JSONObject p:rows(array(db,"items")))if((!shop()||p.optInt("quantity")>0)&&normal(s(p,"name")+codes(p)+shelf(p)).contains(key))productRow(result,p,"");
             if(result.getChildCount()==0)result.addView(label("Товар не найден",15,DIM));
         });
     }
@@ -268,7 +285,7 @@ abstract class Launcher extends Terminal {
         else {r.addView(thumbnail(p,55));gap(r,5);}
         LinearLayout w=column();TextView name=type(s(p,"name"),15,800,INK);name.setTag("row-title");w.addView(name);
         if(!article(p).isEmpty())add(w,type(article(p),12,580,DIM),2);
-        if(location==1&&!s(p,"shelf").isEmpty())add(w,type(s(p,"shelf"),12,630,BLUE),2);
+        if(!shelf(p).isEmpty())add(w,type(shelf(p),12,630,BLUE),2);
         if(p.optInt("held")>0)add(w,type("Выдано вам · "+p.optInt("held"),12,610,DIM),2);
         if(grid)add(r,w,6);else flex(r,w);
         int n=p.optInt("quantity");LinearLayout amount=line();
@@ -279,8 +296,14 @@ abstract class Launcher extends Terminal {
         if(grid)flex(list,r);else{add(list,r,0);divider(list);}
     }
     void hero(JSONObject p){
-        ImageView photo=thumbnail(p,144);add(body,photo,5);photo.getLayoutParams().height=dp(Math.min(248,(getResources().getConfiguration().screenWidthDp-36)*.7f));
+        ImageView photo=thumbnail(p,144);FrameLayout cover=new FrameLayout(this);
+        cover.addView(photo,MATCH,MATCH);add(body,cover,5);cover.getLayoutParams().height=dp(Math.min(248,(getResources().getConfiguration().screenWidthDp-36)*.7f));
         round(photo,SURFACE,26);
+        if(p.optBoolean("has_photo")){
+            ImageView zoom=symbol("ZoomIn",31,INK);pad(zoom,7,7);round(zoom,WHITE,16);
+            FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(31),dp(31),Gravity.LEFT|Gravity.BOTTOM);
+            lp.setMargins(dp(12),0,0,dp(12));cover.addView(zoom,lp);
+        }
         if(p.optBoolean("has_photo"))photo.setOnClickListener(v->{
             Dialog d=new Dialog(this,android.R.style.Theme_Material_NoActionBar_Fullscreen);
             ImageView full=new ImageView(this);full.setImageDrawable(photo.getDrawable());full.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -295,7 +318,7 @@ abstract class Launcher extends Terminal {
     void productHeading(JSONObject p){
         LinearLayout r=line();r.addView(thumbnail(p,88));gap(r,6);
         LinearLayout w=column();TextView t=type(s(p,"name"),21,800,INK);t.setTag("shared-title");w.addView(t);
-        add(w,type(article(p),14,600,DIM),4);flex(r,w);add(body,r,11);
+        add(w,type(article(p)+(s(p,"category").isEmpty()?"":" · "+s(p,"category")),14,600,DIM),4);flex(r,w);add(body,r,11);
     }
     String when(JSONObject m,boolean full){
         String raw=s(m,"created_at");

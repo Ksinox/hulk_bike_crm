@@ -93,9 +93,28 @@ public final class NativeTest extends Instrumentation {
             snap(group);click("Категории");snap(group+"hub");click("Мастерская");snap(group+"shop");click("Заявки");sleep(400);snap(group+"tasks");
             runOnMainSync(()->app.home());click("Товары");sleep(360);snap(group+"pick");return;
         }
+        if(!group.equals("ui18video"))runOnMainSync(()->app.prefs.edit().putBoolean("grid",false).commit());
         JSONObject item=app.db.getJSONArray("items").getJSONObject(0);
         for(JSONObject p:NativeUI.rows(app.db.getJSONArray("items")))if(p.optInt("quantity")>0){item=p;if(p.optBoolean("has_photo"))break;}
         JSONObject p=item;int id=p.optInt("id");String name=p.optString("name");
+        if(group.equals("ui18placement")){
+            if(!app.perShelf())throw new AssertionError("Старая версия API");
+            click("Добавить товар");click("Создать новый товар");String key="000"+System.currentTimeMillis(),groupName="Детали "+key.substring(11);
+            type("Наименование","Вариатор тест");type("Штрихкод",key);type("Артикул","ART-"+key);
+            type("Стеллаж","А");type("Ячейка","017");
+            View header=get("Группа");
+            runOnMainSync(()->{Spinner g=app.current.findViewById(header.getLabelFor());g.setSelection(g.getCount()-1);});
+            type("Название группы",groupName);click("Запросить картинку");snap("custom-category");click("Добавить");get("Все товары");
+            JSONObject created=null;for(JSONObject it:NativeUI.rows(NativeUI.array(app.db,"items")))if(key.equals(it.optString("barcode")))created=it;
+            if(created==null||!groupName.equals(created.optString("category"))||!"Стеллаж А · Ячейка 017".equals(created.optString("shelf")))throw new AssertionError("new group");
+            int pid=created.optInt("id");runOnMainSync(()->app.switchLocation(app.workshopId(),pid));get("Указать место хранения");
+            click("Редактировать");type("Ячейка","Б-008");click("Сохранить");get("Все товары");
+            if(!"Ячейка Б-008".equals(app.part(pid).optString("shelf")))throw new AssertionError("shop shelf");
+            runOnMainSync(()->app.card(pid));get("Ячейка Б-008");snap("shelf-workshop");
+            runOnMainSync(()->app.switchLocation(1,pid));get("Стеллаж А · Ячейка 017");snap("shelf-main");
+            if(app.part(pid).optInt("quantity")!=1)throw new AssertionError("quantity");
+            pass("independent shelves and group");return;
+        }
         if(group.equals("ui18save")){
             scene("desk",()->app.desk("",0));get("Новый документ");
             scene("address",()->app.address(id));type("Стеллаж","А");type("Полка","3");type("Ячейка","12");click("Сохранить");
@@ -124,10 +143,12 @@ public final class NativeTest extends Instrumentation {
                 scene("repair-service",()->app.taskDetail(t));scene("price",()->app.pricePicker(t));get("Сохранить работы");click("Добавить Замена фильтра 17");snap("priceplus");break;
             }
             scene("suppliers",()->app.suppliers(null));scene("ongoing",()->app.taskList(true));
-            scene("appearance",app::appearance);click("Сетка");click("Открыть склад");sleep(400);snap("grid");runOnMainSync(()->app.prefs.edit().putBoolean("grid",false).apply());
+            scene("appearance",app::appearance);click("Сетка");click("Открыть склад");sleep(400);snap("grid");runOnMainSync(()->app.prefs.edit().putBoolean("grid",false).commit());
             return;
         }
         if(group.equals("ui18keyboard")){
+            click("Товары");click("Фильтры");click("Сетка");click("Закрыть");sleep(330);
+            click("Фильтры");if(!get("Список").isSelected())throw new AssertionError("cancel layout");click("Закрыть");sleep(380);goBack();pass("cancelled grid");
             click("Добавить товар");click("Создать новый товар");get("Наименование");
             runOnMainSync(()->{
                 EditText v=app.current.findViewById(find(app.current,"Наименование").getLabelFor());
@@ -143,10 +164,11 @@ public final class NativeTest extends Instrumentation {
             return;
         }
         if(group.equals("ui18video")){
-            pass("video_ready");sleep(3200);click("Категории");sleep(330);click("Товары");click("Все товары");sleep(380);
-            click("Фильтры");sleep(480);click("Показать товары");sleep(320);
-            runOnMainSync(()->app.current.findViewWithTag("part-"+app.db.optJSONArray("items").optJSONObject(0).optInt("id")).performClick());sleep(850);
-            goBack();goBack();goBack();click("Журнал");sleep(650);click("Настройки");click("Главная");sleep(850);
+            pass("video_ready");sleep(2400);click("Категории");sleep(730);click("Товары");sleep(440);click("Все товары");sleep(780);
+            click("Фильтры");sleep(690);click("Показать товары");sleep(650);
+            runOnMainSync(()->app.current.findViewWithTag("part-"+id).performClick());get("Карточка товара");sleep(1450);
+            click("Выдать");sleep(700);click("Увеличить");sleep(730);goBack();sleep(500);
+            goBack();sleep(430);goBack();sleep(390);goBack();click("Журнал");sleep(1000);click("Настройки");sleep(800);click("Главная");sleep(1300);
             return;
         }
         if(group.equals("ui18camera")){

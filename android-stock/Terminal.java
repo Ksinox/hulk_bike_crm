@@ -105,6 +105,7 @@ abstract class Terminal extends NativeUI {
         String[][] keys={{"locations","Склады","desk"},{"catalog","Товары","catalog"},{"docs",staff()?"Журнал":"Мои выдачи","docs"},
             {"desk","Все разделы","desk"},{"reports","Отчёты","reports"},{"profile","Мой профиль","user"}};
         for(String[] k:keys)if(admin()||!k[0].matches("desk|reports"))add(panel,row(k[1],"",k[2],()->{window.dismiss();choose(k[0]);}),5);
+        if(admin())add(panel,row("Добавить товар","","PackagePlus",()->{window.dismiss();catalog("receive");}),5);
         if(admin())add(panel,row("Поставщики","","user",()->{window.dismiss();suppliers(null);}),5);
         content.setOnKeyListener((v,k,e)->{if(k!=4)return false;if(e.getAction()==1)close.run();return true;});
         content.setFocusableInTouchMode(true);content.requestFocus();
@@ -245,8 +246,9 @@ abstract class Terminal extends NativeUI {
             if(source==null){list.addView(label("Загрузка…",14,DIM));return;}
             String key=normal(value(q));
             if(selected==0){
-                for(JSONObject p:rows(array(source,"items")))if(p.optInt("quantity")>0&&normal(s(p,"name")+codes(p)).contains(key)){
-                    LinearLayout r=row(s(p,"name"),s(p,"sku"),null,()->workPart(p));
+                for(JSONObject p:rows(array(source,"items")))if(p.optInt("quantity")>0&&normal(s(p,"name")+codes(p)+(perShelf()?s(p,"shelf"):"")).contains(key)){
+                    String bin=perShelf()?s(p,"shelf"):"";
+                    LinearLayout r=row(s(p,"name"),s(p,"sku")+(bin.isEmpty()?"":"\n"+bin),null,()->workPart(p));
                     r.addView(partImage(p,51),0);r.addView(type(p.optInt("quantity")+" шт.",15,790,INK),r.getChildCount()-1);
                     add(list,r,0);divider(list);
                 }
@@ -280,6 +282,7 @@ abstract class Terminal extends NativeUI {
     abstract ImageView partImage(JSONObject p,int size);
     void workPart(JSONObject p){
         screen("В мастерской");productHeading(p);
+        if(perShelf()&&!s(p,"shelf").isEmpty())note(s(p,"shelf"));
         int part=p.optInt("id");heading("В наличии · "+p.optInt("quantity")+" шт.");
         get("stock/workshop",r->{
             int count=0;
@@ -510,6 +513,7 @@ abstract class Terminal extends NativeUI {
     void catalog(String op){catalog(op,"");}
     void catalog(String op,String group){
         boolean receive=op.equals("receive");
+        if(receive&&location!=1){load(1,()->{home();catalog(op,group);});return;}
         screen(receive?"Добавить товар":op.equals("issue")?(staff()?"Выдать в мастерскую":"Взять в мастерскую"):op.isEmpty()?"Все товары":title(op));
         topAction("Menu","Меню",()->menu(toolbar));
         if(receive){
@@ -556,7 +560,8 @@ abstract class Terminal extends NativeUI {
         filter.setPadding(0,0,0,dp(10));
         LinearLayout parent=body;body=filter;
         boolean[] grid={prefs.getBoolean("grid",false)};
-        heading("Карточки");add(segments(new String[]{"Сетка","Список"},grid[0]?0:1,i->grid[0]=i==0));
+        boolean[] draftGrid={grid[0]};
+        heading("Карточки");Rail layout=segments(new String[]{"Сетка","Список"},grid[0]?0:1,i->draftGrid[0]=i==0);add(layout);
         Spinner order=select("Сортировка",Arrays.asList("По умолчанию","По названию","Код","Сначала мало","Сначала много"),0),
             stock=select("Наличие",Arrays.asList("Весь справочник","Свободные детали","Нет в наличии","У меня"),op.equals("return")?3:(shop()||op.equals("issue"))?1:0),
             field=select("Где искать",Arrays.asList("Везде","Название","Код"),0);
@@ -575,11 +580,12 @@ abstract class Terminal extends NativeUI {
             if(filter.getParent()!=null)((ViewGroup)filter.getParent()).removeView(filter);
             ScrollView wrap=new ScrollView(this);wrap.addView(filter,MATCH,WRAP);
             frame.addView(wrap,new LinearLayout.LayoutParams(MATCH,0,1));
+            draftGrid[0]=grid[0];layout.select(grid[0]?0:1,false);
             field.setSelection(applied[0]);stock.setSelection(applied[1]);order.setSelection(applied[2]);phrase.setChecked(applied[3]==1);
             tiles.get(tiles.containsKey(category[0])?category[0]:"").performClick();
             add(frame,button("Показать товары",BLUE,()->{
                 applied[0]=field.getSelectedItemPosition();applied[1]=stock.getSelectedItemPosition();applied[2]=order.getSelectedItemPosition();applied[3]=phrase.isChecked()?1:0;
-                prefs.edit().putBoolean("grid",grid[0]).apply();choose.accept(draft[0]);sheet.dismiss();
+                grid[0]=draftGrid[0];prefs.edit().putBoolean("grid",grid[0]).apply();choose.accept(draft[0]);sheet.dismiss();
             }),8);
             sheet.setContentView(frame);Window window=sheet.getWindow();
             window.setGravity(Gravity.BOTTOM);window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));window.setWindowAnimations(0);
@@ -590,7 +596,6 @@ abstract class Terminal extends NativeUI {
                 frame.animate().translationY(0).setDuration(248).setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f)).start();
             }
         });
-        if(admin()&&op.isEmpty())topAction("Plus","Добавить товар",()->product(null,""));
         if(!staff()&&!shop())action("Набор деталей",this::basket);
         LinearLayout list=column();add(list);int[] limit={50};
         refresh=()->{
@@ -599,7 +604,7 @@ abstract class Terminal extends NativeUI {
             String[] words=applied[3]==1?new String[]{value(q)}:value(q).split("\\s+");
             matches.removeIf(p->{
                 if(!category[0].isEmpty()&&!category[0].equals(s(p,"category")))return true;
-                String data=normal((f==0&&location==1?s(p,"shelf")+" ":"")+(f==2?"":s(p,"name"))+" "+(f==1?"":s(p,"sku")+" "+s(p,"barcode")));
+                String data=normal((f==0?shelf(p)+" ":"")+(f==2?"":s(p,"name"))+" "+(f==1?"":s(p,"sku")+" "+s(p,"barcode")));
                 for(String w:words)if(!data.contains(normal(w)))return true;
                 return mode==1&&p.optInt("quantity")==0||mode==2&&p.optInt("quantity")>0||mode==3&&p.optInt("held")==0;
             });
@@ -649,7 +654,7 @@ abstract class Terminal extends NativeUI {
         if(current.findViewWithTag("part-"+id)!=null)anchor="part-"+id;
         screen("Карточка товара");hero(p);
         if(admin())topAction("Pencil","Редактировать",()->product(p,""));
-        if((!s(p,"shelf").isEmpty()||admin())&&location==1)link(s(p,"shelf").isEmpty()?"Указать место хранения":s(p,"shelf"),name(location),"Layers",admin()?()->desk("address",id):null);
+        if((!shelf(p).isEmpty()||admin())&&(location==1||perShelf()))link(shelf(p).isEmpty()?"Указать место хранения":shelf(p),name(location),"Layers",admin()?()->desk("address",id):null);
         if(p.optInt("held")!=0)note("Выдано вам без возврата · "+p.optInt("held")+" шт."+(admin()?" на руках":" в мастерской"));
         if(!s(p,"description").isEmpty())note(s(p,"description"));
         JSONObject supplier=by(array(db,"suppliers"),"id",s(p,"supplier_ref"));if(supplier!=null)note("Поставщик · "+s(supplier,"name"));
@@ -662,7 +667,7 @@ abstract class Terminal extends NativeUI {
         }});
         LinearLayout actions=line();
         if(admin()){
-            actions.addView(roundButton("PackagePlus","Приход",SURFACE,()->move(p,"receive")));actions.addView(new Space(this),dp(6),1);
+            if(location==1){actions.addView(roundButton("PackagePlus","Добавить товар",SURFACE,()->move(p,"receive")));actions.addView(new Space(this),dp(6),1);}
             actions.addView(roundButton("ArrowLeftRight","Переместить",SURFACE,()->move(p,"transfer")));
         }
         if(canIssue())flex(actions,button(staff()?"Выдать":"Взять в мастерскую",BLUE,()->handoff(p)));
@@ -712,7 +717,91 @@ abstract class Terminal extends NativeUI {
     void saved(String msg){
         toast(msg);clearStack();screen("Склад");note("Сохранено. Обновляем остатки…");load(location,()->{home();catalog("");});
     }
+    abstract void choosePng(Consumer<String> target);
+    abstract void applyGroupArt(ImageView image,String encoded);
+    boolean perShelf(){return db.optInt("shelfVersion")>=1;}
+    String shelf(JSONObject p){return location==1||perShelf()?s(p,"shelf"):"";}
+    class Bin {
+        final String[] names={"Стеллаж","Полка","Ячейка"};
+        EditText[] fields=new EditText[3];
+        EditText other;
+        Bin(String original){
+            boolean custom=false;
+            String[] values={"","",""};
+            for(String chunk:original.split(" · ")){
+                boolean known=chunk.isEmpty();
+                for(int j=0;j<3;j++)if(chunk.startsWith(names[j]+" ")&&values[j].isEmpty()){
+                    values[j]=chunk.substring(names[j].length()+1);known=true;break;
+                }
+                if(!known)custom=true;
+            }
+            LinearLayout row=line(),root=body;
+            for(int j=0;j<3;j++){
+                body=column();fields[j]=field(names[j],custom?"":values[j]);flex(row,body);
+            }
+            body=root;add(row);
+            if(custom)other=field("Существующий адрес",original);
+        }
+        String read(){
+            ArrayList<String> parts=new ArrayList<>();
+            for(int j=0;j<3;j++)if(!value(fields[j]).isEmpty())parts.add(names[j]+" "+value(fields[j]));
+            if(other!=null&&!value(other).isEmpty()&&!parts.isEmpty()){
+                error("Чтобы заменить прежний адрес, очистите его поле");return null;
+            }
+            String result=other!=null&&!value(other).isEmpty()?value(other):String.join(" · ",parts);
+            if(result.length()>240){error("Сократите адрес до 240 символов");return null;}
+            return result;
+        }
+    }
+    class Placement {
+        Bin bin;
+        Spinner group;
+        EditText title;
+        String old,oldCategory,photo="";
+        boolean requested;
+        int custom;
+        Placement(JSONObject p){
+            old=shelf(p);oldCategory=p==null?"Без группы":s(p,"category");
+            LinearLayout head=line();flex(head,type("Место хранения",18,800,INK));
+            TextView place=type(name(location),12,580,DIM);place.setMaxWidth(dp(118));head.addView(place);
+            add(body,head,17);bin=new Bin(old);
+            List<String> options=new ArrayList<>();options.add("Без группы");
+            JSONArray groups=array(db,"groups");
+            for(int j=0;j<groups.length();j++)if(!options.contains(groups.optString(j)))options.add(groups.optString(j));
+            if(!options.contains(oldCategory))options.add(oldCategory);
+            custom=options.size();options.add("＋ Свой вариант");group=select("Группа",options,options.indexOf(oldCategory));
+            LinearLayout root=body,customGroup=column();body=customGroup;
+            title=field("Название группы","");LinearLayout tools=line();round(tools,SURFACE,18);pad(tools,9,8);
+            ImageView image=categoryArt("",66);tools.addView(image);LinearLayout buttons=column();flex(tools,buttons);
+            Button ask=button("Запросить картинку",SURFACE,()->{});
+            ask.setOnClickListener(v->{requested=!requested;ask.setText(requested?"Запрос добавлен":"Запросить картинку");});
+            buttons.addView(button("Загрузить PNG",SURFACE,()->choosePng(x->{
+                if(x.length()>500000){error("Уменьшите PNG группы и попробуйте ещё раз");return;}
+                photo=x;requested=false;ask.setText("Запросить картинку");applyGroupArt(image,x);motion(image,0,6,150);
+            })));buttons.addView(ask);add(tools);note("Новая группа сохранится вместе с товаром.");
+            body=root;add(customGroup);customGroup.setVisibility(8);
+            group.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+                public void onNothingSelected(AdapterView<?> v){}
+                public void onItemSelected(AdapterView<?> v,View child,int i,long id){
+                    customGroup.setVisibility(i==custom?0:8);if(i==custom)motion(customGroup,0,8,180);
+                }
+            });
+        }
+        boolean attach(JSONObject extra,boolean create){
+            String place=bin.read();if(place==null)return false;
+            boolean customGroup=group.getSelectedItemPosition()==custom;
+            String selected=customGroup?value(title):group.getSelectedItem().toString();
+            if(selected.isEmpty()||selected.length()>120){title.setError("Введите название группы до 120 символов");title.requestFocus();return false;}
+            JSONObject data=obj("shelf",place,"category",selected,"location",location);
+            if(!create)set(data,"previous",obj("shelf",old,"category",oldCategory));
+            if(customGroup){
+                JSONObject add=obj("request",requested);if(!photo.isEmpty())set(add,"photo",photo);set(data,"newGroup",add);
+            }
+            set(extra,"placement",data);return true;
+        }
+    }
     void product(JSONObject p,String code){
+        if(p==null&&location!=1){load(1,()->{home();product(null,code);});return;}
         boolean create=p==null;screen(create?"Новый товар":"Редактировать");
         JSONObject extra=obj();ImageView shot=new ImageView(this);shot.setScaleType(ImageView.ScaleType.CENTER_CROP);shot.setVisibility(8);image(p,shot);
         FrameLayout frame=new FrameLayout(this);round(frame,SURFACE,24);
@@ -737,13 +826,14 @@ abstract class Terminal extends NativeUI {
         EditText sku=field("Артикул",s(p,"sku"));sku.setHint("Код поставщика");
         if(create)link(name(location),"Поступление на склад","Warehouse",null);
         EditText amount=create?qty(1):null;
+        Placement placement=perShelf()?new Placement(p):null;
         EditText desc=field("Описание",s(p,"description"),131073);
         ArrayList<String> ids=new ArrayList<>(),labels=new ArrayList<>();ids.add("");labels.add("Без поставщика");
         for(JSONObject u:rows(array(db,"suppliers")))if(!u.optBoolean("hidden")||s(u,"id").equals(s(p,"supplier_ref"))){
             ids.add(s(u,"id"));labels.add(s(u,"name"));
         }
         Spinner supplier=select("Поставщик",labels,ids.indexOf(s(p,"supplier_ref")));
-        action("Справочник поставщиков",()->suppliers(u->{
+        action("＋ Свой поставщик",()->suppliers(u->{
             int i=ids.indexOf(s(u,"id"));
             if(i<0){i=ids.size();ids.add(s(u,"id"));labels.add(s(u,"name"));}else labels.set(i,s(u,"name"));
             ((ArrayAdapter<?>)supplier.getAdapter()).notifyDataSetChanged();supplier.setSelection(u.optBoolean("hidden")?0:i);
@@ -753,6 +843,7 @@ abstract class Terminal extends NativeUI {
         primary(create?"Добавить":"Сохранить",()->{
             if(value(name).isEmpty()){name.setError("Укажите название");return;}
             if(value(sku).isEmpty()&&value(bar).isEmpty()){bar.setError("Укажите артикул или штрихкод");return;}
+            if(placement!=null&&!placement.attach(extra,create))return;
             set(extra,"description",value(desc));int selected=supplier.getSelectedItemPosition();
             set(extra,"supplier",selected<1?JSONObject.NULL:ids.get(selected));
             JSONObject data=obj("name",value(name),"sku",value(sku),"barcode",value(bar),"extra",extra);
@@ -836,7 +927,7 @@ abstract class Terminal extends NativeUI {
     String jobName(JSONObject job){return "№"+s(job,"id")+" · "+(s(job,"name").isEmpty()?"Скутер "+s(job,"scooter_id"):s(job,"name")+" · "+s(job,"model"));}
     void handoff(JSONObject p){
         if(!canIssue()){error("Деталь уже в мастерской");return;}
-        screen(staff()?"Выдать в мастерскую":"Взять в мастерскую");productHeading(p);
+        screen(staff()?"Выдача в мастерскую":"Взять в мастерскую");productHeading(p);
         LinearLayout preview=column();round(preview,SURFACE,21);pad(preview,13,16);
         TextView caption=type("Свободно до и после передачи, шт.",13,580,DIM);caption.setGravity(17);preview.addView(caption);
         LinearLayout route=line();TextView[] counts=new TextView[2];LinearLayout arrow=column();arrow.setGravity(17);
@@ -874,7 +965,7 @@ abstract class Terminal extends NativeUI {
                 link("Дополнительно",staff()?"Получатель и ремонт":"Привязать к ремонту","SlidersHorizontal",()->{additional.setVisibility(additional.getVisibility()==0?8:0);motion(additional,0,9,180);});
                 additional.setVisibility(8);add(additional);
                 String key=token();
-                primary(staff()?"Выдать":"Взять в мастерскую",()->{
+                primary(staff()?"Выдать в мастерскую":"Взять в мастерскую",()->{
                     if(!valid(amount,Math.min(100000,p.optInt("quantity"))))return;
                     JSONObject payload=obj("token",key,"location",location,"memo",value(memo),"lines",new JSONArray().put(obj("part",p.optInt("id"),"amount",integer(amount))));
                     int i=job.getSelectedItemPosition(),person=who==null?0:who.getSelectedItemPosition();

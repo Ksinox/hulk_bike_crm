@@ -64,24 +64,19 @@ abstract class Directories extends Desk {
     void address(int id){
         int i=lookup("partIds",id);JSONObject p=item(i);if(!admin()||p==null||part(id)==null){error("Позиция не найдена");return;}
         screen("Место хранения");productHeading(part(id));heading(name(location));
-        String current=s(p,"place");String[] names={"Стеллаж","Полка","Ячейка"};String[] values={"","",""};
-        boolean custom=false;
-        for(String chunk:current.split(" · ")){
-            boolean known=chunk.isEmpty();
-            for(int j=0;j<3;j++)if(chunk.startsWith(names[j]+" ")){values[j]=chunk.substring(names[j].length()+1);known=true;break;}
-            if(!known)custom=true;
-        }
-        LinearLayout row=line();EditText[] fields=new EditText[3];LinearLayout root=body;
-        for(int j=0;j<3;j++){body=column();fields[j]=field(names[j],values[j]);flex(row,body);}body=root;add(row);
-        EditText free=custom?field("Существующий адрес",current):null;
-        note("Заполните только нужные части адреса. CRM хранит один адрес в карточке товара.");
-        if(location!=1){for(EditText field:fields)field.setEnabled(false);if(free!=null)free.setEnabled(false);
-            note("Отдельный адрес этого склада пока не поддерживается API. Сохранённое место относится к основному складу.");return;}
+        String key=String.valueOf(location);
+        if(location!=1&&!perShelf()){note("Для адреса на этом складе обновите сервер CRM");return;}
+        Bin bin=new Bin(location==1?s(p,"place"):s(p.optJSONObject("shelves"),key));
+        note("Заполните только нужные части адреса. Для каждого склада можно указать своё место хранения.");
         pin(button("Сохранить",BLUE,()->{
-            ArrayList<String> parts=new ArrayList<>();for(int j=0;j<3;j++)if(!value(fields[j]).isEmpty())parts.add(names[j]+" "+value(fields[j]));
-            if(free!=null&&!value(free).isEmpty()&&!parts.isEmpty()){error("Чтобы заменить прежний адрес, очистите его поле");return;}
-            String result=free!=null&&!value(free).isEmpty()?value(free):String.join(" · ",parts);
-            JSONObject data=copy(book);set(Documents.product(data,i),"place",result);
+            String result=bin.read();if(result==null)return;
+            JSONObject data=copy(book),product=Documents.product(data,i);
+            if(location==1)set(product,"place",result);
+            else{
+                JSONObject places=product.optJSONObject("shelves");
+                if(places==null){places=obj();set(product,"shelves",places);}
+                set(places,key,result);
+            }
             postBook(obj("identifiers",2,"data",data,"token",token(),"version",s(snapshot,"version")),r->load(location,()->{home();card(id);toast("Адрес сохранён");}));
         }));
     }
