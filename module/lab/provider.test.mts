@@ -6,7 +6,9 @@ import { bridge } from "./bridge.mjs";
 const folder = existsSync(new URL("../server", import.meta.url))
   ? "../server"
   : "../../apps/api/src/communications";
-const { AvitoBridge, slotSchema } = await import(folder + "/provider.ts");
+const { AvitoBridge, ChannelBridge, slotSchema } = await import(
+  folder + "/provider.ts"
+);
 test("Профили, страницы, неверный отправитель, повтор, отказ", async (t) => {
   const token = randomUUID();
   const second = randomUUID();
@@ -59,4 +61,60 @@ test("Профили, страницы, неверный отправитель,
   );
   assert.equal((await api.listing(s, "north", "chat-2")).photos.length, 2);
   await api.disconnect(s, "north");
+});
+
+test("Канал и адресат привязаны к источнику даже при одинаковом ID чата", async (t) => {
+  const tokens = {
+    telegram: randomUUID(),
+    max: randomUUID(),
+    whatsapp: randomUUID(),
+  };
+  const server = bridge(tokens, 0);
+  t.after(() => server.close());
+  await new Promise((resolve) => server.once("listening", resolve));
+  const url = "http://127.0.0.1:" + server.address().port;
+  for (const [provider, token] of Object.entries(tokens)) {
+    const api = new ChannelBridge(provider);
+    const slot = slotSchema.parse({
+      org: "lab",
+      key: provider,
+      provider,
+      token,
+      label: provider,
+      test: true,
+      url,
+    });
+    assert.equal((await api.connect(slot)).provider, provider);
+    await assert.rejects(
+      api.connect({
+        ...slot,
+        token: provider === "max" ? tokens.whatsapp : tokens.max,
+      }),
+      /Канал/,
+    );
+    await assert.rejects(api.listing(slot, provider, "chat-2"), /недоступно/);
+    assert.equal((await api.chats(slot, provider, 0))[0].item.title, undefined);
+    await api.send(slot, provider, "chat-2", "same-nonce", "Ответ " + provider);
+  }
+  for (const [provider, token] of Object.entries(tokens)) {
+    const slot = slotSchema.parse({
+      org: "lab",
+      key: provider,
+      provider,
+      token,
+      label: provider,
+      test: true,
+      url,
+    });
+    const history = await new ChannelBridge(provider).history(
+      slot,
+      provider,
+      "chat-2",
+      0,
+    );
+    assert.deepEqual(
+      history.filter((m) => m.body.startsWith("Ответ ")).map((m) => m.body),
+      ["Ответ " + provider],
+    );
+  }
 });

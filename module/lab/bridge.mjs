@@ -28,13 +28,23 @@ const phrases = [
 export function bridge(tokens, port = 19878) {
   const data = new Map(),
     sent = new Map();
+  const sources = {
+    north: ["avito", "Север", 0, 0],
+    city: ["avito", "Центр", 4, 15],
+    telegram: ["telegram", "Аренда", 1, 3],
+    max: ["max", "Сервис", 3, 6],
+    whatsapp: ["whatsapp", "Продажи", 6, 12],
+  };
   for (const [a, token] of Object.entries(tokens)) {
+    const [provider, alias, shift, minutes] = sources[a];
     const chats = Array.from({ length: a === "north" ? 74 : 8 }, (_, i) => {
-      const name = names[i % 10],
-        updated = Date.now() - i * 540000 - (a === "north" ? 0 : 1800000);
+      const k = (i + shift) % 10,
+        name = names[k],
+        updated =
+          Date.now() - i * (a === "north" ? 540000 : 3120000) - minutes * 60000;
       const chat = {
         id: "chat-" + i,
-        person: a + "-" + i,
+        person: (provider === "avito" ? a : "user") + "-" + i,
         name,
         updated,
         item: {
@@ -51,15 +61,19 @@ export function bridge(tokens, port = 19878) {
         stamp: updated - j * 3600000,
         body:
           j === 0
-            ? phrases[i % 10]
+            ? phrases[k]
             : j % 3 === 2
               ? "Здравствуйте! Да, есть свободный скутер."
               : j % 3 === 1
                 ? "Интересует аренда на несколько дней."
                 : "Здравствуйте! Объявление актуально?",
       }));
+      if (provider !== "avito") {
+        chat.item = { firstContact: k % 4 === 1 };
+        messages.splice(1);
+      }
       if (i % 4 === 1) messages.splice(1);
-      if (i === 2) {
+      if (i === 2 && provider === "avito") {
         const lines = [
           "Сколько будет за неделю с доставкой?",
           "А вы можете привезти скутер к метро?",
@@ -73,7 +87,7 @@ export function bridge(tokens, port = 19878) {
       }
       return { chat, messages };
     });
-    data.set(token, { a, chats });
+    data.set(token, { a, chats, provider, alias });
   }
   return createServer(async (req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
@@ -92,11 +106,18 @@ export function bridge(tokens, port = 19878) {
     }
     const source = data.get(req.headers.authorization?.replace(/^Bearer /, ""));
     if (!source) return send({}, 401);
-    const { a, chats } = source;
+    const { a, chats, provider, alias } = source;
     if (url.pathname === "/v1/session")
       return send({
         id: a,
-        name: a === "north" ? "Север" : "Центр",
+        name: alias,
+        provider,
+        avatar:
+          provider === "avito"
+            ? "http://127.0.0.1:19878/lab/" +
+              (a === "north" ? "jog1" : "jog3") +
+              ".webp"
+            : null,
         capabilities: { text: true, images: true, receipts: true },
       });
     let raw = "";
@@ -116,7 +137,7 @@ export function bridge(tokens, port = 19878) {
       });
     const target = chats.find((x) => x.chat.id === thread);
     if (!target) return send({}, 404);
-    if (url.pathname === "/v1/listing")
+    if (url.pathname === "/v1/listing" && provider === "avito")
       return send({
         account,
         thread,
@@ -143,9 +164,13 @@ export function bridge(tokens, port = 19878) {
         });
         target.chat.updated = stamp;
         if (url.pathname === "/v1/send") target.chat.item.firstContact = false;
-        if (thread === "chat-2" && url.pathname === "/v1/send") {
+        if (
+          provider === "avito" &&
+          thread === "chat-2" &&
+          url.pathname === "/v1/send"
+        ) {
           const other = [...data.values()]
-            .find((x) => x.a !== a)
+            .find((x) => x.provider === provider && x.a !== a)
             ?.chats.find((x) => x.chat.id === thread);
           if (other) {
             other.messages.unshift({

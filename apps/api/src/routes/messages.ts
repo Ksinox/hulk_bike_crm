@@ -4,7 +4,13 @@ import { z } from "zod";
 import { client as db } from "../db/index.js";
 import { isFullAccessRole } from "../auth/permissions.js";
 import { registerInbox } from "../communications/routes.js";
-import { AvitoBridge, Issue, slotSchema } from "../communications/provider.js";
+import {
+  AvitoBridge,
+  ChannelBridge,
+  channelNames,
+  Issue,
+  slotSchema,
+} from "../communications/provider.js";
 import type { Host, Thread } from "../communications/engine.js";
 
 // Установка CRM обслуживает одну организацию и одну БД.
@@ -32,10 +38,10 @@ async function contact(
 ) {
   if (t.client_id) return;
   if (t.person) {
-    await tx`select pg_advisory_xact_lock(hashtext(${org + ":avito:" + t.person}))`;
+    await tx`select pg_advisory_xact_lock(hashtext(${org + ":" + t.provider + ":" + t.person}))`;
     const [linked] =
       await tx`select t.client_id from msg_threads t join msg_accounts a on a.id=t.account join clients c on c.id=t.client_id
- where a.org=${org} and a.provider='avito' and t.person=${t.person} limit 1`;
+ where a.org=${org} and a.provider=${t.provider} and t.person=${t.person} limit 1`;
     if (linked && existing && existing !== linked.client_id)
       throw new Issue("Этот профиль уже связан с другим клиентом.", 409);
     existing = linked?.client_id ?? existing;
@@ -57,7 +63,7 @@ async function contact(
     throw new Issue("Укажите телефон для проверки совпадений.");
   const [c] = existing
     ? await tx`select id from clients where id=${existing}`
-    : await tx`insert into clients(name,phone,source,comment) values(${t.name},${phone},'avito',${t.item.title ?? "Авито"}) returning id`;
+    : await tx`insert into clients(name,phone,source,comment) values(${t.name},${phone},${t.provider === "avito" ? "avito" : "other"},${t.item.title ?? channelNames[t.provider]}) returning id`;
   if (!c) throw new Issue("Клиент не найден.");
   t.client_id = Number(c.id);
   await tx`update msg_threads set client_id=${t.client_id} where id=${t.id}`;
@@ -71,7 +77,7 @@ async function sale(
   if (t.deal_id) return;
   if (!t.client_id) throw new Issue("Сначала привяжите клиента.");
   await tx`select id from clients where id=${t.client_id} for update`;
-  const comment = "Авито · " + (t.item.title || t.remote);
+  const comment = channelNames[t.provider] + " · " + (t.item.title || t.remote);
   const [draft] = existing
     ? []
     : await tx`select id from sale_deals where client_id=${t.client_id} and status='draft' and comment=${comment} limit 1`;
@@ -100,7 +106,7 @@ const host: Host = {
     await contact(tx, t);
     if (rules.autoDeal && rules.pipeline === "Продажа") await sale(tx, t, null);
     if (rules.autoTask)
-      await tx`insert into rental_tasks(client_id,title,due_at) values(${t.client_id},${"Ответить в Авито · " + t.name},now()+interval '1 hour')`;
+      await tx`insert into rental_tasks(client_id,title,due_at) values(${t.client_id},${"Ответить в " + channelNames[t.provider] + " · " + t.name},now()+interval '1 hour')`;
   },
   async context(_, t, q) {
     if (!t.client_id)
@@ -149,5 +155,10 @@ export async function messagesRoutes(app: FastifyInstance) {
     slots,
     host,
     provider: new AvitoBridge(),
+    additionalProviders: [
+      new ChannelBridge("telegram"),
+      new ChannelBridge("max"),
+      new ChannelBridge("whatsapp"),
+    ],
   });
 }

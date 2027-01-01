@@ -5,6 +5,7 @@ import {
   explain,
   pageSize,
   type Provider,
+  type Channel,
   type Slot,
   type Chat,
   type Entry,
@@ -21,6 +22,7 @@ export const settings = z.object({
 });
 type Rules = z.infer<typeof settings>;
 export type Thread = {
+  provider: Channel;
   id: string;
   account: string;
   remote: string;
@@ -57,29 +59,46 @@ export type Options = {
   db: Sql;
   host: Host;
   provider: Provider;
+  additionalProviders?: Provider[];
   slots: Slot[];
   org: string;
 };
 export class Engine {
-  constructor(readonly options: Options) {}
+  readonly providers: Map<Channel, Provider>;
+  constructor(readonly options: Options) {
+    const list = [options.provider, ...(options.additionalProviders ?? [])];
+    this.providers = new Map(list.map((p) => [p.id, p]));
+    const keys = new Set<string>();
+    for (const s of options.slots.filter((s) => s.org === options.org)) {
+      if (keys.has(s.key) || !this.providers.has(s.provider))
+        throw new Error("Проверьте канал и уникальность ключа источника.");
+      keys.add(s.key);
+    }
+  }
+  provider(id: Channel) {
+    const p = this.providers.get(id);
+    if (!p) throw new Issue("Канал не настроен.", 409);
+    return p;
+  }
   private active = new Set<string>();
   private retries = new Map<string, number>();
-  slot(org: string, key: string) {
+  slot(org: string, key: string, expected?: Channel) {
     const slot = this.options.slots.find((s) => s.key === key && s.org === org);
-    if (!slot) throw new Issue("Источник не настроен на сервере.", 409);
+    if (!slot || (expected && slot.provider !== expected))
+      throw new Issue("Источник не настроен на сервере.", 409);
     return slot;
   }
   async changed(org: string) {
     await this.options.db`select pg_notify('msg_updates',${org})`;
   }
   async pull(id: string, older = false) {
-    const { db, provider, org } = this.options;
+    const { db, org } = this.options;
     const [t] =
-      await db`select t.*,a.slot,a.remote owner from msg_threads t join msg_accounts a on a.id=t.account where t.id=${id} and a.org=${org} and a.enabled`;
+      await db`select t.*,a.provider,a.slot,a.remote owner from msg_threads t join msg_accounts a on a.id=t.account where t.id=${id} and a.org=${org} and a.enabled`;
     if (!t || (older && t.complete)) return;
     const offset = older ? t.loaded : 0;
-    const rows = await provider.history(
-      this.slot(org, t.slot),
+    const rows = await this.provider(t.provider).history(
+      this.slot(org, t.slot, t.provider),
       t.owner,
       t.remote,
       offset,
@@ -116,17 +135,17 @@ export class Engine {
  from (select body,kind,stamp from msg_messages where thread=${id} and remote is not null order by stamp desc,id desc limit 1) m where id=${id}`;
   }
   private async sync(account: string) {
-    const { db, host, provider, org } = this.options;
+    const { db, host, org } = this.options;
     const [a] =
       await db`select * from msg_accounts where id=${account} and org=${org} and enabled`;
     if (!a) return;
-    const s = this.slot(org, a.slot),
+    const s = this.slot(org, a.slot, a.provider),
       rules = settings.parse(a.settings);
     const pages = [0, ...(a.cursor_pos ? [a.cursor_pos] : [])];
     let changed = !!a.error || !a.synced;
     let next = 0;
     for (const offset of pages) {
-      const chats = await provider.chats(s, a.remote, offset);
+      const chats = await this.provider(a.provider).chats(s, a.remote, offset);
       next = chats.length === pageSize ? offset + pageSize : 0;
       for (const chat of chats) {
         const [before] =
@@ -145,7 +164,7 @@ export class Engine {
               await tx`select 1 from msg_audit where thread=${t!.id} and action='Новый диалог'`
             ).length === 0
           ) {
-            await host.first(tx, org, t!, rules);
+            await host.first(tx, org, { ...t!, provider: a.provider }, rules);
             await tx`insert into msg_audit(account,thread,action) values(${account},${t!.id},'Новый диалог')`;
           }
           return t!.id;
@@ -158,7 +177,7 @@ export class Engine {
     if (changed) await this.changed(org);
   }
   private async dispatch(account: string) {
-    const { db, provider, org } = this.options;
+    const { db, org } = this.options;
     const [m] =
       await db`update msg_messages set state='sending',claimed=now(),attempts=attempts+1 where id=(
  select m.id from msg_messages m join msg_threads t on t.id=m.thread join msg_accounts a on a.id=t.account
@@ -171,11 +190,14 @@ export class Engine {
         await db`select a.*,t.remote chat from msg_threads t join msg_accounts a on a.id=t.account where t.id=${m.thread} and a.enabled and a.org=${org}`;
       if (!a || !(await this.authorized(a.id, m.author)))
         throw new Issue("Доступ отозван.");
-      const session = await provider.connect(this.slot(org, a.slot));
+      const provider = this.provider(a.provider);
+      const session = await provider.connect(
+        this.slot(org, a.slot, a.provider),
+      );
       if (session.id !== a.remote)
         throw new Issue("Сменился профиль. Отправка остановлена.", 409);
       const remote = await provider.send(
-        this.slot(org, a.slot),
+        this.slot(org, a.slot, a.provider),
         a.remote,
         a.chat,
         m.nonce,
@@ -210,9 +232,9 @@ export class Engine {
     );
   }
   async tick(sendOnly = false) {
-    const { db, org, provider } = this.options;
+    const { db, org } = this.options;
     const accounts =
-      await db`select id from msg_accounts where org=${org} and provider=${provider.id} and enabled`;
+      await db`select id from msg_accounts where org=${org} and provider in ${db([...this.providers.keys()])} and enabled`;
     await Promise.all(
       accounts.map(async ({ id }) => {
         const key = String(sendOnly) + id;

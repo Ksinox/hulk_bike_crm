@@ -63,7 +63,7 @@ async function sanitize(data: string) {
   }
 }
 export async function registerInbox(app: FastifyInstance, options: Options) {
-  const { db, host, org, provider } = options;
+  const { db, host, org } = options;
   const engine = new Engine(options);
   const actor = (req: FastifyRequest, manage = false) => {
     const u = host.actor(req);
@@ -72,11 +72,11 @@ export async function registerInbox(app: FastifyInstance, options: Options) {
     return u;
   };
   const access = (u: Actor) =>
-    db`a.org=${u.org} and a.provider=${provider.id} and (${u.manage} or (a.enabled and a.settings->'members' @> ${JSON.stringify([u.id])}::jsonb))`;
+    db`a.org=${u.org} and a.provider in ${db([...engine.providers.keys()])} and (${u.manage} or (a.enabled and a.settings->'members' @> ${JSON.stringify([u.id])}::jsonb))`;
   async function thread(req: FastifyRequest) {
     const u = actor(req);
     const [t] =
-      await db`select t.*,a.enabled,a.capabilities,a.settings from msg_threads t join msg_accounts a on a.id=t.account where t.id=${threadParams(req)} and ${access(u)}`;
+      await db`select t.*,a.provider,a.enabled,a.capabilities,a.settings from msg_threads t join msg_accounts a on a.id=t.account where t.id=${threadParams(req)} and ${access(u)}`;
     if (!t) throw new Issue("Диалог недоступен.", 404);
     return t as Thread & {
       enabled: boolean;
@@ -155,13 +155,22 @@ export async function registerInbox(app: FastifyInstance, options: Options) {
     const slots = u.manage
       ? options.slots
           .filter((s) => s.org === org)
-          .map(({ key, label, test }) => ({ key, label, test }))
+          .map(({ key, label, test, provider }) => ({
+            key,
+            label,
+            test,
+            provider,
+          }))
       : [];
     return {
       accounts: accounts.map((a) => ({
         ...a,
         test: options.slots.some(
-          (s) => s.org === org && s.key === a.slot && s.test,
+          (s) =>
+            s.org === org &&
+            s.key === a.slot &&
+            s.provider === a.provider &&
+            s.test,
         ),
         settings: settings.parse(a.settings),
       })),
@@ -173,6 +182,7 @@ export async function registerInbox(app: FastifyInstance, options: Options) {
   app.post("/connect", async (req) => {
     const u = actor(req, true),
       s = engine.slot(org, z.object({ slot: z.string() }).parse(req.body).slot);
+    const provider = engine.provider(s.provider);
     const profile = await provider.connect(s).catch((e) => {
       throw new Issue(explain(e), 502);
     });
@@ -212,7 +222,11 @@ export async function registerInbox(app: FastifyInstance, options: Options) {
       });
       await audit(u, a.id, "Отключение");
       const revoked = await Promise.resolve()
-        .then(() => provider.disconnect(engine.slot(org, a.slot), a.remote))
+        .then(() =>
+          engine
+            .provider(a.provider)
+            .disconnect(engine.slot(org, a.slot, a.provider), a.remote),
+        )
         .then(
           () => true,
           () => false,
@@ -237,7 +251,7 @@ export async function registerInbox(app: FastifyInstance, options: Options) {
       { account, filter, q, offset, client, deal, rental } = filters.parse(
         req.query,
       );
-    return db`select t.*,m.unread from msg_threads t join msg_accounts a on a.id=t.account
+    return db`select t.*,a.provider,m.unread from msg_threads t join msg_accounts a on a.id=t.account
  cross join lateral (select count(*)::int unread from msg_messages where thread=t.id and unread) m
  where ${access(u)} and a.enabled
  ${account ? db`and t.account=${account}` : db``}
@@ -249,14 +263,15 @@ export async function registerInbox(app: FastifyInstance, options: Options) {
   });
   app.get("/threads/:id/listing", async (req) => {
     const t = await thread(req);
-    if (!t.enabled || !provider.listing)
+    const provider = engine.provider(t.provider);
+    if (!t.enabled || t.provider !== "avito" || !provider.listing)
       throw new Issue("Объявление недоступно.", 404);
     const [a] =
       await db`select slot,remote from msg_accounts where id=${t.account} and org=${org} and enabled`;
     if (!a) throw new Issue("Аккаунт отключён.", 409);
     try {
       return await provider.listing(
-        engine.slot(org, a.slot),
+        engine.slot(org, a.slot, t.provider),
         a.remote,
         t.remote,
       );
