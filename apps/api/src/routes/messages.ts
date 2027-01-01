@@ -91,6 +91,11 @@ async function sale(
   await tx`update msg_threads set deal_id=${d.id} where id=${t.id}`;
 }
 const host: Host = {
+  async clientPhones(actor, id) {
+    if (actor.org !== org) return null;
+    const [c] = await db`select phone,extra_phone from clients where id=${id}`;
+    return c ? [c.phone, c.extra_phone] : null;
+  },
   actor(req) {
     const { userId, role } = req.user;
     if (!isFullAccessRole(role) && role !== "admin")
