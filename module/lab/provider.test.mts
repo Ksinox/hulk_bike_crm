@@ -85,6 +85,11 @@ test("Канал и адресат привязаны к источнику да
       url,
     });
     assert.equal((await api.connect(slot)).provider, provider);
+    const wrong = provider === "max" ? "whatsapp" : "max";
+    await assert.rejects(
+      api.history({ ...slot, token: tokens[wrong] }, wrong, "chat-2", 0),
+      /Канал/,
+    );
     await assert.rejects(
       api.connect({
         ...slot,

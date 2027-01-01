@@ -340,7 +340,7 @@ export async function registerInbox(app: FastifyInstance, options: Options) {
       const [current] = await tx<
         Thread[]
       >`select * from msg_threads where id=${t.id} for update`;
-      await host.action(tx, u, current!, req.body);
+      await host.action(tx, u, { ...current!, provider: t.provider }, req.body);
     });
     await audit(u, t.account, "Связи с CRM и задачи", t.id);
     return { ok: true };

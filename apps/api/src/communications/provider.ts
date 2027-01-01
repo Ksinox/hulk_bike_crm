@@ -177,12 +177,14 @@ export class ChannelBridge implements Provider {
         r.status === 429 || r.status >= 500 ? 502 : 409,
       );
     }
-    return r.status === 204 ? null : r.json();
+    if (r.status === 204) return null;
+    const result = await r.json();
+    if (path !== "disconnect" && (result?.provider ?? "avito") !== this.id)
+      throw new Issue("Канал источника изменился.", 409);
+    return result;
   }
   async connect(s: Slot) {
     const profile = session.parse(await this.call(s, "session"));
-    if (profile.provider !== this.id)
-      throw new Issue("Канал источника изменился.", 409);
     checkMedia(s, profile.avatar);
     return profile;
   }

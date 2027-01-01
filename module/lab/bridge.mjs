@@ -131,6 +131,7 @@ export function bridge(tokens, port = 19878) {
     if (url.pathname === "/v1/threads")
       return send({
         account,
+        provider,
         items: slice(
           chats.map((x) => x.chat).sort((a, b) => b.updated - a.updated),
         ),
@@ -149,7 +150,7 @@ export function bridge(tokens, port = 19878) {
           : [],
       });
     if (url.pathname === "/v1/history")
-      return send({ account, thread, items: slice(target.messages) });
+      return send({ account, provider, thread, items: slice(target.messages) });
     if (url.pathname === "/v1/send" || url.pathname === "/lab/incoming") {
       if (body === "[error]") return send({}, 403);
       const key = JSON.stringify([account, thread, nonce]);
@@ -182,7 +183,7 @@ export function bridge(tokens, port = 19878) {
             other.chat.updated = stamp;
           }
         }
-        sent.set(key, { account, thread, nonce, id });
+        sent.set(key, { account, provider, thread, nonce, id });
       }
       return send(sent.get(key));
     }
