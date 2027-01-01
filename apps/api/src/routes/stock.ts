@@ -1,3 +1,4 @@
+import { dispatch, registerWorkshop } from "./stockWorkshop.js";
 import { archiveReview } from "./stockArchive.js";
 import { registerDesk } from "./stockDesk.js";
 import type { FastifyInstance } from "fastify";
@@ -113,7 +114,7 @@ const body = z.discriminatedUnion("kind", [
 ]);
 
 export async function stockRoutes(app: FastifyInstance) {
-  app.addHook("preHandler", requireRole("director", "mechanic"));
+  app.addHook("preHandler", requireRole("director", "mechanic", "admin"));
   // This is a scoped QA view. Never issue or replace a user's CRM session.
   const host = new URL(process.env.DATABASE_URL!).hostname;
   const preview = host === "hulk-postgres-preview-rk2fcv" ||
@@ -129,23 +130,20 @@ export async function stockRoutes(app: FastifyInstance) {
     if (mode === undefined) return;
     if (!preview || mode !== "mechanic-demo" || req.routeOptions.url?.includes("/desk") || req.routeOptions.url?.includes("/archive") ||
         !["director","creator"].includes(req.user.role) ||
-        (req.method !== "GET" && !(req.method === "POST" && /^\/api\/stock(?:\/basket)?\/?$/.test(req.routeOptions.url || ""))))
+        (req.method !== "GET" && !(req.method === "POST" && /^\/api\/stock(?:\/basket|\/workshop\/(?:action|dispatch))?\/?$/.test(req.routeOptions.url || ""))))
       return reply.code(403).send({message:"Режим недоступен"});
     const target = await demo();
     if (!target) return reply.code(403).send({message:"Тестовый механик недоступен"});
     supervisors.set(req,req.user.userId);
     req.user = {...req.user,userId:Number(target.id),login:"mechanic-demo",role:"mechanic"};
   });
+  // Preview 2–4 pair mechanic issues with workshop_in and use /stock for returns.
   const batch=z.object({
     token:z.string().uuid(), location:z.number().int().positive().max(2147483647),
     job:z.number().int().positive().safe().optional(),memo:z.string().trim().max(300),
     lines:z.array(z.object({part:z.number().int().positive().max(2147483647),
       amount:z.number().int().positive().max(100000)}).strict()).min(1).max(100)
   }).strict();
-  app.get("/jobs",async(req,reply)=>{
-    if(req.user.role!=="mechanic")return reply.code(403).send({message:"Только для механика"});
-    return db.execute(sql`SELECT id::text,scooter_id::text FROM repair_jobs WHERE status='in_progress' ORDER BY id DESC`);
-  });
   app.post("/basket",async(req,reply)=>{
     if(req.user.role!=="mechanic")return reply.code(403).send({message:"Только для механика"});
     const parsed=batch.safeParse(req.body);
@@ -192,13 +190,14 @@ export async function stockRoutes(app: FastifyInstance) {
     }
   });
 
+  registerWorkshop(app,supervisors);
   registerDesk(app);
   app.get("/", async (req, reply) => {
     const query = locationQuery.safeParse(req.query);
     if (!query.success) return reply.code(400).send({ message: "Проверьте склад" });
     const location = Number(query.data.location ?? 1);
     const { userId, role } = req.user;
-    const scope = role === "mechanic" ? sql`m.actor = ${userId}` : sql`true`;
+    const scope = role === "mechanic" ? sql`(m.actor = ${userId} OR m.payload->>'recipient'=${String(userId)})` : sql`true`;
     const result = await db.transaction(async (tx) => {
       await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`);
       const locations = await tx.execute(sql`SELECT id,name,color,workshop FROM stock_locations ORDER BY id`);
@@ -212,7 +211,7 @@ export async function stockRoutes(app: FastifyInstance) {
         SELECT p.id,p.sku,coalesce((SELECT code FROM stock_aliases WHERE part=p.id ORDER BY code LIMIT 1),'') AS barcode,p.name,p.description,p.detail_version,
           (SELECT coalesce(json_agg(a.code),'[]'::json) FROM stock_aliases a WHERE a.part=p.id) AS codes,
           EXISTS(SELECT 1 FROM stock_part_photos f WHERE f.part=p.id) AS has_photo,
-          ${role === "mechanic" ? sql`NULL::text` : sql`p.supplier_ref`} AS supplier_ref,
+          ${(role === "mechanic" || role==="admin") ? sql`NULL::text` : sql`p.supplier_ref`} AS supplier_ref,
           CASE WHEN ${location}::int=1 THEN p.quantity ELSE coalesce(b.quantity,0) END AS quantity,
           coalesce(o.held,0)::int AS held
         FROM stock_parts p
@@ -226,17 +225,17 @@ export async function stockRoutes(app: FastifyInstance) {
         SELECT m.id,m.part,m.created_at,m.kind,m.amount,m.balance,p.name,p.sku,(SELECT code FROM stock_aliases WHERE part=p.id LIMIT 1) AS barcode,
                u.name AS employee, m.other_location_id,
              (SELECT name FROM stock_locations WHERE id=m.other_location_id) AS other_location,
-             m.pair_id, m.payload->>'document' AS document,m.payload->>'job' AS job,m.payload->>'memo' AS memo, (m.payload ? 'previewDirector') AS tested,l.name AS location
+             m.pair_id, m.payload->>'action' AS action,(SELECT name FROM users WHERE id::text=m.payload->>'recipient') AS receiver,m.payload->>'document' AS document,m.payload->>'job' AS job,m.payload->>'memo' AS memo, (m.payload ? 'previewDirector') AS tested,l.name AS location
         FROM stock_moves m JOIN stock_parts p ON m.part=p.id JOIN users u ON u.id=m.actor
         JOIN stock_locations l ON l.id=m.location_id
         WHERE ${scope} AND m.location_id=${location} ORDER BY m.id DESC LIMIT 100`);
-      const suppliers = role === "mechanic" ? [] : await tx.execute(sql`
+      const suppliers = (role === "mechanic" || role==="admin") ? [] : await tx.execute(sql`
         SELECT source_id AS id,name,hidden,version FROM stock_supplier_directory ORDER BY hidden,name,source_id`);
       return { items, history, locations, location, suppliers, origins };
     });
     if (!result) return reply.code(404).send({ message: "Склад не найден" });
-    const canSwitch = preview && (role !== "mechanic" || supervisors.has(req)) && !!(await demo());
-    return {...result, canSwitch, demo: supervisors.has(req)};
+    const canSwitch = preview && (["director","creator"].includes(role) || supervisors.has(req)) && !!(await demo());
+    return {...result, workshopVersion:1, canSwitch, demo: supervisors.has(req)};
   });
 
   app.get("/photo/:part", async (req,reply) => {
@@ -369,7 +368,7 @@ export async function stockRoutes(app: FastifyInstance) {
 
     const { userId, role } = req.user;
     const { before, part, kind, q, from, until } = parsed.data;
-    const filters = [role === "mechanic" ? sql`m.actor = ${userId}` : sql`true`];
+    const filters = [role === "mechanic" ? sql`(m.actor = ${userId} OR m.payload->>'recipient'=${String(userId)})` : sql`true`];
     if (parsed.data.location) filters.push(sql`m.location_id=${parsed.data.location}::int`);
     if (before) filters.push(sql`m.id < ${before}::bigint`);
     if (part) filters.push(sql`m.part = ${part}::integer`);
@@ -385,7 +384,7 @@ export async function stockRoutes(app: FastifyInstance) {
       SELECT m.id::text AS id, m.part, m.created_at, m.kind, m.amount, m.balance,
              p.name, p.sku,(SELECT code FROM stock_aliases WHERE part=p.id LIMIT 1) AS barcode, u.name AS employee, m.other_location_id,
              (SELECT name FROM stock_locations WHERE id=m.other_location_id) AS other_location,
-             m.pair_id, m.payload->>'document' AS document,m.payload->>'job' AS job,m.payload->>'memo' AS memo, (m.payload ? 'previewDirector') AS tested, l.name AS location, l.id AS location_id, p.archived_at IS NOT NULL AS archived
+             m.pair_id, m.payload->>'action' AS action,(SELECT name FROM users WHERE id::text=m.payload->>'recipient') AS receiver,m.payload->>'document' AS document,m.payload->>'job' AS job,m.payload->>'memo' AS memo, (m.payload ? 'previewDirector') AS tested, l.name AS location, l.id AS location_id, p.archived_at IS NOT NULL AS archived
       FROM stock_moves m
       JOIN stock_parts p ON p.id = m.part
       JOIN users u ON u.id = m.actor JOIN stock_locations l ON l.id=m.location_id
@@ -465,6 +464,8 @@ export async function stockRoutes(app: FastifyInstance) {
     const input = parsed.data;
     const { userId, role } = req.user;
     const { kind, token, amount } = input;
+    if(kind==="issue"&&role!=="mechanic")return dispatch(req,reply,{token,location:input.location??1,lines:[{part:input.part,amount}]},supervisors.get(req));
+    if(role==="admin")return reply.code(403).send({message:"Администратору доступна выдача в мастерскую"});
     if (role === "mechanic" && kind !== "issue" && kind !== "return")
       return reply.code(403).send({ message: "Механик может только взять деталь в мастерскую и вернуть свою выдачу" });
     const extra = input.kind === "create" ? input.extra : undefined;
