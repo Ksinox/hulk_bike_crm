@@ -19,7 +19,8 @@ public final class ScanActivity extends Activity {
     private TextureView preview;
     private TextView hint;
     private int width,height,angle,epoch;
-    private boolean reviewing,active;
+    private boolean reviewing,active,snap;
+    private boolean photoMode(){return getIntent().getBooleanExtra("photo",false);}
     private Reader decoder;
     private final int navy=0xff101c34, blue=0xff2054da;
     private int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
@@ -50,6 +51,7 @@ public final class ScanActivity extends Activity {
         parent.addView(child,new LinearLayout.LayoutParams(parent.getOrientation()==0?0:-1,parent.getOrientation()==0?-2:0,1));
     }
     private void finishRead(String mode,String code){
+        if(photoMode()&&!mode.equals("photo")){finish();return;}
         setResult(RESULT_OK,new Intent().putExtra("mode",mode).putExtra("code",code));finish();
     }
     public void onCreate(Bundle state){
@@ -69,7 +71,7 @@ public final class ScanActivity extends Activity {
         reviewing=false;preview=new TextureView(this);
         FrameLayout root=new FrameLayout(this);
         root.setBackgroundColor(navy);root.addView(preview);
-        root.addView(new View(this){
+        if(!photoMode())root.addView(new View(this){
             final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
             protected void onDraw(Canvas c){
                 int w=getWidth(),h=getHeight(),m=w/14,a=h/2-w/4,b=h/2+w/4;
@@ -80,16 +82,16 @@ public final class ScanActivity extends Activity {
             }
         });
         LinearLayout top=row();top.setPadding(dp(8),dp(7),dp(8),dp(7));top.setBackgroundColor(0xb510233b);
-        weight(top,text("Сканировать",18));top.addView(btn("×  Закрыть",this::finish));
+        weight(top,text(photoMode()?"Фото товара":"Сканировать",18));top.addView(btn("×  Закрыть",this::finish));
         root.addView(top,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
         LinearLayout bottom=row();bottom.setOrientation(1);bottom.setBackgroundColor(0xc010233b);
-        hint=text("Наведите рамку на весь код",16);bottom.addView(hint);
+        hint=text(photoMode()?"Коснитесь товара для фокусировки":"Наведите рамку на весь код",16);bottom.addView(hint);
         controls=row();controls.setPadding(dp(4),0,dp(4),dp(10));
         controls.setDividerDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT){
             @Override public int getIntrinsicWidth(){return dp(7);}
         });
         controls.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
-        controls.addView(btn("Ввести вручную",()->finishRead("manual","")));
+        if(photoMode())controls.addView(btn("Снять",()->snap=true));else controls.addView(btn("Ввести вручную",()->finishRead("manual","")));
         bottom.addView(controls);root.addView(bottom,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         setContentView(root);
         preview.setSurfaceTextureListener(new TextureView.SurfaceTextureListener(){
@@ -154,17 +156,26 @@ public final class ScanActivity extends Activity {
             decoder=new Reader();
             c.setPreviewCallbackWithBuffer((bytes,cam)->{
                 if(cam!=camera||run!=epoch||bytes==null)return;
+                if(photoMode()&&!snap){cam.addCallbackBuffer(bytes);return;}
+                snap=false;
                 if(!busy.compareAndSet(false,true)){cam.addCallbackBuffer(bytes);return;}
                 final int w=width,h=height,rot=angle;
                 final Reader reader=decoder;
                 worker.execute(()->{
-                    Result r=reader.read(bytes,w,h,rot%180!=0,SystemClock.elapsedRealtime());
+                    Result r=photoMode()?null:reader.read(bytes,w,h,rot%180!=0,SystemClock.elapsedRealtime());
                     Bitmap photo=null;
-                    if(r!=null){
+                    if(r!=null||photoMode()){
                         ByteArrayOutputStream jpeg=new ByteArrayOutputStream();
                         new YuvImage(bytes,ImageFormat.NV21,w,h,null).compressToJpeg(new Rect(0,0,w,h),96,jpeg);
                         byte[] image=jpeg.toByteArray();Bitmap raw=BitmapFactory.decodeByteArray(image,0,image.length);
                         Matrix m=new Matrix();m.setRotate(rot);photo=Bitmap.createBitmap(raw,0,0,w,h,m,true);
+                    }
+                    if(photoMode()&&photo!=null){
+                        try(java.io.OutputStream out=openFileOutput("photo.jpg",MODE_PRIVATE)){
+                            photo.compress(Bitmap.CompressFormat.JPEG,82,out);
+                            runOnUiThread(()->{if(run==epoch)finishRead("photo","");});
+                        }catch(Exception e){runOnUiThread(this::finish);}
+                        return;
                     }
                     final Bitmap still=photo;
                     runOnUiThread(()->{

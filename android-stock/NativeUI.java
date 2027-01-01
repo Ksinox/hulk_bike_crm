@@ -135,7 +135,7 @@ abstract class NativeUI extends Activity {
                 }
             }
         };
-        b.setText(text);b.setAllCaps(false);b.setTextSize(16);b.setTypeface(Typeface.create("sans-serif-medium",0));
+        b.setGravity(Gravity.CENTER);b.setText(text);b.setAllCaps(false);b.setTextSize(16);b.setTypeface(Typeface.create("sans-serif-medium",0));
         b.setTextColor(color==BLUE||color==RED?WHITE:BLUE);b.setPadding(dp(8),dp(10),dp(8),dp(10));
         b.setStateListAnimator(null);tap(b,color,run);return b;
     }
@@ -174,7 +174,7 @@ abstract class NativeUI extends Activity {
     }
     EditText field(String name,String val,int type){
         TextView title=note(name);EditText v=new EditText(this);v.setId(View.generateViewId());title.setLabelFor(v.getId());
-        v.setInputType(type);v.setSingleLine((type&InputType.TYPE_TEXT_FLAG_MULTI_LINE)==0);
+        v.setInputType(type);if((type&InputType.TYPE_TEXT_FLAG_MULTI_LINE)==0)v.setSingleLine(true);v.setInputType(type);
         v.setTextColor(INK);v.setTextSize(18);v.setText(val);v.setMinHeight(dp(54));
         v.setPadding(dp(13),dp(9),dp(12),dp(9));v.setBackground(Dashboard.shape(0xfff0f4fb,dp(12)));
         v.setOnFocusChangeListener((w,f)->((GradientDrawable)w.getBackground()).setStroke(f?dp(2):0,BLUE));
