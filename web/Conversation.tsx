@@ -62,6 +62,7 @@ export function Conversation({
   const [panel, panelType] = useState<"listing" | "crm">("listing");
   const [more, setMore] = useState(false);
   const drawer = useRef<HTMLDivElement>(null);
+  const threadRef = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
   const open = (kind: "listing" | "crm", el: HTMLElement) => {
     setMore(false);
@@ -74,12 +75,21 @@ export function Conversation({
     if (!info) toggle();
   };
   useLayoutEffect(() => {
+    const responsive = matchMedia("(max-width:1199px)");
+    const update = () => {
+      if (threadRef.current)
+        threadRef.current.inert = info && responsive.matches;
+      if (drawer.current) drawer.current.inert = !info;
+    };
+    update();
+    responsive.addEventListener("change", update);
     if (info)
       drawer.current
         ?.querySelector<HTMLButtonElement>("header button")
         ?.focus({ preventScroll: true });
     else if (trigger.current) trigger.current.focus({ preventScroll: true });
-  }, [info, panel]);
+    return () => responsive.removeEventListener("change", update);
+  }, [info, panel, !!drawer.current]);
   const path = "threads/" + id;
   const query = useInfiniteQuery({
     queryKey: [...prefix(h), "thread", id],
@@ -101,6 +111,88 @@ export function Conversation({
   useLayoutEffect(() => {
     if (detail) ready(id);
   }, [!!detail, id]);
+  const travelling = useRef<HTMLElement>();
+  const wasOpen = useRef(false);
+  useLayoutEffect(() => {
+    const source = trigger.current?.querySelector<HTMLImageElement>("img");
+    const rail = drawer.current;
+    const toPhoto = rail?.querySelector<HTMLImageElement>(".im-gallery img");
+    const previous = wasOpen.current;
+    wasOpen.current = info;
+    if (
+      !source ||
+      !rail ||
+      !toPhoto ||
+      panel !== "listing" ||
+      previous === info ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      source.src !== toPhoto.src
+    )
+      return;
+    const area = rail.parentElement!.getBoundingClientRect();
+    const preview = source.getBoundingClientRect();
+    const bounds = toPhoto.getBoundingClientRect();
+    const frame = rail.getBoundingClientRect();
+    if (
+      !bounds.width ||
+      !preview.width ||
+      bounds.top < frame.top ||
+      toPhoto.parentElement!.scrollLeft > 5
+    )
+      return;
+    const full = {
+      left: area.right - rail.offsetWidth + bounds.left - frame.left,
+      top: bounds.top,
+      width: bounds.width,
+      height: bounds.height,
+    };
+    const from =
+      travelling.current?.getBoundingClientRect() ?? (info ? preview : full);
+    const to = info ? full : preview;
+    const clone = source.cloneNode(true) as HTMLImageElement;
+    const scale = from.width / to.width;
+    Object.assign(clone.style, {
+      position: "fixed",
+      objectFit: "contain",
+      width: to.width + "px",
+      height: to.height + "px",
+      left: to.left + "px",
+      top: to.top + "px",
+      zIndex: 65,
+      pointerEvents: "none",
+      transformOrigin: "center",
+    });
+    travelling.current?.remove();
+    travelling.current = clone;
+    rail.parentElement!.append(clone);
+    toPhoto.style.opacity = "0";
+    source.style.opacity = "0";
+    const dx = from.left + from.width / 2 - to.left - to.width / 2;
+    const dy = from.top + from.height / 2 - to.top - to.height / 2;
+    const animation = clone.animate(
+      [
+        {
+          transform:
+            "translate(" + dx + "px," + dy + "px) scale(" + scale + ")",
+          borderRadius: info ? "12px" : "0px",
+        },
+        { transform: "none", borderRadius: info ? "0px" : "9px" },
+      ],
+      { duration: 240, easing: "cubic-bezier(.23,1,.32,1)" },
+    );
+    animation.onfinish = () => {
+      clone.remove();
+      if (travelling.current === clone) {
+        travelling.current = undefined;
+        toPhoto.style.opacity = "";
+        source.style.opacity = "";
+      }
+    };
+    return () => {
+      source.style.opacity = "";
+      toPhoto.style.opacity = "";
+    };
+  }, [info, panel]);
   const action = useAction(h);
   const read = useAction(h);
   const history = useRef<HTMLDivElement>(null);
@@ -178,7 +270,7 @@ export function Conversation({
   }, [through, away, photo, info]);
   useEffect(() => {
     const onEscape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !e.defaultPrevented) {
         if (photo) view("");
         else if (more) setMore(false);
         else if (menu) select(0);
@@ -256,7 +348,7 @@ export function Conversation({
   };
   return (
     <div className="im-workspace" data-open={info}>
-      <section className="im-thread">
+      <section className="im-thread" ref={threadRef}>
         <header>
           <button className="im-back" aria-label="К диалогам" onClick={back}>
             <ArrowLeft />

@@ -634,9 +634,6 @@
 .im-list header {
   padding-top: max(10px, env(safe-area-inset-top));
 }
-.im-root .im-bubble footer button {
-  opacity: 0.75;
-}
 .im-root button.im-copy {
   max-width: 65vw;
 }
@@ -952,7 +949,7 @@
   position: absolute;
   left: 100%;
   top: 0;
-  visibility: hidden;
+  opacity: 0;
   min-width: 34px;
 }
 .im-root [data-kind="out"] button.im-copy-trigger {
@@ -960,7 +957,7 @@
   right: 100%;
 }
 .im-root .im-bubble:is(:hover, :focus-within) button.im-copy-trigger {
-  visibility: visible;
+  opacity: 1;
 }
 .im-date {
   background: var(--paper);
