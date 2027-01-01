@@ -1,3 +1,4 @@
+import { Workshop } from "@/pages/fleet/Workshop";
 import { useTabScroll } from "@/lib/useTabScroll";
 import { PriceListView } from "@/pages/rentals/PriceListView";
 import { SectionLoader } from "@/components/SectionLoader";
@@ -277,6 +278,7 @@ function JobDetail({ job }: { job: ApiRepairJob }) {
             <DetailRow label="Поломка" value={job.breakdownReason} />
           </>
         )}
+        <Workshop job={job.id}/>
         {job.note && (
           <>
             <div className="border-t border-border" />

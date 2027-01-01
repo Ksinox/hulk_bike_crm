@@ -1,3 +1,4 @@
+import { Workshop, useWorkshop, useStockJobs } from "./Workshop";
 import { StockScanner } from "./StockScanner";
 import { useState, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -28,7 +29,7 @@ const labels = {
 type Kind = keyof typeof labels;
 type Move = Part & {
   kind: Exclude<Kind,"transfer"> | "transfer_in" | "transfer_out" | "workshop_in" | "workshop_out" | "doc_out" | "doc_in";
-  document?:string; job?:string; memo?:string;
+  action?:string; receiver?:string; document?:string; job?:string; memo?:string;
   other_location?: string;
   tested?: boolean;
   amount: number;
@@ -63,6 +64,8 @@ export function MechanicStock() {
 
 export function Stock() {
   const { data: me } = useMe();
+  const workshop=useWorkshop(),jobs=useStockJobs();
+  const staff=me?.role==="admin"||me?.role==="director"||me?.role==="creator";
   const manager = me?.role === "director" || me?.role === "creator";
   const locationKey = "stock-location-" + me?.id;
   const [locationId, setLocation] = useState(() => {
@@ -113,7 +116,11 @@ export function Stock() {
   async function submit(form: HTMLFormElement) {
     if (!kind || pending.current || offline) return;
     const values = new FormData(form);
-    const input = {
+    const input = kind==="issue"?{
+      location:locationId, lines:[{part:item?.id,amount:Number(amount)}],
+      ...(values.get("recipient")?{recipient:Number(values.get("recipient"))}:{}),
+      ...(values.get("job")?{job:Number(values.get("job"))}:{}),
+    }:{
       kind,
       location: fromWorkshop ? source?.origin : locationId,
       ...(kind === "transfer" ? {to:Number(values.get("to"))} : {}),
@@ -135,13 +142,13 @@ export function Stock() {
     wait(true);
     warn("");
     try {
-      await api.post(endpoint, { ...input, token: retry.current.token });
+      await api.post(kind==="issue"?endpoint+"/workshop/dispatch":endpoint, { ...input, token: retry.current.token });
       retry.current = undefined;
       const name = item?.name ?? String(values.get("name"));
       open();
       find("");
       report("Сохранено • " + name + " · " + amount + " шт.");
-      await refetch();
+      await refetch();if(kind==="issue")await workshop.refetch();
     } catch (e) {
       warn(
         e instanceof ApiError
@@ -194,6 +201,7 @@ export function Stock() {
           {result}
         </p>
       )}
+      {!kind && <Workshop/>}
       {kind ? (
         <form
           className="max-w-lg space-y-3 rounded-2xl bg-surface p-4 shadow-card-sm"
@@ -226,7 +234,22 @@ export function Stock() {
               </select>
             </label>
           )}
-          {kind === "issue" && !manager && <p>{place?.name} → Мастерская</p>}
+          {kind === "issue" && <>
+            <p>{place?.name} → Мастерская</p>
+            {staff&&<label className="block">Получатель
+              <select name="recipient" className={field}>
+                <option value="">Самостоятельно · {me?.name}</option>
+                {workshop.data?.staff.map(p=><option key={p.id} value={p.id}>{p.name} · №{p.id}</option>)}
+              </select>
+            </label>}
+            <label className="block">Назначение
+              <select name="job" className={field}>
+                <option value="">Без привязки к ремонту</option>
+                {jobs.data?.map(j=><option key={j.id} value={j.id}>Ремонт №{j.id} · {j.name} {j.model}</option>)}
+              </select>
+            </label>
+            <p className="text-sm">Фактический расход укажите в разделе «Мастерская и ремонты» после установки.</p>
+          </>}
           {fromWorkshop && (
             <label className="block">
               Вернуть из мастерской на склад
@@ -239,7 +262,7 @@ export function Stock() {
           )}
           {item ? (
             <p>
-              {[item.sku && "Арт. " + item.sku, item.barcode && "Штрихкод " + item.barcode].filter(Boolean).join(" · ")} · В наличии {item.quantity} · У вас {item.held}
+              {[item.sku && "Арт. " + item.sku, item.barcode && "Штрихкод " + item.barcode].filter(Boolean).join(" · ")} · В наличии {item.quantity}{item.held>0&&" · прежняя выдача "+item.held}
             </p>
           ) : (
             <>
@@ -317,7 +340,7 @@ export function Stock() {
               +amount > (limit ?? 0)
             }
           >
-            {busy ? "Сохраняем…" : (!manager && kind==="issue"?"Взять в мастерскую":labels[kind]) + " " + amount + " шт."}
+            {busy ? "Сохраняем…" : (!staff && kind==="issue"?"Взять в мастерскую":labels[kind]) + " " + amount + " шт."}
           </button>
         </form>
       ) : (
@@ -370,7 +393,7 @@ export function Stock() {
                         create: "Добавлено",
                         receive: "Приход",
                         transfer_in: "Перемещение на склад +",
-                        doc_out:"Расход по документу −",doc_in:"Приход по документу +",
+                        doc_out:m.action==="repair_use"?"Установлено на скутер −":"Расход по документу −",doc_in:"Приход по документу +",
                         transfer_out: "Перемещение со склада −",
                         workshop_in: "В мастерскую +",
                         workshop_out: "Из мастерской −",
@@ -381,7 +404,7 @@ export function Stock() {
                     {m.amount} шт. · Остаток {m.balance}
                   </p>
                   <p className="text-muted">
-                    {m.job && "Ремонт №"+m.job+" · "}{m.memo && m.memo+" · "}{m.document && "№ "+m.document+" · "}{m.employee}{m.tested?" · тест":""} ·{" "}
+                    {m.job && "Ремонт №"+m.job+" · "}{m.memo && m.memo+" · "}{m.document && "№ "+m.document+" · "}{m.employee}{m.receiver?" → "+m.receiver:""}{m.tested?" · тест":""} ·{" "}
                     {new Date(m.created_at).toLocaleString("ru-RU")}
                   </p>
                 </article>
@@ -435,25 +458,25 @@ export function Stock() {
                     {i.description && <p className="whitespace-pre-wrap">{i.description}</p>}
                     {manager && i.supplier_ref && <p>Поставщик · {data?.suppliers?.find(s => s.id === i.supplier_ref)?.name}</p>}
                     <p className="my-2">
-                      В наличии <b>{i.quantity} шт.</b> · У вас {i.held}
+                      В наличии <b>{i.quantity} шт.</b>{i.held>0&&" · прежняя выдача "+i.held}
                     </p>
                     <div className="flex flex-wrap gap-1">
                       {manager && <button className={btn+" text-blue"} disabled={offline || !i.quantity}
                         onClick={()=>open("transfer",i.id)}>Переместить</button>}
-                      {(manager || !place?.workshop) && <button
+                      {!place?.workshop && <button
                         className={primary}
                         disabled={offline || !i.quantity}
                         onClick={() => open("issue", i.id)}
                       >
-                        {manager?"Выдать":"Взять в мастерскую"}
+                        {staff?"Выдать в мастерскую":"Взять в мастерскую"}
                       </button>}
-                      <button
+                      {i.held>0&&<button
                         className={btn + " text-blue"}
                         disabled={offline || !i.held}
                         onClick={() => open("return", i.id)}
                       >
-                        Вернуть
-                      </button>
+                        Вернуть прежнюю выдачу
+                      </button>}
                       {manager && (
                         <button
                           className={btn}

@@ -23,7 +23,7 @@ import { Stock } from "./Stock";
 export function EquipmentCatalog(props: { embedded?: boolean }) {
   const { data: me } = useMe();
   const [parts, setParts] = useState(location.hash === "#/stock");
-  if (me?.role !== "creator" && me?.role !== "director") return <Equipment {...props}/>;
+  if (me?.role !== "admin" && me?.role !== "creator" && me?.role !== "director") return <Equipment {...props}/>;
   return <div className="min-w-0">
     <nav aria-label="Раздел склада" className="mb-2 flex flex-wrap gap-2">
       {["Экипировка", "Запчасти"].map((name,i)=><button key={name}

@@ -1,3 +1,4 @@
+import { Workshop } from "../fleet/Workshop";
 import { useTabScroll } from "@/lib/useTabScroll";
 import { PriceListView } from "@/pages/rentals/PriceListView";
 import { SectionLoader } from "@/components/SectionLoader";
@@ -416,6 +417,7 @@ function ActiveRepairCard({ job }: { job: ApiRepairJob }) {
           </button>
         </div>
 
+        <Workshop job={job.id}/>
         {totalItems === 0 ? (
           <div className="text-[12px] text-muted-2">
             Чек-листа нет — оператор сам решает когда готов. Можете добавить
@@ -765,6 +767,7 @@ function JournalRow({ job }: { job: ApiRepairJob }) {
               Поломка: {job.breakdownReason}
             </div>
           )}
+          <Workshop job={job.id}/>
           {job.progress.length > 0 && (
             <div className="mt-2 flex flex-col gap-1">
               {job.progress.map((p) => (
