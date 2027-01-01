@@ -8,7 +8,7 @@ import {
   type Actor,
   type Thread,
 } from "./engine.js";
-import { Issue, explain } from "./provider.js";
+import { Issue, explain, channels } from "./provider.js";
 const uuid = z.string().uuid();
 const identity = z.number().int().positive();
 const threadParams = (req: FastifyRequest) =>
@@ -26,6 +26,7 @@ const patch = z
 const filters = z.object({
   q: z.string().max(100).default(""),
   account: uuid.optional(),
+  provider: z.enum(channels).optional(),
   filter: z.string().default("all"),
   offset: z.coerce.number().int().nonnegative().default(0),
   client: z.coerce.number().positive().optional(),
@@ -248,13 +249,13 @@ export async function registerInbox(app: FastifyInstance, options: Options) {
   });
   app.get("/threads", async (req) => {
     const u = actor(req),
-      { account, filter, q, offset, client, deal, rental } = filters.parse(
-        req.query,
-      );
+      { account, provider, filter, q, offset, client, deal, rental } =
+        filters.parse(req.query);
     return db`select t.*,a.provider,m.unread from msg_threads t join msg_accounts a on a.id=t.account
  cross join lateral (select count(*)::int unread from msg_messages where thread=t.id and unread) m
  where ${access(u)} and a.enabled
  ${account ? db`and t.account=${account}` : db``}
+ ${provider ? db`and a.provider=${provider}` : db``}
  ${client ? db`and t.client_id=${client}` : db``} ${deal ? db`and t.deal_id=${deal}` : db``} ${rental ? db`and t.rental_id=${rental}` : db``}
  ${client || deal || rental ? db`` : db`and t.archived=${filter === "archive"}`}
  ${filter === "mine" ? db`and t.assignee=${u.id}` : filter === "free" ? db`and t.assignee is null` : filter === "unread" ? db`and m.unread>0` : filter === "star" ? db`and t.starred` : filter === "waiting" ? db`and t.waiting` : db``}
