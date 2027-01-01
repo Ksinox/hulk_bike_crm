@@ -86,7 +86,7 @@ export function Workshop({job}:{job?:number}){
   const rows=data.lines.filter(l=>(!job||Number(l.job)===job)&&[l.name,l.issuer,l.receiver,l.job,l.scooter].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
   if(job&&!data.lines.some(l=>Number(l.job)===job))return null;
   return <details className="my-2 min-w-0 rounded-xl bg-surface px-3 py-1 text-sm text-ink">
-    <summary className="cursor-pointer py-3 font-bold text-blue">{job?"Детали ремонта":"Мастерская и ремонты"} · {rows.length}</summary>
+    <summary className="cursor-pointer py-3 font-bold text-blue">{job?"Детали ремонта":"Выдачи, расход и возврат"} · {rows.length}</summary>
     {!job&&<input className={field} type="search" aria-label="Поиск по выдачам" placeholder="Товар, сотрудник или ремонт" value={search} onChange={e=>find(e.target.value)}/>}
     {!job&&(me?.role==="director"||me?.role==="creator")&&<label className="mt-2 block">Кто подтверждает расход
       <select className={field} value={data.mode} onChange={async e=>{

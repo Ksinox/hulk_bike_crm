@@ -1,3 +1,4 @@
+import { StockBoard, CategoryFilter } from "./StockBoard";
 import { Workshop, useWorkshop, useStockJobs } from "./Workshop";
 import { StockScanner } from "./StockScanner";
 import { useState, useRef } from "react";
@@ -5,8 +6,9 @@ import { useQuery } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import { useMe, useLogout } from "@/lib/api/auth";
 
-type Location = { workshop: boolean; id: number; name: string; color: string };
+type Location = { avatar:number; workshop: boolean; id: number; name: string; color: string };
 type Part = {
+  category:string; shelf:string;
   id: number;
   name: string;
   sku: string;
@@ -82,6 +84,8 @@ export function Stock() {
     networkMode: "always",
   });
   const [history, showHistory] = useState(false);
+  const [category,group] = useState("");
+  const [present,onlyStock] = useState<boolean|undefined>();
   const [search, find] = useState("");
   const [selected, select] = useState<number>();
   const [kind, choose] = useState<Kind>();
@@ -93,9 +97,10 @@ export function Stock() {
   const retry = useRef<{ body: string; token: string } | undefined>(undefined);
   const item = data?.items.find((i) => i.id === selected);
   const query = search.trim().toLowerCase();
+  const inStock=present??!!data?.locations.find(l=>l.id===locationId)?.workshop;
   const items =
     data?.items.filter((i) =>
-      [i.sku, i.name, i.description || "", ...(i.codes || [])].some((v) => v.toLowerCase().includes(query)),
+      (!category||i.category===category)&&(!inStock||i.quantity>0)&&[i.sku, i.name, i.shelf||"", i.description || "", ...(i.codes || [])].some((v) => v.toLowerCase().includes(query)),
     ) ?? [];
   const offline = isError || isPaused;
   const place = data?.locations.find(l=>l.id===locationId);
@@ -163,6 +168,10 @@ export function Stock() {
   }
   return (
     <section className="space-y-2 py-2 text-sm [overflow-wrap:anywhere]">
+      {!kind && data && <StockBoard key={me?.id} manager={manager} staff={staff} locations={data.locations} reload={()=>void refetch()} select={id=>{
+        group("");onlyStock(true);find("");showHistory(false);setLocation(id);
+        try{localStorage.setItem(locationKey,String(id))}catch{}
+      }}/>}
       {data?.locations && (
         <label className="block max-w-lg font-semibold">
           Склад
@@ -172,7 +181,7 @@ export function Stock() {
             value={locationId}
             onChange={(event) => {
               const next = Number(event.target.value);
-              setLocation(next);
+              setLocation(next);group("");onlyStock(!!data.locations.find(l=>l.id===next)?.workshop);
               try { localStorage.setItem(locationKey, String(next)); } catch {}
               open();
             }}
@@ -415,10 +424,11 @@ export function Stock() {
             </div>
           ) : (
             <>
+              <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2"><CategoryFilter categories={[...new Set(data?.items.map(i=>i.category)||[])]} active={category} present={inStock} apply={(c,a)=>{group(c);onlyStock(a)}}/>
               <input
                 type="search"
                 aria-label="Поиск запчастей"
-                placeholder="Название или код"
+                placeholder="Товар, код, ячейка"
                 className={field}
                 value={search}
                 onChange={(e) => {
@@ -435,9 +445,11 @@ export function Stock() {
                   report("");
                 }}
               />
+              </div>
+              {(category||inStock)&&<button className={btn+" bg-surface-soft text-blue"} onClick={()=>{group("");onlyStock(false)}}>{[category,inStock?"В наличии":""].filter(Boolean).join(" · ")} ×</button>}
               {data && !items.length && (
                 <p>
-                  {query
+                  {query||category||inStock
                     ? "Ничего не найдено. Проверьте код."
                     : "Запчастей пока нет"}
                 </p>

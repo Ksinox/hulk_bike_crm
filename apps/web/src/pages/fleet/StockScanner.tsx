@@ -70,20 +70,20 @@ export function StockScanner({ onCode }: { onCode: (code: string) => void }) {
     <>
       <button
         type="button"
-        className="flex min-h-11 items-center gap-2 font-semibold text-blue"
+        className="grid size-12 place-items-center rounded-xl bg-surface-soft text-blue" aria-label={active?"Закрыть камеру":"Сканировать код"} title={active?"Закрыть камеру":"Сканировать код"}
         onClick={() => {
           setMessage("");
           setActive(!active);
         }}
       >
         <ScanLine size={20} />
-        {active ? "Закрыть камеру" : "Сканировать код"}
+        {active && <span className="text-xs">Стоп</span>}
       </button>
-      {message && <p role="status">{message}</p>}
+      {message && <p role="status" className="col-span-full">{message}</p>}
       {active && (
         <video
           ref={video}
-          className="max-h-52 w-full bg-black"
+          className="col-span-full max-h-52 w-full bg-black"
           muted
           playsInline
         />
