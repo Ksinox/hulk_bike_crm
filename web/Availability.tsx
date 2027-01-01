@@ -71,6 +71,33 @@ export function lookupResult(
   });
 }
 export type PhoneStatuses = ReturnType<typeof lookupResult>;
+export function ChannelActions({
+  states,
+  onSelect,
+}: {
+  states: PhoneStatuses;
+  onSelect: (provider: Messenger) => void;
+}) {
+  return (
+    <>
+      {states.map(({ provider, name, status, text }) => (
+        <button
+          type="button"
+          key={provider}
+          disabled={status === "invalid" || status === "unavailable"}
+          onClick={() => onSelect(provider)}
+        >
+          <span aria-hidden="true">
+            <Source provider={provider} />
+          </span>
+          <span>{name}</span>
+          <small data-status={status}>{text}</small>
+        </button>
+      ))}
+    </>
+  );
+}
+
 export function ChannelMarks({ states }: { states: PhoneStatuses }) {
   return (
     <span className="im-phone-marks">
