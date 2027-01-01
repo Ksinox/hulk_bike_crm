@@ -5,8 +5,7 @@ import { useState, type ReactNode } from "react";
 import { Ban, CalendarDays, ChartNoAxesColumn, CircleDollarSign, Clock3, Wallet, ChevronRight, Copy, FileText, Pencil, Phone, PhoneOff } from "lucide-react";
 import { navigate } from "@/app/navigationStore";
 import { usePhoneAvailability } from "@/lib/api/phoneAvailability";
-import { ChannelMarks, lookupResult } from "@/communications/Availability";
-import { Source } from "@/communications/data";
+import { ChannelActions, lookupResult } from "@/communications/Availability";
 import { telegramLink, whatsappLink } from "@/lib/messengers";
 import { openMaxChat, openMessengerTab, MessengerButtons } from "@/components/MessengerButtons";
 import type { ApiApplication } from "@/lib/api/clientApplications";
@@ -71,30 +70,24 @@ async function copyText(text: string): Promise<boolean> {
 function PhoneLine({phone,extra=false,check}:{phone:string;extra?:boolean;check:ReturnType<typeof usePhoneAvailability>}) {
   const states=lookupResult(check.data,phone,check.isFetching,check.isError);
   const test=states.some(s=>s.test);
-  const summary=check.enabled?", "+states.map(s=>s.name+" "+s.text+(s.test?" (тест)":"")).join(", "):"";
   const [open,setOpen]=useState(false);
   const digits=phone.replace(/[^\d+]/g,"");
   const number=/^\+?7\d{10}$/.test(digits)?digits.replace(/^\+?7(\d{3})(\d{3})(\d{2})(\d{2})$/, "+7 $1 $2-$3-$4"):phone;
   const title=extra?"Дополнительный номер":"Основной номер";
   return <>
-    <button type="button" className="cp-phone" aria-label={title+" "+number+summary} aria-haspopup="dialog"
+    <button type="button" className="cp-phone" aria-label={title+" "+number} aria-haspopup="dialog"
       aria-expanded={open} onClick={()=>setOpen(true)}>
-      <span className="cp-number"><Phone size={15}/><span>{number}</span><ChevronRight size={14}/></span>
-      {check.enabled&&<ChannelMarks states={states}/>}
+      <Phone size={15}/><span>{number}</span><ChevronRight size={14}/>
     </button>
     {open&&<ClientSheet title={title} close={()=>setOpen(false)} variant="cp-call">
       <strong>{number}</strong>
       <a href={"tel:"+digits} onClick={()=>setOpen(false)}><Phone size={18}/>Позвонить</a>
       {check.enabled?<div className="cp-channels cp-reach">
-        {states.map(({provider,name,status,text})=><button type="button" key={provider}
-          disabled={status==="invalid"||status==="unavailable"}
-          onClick={()=>{
-            if(provider==="max") void openMaxChat(phone)
-            else openMessengerTab(provider==="telegram"?telegramLink(phone):whatsappLink(phone),provider)
-            setOpen(false)
-          }}>
-          <Source provider={provider}/><span>{name}</span><small data-status={status}>{text}</small>
-        </button>)}
+        <ChannelActions states={states} onSelect={provider=>{
+          if(provider==="max") void openMaxChat(phone)
+          else openMessengerTab(provider==="telegram"?telegramLink(phone):whatsappLink(phone),provider)
+          setOpen(false)
+        }}/>
         <button type="button" className="cp-refresh" disabled={check.isFetching} onClick={()=>void check.refetch()}>
           {test?"Стенд · ":""}{check.isFetching?"Проверяем…":"Проверить ещё раз"}
         </button>
