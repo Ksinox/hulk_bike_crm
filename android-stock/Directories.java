@@ -20,6 +20,7 @@ abstract class Directories extends Desk {
     abstract void sticker(JSONObject p);
     void directory(String route,int id){
         switch(route){
+            case "address":address(id);return;
             case "item":attributes(id);return;
             case "goods":goods();return;
             case "customers":contacts("Покупатель");return;
@@ -60,6 +61,30 @@ abstract class Directories extends Desk {
         group.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> v,View child,int i,long id){run.run();}public void onNothingSelected(AdapterView<?> v){}});
         watch(search,run);hidden.setOnCheckedChangeListener((v,x)->run.run());run.run();
     }
+    void address(int id){
+        int i=lookup("partIds",id);JSONObject p=item(i);if(!admin()||p==null||part(id)==null){error("Позиция не найдена");return;}
+        screen("Место хранения");productHeading(part(id));heading(name(location));
+        String current=s(p,"place");String[] names={"Стеллаж","Полка","Ячейка"};String[] values={"","",""};
+        boolean custom=false;
+        for(String chunk:current.split(" · ")){
+            boolean known=chunk.isEmpty();
+            for(int j=0;j<3;j++)if(chunk.startsWith(names[j]+" ")){values[j]=chunk.substring(names[j].length()+1);known=true;break;}
+            if(!known)custom=true;
+        }
+        LinearLayout row=line();EditText[] fields=new EditText[3];LinearLayout root=body;
+        for(int j=0;j<3;j++){body=column();fields[j]=field(names[j],values[j]);flex(row,body);}body=root;add(row);
+        EditText free=custom?field("Существующий адрес",current):null;
+        note("Заполните только нужные части адреса. CRM хранит один адрес в карточке товара.");
+        if(location!=1){for(EditText field:fields)field.setEnabled(false);if(free!=null)free.setEnabled(false);
+            note("Отдельный адрес этого склада пока не поддерживается API. Сохранённое место относится к основному складу.");return;}
+        pin(button("Сохранить",BLUE,()->{
+            ArrayList<String> parts=new ArrayList<>();for(int j=0;j<3;j++)if(!value(fields[j]).isEmpty())parts.add(names[j]+" "+value(fields[j]));
+            if(free!=null&&!value(free).isEmpty()&&!parts.isEmpty()){error("Чтобы заменить прежний адрес, очистите его поле");return;}
+            String result=free!=null&&!value(free).isEmpty()?value(free):String.join(" · ",parts);
+            JSONObject data=copy(book);set(Documents.product(data,i),"place",result);
+            postBook(obj("identifiers",2,"data",data,"token",token(),"version",s(snapshot,"version")),r->load(location,()->{home();card(id);toast("Адрес сохранён");}));
+        }));
+    }
     void attributes(int i){
         JSONObject p=item(i);if(p==null){error("Позиция не найдена");return;}
         screen("Поля, цены и метки");heading(s(p,"name"));note(s(p,"sku")+" · "+s(p,"code"));
@@ -98,18 +123,62 @@ abstract class Directories extends Desk {
             link(g.optString(i),count+" поз.","desk",()->editGroup(index));
         }
     }
+    Consumer<String> pngTarget;
+    void choosePng(Consumer<String> target){
+        pngTarget=target;
+        try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/png").addCategory(Intent.CATEGORY_OPENABLE),307);}
+        catch(ActivityNotFoundException ex){error("Выбор файлов недоступен");}
+    }
+    protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=307||result!=RESULT_OK||data==null||data.getData()==null||pngTarget==null||!admin())return;
+        Consumer<String> cb=pngTarget;pngTarget=null;
+        try{
+            byte[] raw=StockApi.read(getContentResolver().openInputStream(data.getData()),6000000);
+            BitmapFactory.Options options=new BitmapFactory.Options();options.inJustDecodeBounds=true;
+            BitmapFactory.decodeByteArray(raw,0,raw.length,options);
+            if(!"image/png".equals(options.outMimeType)||options.outWidth<=0||options.outHeight<=0||options.outWidth>4096||options.outHeight>4096)throw new IOException();
+            options.inJustDecodeBounds=false;options.inSampleSize=1;
+            while(Math.max(options.outWidth,options.outHeight)/options.inSampleSize>384&&options.inSampleSize>0)options.inSampleSize*=2;
+            Bitmap bitmap=BitmapFactory.decodeByteArray(raw,0,raw.length,options);if(bitmap==null)throw new IOException();
+            ByteArrayOutputStream bytes=new ByteArrayOutputStream();bitmap.compress(Bitmap.CompressFormat.PNG,100,bytes);
+            cb.accept("data:image/png;base64,"+Base64.getEncoder().encodeToString(bytes.toByteArray()));
+        }catch(Exception e){error("Выберите PNG до 6 МБ и 4096 пикселей по стороне");}
+    }
     void editGroup(int i){
-        screen("Группа товаров");String old=array(book,"groups").optString(i,"");
-        EditText title=field("Название",old);
-        primary("Сохранить",()->attempt(()->{
-            String v=value(title);require(!v.isEmpty()&&!strings(array(book,"groups")).contains(v),"Проверьте название");
-            JSONObject data=copy(book);JSONArray groups=array(data,"groups");
-            if(i<0)groups.put(v);else{
-                require(!old.equals("Без группы"),"Это системная группа");put(groups,i,v);
-                for(JSONObject p:rows(array(data,"items")))if(s(p,"cat").equals(old))set(p,"cat",v);
-            }
-            save(data,"Группа сохранена","",0);
+        screen(i<0?"Новая группа":"Группа товаров");String old=array(book,"groups").optString(i,"");
+        JSONObject info=book.optJSONObject("folderInfo"),before=info==null?null:info.optJSONObject(old);
+        EditText title=field("Название",old);title.setHint("Например, Привод");
+        LinearLayout row=line(),buttons=column();round(row,SURFACE,20);pad(row,12,10);
+        ImageView picture=categoryArt(old,78);row.addView(picture);flex(row,buttons);buttons.addView(type("Добавьте картинку",16,800,INK));
+        String[] photo={s(before,"photo")};boolean[] requested={before!=null&&before.optBoolean("artRequested")};
+        Button ask=button(requested[0]?"Запрос сохранён":"Запросить картинку",SURFACE,()->{});
+        Button upload=button("Загрузить PNG",SURFACE,()->choosePng(value->{
+            photo[0]=value;requested[0]=false;ask.setText("Запросить картинку");applyGroupArt(picture,value);motion(picture,0,6,170);
         }));
+        ask.setOnClickListener(v->{requested[0]=!requested[0];ask.setText(requested[0]?"Запрос добавлен":"Запросить картинку");});
+        buttons.addView(upload);buttons.addView(ask);add(body,row,14);
+        note("Запрос сохранится в группе после нажатия «Сохранить». Автоматическая генерация не подключена.");
+        List<String> options=new ArrayList<>();options.add("Без группы");
+        for(String c:strings(array(book,"groups")))if(!c.equals("Без группы")&&!c.equals(old))options.add(c);
+        Spinner parent=select("Родительская группа",options,Math.max(0,options.indexOf(s(before,"parent"))));
+        pin(button("Сохранить",BLUE,()->attempt(()->{
+            String v=value(title);require(!v.isEmpty()&&v.length()<=120&&(v.equals(old)||!strings(array(book,"groups")).contains(v)),"Проверьте название");
+            require(!old.equals("Без группы")&&!v.equals("__proto__")&&!v.equals("constructor")&&!v.equals("prototype"),"Недопустимое название");
+            JSONObject data=copy(book);JSONArray groups=array(data,"groups");
+            JSONObject all=data.optJSONObject("folderInfo");if(all==null){all=obj();set(data,"folderInfo",all);}
+            String par=parent.getSelectedItemPosition()==0?"":parent.getSelectedItem().toString();
+            Set<String> seen=new HashSet<>();seen.add(old);seen.add(v);
+            for(String key=par;!key.isEmpty();key=s(all.optJSONObject(key),"parent"))require(seen.add(key),"Нельзя вложить группу саму в себя");
+            JSONObject attributes=before==null?obj("code","","color","#2054f4","all",true,"stores",new JSONArray()):copy(before);
+            set(attributes,"photo",photo[0]);set(attributes,"name",v);set(attributes,"parent",par);set(attributes,"artRequested",requested[0]);
+            if(i<0)groups.put(v);else if(!old.equals(v)){
+                put(groups,i,v);all.remove(old);
+                for(JSONObject product:rows(array(data,"items")))if(s(product,"cat").equals(old))set(product,"cat",v);
+                for(Iterator<String> it=all.keys();it.hasNext();){JSONObject child=all.optJSONObject(it.next());if(s(child,"parent").equals(old))set(child,"parent",v);}
+            }
+            set(all,v,attributes);save(data,"Группа сохранена","groups",0);
+        })));
     }
     void rates(){
         screen("Прайс-листы");primary("Новый прайс-лист",()->rate(-1));

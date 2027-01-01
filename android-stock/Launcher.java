@@ -130,7 +130,7 @@ abstract class Launcher extends Terminal {
         else for(int i=1;i>=0;i--){
             ImageView p=art17("cat_art",i,100);
             int w=dp(getResources().getConfiguration().screenWidthDp<365?78:104);
-            art.addView(p,new FrameLayout.LayoutParams(w,w,Gravity.CENTER_VERTICAL|(i==1?Gravity.LEFT:Gravity.RIGHT)));
+            FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(w,w,Gravity.CENTER);lp.leftMargin=dp(i==1?-24:24);art.addView(p,lp);
         }
         b.addView(art,MATCH,dp(110));TextView h=type(supplier?"Поставщики":"Товары",19,800,INK);
         h.setMaxLines(1);h.setAutoSizeTextTypeUniformWithConfiguration(13,19,1,2);b.addView(h,MATCH,dp(27));
@@ -200,9 +200,7 @@ abstract class Launcher extends Terminal {
     }
     void catalogue(){
         screen("Товары");topAction("Ellipsis","Действия",()->menu(toolbar));
-        LinearLayout line=line();EditText query=new EditText(this);query.setHint("Найти товар");query.setHintTextColor(DIM);query.setTextColor(INK);
-        query.setTextSize(15);query.setTypeface(face(580));query.setSingleLine(true);round(query,SURFACE,16);pad(query,13,12);query.setMinHeight(dp(48));
-        flex(line,query);gap(line,7);line.addView(roundButton("ScanBarcode","Сканировать",PALE,()->scan(x->find(x,""))));add(line);
+        LinearLayout line=line();EditText query=searchField("Найти товар");flex(line,query);gap(line,7);line.addView(roundButton("ScanBarcode","Сканировать",PALE,()->scan(x->find(x,""))));add(line);
         LinearLayout result=column(),categories=column();add(result);add(body,categories,0);
         Map<String,Integer> counts=new LinkedHashMap<>();
         int count=0;for(JSONObject p:rows(array(db,"items")))if(!shop()||p.optInt("quantity")>0){
@@ -217,19 +215,46 @@ abstract class Launcher extends Terminal {
             press(b,SURFACE,19,()->catalog("",c));flex(strip,b);
         }
         if(strip!=null)while(strip.getChildCount()<3)flex(strip,new Space(this));
+        if(admin())fetch("stock/desk",null,res->{
+            JSONObject data=res.optJSONObject("data");groupInfo=data.optJSONObject("folderInfo");
+            if(groupInfo==null)return;
+            for(int j=0;j<categories.getChildCount();j++)if(categories.getChildAt(j) instanceof LinearLayout){
+                LinearLayout r=(LinearLayout)categories.getChildAt(j);
+                for(int k=0;k<r.getChildCount();k++)if(r.getChildAt(k) instanceof LinearLayout){
+                    LinearLayout tile=(LinearLayout)r.getChildAt(k);
+                    if(tile.getChildCount()>=2&&tile.getChildAt(0) instanceof ImageView&&tile.getChildAt(1) instanceof TextView)
+                        applyGroupArt((ImageView)tile.getChildAt(0),s(groupInfo.optJSONObject(((TextView)tile.getChildAt(1)).getText().toString()),"photo"));
+                }
+            }
+        },true,e->{});
         if(admin())add(categories,row("Группы товаров","Создать или переименовать группу","Layers",()->desk("groups",0)),10);
         watch(query,()->{
             result.removeAllViews();String key=normal(value(query));categories.setVisibility(key.isEmpty()?0:8);
             if(key.isEmpty())return;
-            for(JSONObject p:rows(array(db,"items")))if((!shop()||p.optInt("quantity")>0)&&normal(s(p,"name")+codes(p)+s(p,"shelf")).contains(key))productRow(result,p,"");
+            for(JSONObject p:rows(array(db,"items")))if((!shop()||p.optInt("quantity")>0)&&normal(s(p,"name")+codes(p)+(location==1?s(p,"shelf"):"")).contains(key))productRow(result,p,"");
             if(result.getChildCount()==0)result.addView(label("Товар не найден",15,DIM));
         });
     }
+    JSONObject groupInfo;
+    void applyGroupArt(ImageView image,String encoded){
+        if(!encoded.startsWith("data:image/")||!encoded.contains(",")||encoded.length()>1400000)return;
+        try{
+            byte[] bytes=Base64.getDecoder().decode(encoded.substring(encoded.indexOf(',')+1));
+            BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(bytes,0,bytes.length,o);
+            o.inJustDecodeBounds=false;o.inSampleSize=1;while(Math.max(o.outWidth,o.outHeight)/o.inSampleSize>384)o.inSampleSize*=2;
+            Bitmap imageData=BitmapFactory.decodeByteArray(bytes,0,bytes.length,o);if(imageData==null)return;
+            image.clearColorFilter();pad(image,0,0);image.setImageBitmap(imageData);
+        }catch(IllegalArgumentException ignored){}
+    }
     ImageView categoryArt(String key,int size){
+        if(admin()&&groupInfo!=null&&!s(groupInfo.optJSONObject(key),"photo").isEmpty()){
+            ImageView image=symbol("Boxes",size,DIM);applyGroupArt(image,s(groupInfo.optJSONObject(key),"photo"));return image;
+        }
         int idx=Arrays.asList("Подвеска","Тормоза","Двигатель","Электрика","Кузов","Колёса").indexOf(key);
         if(idx>=0)return art17("cat_art",idx,size);
         ImageView v=symbol(key.isEmpty()?"LayoutGrid":"Boxes",size,DIM);pad(v,size/5,size/5);return v;
     }
+    ImageView partImage(JSONObject p,int size){return thumbnail(p,size);}
     ImageView thumbnail(JSONObject p,int dpSize){
         ImageView v=symbol("Image",dpSize,DIM);v.setContentDescription("Фото товара");pad(v,dpSize/3,dpSize/3);round(v,SURFACE,Math.min(20,dpSize/4));
         if(p!=null&&p.optBoolean("has_photo")){v.setTransitionName("product-photo-"+p.optInt("id"));image(p,v);}
@@ -243,7 +268,7 @@ abstract class Launcher extends Terminal {
         else {r.addView(thumbnail(p,55));gap(r,5);}
         LinearLayout w=column();TextView name=type(s(p,"name"),15,800,INK);name.setTag("row-title");w.addView(name);
         if(!article(p).isEmpty())add(w,type(article(p),12,580,DIM),2);
-        if(!s(p,"shelf").isEmpty())add(w,type(s(p,"shelf"),12,630,BLUE),2);
+        if(location==1&&!s(p,"shelf").isEmpty())add(w,type(s(p,"shelf"),12,630,BLUE),2);
         if(p.optInt("held")>0)add(w,type("Выдано вам · "+p.optInt("held"),12,610,DIM),2);
         if(grid)add(r,w,6);else flex(r,w);
         int n=p.optInt("quantity");LinearLayout amount=line();

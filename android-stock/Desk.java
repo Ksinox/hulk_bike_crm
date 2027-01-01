@@ -39,10 +39,11 @@ abstract class Desk extends Launcher {
         if(!admin())return;
         screen("Все разделы");note("Читаем документы…");
         fetch("stock/desk",null,r->{
-            snapshot=r;book=r.optJSONObject("data");wh=lookup("ids",location);
+            snapshot=r;book=r.optJSONObject("data");groupInfo=book.optJSONObject("folderInfo");wh=lookup("ids",location);
             if(wh<0){error("Выберите склад заново");return;}
             set(book,"wh",wh);replace();
             switch(route){
+                case "address":directory("address",id);break;
                 case "groups":directory("groups",0);break;
                 case "item":directory("item",lookup("partIds",id));break;
                 case "loss":JSONObject d=fresh("loss");addLine(d,lookup("partIds",id));editor(d);break;

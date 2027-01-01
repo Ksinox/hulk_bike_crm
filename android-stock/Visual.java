@@ -87,6 +87,7 @@ abstract class Visual extends Activity {
     class Rail extends LinearLayout {
         float pos;int selected;ValueAnimator move;
         final boolean nav;
+        boolean chips;
         final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
         Rail(boolean tabs){super(Visual.this);nav=tabs;setGravity(Gravity.CENTER_VERTICAL);setWillNotDraw(false);
             if(!nav){round(this,SURFACE,16);pad(this,4,4);}else setBackgroundColor(WHITE);}
@@ -99,7 +100,7 @@ abstract class Visual extends Activity {
             if(move!=null)move.cancel();
             selected=idx;
             for(int i=0;i<getChildCount();i++){
-                View v=getChildAt(i);v.setSelected(i==idx);tint(v,i==idx?(nav?BLUE:INK):DIM);
+                View v=getChildAt(i);v.setSelected(i==idx);tint(v,i==idx?(nav?BLUE:chips?WHITE:INK):DIM);
             }
             if(!animate||!isShown()||!ValueAnimator.areAnimatorsEnabled()||pos==idx){pos=idx;invalidate();return;}
             move=ValueAnimator.ofFloat(pos,idx);move.setDuration(255);move.setInterpolator(new android.view.animation.PathInterpolator(.22f,.8f,.26f,1));
@@ -111,13 +112,14 @@ abstract class Visual extends Activity {
             float step=(getWidth()-getPaddingLeft()-getPaddingRight())/(float)getChildCount();
             float x=getPaddingLeft()+step*pos,margin=dp(nav?4:1),top=dp(nav?6:4),radius=dp(nav?19:12);
             float stretch=.047f*step*Math.abs((float)Math.sin(pos*Math.PI));
-            paint.setColor(nav?PALE:WHITE);c.drawRoundRect(x+margin-stretch,top,x+step-margin+stretch,getHeight()-top,radius,radius,paint);
+            if(chips){radius=dp(24);margin=dp(3);paint.setColor(SURFACE);for(int i=0;i<getChildCount();i++){float a=i*step+getPaddingLeft();c.drawRoundRect(a+margin,top,a+step-margin,getHeight()-top,radius,radius,paint);}}
+            paint.setColor(nav?PALE:chips?INK:WHITE);c.drawRoundRect(x+margin-stretch,top,x+step-margin+stretch,getHeight()-top,radius,radius,paint);
         }
     }
     Rail segments(String[] titles,int initial,IntConsumer change){
         Rail rail=new Rail(false);
         for(int i=0;i<titles.length;i++){
-            int idx=i;TextView v=type(titles[i],14,750,INK);v.setGravity(17);v.setMinHeight(dp(44));pad(v,3,5);
+            int idx=i;TextView v=type(titles[i],14,750,INK);v.setGravity(17);v.setMinHeight(dp(44));pad(v,3,5);v.setMaxLines(1);v.setAutoSizeTextTypeUniformWithConfiguration(11,14,1,2);
             v.setOnClickListener(x->{if(idx!=rail.selected){rail.select(idx,true);change.accept(idx);}});
             rail.addView(v,new LinearLayout.LayoutParams(0,WRAP,1));
         }

@@ -137,7 +137,11 @@ abstract class NativeUI extends Visual {
         if(previous!=null&&transit&&source!=null)flow.run(returning?next:previous,returning?previous:next,source,returning);
         else{
             flow.stop();shell.removeAllViews();shell.addView(next);
-            if(old>=0&&tab>=0&&old!=tab)motion(next,0,8,180);
+            if(old>=0&&tab>=0&&old!=tab&&ValueAnimator.areAnimatorsEnabled()){
+                next.setAlpha(.65f);next.setScaleX(.978f);next.setScaleY(.978f);next.setTranslationX(dp(old<tab?8:-8));
+                next.animate().translationX(0).scaleX(1).scaleY(1).alpha(1).setDuration(215)
+                    .setInterpolator(new android.view.animation.PathInterpolator(.22f,.8f,.26f,1)).start();
+            }
             else if(transit)motion(next,0,14,205);
         }
         banner.setVisibility(View.GONE);

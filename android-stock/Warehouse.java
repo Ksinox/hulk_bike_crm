@@ -49,13 +49,19 @@ public final class Warehouse extends Reports {
         screen("Этикетка");String code=s(p,"code").isEmpty()?s(p,"sku"):s(p,"code");
         Bitmap image=barcode(code);
         if(image==null){note("Для Code 128 нужен код из цифр и латинских символов");return;}
-        heading(s(p,"name"));ImageView v=new ImageView(this);v.setImageBitmap(image);v.setAdjustViewBounds(true);add(v);
-        note(code);CheckBox price=check("Показывать цену",true);
+        LinearLayout sheet=column();pad(sheet,16,16);round(sheet,SURFACE,20);
+        LinearLayout paper=column();pad(paper,13,16);round(paper,Color.WHITE,16);
+        paper.addView(type(s(p,"name"),16,800,0xff121622));ImageView v=new ImageView(this);v.setImageBitmap(image);v.setAdjustViewBounds(true);add(paper,v,7);
+        paper.addView(centered(code,14,700,0xff121622));add(paper,centered(s(p,"sku"),24,800,0xff121622),14);sheet.addView(paper);add(sheet);
+        Spinner size=select("Размер этикетки",Arrays.asList("58 × 40 мм","100 × 56 мм"),0);
+        EditText copies=qty(1);((TextView)body.getChildAt(body.getChildCount()-2)).setText("Экземпляры");
+        CheckBox price=check("Показывать цену",true);
         Runnable run=()->{
             List<String> lines=new ArrayList<>(Arrays.asList(s(p,"name"),code));
             if(price.isChecked())lines.add(money(p.optDouble("sell",0)));
-            pdf("Этикетка",lines,image);
-        };primary("Предпросмотр",run);
+            if(!valid(copies,100))return;
+            pdf("Этикетка",lines,image,size.getSelectedItemPosition()==0,integer(copies));
+        };pin(button("Предпросмотр печати",BLUE,run));
     }
     void output(JSONObject d){
         List<String> lines=new ArrayList<>();
@@ -71,27 +77,30 @@ public final class Warehouse extends Reports {
         if(commercial(s(d,"k"))){lines.add("Скидка "+s(d,"discount")+"%");lines.add("Итого "+money(d.optDouble("total",0))+" · оплачено "+money(d.optDouble("paid",0)));}
         lines.add(s(d,"note"));lines.add("Подпись _____________________");pdf(numberTitle(d),lines,null);
     }
-    void pdf(String name,List<String> lines,Bitmap code){
+    void pdf(String name,List<String> lines,Bitmap code){pdf(name,lines,code,false,1);}
+    void pdf(String name,List<String> lines,Bitmap code,boolean small,int copies){
         screen("Предпросмотр");ByteArrayOutputStream bytes=new ByteArrayOutputStream();
         PdfDocument doc=new PdfDocument();try{
             boolean label=code!=null;
-            int w=label?283:595,h=label?160:842,m=label?10:32,y=m,pageNo=0;
-            Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);pen.setColor(INK);pen.setTextSize(label?10:13);
-            PdfDocument.Page page=doc.startPage(new PdfDocument.PageInfo.Builder(w,h,++pageNo).create());
+            int w=label?(small?164:283):595,h=label?(small?113:159):842,m=label?7:32,y=m,pageNo=0;
+            Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);pen.setColor(Color.BLACK);pen.setTextSize(label?(small?8:10):13);
+            for(int copy=0;copy<copies;copy++){
+            y=m;PdfDocument.Page page=doc.startPage(new PdfDocument.PageInfo.Builder(w,h,++pageNo).create());
             int i=0;
             for(String text:lines){
-                if(i==1&&label){page.getCanvas().drawBitmap(code,null,new Rect(m,y+4,w-m,y+60),pen);y+=62;ImageView v=new ImageView(this);v.setImageBitmap(code);v.setAdjustViewBounds(true);add(v);}
-                if(i==0)heading(text);else note(text);
+                if(i==1&&label){page.getCanvas().drawBitmap(code,null,new Rect(m,y+4,w-m,y+(small?39:60)),pen);y+=small?41:62;if(copy==0){ImageView v=new ImageView(this);v.setImageBitmap(code);v.setAdjustViewBounds(true);add(v);}}
+                if(copy==0){if(i==0)heading(text);else note(text);}
                 i++;
                 while(!text.isEmpty()){
-                    int count=Math.max(1,pen.breakText(text,true,w-2*m,null));y+=label?13:19;
+                    int count=Math.max(1,pen.breakText(text,true,w-2*m,null));y+=label?(small?10:13):19;
                     if(y>h-m){
                         doc.finishPage(page);page=doc.startPage(new PdfDocument.PageInfo.Builder(w,h,++pageNo).create());y=m+18;
                     }
                     page.getCanvas().drawText(text.substring(0,count),m,y,pen);text=text.substring(count);
                 }
             }
-            doc.finishPage(page);doc.writeTo(bytes);
+            doc.finishPage(page);}
+            if(label)note("Экземпляры · "+copies);doc.writeTo(bytes);
         }catch(IOException e){error("Не удалось создать PDF");return;}finally{doc.close();}
         primary("Сохранить PDF",()->write("application/pdf",name+".pdf",bytes.toByteArray()));
         action("Печать",()->getSystemService(PrintManager.class).print(name,new PrintDocumentAdapter(){
