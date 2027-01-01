@@ -6,7 +6,12 @@ import {
   Archive,
   ArchiveRestore,
   Copy,
-  PanelRight,
+  Ellipsis,
+  ChevronRight,
+  Check,
+  CheckCheck,
+  Clock3,
+  ShoppingBag,
   Star,
   X,
 } from "lucide-react";
@@ -17,6 +22,8 @@ import {
   label,
   Notice,
   person,
+  Source,
+  fresh,
   prefix,
   root,
   useAction,
@@ -24,6 +31,7 @@ import {
   type Host,
   type Summary,
 } from "./data";
+import { Listing } from "./Listing";
 import { Context } from "./Context";
 import { Composer } from "./Composer";
 const states: Record<string, string> = {
@@ -51,6 +59,27 @@ export function Conversation({
   toggle: () => void;
   ready: (id: string) => void;
 }) {
+  const [panel, panelType] = useState<"listing" | "crm">("listing");
+  const [more, setMore] = useState(false);
+  const drawer = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLElement | null>(null);
+  const open = (kind: "listing" | "crm", el: HTMLElement) => {
+    setMore(false);
+    if (info && panel === kind) {
+      toggle();
+      return;
+    }
+    trigger.current = el;
+    panelType(kind);
+    if (!info) toggle();
+  };
+  useLayoutEffect(() => {
+    if (info)
+      drawer.current
+        ?.querySelector<HTMLButtonElement>("header button")
+        ?.focus({ preventScroll: true });
+    else if (trigger.current) trigger.current.focus({ preventScroll: true });
+  }, [info, panel]);
   const path = "threads/" + id;
   const query = useInfiniteQuery({
     queryKey: [...prefix(h), "thread", id],
@@ -136,6 +165,7 @@ export function Conversation({
   }, [!!detail]);
   useEffect(() => {
     if (
+      (info && innerWidth < 1200) ||
       !through ||
       !stick.current ||
       away ||
@@ -150,6 +180,7 @@ export function Conversation({
     const onEscape = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (photo) view("");
+        else if (more) setMore(false);
         else if (menu) select(0);
         else if (info) toggle();
         else back();
@@ -224,44 +255,93 @@ export function Conversation({
     }
   };
   return (
-    <>
-      <section className="im-thread" data-info={info}>
+    <div className="im-workspace" data-open={info}>
+      <section className="im-thread">
         <header>
           <button className="im-back" aria-label="К диалогам" onClick={back}>
             <ArrowLeft />
           </button>
-          <button className="im-name" onClick={toggle} aria-label="О клиенте">
+          <button
+            className="im-name"
+            onClick={(e) => open("crm", e.currentTarget)}
+            aria-label="О клиенте"
+          >
             <Avatar name={t.name} url={t.avatar} />
             <span>
-              <b>{t.name}</b>
+              <b>
+                {t.name} {fresh(t) && <em>Новый клиент</em>}
+              </b>
               <small>
-                Авито · {label(account)}
+                <Source /> Авито <i /> {label(account)}
                 {account.test ? " · Тест" : ""}
               </small>
             </span>
           </button>
-          <button
-            aria-pressed={t.starred}
-            aria-label="Избранное"
-            onClick={() => update({ starred: !t.starred })}
+          <div
+            className="im-tool im-extras"
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget)) setMore(false);
+            }}
           >
-            <Star fill={t.starred ? "currentColor" : "none"} />
-          </button>
-          <button
-            aria-label={t.archived ? "Восстановить" : "В архив"}
-            onClick={() => update({ archived: !t.archived })}
-          >
-            {t.archived ? <ArchiveRestore /> : <Archive />}
-          </button>
-          <button aria-pressed={info} aria-label="Сведения" onClick={toggle}>
-            <PanelRight />
-          </button>
+            <button
+              aria-expanded={more}
+              aria-label="Действия с диалогом"
+              onClick={() => setMore(!more)}
+            >
+              <Ellipsis />
+            </button>
+            <div className="im-menu" data-open={more}>
+              <button
+                onClick={(e) =>
+                  open(
+                    "crm",
+                    e.currentTarget
+                      .closest("header")!
+                      .querySelector(".im-name")!,
+                  )
+                }
+              >
+                Клиент и сделка
+              </button>
+              <button
+                onClick={() => {
+                  update({ starred: !t.starred });
+                  setMore(false);
+                }}
+              >
+                <Star />
+                {t.starred ? "Убрать из избранного" : "В избранное"}
+              </button>
+              <button
+                onClick={() => {
+                  update({ archived: !t.archived });
+                  setMore(false);
+                }}
+              >
+                {t.archived ? <ArchiveRestore /> : <Archive />}
+                {t.archived ? "Восстановить" : "В архив"}
+              </button>
+            </div>
+          </div>
         </header>
         {account.error && <div className="im-error">{account.error}</div>}
         {action.error && <Notice error={action.error} />}
-        <button className="im-item" onClick={toggle}>
-          {t.item.title || "Объявление недоступно"}{" "}
-          {t.item.price && " · " + t.item.price}
+        <button
+          className="im-item"
+          aria-expanded={info && panel === "listing"}
+          onClick={(e) => open("listing", e.currentTarget)}
+        >
+          {t.item.photo ? (
+            <img alt="" src={t.item.photo} referrerPolicy="no-referrer" />
+          ) : (
+            <ShoppingBag />
+          )}
+          <span>
+            <small>Объявление</small>
+            <b>{t.item.title || "Объявление недоступно"}</b>
+          </span>
+          <b>{t.item.price}</b>
+          <ChevronRight />
         </button>
         <div
           className="im-scroll im-history"
@@ -289,7 +369,13 @@ export function Conversation({
               Number(m.stamp) - Number(prev.stamp) < 300000;
             return (
               <Fragment key={m.id}>
-                {split && <div className="im-date">{date(m.stamp)}</div>}
+                {split && (
+                  <div className="im-date">
+                    {date(m.stamp) === date(String(Date.now()))
+                      ? "Сегодня"
+                      : date(m.stamp)}
+                  </div>
+                )}
                 {divider.current === m.id && (
                   <div className="im-divider">Непрочитанные сообщения</div>
                 )}
@@ -319,6 +405,7 @@ export function Conversation({
                   <p>{m.body}</p>
                   <footer>
                     <button
+                      className="im-copy-trigger"
                       aria-label="Действия с сообщением"
                       onClick={(e) => {
                         e.stopPropagation();
@@ -328,8 +415,21 @@ export function Conversation({
                       <Copy size={13} />
                     </button>
                     {m.kind === "out" && (
-                      <span data-error={m.state === "failed"}>
-                        {states[m.state]}
+                      <span
+                        title={states[m.state]}
+                        aria-label={states[m.state]}
+                        data-error={m.state === "failed"}
+                        data-state={m.state}
+                      >
+                        {m.state === "sent" ? (
+                          <Check />
+                        ) : m.state === "delivered" || m.state === "read" ? (
+                          <CheckCheck />
+                        ) : m.state === "failed" ? (
+                          states[m.state]
+                        ) : (
+                          <Clock3 />
+                        )}
                       </span>
                     )}
                     <time>{clock(m.stamp)}</time>
@@ -383,7 +483,19 @@ export function Conversation({
           </dialog>
         )}
       </section>
-      {info && <Context host={h} data={data} detail={detail} close={toggle} />}
-    </>
+      <div
+        ref={drawer}
+        className="im-drawer"
+        data-open={info}
+        aria-hidden={!info}
+        data-origin={panel}
+      >
+        {panel === "listing" ? (
+          <Listing host={h} t={t} active={info} close={toggle} />
+        ) : (
+          <Context host={h} data={data} detail={detail} close={toggle} />
+        )}
+      </div>
+    </div>
   );
 }

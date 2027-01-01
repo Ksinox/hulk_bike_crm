@@ -126,25 +126,6 @@ export function Context({
           )}
         </section>
         <section>
-          <small>Авито · {account.alias || account.name}</small>
-          {t.item.photo && (
-            <img
-              src={t.item.photo}
-              alt="Объявление"
-              referrerPolicy="no-referrer"
-              loading="lazy"
-            />
-          )}
-          {t.item.url ? (
-            <a href={t.item.url} target="_blank" rel="noreferrer">
-              {t.item.title || "К объявлению"} ↗
-            </a>
-          ) : (
-            <b>{t.item.title || "Объявление недоступно"}</b>
-          )}
-          <p>{t.item.price}</p>
-        </section>
-        <section>
           <label>
             Ответственный
             <select

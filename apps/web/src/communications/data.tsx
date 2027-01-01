@@ -42,7 +42,13 @@ export type Thread = {
   stage: string;
   starred: boolean;
   archived: boolean;
-  item: { title?: string; price?: string; url?: string; photo?: string };
+  item: {
+    firstContact?: boolean;
+    title?: string;
+    price?: string;
+    url?: string;
+    photo?: string;
+  };
   client_id?: number;
   deal_id?: number;
   rental_id?: number;
@@ -185,4 +191,18 @@ export function Notice({ error, retry }: { error: Error; retry?: () => void }) {
       {retry && <button onClick={retry}>Повторить</button>}
     </div>
   );
+}
+
+export function Source() {
+  return (
+    <svg className="im-logo" viewBox="0 0 24 24" role="img" aria-label="Авито">
+      <circle cx="7" cy="16.8" r="6.4" fill="#04b0ff" />
+      <circle cx="17.5" cy="6.6" r="5.9" fill="#97cf26" />
+      <circle cx="18.2" cy="17.3" r="4" fill="#ff4053" />
+      <circle cx="6.8" cy="5.6" r="3.35" fill="#965aee" />
+    </svg>
+  );
+}
+export function fresh(t: Thread) {
+  return t.item.firstContact === true && !t.client_id;
 }

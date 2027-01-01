@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect, useLayoutEffect } from "react";
-import { Smile, Paperclip, Send, StickyNote, Zap, X } from "lucide-react";
+import { Plus, Smile, Paperclip, Send, StickyNote, Zap, X } from "lucide-react";
 import {
   useAction,
   Notice,
@@ -24,6 +24,7 @@ export function Composer({
   account: Account;
   down: () => void;
 }) {
+  const [expanded, expand] = useState(false);
   const [note, setNote] = useState(false);
   const key = "inbox:" + h.user + ":" + t.id;
   const [texts, set] = useState(() => [
@@ -140,79 +141,10 @@ export function Composer({
           {error}
         </div>
       )}
-      <div className="im-tools">
-        <button
-          aria-pressed={!note}
-          disabled={action.isPending}
-          onClick={() => {
-            setNote(false);
-            show("");
-          }}
-        >
-          Ответ
-        </button>
-        <button
-          aria-pressed={note}
-          disabled={action.isPending}
-          onClick={() => {
-            setNote(true);
-            show("");
-          }}
-        >
-          <StickyNote />
-          Заметка
-        </button>
-        <span style={{ flex: 1 }} />
-        {!note && account.capabilities.images && (
-          <>
-            <input
-              ref={input}
-              hidden
-              type="file"
-              accept="image/png,image/webp,image/jpeg"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                e.target.value = "";
-                if (!f) return;
-                if (f.size > 2e6) return warn("Выберите фото до 2 МБ");
-                const reader = new FileReader();
-                reader.onload = () => {
-                  warn("");
-                  sessionStorage.removeItem(draftKey + ":id");
-                  attach({
-                    name: f.name,
-                    image: String(reader.result).split(",")[1]!,
-                  });
-                };
-                reader.readAsDataURL(f);
-              }}
-            />
-            <button
-              aria-label="Прикрепить фото"
-              onClick={() => input.current?.click()}
-            >
-              <Paperclip />
-            </button>
-          </>
-        )}
-        {tools("Шаблоны", <Zap />, snippets)}
-        {tools("Эмодзи", <Smile />, [
-          "🙂",
-          "😊",
-          "👍",
-          "🤝",
-          "🔥",
-          "👏",
-          "🛵",
-          "✅",
-          "👋",
-          "🙏",
-          "❤️",
-          "👌",
-        ])}
-      </div>
       {note ? (
-        <b>Только для сотрудников</b>
+        <button onClick={() => setNote(false)}>
+          Только для сотрудников · Вернуться к ответу
+        </button>
       ) : (
         file && (
           <button
@@ -227,6 +159,17 @@ export function Composer({
         )
       )}
       <div className="im-input">
+        <button
+          className="im-plus"
+          aria-label="Инструменты"
+          aria-expanded={expanded}
+          onClick={() => {
+            expand(!expanded);
+            show("");
+          }}
+        >
+          <Plus />
+        </button>
         <textarea
           disabled={action.isPending}
           aria-label={note ? "Внутренняя заметка" : "Ответ клиенту"}
@@ -236,7 +179,10 @@ export function Composer({
           ref={editor}
           value={text}
           onChange={(e) => change(e.target.value)}
-          onFocus={() => show("")}
+          onFocus={() => {
+            show("");
+            expand(false);
+          }}
           onKeyDown={(e) => {
             if (
               e.key === "Enter" &&
@@ -248,6 +194,79 @@ export function Composer({
             }
           }}
         />
+        <div className="im-tools" data-expanded={expanded}>
+          <button
+            aria-pressed={!note}
+            disabled={action.isPending}
+            onClick={() => {
+              setNote(false);
+              show("");
+            }}
+          >
+            Ответ
+          </button>
+          <button
+            title="Заметка для сотрудников"
+            aria-pressed={note}
+            disabled={action.isPending}
+            onClick={() => {
+              setNote(true);
+              expand(false);
+              show("");
+            }}
+          >
+            <StickyNote />
+            <span className="im-sr">Заметка</span>
+          </button>
+
+          {!note && account.capabilities.images && (
+            <>
+              <input
+                ref={input}
+                hidden
+                type="file"
+                accept="image/png,image/webp,image/jpeg"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!f) return;
+                  if (f.size > 2e6) return warn("Выберите фото до 2 МБ");
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    warn("");
+                    sessionStorage.removeItem(draftKey + ":id");
+                    attach({
+                      name: f.name,
+                      image: String(reader.result).split(",")[1]!,
+                    });
+                  };
+                  reader.readAsDataURL(f);
+                }}
+              />
+              <button
+                aria-label="Прикрепить фото"
+                onClick={() => input.current?.click()}
+              >
+                <Paperclip />
+              </button>
+            </>
+          )}
+          {tools("Шаблоны", <Zap />, snippets)}
+          {tools("Эмодзи", <Smile />, [
+            "🙂",
+            "😊",
+            "👍",
+            "🤝",
+            "🔥",
+            "👏",
+            "🛵",
+            "✅",
+            "👋",
+            "🙏",
+            "❤️",
+            "👌",
+          ])}
+        </div>
         <button
           className="im-primary"
           disabled={!ready}

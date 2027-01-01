@@ -7,7 +7,8 @@ import {
   date,
   label,
   Notice,
-  person,
+  Source,
+  fresh,
   prefix,
   root,
   useDelay,
@@ -27,7 +28,7 @@ const filters = {
   star: "Избранные",
   archive: "Архив",
 };
-const rowHeight = 96;
+const rowHeight = 94;
 export function Inbox({ host: h }: { host: Host }) {
   const saved = "im:" + h.user + ":";
   const get = (k: string) => sessionStorage.getItem(saved + k) || "";
@@ -44,7 +45,7 @@ export function Inbox({ host: h }: { host: Host }) {
     [height, size] = useState(1000);
   const [id, select] = useState(get("id")),
     [settings, manage] = useState(false),
-    [info, show] = useState(innerWidth >= 1200 && get("panel") !== "no");
+    [info, show] = useState(false);
   const [online, status] = useState(navigator.onLine);
   const list = useRef<HTMLDivElement>(null),
     frame = useRef<HTMLDivElement>(null),
@@ -98,7 +99,7 @@ export function Inbox({ host: h }: { host: Host }) {
     setReady("");
     select(next);
     state("id", next);
-    if (innerWidth < 1200) show(false);
+    show(false);
   };
   function open(next: string) {
     if (!id) history.pushState({ im: "thread" }, "");
@@ -115,7 +116,7 @@ export function Inbox({ host: h }: { host: Host }) {
         return;
       }
       if (!info) history.pushState({ im: "context" }, "");
-    } else state("panel", info ? "no" : "yes");
+    }
     show(!info);
   }
   function reset() {
@@ -197,7 +198,7 @@ export function Inbox({ host: h }: { host: Host }) {
         },
         { transform: "translate(0,0)" },
       ],
-      { duration: 180, easing: "ease-out" },
+      { duration: 140, easing: "ease-out" },
     );
     target.style.visibility = "hidden";
     anim.onfinish = () => {
@@ -271,6 +272,14 @@ export function Inbox({ host: h }: { host: Host }) {
           <section className="im-list">
             <header>
               <h2>Сообщения</h2>
+              {accounts.some((a) => a.test) && (
+                <small
+                  title="Тестовый источник, ответы не уходят покупателям"
+                  className="im-lab"
+                >
+                  Стенд
+                </small>
+              )}
               {data.manage && (
                 <button aria-label="Аккаунты" title="Аккаунты" onClick={setup}>
                   <Settings2 />
@@ -325,11 +334,6 @@ export function Inbox({ host: h }: { host: Host }) {
                 ))}
               </select>
             </div>
-            {accounts.some((a) => a.test) && (
-              <small className="im-lab">
-                Тестовый источник · без отправки покупателям
-              </small>
-            )}
             {accounts
               .filter((a) => a.error || !a.synced)
               .map((a) => (
@@ -379,10 +383,14 @@ export function Inbox({ host: h }: { host: Host }) {
                       aria-current={id === t.id}
                       onClick={() => open(t.id)}
                     >
-                      <Avatar name={t.name} url={t.avatar} />
+                      <span className="im-source">
+                        <Avatar name={t.name} url={t.avatar} />
+                        <Source />
+                      </span>
                       <span className="im-text">
                         <span>
                           <b>{t.name}</b>
+                          {fresh(t) && <em>Новый</em>}
                           {t.starred && <Star size={14} />}
                           <time>
                             {date(t.updated) === date(String(Date.now()))
@@ -390,15 +398,13 @@ export function Inbox({ host: h }: { host: Host }) {
                               : date(t.updated)}
                           </time>
                         </span>
-                        <span>
+                        <small>
+                          {label(a)} · {t.item.title || "Без объявления"}
+                        </small>
+                        <span className="im-preview">
                           <span>{t.preview || "Нет сообщений"}</span>
                           {!!t.unread && <strong>{t.unread}</strong>}
                         </span>
-                        <small>{t.item.title || "Без объявления"}</small>
-                        <small>
-                          Авито · {label(a)}{" "}
-                          {t.assignee ? "· " + person(data, t.assignee) : ""}
-                        </small>
                       </span>
                     </button>
                   );
@@ -421,8 +427,8 @@ export function Inbox({ host: h }: { host: Host }) {
           ) : (
             <div className="im-center im-hint">
               <MessagesSquare />
-              <h2>Выберите диалог</h2>
-              <p>Здесь появятся переписка и данные клиента.</p>
+              <h2>Переписка</h2>
+              <p>Выберите собеседника слева, чтобы прочитать сообщения.</p>
             </div>
           )}
         </div>
