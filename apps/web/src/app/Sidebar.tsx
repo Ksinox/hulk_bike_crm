@@ -1,3 +1,5 @@
+import {MessageCircle} from "lucide-react";
+import {useMessageCount} from "@/pages/Messages";
 import { Palette } from "lucide-react";
 import { Warehouse } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -57,6 +59,7 @@ function buildMainItems(canManageStaff: boolean, canFinance: boolean): NavItem[]
   const items: NavItem[] = [
     { id: "dashboard", label: "Дашборд", icon: Home, ready: true },
     { id: "clients", label: "Клиенты", icon: Users, ready: true },
+    { id: "messages", label: "Сообщения", icon: MessageCircle, ready: true },
     { id: "rentals", label: "Аренды", icon: Bike, ready: true },
     { id: "fleet", label: "Скутеры", icon: ShoppingBag, ready: true },
     { id: "warehouse", label: "Склад", icon: Warehouse, ready: true },
@@ -117,6 +120,7 @@ export function Sidebar({
   const { data: me } = useMe();
   const canManageStaff = me?.role === "creator" || me?.role === "director";
   const perms = usePerms();
+  const messageCount = useMessageCount();
   const mainItems = buildMainItems(canManageStaff, perms["data.finance"]);
   // 15.09: метка «новое» у новых разделов релиза (7 дней или до первого захода).
   const isNewSection = useNewSections();
@@ -278,7 +282,7 @@ export function Sidebar({
               onSelect={onSelect}
               isNew={isNewSection(item.id)}
               badgeCount={
-                item.id === "rentals"
+                item.id === "messages" ? messageCount : item.id === "rentals"
                   ? newRentApplications
                   : item.id === "sales"
                     ? newSaleApplications
@@ -315,7 +319,7 @@ export function Sidebar({
                   hiddenItems.some(
                     (i) => i.id === "progress" && changelogUnread > 0,
                   ) && (
-                    <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-red ring-2 ring-surface" />
+                    item.id==="messages" ? <span className="absolute -right-2 -top-2 min-w-4 rounded-full bg-red px-1 text-center text-[10px] font-bold text-white">{badgeCount>99?"99+":badgeCount}</span> : <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-red ring-2 ring-surface" />
                   )}
                 {!expanded && hiddenItems.some((i) => isNewSection(i.id)) && (
                   <span className="absolute -bottom-1 -right-1 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-surface" />
@@ -383,7 +387,7 @@ export function Sidebar({
             const Icon = item.icon;
             const disabled = item.ready !== true;
             const badge =
-              item.id === "rentals"
+              item.id === "messages" ? messageCount : item.id === "rentals"
                 ? newRentApplications
                 : item.id === "sales"
                   ? newSaleApplications
@@ -475,7 +479,7 @@ function NavRow({
   const Icon = item.icon;
   const isLogout = item.id === "logout";
   const disabled = !isLogout && item.ready !== true;
-  const showBadge = !active && badgeCount > 0;
+  const showBadge = (!active || item.id==="messages") && badgeCount > 0;
 
   const tooltipLabel = disabled ? `${item.label} · скоро` : item.label;
 
@@ -501,7 +505,7 @@ function NavRow({
       <span className="relative flex-shrink-0">
         <Icon size={20} />
         {showBadge && !expanded && (
-          <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-red ring-2 ring-surface" />
+          item.id==="messages" ? <span className="absolute -right-2 -top-2 min-w-4 rounded-full bg-red px-1 text-center text-[10px] font-bold text-white">{badgeCount>99?"99+":badgeCount}</span> : <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-red ring-2 ring-surface" />
         )}
         {isNew && !active && !showBadge && !expanded && (
           <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-surface" />

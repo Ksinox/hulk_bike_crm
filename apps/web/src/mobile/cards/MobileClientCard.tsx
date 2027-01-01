@@ -1,3 +1,4 @@
+import {MessageLinks} from "@/pages/Messages";
 import { ClientStickerBoard, ClientStickerLauncher } from "@/pages/clients/ClientStickerBoard";
 import { useClientRentalClock } from "@/pages/clients/clientRentalView";
 import { CreateDealMenu } from "@/pages/clients/CreateDealMenu";
@@ -162,6 +163,7 @@ export function MobileClientCard({
             </span>
           </Banner>
         )}
+        <MessageLinks relation={"client="+client.id}/>
         <ClientSections tab={tab} select={setTab} client={client} rentals={history.rows} details={d} now={rentalNow} />
         </ClientOverview>
       </main>

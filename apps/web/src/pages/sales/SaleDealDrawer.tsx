@@ -1,3 +1,4 @@
+import {MessageLinks} from "@/pages/Messages";
 import { Fragment, useState } from "react";
 import {
   Ban,
@@ -68,6 +69,7 @@ export function SaleDealDrawer({
             <h2 className="font-display text-[19px] font-extrabold text-ink">
               {deal.urgent ? "Срочный выкуп №" : "Сделка #"}{String(deal.id).padStart(4, "0")}
             </h2>
+            <MessageLinks relation={"deal="+deal.id}/>
             <span
               className={cn(
                 "rounded-full px-2 py-0.5 text-[11px] font-bold",

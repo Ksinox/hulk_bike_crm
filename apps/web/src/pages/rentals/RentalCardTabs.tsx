@@ -1,3 +1,4 @@
+import {MessageLinks} from "@/pages/Messages";
 import { isCorrection, isSecurityCredit, rentalIncomeAmount } from "@/lib/clientTurnover";
 import { withOpenFines } from "./rentalBalance";
 import { FineDetail, PendingRentDetail } from "./FineDetail";
@@ -412,6 +413,7 @@ export function TermsTab({
           </button>
 
           <div className="min-w-0 flex-1">
+            <MessageLinks relation={"rental="+rental.id}/>
             <div className="flex items-start justify-between gap-2">
               <button
                 type="button"

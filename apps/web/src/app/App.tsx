@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
 import { queryClient } from "@/lib/queryClient";
 import { authKeys } from "@/lib/api/auth";
+import { Messages, MessageEvents } from "@/pages/Messages";
 import { Sidebar } from "./Sidebar";
 import { DealJournalProvider } from "@/pages/dashboard/DealJournalButton";
 import { Dashboard } from "@/pages/dashboard/Dashboard";
@@ -99,7 +100,7 @@ export function App() {
    * версия 2.0.2», хотя человек уже на 2.0.2).
    */
   const [webUpdate, setWebUpdate] = useState<{ version: string; same: boolean } | null>(null);
-  const [route, setRoute] = useState<RouteId>(() => location.hash.startsWith("#/fitting") ? "fitting" : loadRoute());
+  const [route, setRoute] = useState<RouteId>(() => location.hash.startsWith("#/messages") ? "messages" : location.hash.startsWith("#/fitting") ? "fitting" : loadRoute());
 
   // Синхронизация роли в UI-сторе (lib/role) с реальной ролью из сессии.
   // - director/admin: role фиксируется = me.role
@@ -129,7 +130,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (route !== "fitting" && location.hash.startsWith("#/fitting")) {
+    if ((route !== "messages" && location.hash.startsWith("#/messages")) || (route !== "fitting" && location.hash.startsWith("#/fitting"))) {
       history.replaceState(null, "", location.pathname + location.search);
     }
   }, [route]);
@@ -189,6 +190,7 @@ export function App() {
   // Журнал остаётся открытым, даже когда при повороте телефона меняется оболочка.
   return (
     <DashboardDrawerProvider>
+      <MessageEvents/>
       <DealJournalProvider route={route}>
         {isMobile
           ? <MobileApp route={route} onSelect={onSelect} />
@@ -246,7 +248,7 @@ function AppShell({
   // v0.7.0: «Аренды» — на всю ширину (своя push-раскладка карточки).
   // Остальные страницы — центрированный контейнер max-w-[1440px].
   // Аналитика (07.09) сама держит отступы и высоту — ей нужен весь экран.
-  const fullWidth = route === "fitting" || route === "settings" || route === "rentals" || route === "analytics";
+  const fullWidth = route === "messages" || route === "fitting" || route === "settings" || route === "rentals" || route === "analytics";
   const scrollRef = useRef<HTMLDivElement>(null);
   // Высота скролл-области = вьюпорт минус electron-titlebar (36px).
   const shellHeight = isElectron ? "calc(100vh - 36px)" : "100vh";
@@ -330,7 +332,7 @@ function AppShell({
     return () => el.removeEventListener("wheel", onWheel);
   }, [hasDrawers, rentalRail]);
 
-  const pageNode =
+  const pageNode = route === "messages" ? <div className="flex min-w-0 flex-1" style={{height:shellHeight}}><Messages/></div> :
     route === "fitting" ? (
       <div className="flex min-w-0 flex-1 p-[18px]" style={{ height: shellHeight }}>
         <FittingPage />

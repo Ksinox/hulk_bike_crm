@@ -2,6 +2,7 @@ import { saveDevTab, saveSettingsTab } from "./sectionTabs";
 
 export type RouteId =
   | "dashboard"
+  | "messages"
   | "clients"
   // Правка 31.08: отдельного раздела в меню больше нет — заявки открываются
   // кнопкой внутри «Аренд» и «Продаж». Маршрут оставлен для старых ссылок.
@@ -49,6 +50,7 @@ const READY: RouteId[] = [
   "staff",
   "settings",
   "dashboard",
+  "messages",
   "clients",
   "rentals",
   "debtors",

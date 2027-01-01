@@ -1,4 +1,4 @@
-import { Palette } from "lucide-react";
+import { MessageCircle, Palette } from "lucide-react";
 import { Warehouse } from "lucide-react";
 import {
   BarChart3,
@@ -49,6 +49,7 @@ export function buildMoreItems(
   canFinance = false,
 ): MobileNavItem[] {
   const items: MobileNavItem[] = [
+    { id: "messages", label: "Сообщения", icon: MessageCircle, ready: true },
     { id: "debtors", label: "Должники", icon: Scale, ready: true },
     { id: "warehouse", label: "Склад", icon: Warehouse, ready: true },
     { id: "service", label: "Ремонты", icon: Wrench, ready: true },
@@ -85,6 +86,7 @@ export const logoutIcon = LogOut;
 /** Человекочитаемый заголовок экрана для верхней панели. */
 export function routeTitle(route: RouteId): string {
   const all: Record<string, string> = {
+    messages:"Сообщения",
     dashboard: "Главная",
     rentals: "Аренды",
     clients: "Клиенты",

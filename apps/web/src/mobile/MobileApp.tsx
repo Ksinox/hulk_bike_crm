@@ -1,3 +1,4 @@
+import { Messages, useMessageCount } from "@/pages/Messages";
 import { FittingPage } from "@/fitting/FittingPage";
 import { NotificationsBell } from "@/pages/clients/NotificationsBell";
 import { DealJournalButton } from "@/pages/dashboard/DealJournalButton";
@@ -64,7 +65,8 @@ export function MobileApp({
   const { data: me } = useMe();
   const canManageStaff = me?.role === "creator" || me?.role === "director";
   const perms = usePerms();
-  const moreItems = buildMoreItems(canManageStaff, perms["data.finance"]);
+  const unread = useMessageCount();
+  const moreItems = buildMoreItems(canManageStaff, perms["data.finance"]).map(item=>item.id==="messages"&&unread?{...item,label:item.label+" · "+unread}:item);
   const [moreOpen, setMoreOpen] = useState(false);
   const [fab, setFab] = useState<PageFab | null>(null);
   /** Полоса над нижней панелью, куда раздел кладёт свой ряд разделов. */
@@ -136,11 +138,11 @@ export function MobileApp({
     <FabProvider set={setFab}>
       <BottomTabsSlotProvider slot={tabsSlot}>
       <div className="relative flex h-[100dvh] flex-col overflow-hidden bg-bg">
-        <MobileTopBar route={route} title={routeTitle(route)} finance={route === "finance"} />
+        {route!=="messages" && <MobileTopBar route={route} title={routeTitle(route)} finance={route === "finance"} />}
 
         <main
           ref={mainRef}
-          className={route === "fitting"
+          className={route === "messages" || route === "fitting"
             ? "flex min-h-0 flex-1 overflow-hidden"
             : "min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 pb-6 pt-3 overscroll-contain"}
         >
@@ -148,7 +150,7 @@ export function MobileApp({
               подмены контента. На планшете контент — колонкой по центру:
               строка списка во всю ширину 1180–1366px не читается (имя у
               левого края, сумма у правого). */}
-          {route === "fitting" ? <FittingPage /> : (
+          {route === "messages" ? <Messages/> : route === "fitting" ? <FittingPage /> : (
             <div key={route} className={cn("mx-auto w-full animate-page-in", TABLET_COLUMN)}>
               <MobilePage route={route} onSelect={go} />
             </div>
