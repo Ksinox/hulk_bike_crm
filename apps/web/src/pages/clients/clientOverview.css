@@ -410,3 +410,14 @@ body:has(.clients-workspace),.cp-drawer:not(.cp-inline),.cp-mobile{background:#e
  .cp-payment{grid-column:2}
  .cp-more{grid-column:3}
 }
+
+.cp-phone{flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;padding-block:5px}
+.cp-number{display:flex;align-items:center;gap:5px;max-width:100%}
+.cp-phone .im-phone-marks{padding:0 6px 2px 20px}
+.cp-reach small{margin-left:auto;color:hsl(var(--ink-2));font-size:13px;font-weight:450}
+.cp-reach small[data-status=available]{color:hsl(var(--green-ink));font-weight:600}
+.cp-reach small[data-status=unavailable]{color:#ad3748}
+.cp-reach button:disabled{cursor:default}
+.cp-reach button:not(:disabled):hover{background:hsl(var(--blue-50))}
+.cp-reach button.cp-refresh{font-size:13px;justify-content:center;height:44px;color:hsl(var(--blue-700))}
+@container contact (width < 184px){.cp-phone .im-phone-marks{padding-left:0}}

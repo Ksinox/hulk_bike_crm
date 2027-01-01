@@ -1,3 +1,4 @@
+import { checkSavedPhones } from "@/lib/api/phoneAvailability";
 import { separateCases, remainingCase } from "./clientDebt";
 import { useMemo, useSyncExternalStore } from "react";
 import type { UploadedFile } from "./DocUpload";
@@ -156,8 +157,9 @@ type ClientExtras = {
 function addClient(data: Omit<Client, "id"> & ClientExtras): Client {
   const body = buildCreateBody(data);
   api
-    .post(`/api/clients`, body)
-    .then(() => {
+    .post<{id:number}>(`/api/clients`, body)
+    .then(({id}) => {
+      checkSavedPhones(id);
       queryClient.invalidateQueries({ queryKey: clientsKeys.all });
     })
     .catch((err) => {
@@ -180,6 +182,7 @@ async function addClientAsync(
   const body = buildCreateBody(data);
   const created = await api.post<{ id: number }>(`/api/clients`, body);
   queryClient.invalidateQueries({ queryKey: clientsKeys.all });
+  checkSavedPhones(created.id);
   return { ...data, id: created.id };
 }
 
@@ -199,6 +202,7 @@ async function patchClientAsync<T = unknown>(
   const updated = await api.patch<T>(`/api/clients/${id}`, patch);
   queryClient.invalidateQueries({ queryKey: clientsKeys.all });
   queryClient.invalidateQueries({ queryKey: clientsKeys.byId(id) });
+  if ("phone" in patch || "extraPhone" in patch) checkSavedPhones(id);
   return updated;
 }
 

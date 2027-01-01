@@ -1,0 +1,40 @@
+.im-phone-marks {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 0 6px 2px 0;
+}
+.im-phone-marks > span {
+  display: flex;
+  position: relative;
+}
+.im-phone-marks svg {
+  width: 18px;
+  height: 18px;
+}
+.im-phone-marks b {
+  position: absolute;
+  bottom: -2px;
+  right: -5px;
+  color: white;
+  font:
+    700 10px/12px Inter,
+    sans-serif;
+  text-align: center;
+  width: 12px;
+  border-radius: 50%;
+  background: #687487;
+  box-shadow: 0 0 0 1.5px hsl(var(--surface));
+}
+.im-phone-marks [data-status="available"] b {
+  background: #087953;
+}
+.im-phone-marks [data-status="unavailable"] b {
+  background: #ad3748;
+}
+.im-phone-marks [data-status="unavailable"] svg {
+  filter: grayscale(1);
+}
+.im-phone-marks [data-status="error"] b {
+  background: #9e5614;
+}

@@ -4,7 +4,11 @@ import { ResidenceButton } from "./ClientResidence";
 import { useState, type ReactNode } from "react";
 import { Ban, CalendarDays, ChartNoAxesColumn, CircleDollarSign, Clock3, Wallet, ChevronRight, Copy, FileText, Pencil, Phone, PhoneOff } from "lucide-react";
 import { navigate } from "@/app/navigationStore";
-import { MessengerButtons } from "@/components/MessengerButtons";
+import { usePhoneAvailability } from "@/lib/api/phoneAvailability";
+import { ChannelMarks, lookupResult } from "@/communications/Availability";
+import { Source } from "@/communications/data";
+import { telegramLink, whatsappLink } from "@/lib/messengers";
+import { openMaxChat, openMessengerTab, MessengerButtons } from "@/components/MessengerButtons";
 import type { ApiApplication } from "@/lib/api/clientApplications";
 import type { useClientRentalHistory } from "@/lib/api/rentals";
 import { SOURCE_LABEL, type Client } from "@/lib/mock/clients";
@@ -64,22 +68,39 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-function PhoneLine({phone,extra=false}:{phone:string;extra?:boolean}) {
+function PhoneLine({phone,extra=false,check}:{phone:string;extra?:boolean;check:ReturnType<typeof usePhoneAvailability>}) {
+  const states=lookupResult(check.data,phone,check.isFetching,check.isError);
+  const test=states.some(s=>s.test);
+  const summary=check.enabled?", "+states.map(s=>s.name+" "+s.text+(s.test?" (тест)":"")).join(", "):"";
   const [open,setOpen]=useState(false);
   const digits=phone.replace(/[^\d+]/g,"");
   const number=/^\+?7\d{10}$/.test(digits)?digits.replace(/^\+?7(\d{3})(\d{3})(\d{2})(\d{2})$/, "+7 $1 $2-$3-$4"):phone;
   const title=extra?"Дополнительный номер":"Основной номер";
   return <>
-    <button type="button" className="cp-phone" aria-label={title+" "+number} aria-haspopup="dialog"
+    <button type="button" className="cp-phone" aria-label={title+" "+number+summary} aria-haspopup="dialog"
       aria-expanded={open} onClick={()=>setOpen(true)}>
-      <Phone size={15}/><span>{number}</span><ChevronRight size={14}/>
+      <span className="cp-number"><Phone size={15}/><span>{number}</span><ChevronRight size={14}/></span>
+      {check.enabled&&<ChannelMarks states={states}/>}
     </button>
     {open&&<ClientSheet title={title} close={()=>setOpen(false)} variant="cp-call">
       <strong>{number}</strong>
       <a href={"tel:"+digits} onClick={()=>setOpen(false)}><Phone size={18}/>Позвонить</a>
-      <div onClick={e=>{if((e.target as Element).closest("button"))setOpen(false)}}>
+      {check.enabled?<div className="cp-channels cp-reach">
+        {states.map(({provider,name,status,text})=><button type="button" key={provider}
+          disabled={status==="invalid"||status==="unavailable"}
+          onClick={()=>{
+            if(provider==="max") void openMaxChat(phone)
+            else openMessengerTab(provider==="telegram"?telegramLink(phone):whatsappLink(phone),provider)
+            setOpen(false)
+          }}>
+          <Source provider={provider}/><span>{name}</span><small data-status={status}>{text}</small>
+        </button>)}
+        <button type="button" className="cp-refresh" disabled={check.isFetching} onClick={()=>void check.refetch()}>
+          {test?"Стенд · ":""}{check.isFetching?"Проверяем…":"Проверить ещё раз"}
+        </button>
+      </div>:<div onClick={e=>{if((e.target as Element).closest("button"))setOpen(false)}}>
         <MessengerButtons named size="lg" phone={phone} className="cp-channels"/>
-      </div>
+      </div>}
       <button type="button" className="cp-copy" onClick={async()=>{
         if(!await copyText(phone)){toast.error("Не удалось скопировать номер");return}
         setOpen(false);toast.success("Номер скопирован");
@@ -108,8 +129,10 @@ export function ClientContactStatus({id}:{id:number}) {
 export function ClientOverview({client,now,active,history,rentals,application,openApplication,openDebts,edit,mobile=false,children,panelActions}:Props) {
   const board=useClientBoard();
   const unreachable=useClientUnreachable(client.id);
-  const extra=useClientExtraPhone(client.id) || client.extraPhone;
+  const localExtra=useClientExtraPhone(client.id);
+  const extra=client.extraPhone===undefined?localExtra:client.extraPhone;
   const number=client.phone?.replace(/\D/g,"").length>=5?client.phone:null;
+  const check=usePhoneAvailability(client.id,number,extra);
   const stats=useClientStats(client.id);
   const debtor=client.debtorCases?.find(c=>c.active);
   const debt=client.allDebt??((client.debt??0)+(client.unpaidDamageDebt??0));
@@ -136,8 +159,8 @@ export function ClientOverview({client,now,active,history,rentals,application,op
       </div>
 
       <div className="cp-contacts">
-        {number?<PhoneLine key={number} phone={number}/>:!extra&&<span className="text-sm text-muted">Телефон не указан</span>}
-        {extra && extra.replace(/\D/g,"")!==number?.replace(/\D/g,"") && <PhoneLine key={extra} phone={extra} extra={!!number}/>}
+        {number?<PhoneLine check={check} key={number} phone={number}/>:!extra&&<span className="text-sm text-muted">Телефон не указан</span>}
+        {extra && extra.replace(/\D/g,"")!==number?.replace(/\D/g,"") && <PhoneLine check={check} key={extra} phone={extra} extra={!!number}/>}
       </div>
       {!mobile&&<div className="cp-tools">
         <CreateDealMenu client={client}/>

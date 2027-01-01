@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { checkSavedPhones } from "./phoneAvailability";
 import { api } from "@/lib/api";
 import type { ApiClient, ListResponse } from "./types";
 
@@ -122,7 +123,8 @@ export function useCreateClient() {
   return useMutation({
     mutationFn: (input: CreateClientInput) =>
       api.post<ApiClient>("/api/clients", input),
-    onSuccess: () => {
+    onSuccess: (row) => {
+      checkSavedPhones(row.id);
       qc.invalidateQueries({ queryKey: clientsKeys.all });
     },
   });
@@ -133,7 +135,8 @@ export function usePatchClient() {
   return useMutation({
     mutationFn: (args: { id: number; patch: PatchClientInput }) =>
       api.patch<ApiClient>(`/api/clients/${args.id}`, args.patch),
-    onSuccess: (row) => {
+    onSuccess: (row, {patch}) => {
+      if ("phone" in patch || "extraPhone" in patch) checkSavedPhones(row.id);
       qc.invalidateQueries({ queryKey: clientsKeys.all });
       qc.setQueryData(clientsKeys.byId(row.id), row);
     },

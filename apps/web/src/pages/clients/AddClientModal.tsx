@@ -34,6 +34,7 @@ import {
   type Client,
   type ClientSource,
 } from "@/lib/mock/clients";
+import { checkSavedPhones } from "@/lib/api/phoneAvailability";
 import { useApiClients, clientsKeys } from "@/lib/api/clients";
 import {
   applicationsKeys,
@@ -1503,6 +1504,7 @@ export function AddClientModal({
                           ...passportFields, ...addressPatch,
                         },
                       );
+                      checkSavedPhones(created.id);
                       await saveAttachments(created.id,f);
                       qc.invalidateQueries({ queryKey: clientsKeys.all });
                       qc.invalidateQueries({ queryKey: applicationsKeys.all });
