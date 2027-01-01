@@ -1,0 +1,40 @@
+:root {
+  --surface: 0 0% 100%;
+  --bg: 225 47% 97%;
+  --border-strong: 220 20% 92%;
+  --ink: 222 39% 10%;
+  --ink-2: 220 33% 18%;
+  --blue-50: 214 100% 97%;
+  --blue-100: 214 95% 93%;
+  --blue-600: 221 83% 53%;
+  --blue-700: 224 76% 48%;
+  --purple-soft: 250 93% 93%;
+  --purple-ink: 262 69% 42%;
+  --green-soft: 150 79% 90%;
+  --green-ink: 160 100% 20%;
+  --orange-soft: 48 96% 89%;
+  --orange-ink: 25 93% 30%;
+  --red-soft: 0 93% 94%;
+  --red-ink: 0 70% 35%;
+}
+.im-root * {
+  box-sizing: border-box;
+}
+.im-root :is(button, input, textarea, select, fieldset) {
+  font: inherit;
+  border: 0;
+  background: transparent;
+  margin: 0;
+}
+.im-root :is(p, h2) {
+  margin: 0;
+}
+.im-root button {
+  cursor: pointer;
+}
+.im-root img {
+  max-width: 100%;
+}
+.im-root [hidden] {
+  display: none;
+}

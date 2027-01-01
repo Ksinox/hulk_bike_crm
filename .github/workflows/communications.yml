@@ -1,0 +1,34 @@
+name: Export communications
+on:
+  push:
+    branches: [main, feature/communications]
+    paths:
+      - 'apps/api/src/communications/**'
+      - 'apps/web/src/communications/**'
+      - 'apps/api/drizzle/*_communications*.sql'
+      - 'module/**'
+      - 'scripts/export-communications.mjs'
+      - '.github/workflows/communications.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: export-communications
+  cancel-in-progress: false
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    if: github.ref_name == 'main' || github.ref_name == 'feature/communications'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Обновить отдельную ветку модуля
+        run: |
+          if [ "$GITHUB_REF_NAME" != main ] && git cat-file -e origin/main:apps/api/src/communications 2>/dev/null; then
+            echo 'После интеграции экспорт идёт из main'
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          node scripts/export-communications.mjs --push
