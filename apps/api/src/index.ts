@@ -1,3 +1,4 @@
+import { messagesRoutes } from "./routes/messages.js";
 import { rentalReceipts } from "./services/activityLog.js";
 import Fastify from "fastify";
 import cors from "@fastify/cors";
@@ -204,6 +205,7 @@ async function bootstrap() {
     // 14.09: нет права — нет показателя. Закрытые поля не уходят с сервера.
     registerRedaction(protectedApp);
     registerListCompression(protectedApp);
+    await protectedApp.register(messagesRoutes, { prefix: "/api/messages" });
     await protectedApp.register(clientsRoutes, { prefix: "/api/clients" });
     await protectedApp.register(scootersRoutes, { prefix: "/api/scooters" });
     await protectedApp.register(rentalsRoutes, { prefix: "/api/rentals" });

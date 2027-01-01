@@ -7,7 +7,7 @@ import * as schema from "./schema.js";
  * Единственное подключение к Postgres на процесс.
  * postgres-js управляет пулом сам; для serverless имел бы другие параметры.
  */
-const client = postgres(config.databaseUrl, {
+export const client = postgres(config.databaseUrl, {
   max: 10,
   idle_timeout: 20,
   connect_timeout: 10,
