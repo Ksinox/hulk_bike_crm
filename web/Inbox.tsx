@@ -8,7 +8,6 @@ import {
   label,
   Notice,
   Source,
-  channels,
   fresh,
   prefix,
   root,
@@ -21,7 +20,7 @@ import { Accounts } from "./Accounts";
 import { Conversation } from "./Conversation";
 import "./inbox.css";
 import { InboxHeader } from "./InboxHeader";
-const rowHeight = 94;
+const rowHeight = 76;
 export function Inbox({ host: h }: { host: Host }) {
   const saved = "im:" + h.user + ":";
   const get = (k: string) => sessionStorage.getItem(saved + k) || "";
@@ -51,7 +50,15 @@ export function Inbox({ host: h }: { host: Host }) {
   const path =
     root +
     "threads?" +
-    new URLSearchParams({ filter, q: query, ...(account ? { account } : {}) });
+    new URLSearchParams({
+      filter,
+      q: query,
+      ...(account === "avito"
+        ? { provider: "avito" }
+        : account
+          ? { account }
+          : {}),
+    });
   const lookup = useInfiniteQuery({
     queryKey: [...prefix(h), path],
     enabled: !!data?.accounts.length && h.enabled,
@@ -126,7 +133,11 @@ export function Inbox({ host: h }: { host: Host }) {
     if (
       data &&
       account &&
-      !data.accounts.some((a) => a.enabled && a.id === account)
+      !data.accounts.some(
+        (a) =>
+          a.enabled &&
+          (account === "avito" ? a.provider === "avito" : a.id === account),
+      )
     ) {
       switchList("", filter);
     }
@@ -293,7 +304,13 @@ export function Inbox({ host: h }: { host: Host }) {
                 if (
                   id &&
                   next &&
-                  !items.some((t) => t.id === id && t.account === next)
+                  !items.some(
+                    (t) =>
+                      t.id === id &&
+                      (next === "avito"
+                        ? t.provider === "avito"
+                        : t.account === next),
+                  )
                 ) {
                   setThread("");
                   if (history.state?.im === "thread")
@@ -367,7 +384,17 @@ export function Inbox({ host: h }: { host: Host }) {
                     >
                       <span className="im-source">
                         <Avatar name={t.name} url={t.avatar} />
-                        <Source provider={a.provider} />
+                        {a.provider === "avito" ? (
+                          <span
+                            className="im-pair"
+                            title={"Авито · " + label(a)}
+                          >
+                            <Source provider="avito" />
+                            <Avatar name={label(a)} url={a.avatar} />
+                          </span>
+                        ) : (
+                          <Source provider={a.provider} />
+                        )}
                       </span>
                       <span className="im-text">
                         <span>
@@ -380,18 +407,9 @@ export function Inbox({ host: h }: { host: Host }) {
                               : date(t.updated)}
                           </time>
                         </span>
-                        <small>
-                          {a.provider === "avito" ? (
-                            <>
-                              {!account && label(a) + " · "}
-                              {t.item.title || "Без объявления"}
-                            </>
-                          ) : (
-                            <>
-                              {channels[a.provider]} · {label(a)}
-                            </>
-                          )}
-                        </small>
+                        <span className="im-sr">
+                          {label(a)} {t.item.title}
+                        </span>
                         <span className="im-preview">
                           <span>{t.preview || "Нет сообщений"}</span>
                           {!!t.unread && <strong>{t.unread}</strong>}

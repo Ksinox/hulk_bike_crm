@@ -366,7 +366,13 @@ export function Conversation({
               </b>
               <small>
                 <Source provider={account.provider} />{" "}
-                {channels[account.provider]} <i />{" "}
+                {account.provider === "avito" ? (
+                  <Avatar name={label(account)} url={account.avatar} />
+                ) : (
+                  <>
+                    {channels[account.provider]} <i />
+                  </>
+                )}
                 <span title={label(account)}>{label(account)}</span>
                 {account.test ? " · Тест" : ""}
               </small>

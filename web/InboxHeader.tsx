@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { Avatar, Source, channels, label, type Account } from "./data";
 
+import { AvitoFilter } from "./AvitoFilter";
 const filters: Record<string, string> = {
   all: "Все диалоги",
   unread: "Непрочитанные",
@@ -54,6 +55,9 @@ export function InboxHeader({
           label(a).localeCompare(label(b), "ru"),
       ),
   ];
+  const profiles = accounts
+    .filter((a) => a.provider === "avito")
+    .sort((a, b) => label(a).localeCompare(label(b), "ru"));
   const total = accounts.reduce((v, a) => v + a.unread, 0);
   function closeSearch() {
     find(false);
@@ -161,67 +165,80 @@ export function InboxHeader({
         </div>
       </header>
       {accounts.length > 1 && (
-        <div
-          className="im-rail"
-          role="group"
-          aria-label="Аккаунты"
-          ref={rail}
-          onKeyDown={(e) => {
-            const buttons = Array.from(
-              e.currentTarget.querySelectorAll("button"),
-            );
-            const i = buttons.indexOf(e.target as HTMLButtonElement);
-            const n = buttons.length;
-            const next = (
-              {
-                ArrowRight: (i + 1) % n,
-                ArrowLeft: (i + n - 1) % n,
-                Home: 0,
-                End: n - 1,
-              } as Record<string, number>
-            )[e.key];
-            if (next !== undefined) {
-              e.preventDefault();
-              buttons[next]?.focus();
-              buttons[next]?.click();
-            }
-          }}
-        >
-          {options.map((a) => {
-            const id = a?.id || "",
-              count = a ? a.unread : total,
-              name = a ? label(a) : "Все",
-              title = a
-                ? channels[a.provider] +
-                  " · " +
-                  name +
-                  (a.test ? " · Тест" : "")
-                : "Все аккаунты";
-            return (
-              <button
-                key={id}
-                title={title}
-                aria-label={title + ", непрочитанных сообщений " + count}
-                aria-pressed={account === id}
-                onClick={() => choose(id)}
-              >
-                <span className="im-orb">
-                  {!a ? (
-                    <MessagesSquare />
-                  ) : a.avatar ? (
-                    <>
-                      <Avatar name={name} url={a.avatar} />
+        <div className="im-switcher">
+          <div
+            className="im-rail"
+            role="group"
+            aria-label="Аккаунты"
+            ref={rail}
+            onKeyDown={(e) => {
+              const buttons = Array.from(
+                e.currentTarget.querySelectorAll<HTMLButtonElement>(
+                  ":scope > button",
+                ),
+              );
+              const i = buttons.indexOf(e.target as HTMLButtonElement);
+              const n = buttons.length;
+              const next = (
+                {
+                  ArrowRight: (i + 1) % n,
+                  ArrowLeft: (i + n - 1) % n,
+                  Home: 0,
+                  End: n - 1,
+                } as Record<string, number>
+              )[e.key];
+              if (next !== undefined) {
+                e.preventDefault();
+                buttons[next]?.focus();
+                buttons[next]?.click();
+              }
+            }}
+          >
+            {options.map((a) => {
+              if (a?.provider === "avito")
+                return a.id === profiles[0]?.id ? (
+                  <AvitoFilter
+                    key="avito"
+                    profiles={profiles}
+                    account={account}
+                    choose={choose}
+                  />
+                ) : null;
+              const id = a?.id || "",
+                count = a ? a.unread : total,
+                name = a ? label(a) : "Все",
+                title = a
+                  ? channels[a.provider] +
+                    " · " +
+                    name +
+                    (a.test ? " · Тест" : "")
+                  : "Все аккаунты";
+              return (
+                <button
+                  key={id}
+                  title={title}
+                  aria-label={title + ", непрочитанных сообщений " + count}
+                  aria-pressed={account === id}
+                  onClick={() => choose(id)}
+                >
+                  <span className="im-orb">
+                    {!a ? (
+                      <MessagesSquare />
+                    ) : a.avatar ? (
+                      <>
+                        <Avatar name={name} url={a.avatar} />
+                        <Source provider={a.provider} />
+                      </>
+                    ) : (
                       <Source provider={a.provider} />
-                    </>
-                  ) : (
-                    <Source provider={a.provider} />
-                  )}
-                  {count > 0 && <strong>{count > 99 ? "99+" : count}</strong>}
-                </span>
-                <span>{name}</span>
-              </button>
-            );
-          })}
+                    )}
+                    {count > 0 && <strong>{count > 99 ? "99+" : count}</strong>}
+                  </span>
+                  <span>{name}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
       {filter !== "all" && (

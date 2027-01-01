@@ -642,11 +642,6 @@
 .im-text > span:first-child {
   gap: 7px;
 }
-.im-text > small {
-  font-size: 13px;
-  margin: 2px 0;
-  color: var(--quiet);
-}
 .im-text .im-preview {
   font-size: 14px;
   color: hsl(var(--ink-2));
@@ -1123,15 +1118,16 @@
   padding: 4px 6px 9px;
   border-bottom: 1px solid var(--line);
 }
-.im-root .im-rail button {
+.im-root .im-rail > button {
   position: relative;
-  flex: 0 0 clamp(58px, 16.666%, 72px);
+  flex: 1 0 60px;
+  max-width: 90px;
   flex-direction: column;
   gap: 6px;
   padding: 5px 0 2px;
   font-size: 12px;
 }
-.im-root .im-rail button > span:last-child {
+.im-root .im-rail > button > span:last-child {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1233,4 +1229,126 @@
   .im-orb:after {
     transition: none;
   }
+}
+
+.im-switcher {
+  position: relative;
+  flex: none;
+  min-width: 0;
+}
+.im-root .im-avito {
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+.im-avito .im-orb img {
+  -webkit-user-drag: none;
+}
+.im-root .im-avito .im-orb > svg:first-child {
+  width: 33px;
+  height: 33px;
+}
+.im-root .im-avito .im-orb:has(> svg:first-child) {
+  background: var(--paper);
+}
+.im-root .im-profiles {
+  top: calc(100% - 5px);
+  bottom: auto;
+  left: 8px;
+  right: auto;
+  max-height: min(310px, calc(100dvh - 228px));
+  width: min(244px, calc(100% - 16px));
+  z-index: 12;
+  transform-origin: top center;
+  overscroll-behavior: contain;
+}
+.im-root .im-profiles[data-open="true"] {
+  transition-property: opacity, transform;
+}
+.im-root .im-profiles[data-open="false"] {
+  transform: translateY(-5px) scale(0.96);
+}
+.im-root .im-profiles button {
+  min-height: 50px;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 7px 10px;
+  color: hsl(var(--ink));
+  font-size: 14px;
+}
+.im-root .im-profiles button[aria-checked="true"] {
+  color: var(--accent);
+  background: hsl(var(--blue-50));
+}
+.im-root .im-profiles .im-avatar,
+.im-root .im-profiles svg.im-logo {
+  width: 34px;
+  height: 34px;
+  font-size: 13px;
+}
+.im-root .im-profiles svg.im-logo {
+  padding: 3px;
+}
+.im-profiles button > span:not(.im-avatar) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.im-profiles button small {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.im-profiles i {
+  flex: none;
+  width: 19px;
+}
+.im-root .im-pair {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  bottom: -8px;
+  right: -6px;
+}
+.im-root .im-pair svg.im-logo,
+.im-root .im-pair .im-avatar {
+  position: relative;
+  inset: auto;
+  width: 24px;
+  height: 24px;
+  font-size: 11px;
+  border: 2px solid var(--paper);
+  border-radius: 50%;
+}
+.im-root .im-pair svg.im-logo {
+  padding: 1px;
+}
+.im-root .im-pair .im-avatar {
+  margin-left: -2px;
+}
+.im-root .im-row .im-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.im-root .im-row .im-text .im-sr {
+  position: absolute;
+}
+.im-root .im-row .im-preview {
+  min-height: 21px;
+}
+.im-root .im-row .im-preview strong {
+  flex: none;
+}
+.im-root .im-row .im-text em {
+  white-space: nowrap;
+}
+
+.im-root .im-name small .im-avatar {
+  width: 20px;
+  height: 20px;
+  font-size: 10px;
+}
+.im-root .im-name small .im-logo {
+  width: 18px;
+  height: 18px;
 }
