@@ -126,6 +126,12 @@ export function Composer({
       className="im-compose"
       data-note={note}
       onKeyDown={(e) => {
+        if (e.key === "Escape" && expanded && !menu) {
+          e.stopPropagation();
+          expand(false);
+          box.current?.querySelector<HTMLButtonElement>(".im-plus")?.focus();
+          return;
+        }
         if (e.key === "Escape" && menu) {
           e.stopPropagation();
           box.current
