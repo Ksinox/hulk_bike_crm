@@ -319,7 +319,7 @@ export function Sidebar({
                   hiddenItems.some(
                     (i) => i.id === "progress" && changelogUnread > 0,
                   ) && (
-                    item.id==="messages" ? <span className="absolute -right-2 -top-2 min-w-4 rounded-full bg-red px-1 text-center text-[10px] font-bold text-white">{badgeCount>99?"99+":badgeCount}</span> : <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-red ring-2 ring-surface" />
+                    <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-red ring-2 ring-surface" />
                   )}
                 {!expanded && hiddenItems.some((i) => isNewSection(i.id)) && (
                   <span className="absolute -bottom-1 -right-1 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-surface" />
