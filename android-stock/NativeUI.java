@@ -52,13 +52,15 @@ abstract class NativeUI extends Activity {
     ProgressBar progress;
     TextView banner;
     View current;
+    final Continuity flow=new Continuity(this);
+    String anchor;
     LinearLayout body;
     ScrollView scroll;
     Runnable refresh;
     int page;
     private static class Entry {
-        View view;LinearLayout body;ScrollView scroll;Runnable refresh;
-        Entry(NativeUI a){view=a.current;body=a.body;scroll=a.scroll;refresh=a.refresh;}
+        String source;View view;LinearLayout body;ScrollView scroll;Runnable refresh;
+        Entry(NativeUI a){source=a.anchor;view=a.current;body=a.body;scroll=a.scroll;refresh=a.refresh;}
     }
     private final Deque<Entry> stack=new ArrayDeque<>();
     private boolean replacing;
@@ -90,8 +92,8 @@ abstract class NativeUI extends Activity {
     void back(){
         if(busy){toast("Дождитесь сохранения");return;}
         if(stack.isEmpty()){finish();return;}
-        Entry e=stack.pop();show(e.view,true);body=e.body;scroll=e.scroll;refresh=e.refresh;
-        if(refresh!=null)refresh.run();
+        Entry e=stack.pop();anchor=e.source;show(e.view,true);body=e.body;scroll=e.scroll;refresh=e.refresh;
+        if(e.source==null&&refresh!=null)refresh.run();
     }
     public void onBackPressed(){back();}
     void motion(View v,int dx,int dy,int ms){
@@ -103,8 +105,12 @@ abstract class NativeUI extends Activity {
         hideKeys();page++;
         if(current!=null&&!returning&&!replacing)stack.push(new Entry(this));
         boolean transition=!replacing||returning;replacing=false;
-        current=next;refresh=null;body=null;scroll=null;
-        shell.removeAllViews();shell.addView(next);
+        View previous=current;current=next;refresh=null;body=null;scroll=null;
+        if(anchor!=null&&transition&&previous!=null){
+            flow.run(returning?next:previous,returning?previous:next,anchor,returning);
+            anchor=null;banner.setVisibility(8);return;
+        }
+        anchor=null;flow.stop();shell.removeAllViews();shell.addView(next);
         if(transition)motion(next,returning?-14:22,0,195);
         banner.setVisibility(View.GONE);
     }
@@ -152,7 +158,7 @@ abstract class NativeUI extends Activity {
         LinearLayout l=line();l.setPadding(dp(10),dp(5),dp(10),dp(5));
         if(key!=null)l.addView(icon(key,24));
         LinearLayout words=column();
-        TextView t=label(title,17,INK);t.setTypeface(Typeface.create("sans-serif-medium",0));words.addView(t);
+        TextView t=label(title,17,INK);t.setTypeface(Typeface.create("sans-serif-medium",0));t.setTag("row-title");words.addView(t);
         if(!detail.isEmpty()){
             TextView sub=label(detail,14,DIM);sub.setPadding(dp(6),0,dp(6),dp(6));words.addView(sub);
         }

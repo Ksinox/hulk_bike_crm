@@ -79,7 +79,7 @@ final class Dashboard extends ScrollView {
             setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
             setMinimumHeight(dp(48));
             setBackground(new RippleDrawable(ColorStateList.valueOf(onBlue?0x45ffffff:0x24245ef1),bg,null));
-            setOnClickListener(v->handler.choose(key));
+            setOnClickListener(v->{if(key.equals("drawer"))((Warehouse)getContext()).menu(v);else handler.choose(key);});
             if(android.os.Build.VERSION.SDK_INT>=28)setScreenReaderFocusable(true);
         }
         @Override public CharSequence getAccessibilityClassName(){return Button.class.getName();}

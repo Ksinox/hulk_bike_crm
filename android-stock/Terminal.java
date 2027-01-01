@@ -91,6 +91,32 @@ abstract class Terminal extends NativeUI {
             "history",n==100?"100+":""+n,"buttons",a),this::choose),false);}catch(JSONException bad){throw new IllegalStateException(bad);}
         refresh=this::home;
     }
+    void menu(View trigger){
+        final LinearLayout panel=column();
+        panel.setBackground(Dashboard.shape(WHITE,dp(18)));panel.setPadding(dp(9),dp(10),dp(9),dp(10));
+        ScrollView content=new ScrollView(this);content.addView(panel);
+        PopupWindow window=new PopupWindow(content,Math.min(shell.getWidth()-dp(20),dp(308)),WRAP,true);
+        window.setBackgroundDrawable(Dashboard.shape(WHITE,dp(18)));window.setOutsideTouchable(true);
+        window.setElevation(dp(14));window.setAnimationStyle(0);
+        Runnable close=()->{
+            if(!android.animation.ValueAnimator.areAnimatorsEnabled()){window.dismiss();return;}
+            content.animate().scaleX(.82f).scaleY(.75f).alpha(0).setDuration(145).withEndAction(window::dismiss).start();
+        };
+        LinearLayout top=line();flex(top,label("Халк Байк · "+role(),16,INK));
+        Button cross=soft("×",close);cross.setContentDescription("Закрыть меню");top.addView(cross,dp(48),dp(48));panel.addView(top);
+        String[][] keys={{"locations","Склады","desk"},{"catalog","Товары","catalog"},{"docs",admin()?"Журнал":"Мои выдачи","docs"},
+            {"desk","Все разделы","desk"},{"reports","Отчёты","reports"},{"profile","Мой профиль","user"}};
+        for(String[] k:keys)if(admin()||!k[0].matches("desk|reports"))add(panel,row(k[1],"",k[2],()->{window.dismiss();choose(k[0]);}),5);
+        if(admin())add(panel,row("Поставщики","","user",()->{window.dismiss();suppliers(null);}),5);
+        content.setOnKeyListener((v,k,e)->{if(k!=4)return false;if(e.getAction()==1)close.run();return true;});
+        content.setFocusableInTouchMode(true);content.requestFocus();
+        int[] xy=new int[2];trigger.getLocationInWindow(xy);
+        window.showAtLocation(trigger,Gravity.TOP|Gravity.START,xy[0],xy[1]);
+        if(android.animation.ValueAnimator.areAnimatorsEnabled()){
+            content.setPivotX(dp(24));content.setPivotY(dp(24));content.setScaleX(.7f);content.setScaleY(.6f);content.setAlpha(.2f);
+            content.animate().scaleX(1).scaleY(1).alpha(1).setDuration(205).setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f)).start();
+        }
+    }
     void choose(String a){
         if(busy)return;
         switch(a){
@@ -243,7 +269,7 @@ abstract class Terminal extends NativeUI {
             for(JSONObject p:matches.subList(0,Math.min(matches.size(),limit[0]))){
                 int held=p.optInt("held");
                 View r=row(s(p,"name"),codes(p)+"\n"+p.optInt("quantity")+" шт."+(held>0?" · выдано вам "+held:""),"catalog",()->open(p,op));
-                if(op.isEmpty())gesture(r,p);add(list,r,5);
+                r.setTag("part-"+p.optInt("id"));if(op.isEmpty())gesture(r,p);add(list,r,5);
             }
             if(matches.isEmpty())add(list,label("Товар не найден",18,DIM),5);
             if(matches.size()>limit[0])add(list,soft("Ещё",()->{limit[0]+=50;refresh.run();}),6);
@@ -266,7 +292,8 @@ abstract class Terminal extends NativeUI {
     }
     void card(int id){
         JSONObject p=part(id);if(p==null){toast("Товар в архиве");return;}
-        screen("Товар");heading(s(p,"name"));note(codes(p));
+        if(current.findViewWithTag("part-"+id)!=null)anchor="part-"+id;
+        screen("Товар");heading(s(p,"name")).setTag("shared-title");note(codes(p));
         TextView balance=heading(name(location)+" · "+p.optInt("quantity")+" шт.");balance.setTextColor(BLUE);
         if(p.optInt("held")!=0)note("Выдано вам без возврата · "+p.optInt("held")+" шт."+(admin()?" на руках":" в мастерской"));
         if(!s(p,"description").isEmpty())note(s(p,"description"));
