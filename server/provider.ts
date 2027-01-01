@@ -13,7 +13,17 @@ export const explain = (e: unknown) =>
     : e instanceof z.ZodError
       ? "Изменился формат данных источника. Проверьте подключение."
       : "Нет связи с источником. Повторите позже.";
+export const channels = ["avito", "max", "telegram", "whatsapp"] as const;
+export type Channel = (typeof channels)[number];
+export const channelNames = {
+  avito: "Авито",
+  max: "MAX",
+  telegram: "Telegram",
+  whatsapp: "WhatsApp",
+};
 export const slotSchema = z.object({
+  provider: z.enum(channels).default("avito"),
+  mediaHosts: z.array(z.string().regex(/^[a-z0-9.-]+$/)).default([]),
   org: z.string().min(1),
   key: z.string().regex(/^[a-z0-9_-]{1,60}$/),
   label: z.string().min(1).max(80),
@@ -63,12 +73,34 @@ const capabilities = z.object({
   images: z.boolean(),
   receipts: z.boolean(),
 });
-const session = z.object({ id, name: id, avatar: url, capabilities });
+const media = z.string().url().nullish();
+function checkMedia(s: Slot, value?: string | null) {
+  if (!value) return;
+  const u = new URL(value);
+  if (s.test && photo.safeParse(value).success) return;
+  if (
+    u.protocol === "https:" &&
+    !u.username &&
+    !u.password &&
+    !u.port &&
+    (s.mediaHosts.includes(u.hostname) ||
+      (s.provider === "avito" && url.safeParse(value).success))
+  )
+    return;
+  throw new Issue("Недопустимый адрес изображения.");
+}
+const session = z.object({
+  id,
+  name: id,
+  avatar: media,
+  capabilities,
+  provider: z.enum(channels).default("avito"),
+});
 const chat = z.object({
   id,
   name: id,
   person: id.nullish(),
-  avatar: url,
+  avatar: media,
   updated: z.number().int().positive(),
   item: z
     .object({
@@ -85,14 +117,14 @@ const entry = z.object({
   kind: z.enum(["in", "out"]),
   stamp: z.number().int().positive(),
   body: z.string().max(16000),
-  picture: url,
+  picture: media,
   state: z.enum(["sent", "delivered", "read"]).default("sent"),
 });
 export type Chat = z.infer<typeof chat>;
 export type Entry = z.infer<typeof entry>;
 export type Session = z.infer<typeof session>;
 export interface Provider {
-  id: string;
+  id: Channel;
   connect(slot: Slot): Promise<Session>;
   disconnect(slot: Slot, account: string): Promise<void>;
   chats(slot: Slot, account: string, offset: number): Promise<Chat[]>;
@@ -118,9 +150,11 @@ export interface Provider {
 }
 export const pageSize = 50;
 // Контракт собственного адаптера. Ни адрес, ни токен не задаются из браузера.
-export class AvitoBridge implements Provider {
-  id = "avito";
+export class ChannelBridge implements Provider {
+  constructor(readonly id: Channel) {}
   private async call(s: Slot, path: string, body?: object) {
+    if (s.provider !== this.id)
+      throw new Issue("Канал источника изменился.", 409);
     const r = await fetch(s.url.replace(/\/$/, "") + "/v1/" + path, {
       method: body ? "POST" : "GET",
       headers: {
@@ -143,15 +177,22 @@ export class AvitoBridge implements Provider {
         r.status === 429 || r.status >= 500 ? 502 : 409,
       );
     }
-    return r.status === 204 ? null : r.json();
+    if (r.status === 204) return null;
+    const result = await r.json();
+    if (path !== "disconnect" && (result?.provider ?? "avito") !== this.id)
+      throw new Issue("Канал источника изменился.", 409);
+    return result;
   }
   async connect(s: Slot) {
-    return session.parse(await this.call(s, "session"));
+    const profile = session.parse(await this.call(s, "session"));
+    checkMedia(s, profile.avatar);
+    return profile;
   }
   async disconnect(s: Slot, account: string) {
     await this.call(s, "disconnect", { account });
   }
   async listing(s: Slot, account: string, thread: string) {
+    if (this.id !== "avito") throw new Issue("Объявление недоступно.", 404);
     const query = new URLSearchParams({ account, thread });
     const result = listing
       .extend({ account: z.literal(account), thread: z.literal(thread) })
@@ -177,6 +218,11 @@ export class AvitoBridge implements Provider {
       rows.some((r) => r.item.photo && !r.item.photo.startsWith("https:"))
     )
       throw new Issue("Недопустимый адрес фото.");
+    for (const row of rows) {
+      checkMedia(s, row.avatar);
+      if (this.id !== "avito")
+        row.item = { firstContact: row.item.firstContact };
+    }
     return rows;
   }
   async history(s: Slot, account: string, thread: string, offset: number) {
@@ -186,13 +232,15 @@ export class AvitoBridge implements Provider {
       offset: String(offset),
       limit: String(pageSize),
     });
-    return z
+    const rows = z
       .object({
         account: z.literal(account),
         thread: z.literal(thread),
         items: z.array(entry).max(pageSize),
       })
       .parse(await this.call(s, "history?" + query)).items;
+    for (const row of rows) checkMedia(s, row.picture);
+    return rows;
   }
   async send(
     s: Slot,
@@ -212,5 +260,11 @@ export class AvitoBridge implements Provider {
       .parse(
         await this.call(s, "send", { account, thread, nonce, body, image }),
       ).id;
+  }
+}
+
+export class AvitoBridge extends ChannelBridge {
+  constructor() {
+    super("avito");
   }
 }

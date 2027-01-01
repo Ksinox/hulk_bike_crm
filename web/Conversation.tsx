@@ -23,6 +23,7 @@ import {
   Notice,
   person,
   Source,
+  channels,
   fresh,
   prefix,
   root,
@@ -364,7 +365,9 @@ export function Conversation({
                 {t.name} {fresh(t) && <em>Новый клиент</em>}
               </b>
               <small>
-                <Source /> Авито <i /> {label(account)}
+                <Source provider={account.provider} />{" "}
+                {channels[account.provider]} <i />{" "}
+                <span title={label(account)}>{label(account)}</span>
                 {account.test ? " · Тест" : ""}
               </small>
             </span>
@@ -418,23 +421,25 @@ export function Conversation({
         </header>
         {account.error && <div className="im-error">{account.error}</div>}
         {action.error && <Notice error={action.error} />}
-        <button
-          className="im-item"
-          aria-expanded={info && panel === "listing"}
-          onClick={(e) => open("listing", e.currentTarget)}
-        >
-          {t.item.photo ? (
-            <img alt="" src={t.item.photo} referrerPolicy="no-referrer" />
-          ) : (
-            <ShoppingBag />
-          )}
-          <span>
-            <small>Объявление</small>
-            <b>{t.item.title || "Объявление недоступно"}</b>
-          </span>
-          <b>{t.item.price}</b>
-          <ChevronRight />
-        </button>
+        {account.provider === "avito" && (
+          <button
+            className="im-item"
+            aria-expanded={info && panel === "listing"}
+            onClick={(e) => open("listing", e.currentTarget)}
+          >
+            {t.item.photo ? (
+              <img alt="" src={t.item.photo} referrerPolicy="no-referrer" />
+            ) : (
+              <ShoppingBag />
+            )}
+            <span>
+              <small>Объявление</small>
+              <b>{t.item.title || "Объявление недоступно"}</b>
+            </span>
+            <b>{t.item.price}</b>
+            <ChevronRight />
+          </button>
+        )}
         <div
           className="im-scroll im-history"
           ref={history}
@@ -582,7 +587,7 @@ export function Conversation({
         aria-hidden={!info}
         data-origin={panel}
       >
-        {panel === "listing" ? (
+        {panel === "listing" && account.provider === "avito" ? (
           <Listing host={h} t={t} active={info} close={toggle} />
         ) : (
           <Context host={h} data={data} detail={detail} close={toggle} />
