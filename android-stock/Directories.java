@@ -228,7 +228,7 @@ abstract class Directories extends Desk {
     void homeLayout(){
         screen("Настройка главной");note("Порядок плиток для вашего профиля на этом устройстве");
         String[] keys={"catalog","docs","reports","create","new:inc","new:sale","scan","return"};
-        List<String> names=Arrays.asList("Товары","Журнал","Отчёты","Добавить товар","Новый приход","Взять со склада","Сканировать","Возврат");
+        List<String> names=Arrays.asList("Товары","Журнал","Отчёты","Добавить товар","Новый приход","Выдать","Сканировать","Мастерская");
         String[] stored=prefs.getString("tiles."+owner(),String.join(",",keys)).split(",");
         List<Spinner> fields=new ArrayList<>();
         for(int i=0;i<keys.length;i++)fields.add(select("Плитка "+(i+1),names,Arrays.asList(keys).indexOf(stored[i])));
@@ -252,6 +252,7 @@ abstract class Directories extends Desk {
     }
     void settings(){
         screen("Настройки");
+        action("Кто подтверждает расход",this::policy);
         action("Настройка главной",this::homeLayout);
         pair(soft("Единицы",this::units),soft("Метки",this::tags));
         String[] keys={"company","tel","email","address","tax","field","closed"};

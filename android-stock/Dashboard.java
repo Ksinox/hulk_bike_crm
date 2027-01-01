@@ -170,10 +170,18 @@ final class Dashboard extends ScrollView {
         if(labels.containsKey("basket")&&order.size()%2==0){
             order.remove("scan");order.add(order.size()-1,"scan");
         }
-        int rows=(order.size()+1)/2;
+        boolean first=data.optBoolean("scannerFirst");
+        if(first){
+            order.remove("scan");
+            order.remove("catalog");
+            order.add(0,"catalog");
+            labels.put("catalog","Склад");
+        }
+        int rows=(order.size()+1)/2+(first?1:0);
         int tools=(labels.containsKey("desk")?1:0)+(labels.containsKey("testProfile")?1:0)+1;
         int available=height-dp(76)-gap*(tools+rows+1)-dp(48)*tools;
         h=Math.max(dp(92),Math.min(Math.round(w*.294f),available/Math.max(1,rows)));
+        if(first)row(tile("scan"));
         for(int i=0;i<order.size();i+=2){
             View left=tile(order.get(i));
             if(i+1<order.size())row(left,tile(order.get(i+1)));else row(left);
