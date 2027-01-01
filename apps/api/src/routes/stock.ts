@@ -13,7 +13,57 @@ import { logActivity } from "../services/activityLog.js";
 import sharp from "sharp";
 import { createHash, randomUUID } from "node:crypto";
 
+const placement = z.object({
+  location:z.number().int().positive().max(2147483647),
+  shelf:z.string().trim().max(240),
+  category:z.string().trim().min(1).max(120),
+  previous:z.object({shelf:z.string(),category:z.string()}).strict().optional(),
+  newGroup:z.object({request:z.boolean(),photo:z.string().max(500000).regex(/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/).optional()}).strict().optional(),
+}).strict();
+
+// Тот же справочник и тот же индекс по ID, что в stockDesk. Сначала берём
+// блокировки в порядке /desk, затем сверяем только поля открытой карточки.
+async function putPlacement(tx:StockTransaction, part:number, input:z.infer<typeof placement>, create:boolean) {
+  const [place]=await tx.execute(sql`SELECT id FROM stock_locations WHERE id=${input.location}`);
+  if(!place)throw new PlacementError("Склад не найден");
+  const [row]=await tx.execute(sql`SELECT body,(SELECT count(*)::int FROM stock_parts WHERE id<${part}) AS pos
+    FROM stock_desk WHERE singleton FOR UPDATE`);
+  if(!row)throw new PlacementError("Справочник недоступен");
+  const data=row.body as Record<string,any>, i=Number(row.pos);
+  const items=data.extras ??= [];
+  const groups:string[]=data.groups ??= ["Без группы"];
+  while(items.length<=i)items.push({});
+  const p=items[i] ??= {};
+  const main=input.location===1;
+  const before=String((main?p.place:p.shelves?.[input.location])??"");
+  const group=String(p.cat??"Без группы");
+  if(!create&&(input.previous?.shelf!==before||input.previous.category!==group))
+    throw new PlacementError("Группа или ячейка изменилась. Откройте карточку заново");
+  if(input.newGroup){
+    const c=input.category;
+    if(["constructor","prototype","__proto__"].includes(c)||groups.some(g=>skuKey(g)===skuKey(c)))
+      throw new PlacementError("Такая группа уже есть или имя недоступно");
+    const info=data.folderInfo??={};
+    if(Object.hasOwn(info,c))throw new PlacementError("Обновите список групп");
+    if(input.newGroup.photo){
+      try{
+        const metadata=await sharp(Buffer.from(input.newGroup.photo.split(",")[1]!,"base64"),{limitInputPixels:512*512}).metadata();
+        if(metadata.format!=="png"||metadata.width>512||metadata.height>512)throw Error();
+      }catch{throw new PlacementError("Проверьте PNG группы");}
+    }
+    groups.push(c);
+    info[c]={name:c,code:"",color:"#2054f4",all:true,stores:[],parent:"",photo:input.newGroup.photo??"",artRequested:input.newGroup.request};
+  }else if(input.category!==group&&!(groups.includes(input.category)||input.category==="Без группы"))
+    throw new PlacementError("Группа изменилась. Обновите список");
+  p.cat=input.category;
+  if(main)p.place=input.shelf;
+  else (p.shelves??={})[input.location]=input.shelf;
+  await tx.execute(sql`UPDATE stock_desk SET body=${JSON.stringify(data)}::jsonb,revision=revision+1 WHERE singleton`);
+}
+class PlacementError extends Error {}
+
 const details = z.object({
+  placement: placement.optional(),
   description: z.string().trim().max(2000),
   supplier: z.string().min(1).max(128).nullable(),
   photo: z.string().max(800000).regex(/^[A-Za-z0-9+/]+={0,2}$/).nullable().optional(),
@@ -214,7 +264,8 @@ export async function stockRoutes(app: FastifyInstance) {
           SELECT id, (row_number() OVER (ORDER BY id)-1)::int AS position FROM stock_parts
         )
         SELECT coalesce(d.body->'extras'->idx.position->>'cat','Без группы') AS category,
-          coalesce(d.body->'extras'->idx.position->>'place','') AS shelf,p.id,p.sku,coalesce((SELECT code FROM stock_aliases WHERE part=p.id ORDER BY code LIMIT 1),'') AS barcode,p.name,p.description,p.detail_version,
+          coalesce(CASE WHEN ${location}::int=1 THEN d.body->'extras'->idx.position->>'place'
+            ELSE d.body->'extras'->idx.position->'shelves'->>${String(location)}::text END,'') AS shelf,p.id,p.sku,coalesce((SELECT code FROM stock_aliases WHERE part=p.id ORDER BY code LIMIT 1),'') AS barcode,p.name,p.description,p.detail_version,
           (SELECT coalesce(json_agg(a.code),'[]'::json) FROM stock_aliases a WHERE a.part=p.id) AS codes,
           EXISTS(SELECT 1 FROM stock_part_photos f WHERE f.part=p.id) AS has_photo,
           ${(role === "mechanic" || role==="admin") ? sql`NULL::text` : sql`p.supplier_ref`} AS supplier_ref,
@@ -237,7 +288,9 @@ export async function stockRoutes(app: FastifyInstance) {
         WHERE ${scope} AND m.location_id=${location} ORDER BY m.id DESC LIMIT 100`);
       const suppliers = (role === "mechanic" || role==="admin") ? [] : await tx.execute(sql`
         SELECT source_id AS id,name,hidden,version FROM stock_supplier_directory ORDER BY hidden,name,source_id`);
-      return { items, history, locations, location, suppliers, origins };
+      const [catalogue]=await tx.execute(sql`SELECT body->'groups' AS groups FROM stock_desk WHERE singleton`);
+      return { items, history, locations, location, suppliers, origins, shelfVersion:1,
+        groups: (role==="director"||role==="creator") ? (catalogue?.groups ?? ["Без группы"]) : [] };
     });
     if (!result) return reply.code(404).send({ message: "Склад не найден" });
     const canSwitch = preview && (["director","creator"].includes(role) || supervisors.has(req)) && !!(await demo());
@@ -402,7 +455,7 @@ export async function stockRoutes(app: FastifyInstance) {
     return { items, next: rows.length > pageSize ? items[pageSize - 1]?.id : null };
   });
 
-  app.post("/edit", { preHandler: requireRole("director") }, async (req, reply) => {
+  app.post("/edit", { preHandler: requireRole("director"),bodyLimit:1500000 }, async (req, reply) => {
     // Compare only the editable fields. A concurrent receipt must not be lost.
     const parsed = editBody.safeParse(req.body);
     if (!parsed.success)
@@ -413,6 +466,7 @@ export async function stockRoutes(app: FastifyInstance) {
     catch { return reply.code(400).send({message:"Не удалось обработать фото"}); }
     try {
       const error = await db.transaction(async (tx) => {
+        if(extra?.placement)await tx.execute(sql`LOCK TABLE stock_desk IN SHARE ROW EXCLUSIVE MODE`);
         await tx.execute(sql`LOCK TABLE stock_parts IN SHARE ROW EXCLUSIVE MODE`);
         const [row] = await tx.execute(sql`
           SELECT name, sku, detail_version, supplier_ref FROM stock_parts WHERE id = ${part} AND archived_at IS NULL FOR UPDATE`);
@@ -440,6 +494,7 @@ export async function stockRoutes(app: FastifyInstance) {
           if(barcode)await tx.execute(sql`INSERT INTO stock_aliases(part,code) VALUES (${part},${barcode})`);
         }
         if (extra) await setDetails(tx,part,extra,photo);
+        if(extra?.placement)await putPlacement(tx,part,extra.placement,false);
         await logActivity(req, {
           entity: "stock_part", entityId: part, action: "updated",
           summary: `Изменена карточка запчасти «${name}»`,
@@ -454,6 +509,7 @@ export async function stockRoutes(app: FastifyInstance) {
       if (error) return reply.code(409).send({ message: error });
       return { ok: true };
     } catch (error) {
+      if(error instanceof PlacementError)return reply.code(409).send({message:error.message});
       // The unique constraint also covers two simultaneous edits and create vs edit.
       const cause = (error as { cause?: unknown })?.cause ?? error;
       if ((cause as { code?: string })?.code === "23503")
@@ -464,7 +520,7 @@ export async function stockRoutes(app: FastifyInstance) {
     }
   });
 
-  app.post("/", async (req, reply) => {
+  app.post("/", {bodyLimit:1500000}, async (req, reply) => {
     const parsed = body.safeParse(req.body);
     if (!parsed.success)
       return reply.code(400).send({ message: "Проверьте поля и количество" });
@@ -480,8 +536,13 @@ export async function stockRoutes(app: FastifyInstance) {
     try { photo = await photoBytes(extra?.photo); }
     catch { return reply.code(400).send({message:"Не удалось обработать фото"}); }
     // Retain a fingerprint for retries, never duplicate the photograph in stock_moves.
-    const recorded = extra?.photo ?
-      {...input, extra: {...extra, photo:createHash("sha256").update(extra.photo).digest("hex")}} : input;
+    const recorded = input.kind==="create" && extra ? structuredClone(input) : input;
+    if(recorded.kind==="create" && recorded.extra){
+      const ext=recorded.extra;
+      if(ext.photo)ext.photo=createHash("sha256").update(ext.photo).digest("hex");
+      const group=ext.placement?.newGroup;
+      if(group?.photo)group.photo=createHash("sha256").update(group.photo).digest("hex");
+    }
     const payload = JSON.stringify(supervisors.has(req) ?
       {...recorded,previewDirector:supervisors.get(req)} : recorded);
     const error = await db.transaction(async (tx) => {
@@ -502,6 +563,10 @@ export async function stockRoutes(app: FastifyInstance) {
       let part: number, balance: number;
       let pairId: string | null = null, otherLocation: number | null = null;
       if (input.kind === "create") {
+        if(extra?.placement){
+          if(extra.placement.location!==location)return "Проверьте склад поступления";
+          await tx.execute(sql`LOCK TABLE stock_desk IN SHARE ROW EXCLUSIVE MODE`);
+        }
         await tx.execute(sql`LOCK TABLE stock_parts IN SHARE ROW EXCLUSIVE MODE`);
         const conflict=await duplicateCode(tx,input.sku,input.barcode??"");
         if(conflict)return conflict;
@@ -522,6 +587,7 @@ export async function stockRoutes(app: FastifyInstance) {
         if(input.barcode)await tx.execute(sql`INSERT INTO stock_aliases(part,code) VALUES (${part},${input.barcode})`);
         balance = amount;
         if(extra)await setDetails(tx,part,extra,photo);
+        if(extra?.placement)await putPlacement(tx,part,extra.placement,true);
       } else {
         part = input.part;
         const [row] = await tx.execute(
@@ -581,6 +647,9 @@ export async function stockRoutes(app: FastifyInstance) {
       await tx.execute(sql`INSERT INTO stock_moves(actor,token,payload,part,kind,amount,balance,location_id,other_location_id,pair_id)
         VALUES (${userId},${token},${payload}::jsonb,${part},${kind==="transfer"?"transfer_out":kind},${amount},${balance},${location},${otherLocation},${pairId})`);
       return null;
+    }).catch(error=>{
+      if(error instanceof PlacementError)return error.message;
+      throw error;
     });
     if (error) return reply.code(409).send({ message: error });
     return { ok: true };

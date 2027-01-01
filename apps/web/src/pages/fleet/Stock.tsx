@@ -76,7 +76,7 @@ export function Stock() {
   });
   const { data, isError, refetch, isLoading, isPaused } = useQuery({
     queryKey: ["stock", me?.id, me?.role, locationId],
-    queryFn: () => api.get<{ items: Part[]; history: Move[]; locations: Location[]; origins: {part:number;origin:number;held:number}[]; suppliers: {id:string; name:string; hidden:boolean}[] }>(
+    queryFn: () => api.get<{ shelfVersion?:number; groups?:string[]; items: Part[]; history: Move[]; locations: Location[]; origins: {part:number;origin:number;held:number}[]; suppliers: {id:string; name:string; hidden:boolean}[] }>(
       endpoint + "?location=" + locationId,
     ),
     retry: false,
@@ -88,6 +88,7 @@ export function Stock() {
   const [present,onlyStock] = useState<boolean|undefined>();
   const [search, find] = useState("");
   const [selected, select] = useState<number>();
+  const [editing, edit] = useState<Part>();
   const [kind, choose] = useState<Kind>();
   const [amount, count] = useState("1");
   const [result, report] = useState("");
@@ -111,12 +112,46 @@ export function Stock() {
   const limit = fromWorkshop ? Math.min(source?.held ?? 0,item?.quantity ?? 0) :
     kind === "issue" || kind === "transfer" ? item?.quantity : kind === "return" ? item?.held : 100000;
   function open(action?: Kind, id?: number) {
-    setOrigin(0);
+    setOrigin(0);edit(undefined);
     choose(action);
     select(id);
     count("1");
     warn("");
     report("");
+  }
+  function placement(values: FormData, before?: Part) {
+    return {location: locationId, shelf: String(values.get("shelf") ?? "").trim(),
+      category: String(values.get("category") ?? "Без группы"),
+      ...(before ? {previous:{shelf:before.shelf,category:before.category}} : {})};
+  }
+  function addressFields(part?: Part) {
+    if(!data?.shelfVersion) return null;
+    return <>
+      <label className="block">Группа
+        <select name="category" className={field} defaultValue={part?.category || "Без группы"}>
+          {[...new Set(["Без группы",...(data.groups??[]),part?.category].filter(Boolean))].map(group=>
+            <option key={group} value={group}>{group}</option>)}
+        </select>
+      </label>
+      <label className="block">Место хранения · {place?.name}
+        <input name="shelf" maxLength={240} className={field} defaultValue={part?.shelf}
+          placeholder="Стеллаж А · Полка 3 · Ячейка 12" />
+      </label>
+    </>;
+  }
+  async function savePlacement(form: HTMLFormElement, part: Part) {
+    if(!manager||!data?.shelfVersion||pending.current||offline)return;
+    const values=new FormData(form);
+    pending.current=true;wait(true);warn("");
+    try {
+      await api.post(endpoint+"/edit",{part:part.id,name:part.name,sku:part.sku,barcode:part.barcode,
+        previous:{name:part.name,sku:part.sku},extra:{supplier:part.supplier_ref??null,
+          version:part.detail_version,description:part.description??"",placement:placement(values,part)}});
+      open();find("");group("");report("Сохранено · "+part.name);await refetch();
+    } catch (e) {
+      warn(e instanceof ApiError ? e.message : "Нет ответа. Обновите карточку и проверьте адрес.");
+      void refetch();
+    } finally {pending.current=false;wait(false);}
   }
   async function submit(form: HTMLFormElement) {
     if (!kind || pending.current || offline) return;
@@ -137,6 +172,7 @@ export function Stock() {
             extra: {
               description: String(values.get("description") ?? "").trim(),
               supplier: values.get("supplier") || null,
+              ...(data?.shelfVersion ? {placement:placement(values)} : {}),
             },
           }),
     };
@@ -168,7 +204,7 @@ export function Stock() {
   }
   return (
     <section className="space-y-2 py-2 text-sm [overflow-wrap:anywhere]">
-      {!kind && data && <StockBoard key={me?.id} manager={manager} staff={staff} locations={data.locations} reload={()=>void refetch()} select={id=>{
+      {!kind && !editing && data && <StockBoard key={me?.id} manager={manager} staff={staff} locations={data.locations} reload={()=>void refetch()} select={id=>{
         group("");onlyStock(true);find("");showHistory(false);setLocation(id);
         try{localStorage.setItem(locationKey,String(id))}catch{}
       }}/>}
@@ -177,7 +213,7 @@ export function Stock() {
           Склад
           <select
             className={field}
-            disabled={busy || !!kind}
+            disabled={busy || !!kind || !!editing}
             value={locationId}
             onChange={(event) => {
               const next = Number(event.target.value);
@@ -210,8 +246,17 @@ export function Stock() {
           {result}
         </p>
       )}
-      {!kind && <Workshop/>}
-      {kind ? (
+      {!kind && !editing && <Workshop/>}
+      {editing ? <form className="max-w-lg space-y-3 rounded-2xl bg-surface p-4 shadow-card-sm"
+        onSubmit={e=>{e.preventDefault();void savePlacement(e.currentTarget,editing)}}>
+        <h2 className="text-xl font-bold">{editing.name}</h2>
+        {addressFields(editing)}
+        {error && <p role="alert" className="text-red-600">{error}</p>}
+        <div className="flex flex-wrap gap-2">
+          <button className={primary} disabled={busy||offline||!data?.shelfVersion}>Сохранить</button>
+          <button className={btn} type="button" disabled={busy} onClick={()=>open()}>Отмена</button>
+        </div>
+      </form> : kind ? (
         <form
           className="max-w-lg space-y-3 rounded-2xl bg-surface p-4 shadow-card-sm"
           onSubmit={(e) => {
@@ -294,6 +339,7 @@ export function Stock() {
                 <input className={field} name="barcode" maxLength={64} />
                 <small>Заполните артикул, штрихкод или оба поля.</small>
               </label>
+                {addressFields()}
                 <label className="block">
                   Описание
                   <textarea name="description" rows={2} maxLength={2000} className={field} />
@@ -377,7 +423,7 @@ export function Stock() {
             </button>
             {manager && ["localhost","crm-preview.104-128-128-96.sslip.io"].includes(window.location.hostname) &&
               <a className={btn+" inline-flex items-center text-blue"} href={"/stock-terminal/index.html?store="+locationId+"#desk"} target="_blank" rel="noopener noreferrer">Все разделы склада</a>}
-            {!history && manager && (
+            {!history && manager && locationId===1 && (
               <button
                 className={primary}
                 disabled={!data || offline}
@@ -467,6 +513,7 @@ export function Stock() {
                         src={(import.meta.env.VITE_API_URL?.replace(/\/$/, "") ?? "http://localhost:4000") +
                           endpoint + "/photo/" + i.id + "?v=" + i.detail_version} />
                     )}
+                    {i.shelf && <p className="my-1 break-words text-sm font-medium text-blue">{i.shelf}</p>}
                     {i.description && <p className="whitespace-pre-wrap">{i.description}</p>}
                     {manager && i.supplier_ref && <p>Поставщик · {data?.suppliers?.find(s => s.id === i.supplier_ref)?.name}</p>}
                     <p className="my-2">
@@ -489,7 +536,9 @@ export function Stock() {
                       >
                         Вернуть прежнюю выдачу
                       </button>}
-                      {manager && (
+                      {manager && !!data?.shelfVersion && <button className={btn} disabled={offline}
+                        onClick={()=>{open();edit(i);window.scrollTo(0,0)}}>Группа и ячейка</button>}
+                      {manager && locationId===1 && (
                         <button
                           className={btn}
                           disabled={offline}
