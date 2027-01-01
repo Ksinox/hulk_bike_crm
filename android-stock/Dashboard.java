@@ -122,14 +122,15 @@ final class Dashboard extends ScrollView {
     private View tile(String key){
         String title=labels.get(key);
         String sub=key.equals("catalog")?data.optInt("items")+" поз.":key.equals("docs")?data.optString("history"):"";
-        GradientDrawable fill=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xff1d51d8,0xff245ef1});
+        boolean accent=key.equals("scan");
+        GradientDrawable fill=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,accent?new int[]{0xff1d51d8,0xff245ef1}:new int[]{0xfff0f3f8,0xfff0f3f8});
         fill.setCornerRadius(round);
-        Action b=new Action(key,title+(sub.isEmpty()?"":", "+sub),fill,true);
+        Action b=new Action(key,title+(sub.isEmpty()?"":", "+sub),fill,accent);
         b.setMinimumHeight(h);b.setPadding(dp(5),dp(7),dp(5),dp(7));
-        b.addView(image(key,iconSize,WHITE));
-        TextView t=label(title,textSize,WHITE);t.setPadding(0,dp(4),0,0);b.addView(t);
+        b.addView(image(key,iconSize,accent?WHITE:BLUE));
+        TextView t=label(title,textSize,accent?WHITE:INK);t.setPadding(0,dp(4),0,0);b.addView(t);
         if(!sub.isEmpty()){
-            TextView detail=label(sub,13,0xffdaeaff);detail.setPadding(0,dp(2),0,0);b.addView(detail);
+            TextView detail=label(sub,13,0xff53657c);detail.setPadding(0,dp(2),0,0);b.addView(detail);
         }
         return b;
     }
@@ -138,7 +139,7 @@ final class Dashboard extends ScrollView {
         int color=test?0xff774607:BLUE;
         Action button=new Action(key,text,shape(test?0xffffefce:PALE,dp(13)),false);
         button.setOrientation(LinearLayout.HORIZONTAL);button.setPadding(dp(7),dp(8),dp(7),dp(8));
-        button.addView(image(key,dp(20),color));
+        button.addView(image(key.equals("incoming")?"docs":key.equals("ongoing")?"return":key,dp(20),color));
         TextView t=label(text,14,color);t.setPadding(dp(7),0,0,0);button.addView(t);return button;
     }
     private void row(View... kids){
@@ -151,6 +152,27 @@ final class Dashboard extends ScrollView {
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,WRAP);lp.topMargin=gap;
         content.addView(line,lp);
     }
+    private JSONArray tasks;
+    void updateTasks(JSONArray value){
+        tasks=value;
+        if(oldW>0)render(oldW,oldH);
+    }
+    private void block(String key,String heading,JSONArray rows,boolean assignments,boolean ongoing){
+        row(tool(key,heading));
+        if(rows==null)return;
+        int n=0;
+        for(int i=0;i<rows.length()&&n<3;i++){
+            JSONObject r=rows.optJSONObject(i);
+            if(r==null||assignments&&ongoing==r.isNull("employee"))continue;
+            String title=assignments?r.optString("vehicle"):r.optString("name");
+            String info=assignments?("fleet".equals(r.optString("source"))?"Парк":"Обслуживание")+" №"+r.optString("number"):
+                Terminal.title(r.optString("kind"))+" · "+r.optInt("amount")+" шт.";
+            Warehouse app=(Warehouse)getContext();
+            View line=assignments?app.illustrated(title,info,ongoing?1:2,()->app.taskDetail(r)):app.row(title,info,"docs",()->handler.choose("docs"));
+            row(line);n++;
+        }
+        if(n==0)row(label(assignments?"Нет заданий":"Пока нет операций",14,0xff53657c));
+    }
     private void render(int w,int height){
         oldW=w;oldH=height;
         content.removeAllViews();
@@ -162,7 +184,7 @@ final class Dashboard extends ScrollView {
         content.setPadding(gap,gap,gap,dp(14));header();
         ArrayList<String> order=new ArrayList<>();
         for(String k:new String[]{"catalog","docs","reports","create","new:inc","new:sale","scan","return","basket"})
-            if(labels.containsKey(k))order.add(k);
+            if(labels.containsKey(k)&&!k.equals("docs")&&!k.equals("reports"))order.add(k);
         if(!data.optString("layout").isEmpty()){
             List<String> desired=Arrays.asList(data.optString("layout").split(","));
             order.sort(Comparator.comparingInt(desired::indexOf));
@@ -170,9 +192,9 @@ final class Dashboard extends ScrollView {
         if(labels.containsKey("basket")&&order.size()%2==0){
             order.remove("scan");order.add(order.size()-1,"scan");
         }
-        boolean first=data.optBoolean("scannerFirst");
-        if(first){
-            order.remove("scan");
+        boolean first=true;
+        order.remove("scan");
+        if(data.optBoolean("scannerFirst")){
             order.remove("catalog");
             order.add(0,"catalog");
             labels.put("catalog","Склад");
@@ -186,6 +208,9 @@ final class Dashboard extends ScrollView {
             View left=tile(order.get(i));
             if(i+1<order.size())row(left,tile(order.get(i+1)));else row(left);
         }
+        if(data.optBoolean("blockLog"))block("docs","Последние операции",data.optJSONArray("recent"),false,false);
+        if(data.optBoolean("incoming"))block("incoming","Заявки на ремонт",tasks,true,false);
+        if(data.optBoolean("ongoing"))block("ongoing","Текущие ремонты",tasks,true,true);
         if(labels.containsKey("desk")){
             if(labels.containsKey("new:move"))row(tool("new:move","Переместить"),tool("desk","Все разделы"));
             else row(tool("desk","Все разделы склада"));

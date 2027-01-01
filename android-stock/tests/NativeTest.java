@@ -23,13 +23,13 @@ public final class NativeTest extends Instrumentation {
     String name(View v){return v instanceof TextView?((TextView)v).getText().toString():String.valueOf(v.getContentDescription());}
     View find(View v,String label){
         if(v.getVisibility()!=0)return null;
-        if(name(v).equals(label)&&(!label.equals("Взять в мастерскую")||v.isClickable()))return v;
+        if((name(v).equals(label)||label.contentEquals(String.valueOf(v.getContentDescription())))&&(!label.equals("Взять в мастерскую")||v.isClickable()))return v;
         if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){View r=find(g.getChildAt(i),label);if(r!=null)return r;}}
         return null;
     }
     View get(String t){
         View[] v={null};for(int i=0;i<38;i++){
-            runOnMainSync(()->v[0]=find(app.current,t));
+            runOnMainSync(()->v[0]=find(app.filterDialog!=null?app.filterDialog.getWindow().getDecorView():app.current,t));
             if(v[0]!=null)return v[0];sleep(130);
         }
         throw new AssertionError("Нет элемента "+t+" "+app.banner.getText());
@@ -65,19 +65,34 @@ public final class NativeTest extends Instrumentation {
         getUiAutomation().setServiceInfo(info);
         app.getExternalFilesDir(null);sleep(1750);
         if(app.me==null){
-            click("Директор");
+            if(group.startsWith("ui17")){try(FileInputStream source=app.openFileInput("test.name")){byte[] bytes=new byte[256];int n=source.read(bytes);click(new String(bytes,0,n,"UTF-8").trim());}}
+            else click("Директор");
             try(FileInputStream in=app.openFileInput("test.pw")){
                 type("Пароль Preview",new String(StockApi.read(in,200)).trim());
             }
             click("Войти");
         }
-        get("Добавить товар");pass("login");
+        get(group.equals("ui17mechanic")?"Мастерская":"Добавить товар");pass("login");
+        if(group.startsWith("ui17"))ui17();
         if(group.equals("desk"))documents();
         if(group.equals("round"))round();
         if(group.equals("workshop"))workshop();
         if(group.equals("dirs"))dirs();
         if(group.equals("size"))size();
         if(group.equals("extended"))extended();
+    }
+    void ui17()throws Exception{
+        get("Мастерская");snap("home17");click("Мастерская");get("Текущие ремонты");snap("hub17");
+        click("Заявки");get("Поиск по технике или номеру");snap("tasks17");
+        if(group.equals("ui17mechanic")){
+            click("Android Test 17");get("Взять в работу");snap("take17");click("Взять в работу");get("Текущие ремонты");get("Android Test 17");snap("claimed17");return;
+        }
+        goBack();click("Создать заявку");type("Имя","Локальный тест");type("Название техники","Android Test 17");snap("external17");
+        click("Создать заявку");get("Поиск по технике или номеру");get("Android Test 17");click("Android Test 17");click("Добавить из прайса");get("Замена фильтра 17");snap("price17");
+        click("Замена фильтра 17");click("Добавить в заказ");get("Осталось оплатить · 500 ₽");snap("billed17");
+        goBack();click("Товары");click("Фильтры");snap("filter17");click("Все");click("Показать товары");goBack();
+        click("Мой профиль");click("Настройка главной");if(((CheckBox)get("Последние операции")).isChecked())click("Последние операции");if(!((CheckBox)get("Заявки на ремонт")).isChecked())click("Заявки на ремонт");click("Сохранить");get("Заявки на ремонт");snap("blocks17");
+        click("Мой профиль");click("Склады");click("Добавить склад");type("Название","Ангар "+System.currentTimeMillis());click("Гараж");snap("avatar17");click("Создать склад");get("Добавить склад");
     }
     void size()throws Exception{
         snap("home");click("Товары");snap("catalog");goBack();click("Добавить товар");snap("new");goBack();

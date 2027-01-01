@@ -140,7 +140,7 @@ abstract class Directories extends Desk {
         for(int i=0;i<array(book,"places").length();i++){
             int w=i,id=array(snapshot,"ids").optInt(i);JSONObject loc=by(array(db,"locations"),"id",id);
             link(place(i),i==wh?"Активный склад":"",i==wh?"ok":"desk",()->{
-                screen("Склад");EditText name=field("Название",place(w));name.setEnabled(id!=1&&!loc.optBoolean("workshop"));
+                screen("Склад");EditText name=field("Название",place(w));name.setEnabled(admin());
                 EditText color=field("Цвет · #RRGGBB",s(loc,"color"));
                 Spinner rate=select("Прайс-лист",prices(),book.optJSONObject("storeTariffs")==null?0:book.optJSONObject("storeTariffs").optInt(""+w));
                 primary("Сохранить",()->attempt(()->{

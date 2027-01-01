@@ -89,8 +89,9 @@ abstract class Terminal extends NativeUI {
         if(db.optBoolean("canSwitch"))a.put(new JSONArray(Arrays.asList("testProfile",demo?"Вернуться к директору":"Проверить как механик")));
         int n=array(db,"history").length();
         try{show(new Dashboard((Warehouse)this,obj("scannerFirst",!staff(),"layout",admin()?prefs.getString("tiles."+owner(),""):"","title",name(location),"role",role(),"items",array(db,"items").length(),
-            "history",n==100?"100+":""+n,"buttons",a),this::choose),false);}catch(JSONException bad){throw new IllegalStateException(bad);}
+            "recent",array(db,"history"),"blockLog",enabledBlock(0),"incoming",enabledBlock(1),"ongoing",enabledBlock(2),"history",n==100?"100+":""+n,"buttons",a),this::choose),false);}catch(JSONException bad){throw new IllegalStateException(bad);}
         refresh=this::home;
+        if(enabledBlock(1)||enabledBlock(2))get("stock/tasks",r->{if(current instanceof Dashboard)((Dashboard)current).updateTasks(array(r,"tasks"));});
     }
     void menu(View trigger){
         final LinearLayout panel=column();
@@ -128,7 +129,10 @@ abstract class Terminal extends NativeUI {
             case "new:inc":catalog("receive");break;
             case "new:sale":catalog("issue");break;
             case "new:move":catalog("transfer");break;
-            case "return":workshop();break;
+            case "return":shopHub();break;
+            case "incoming":taskList(false);break;
+            case "ongoing":taskList(true);break;
+            case "blocks":configureBlocks();break;
             case "scan":scan(x->find(x,""));break;
             case "basket":basket();break;
             case "locations":locations(0);break;
@@ -145,6 +149,7 @@ abstract class Terminal extends NativeUI {
             case "profile":case "drawer":
                 screen(a.equals("profile")?"Мой профиль":"Меню");
                 heading(demo?"Механик · тест":s(me,"name"));note(role()+" · "+name(location));
+                link("Настройка главной","Действия и блоки","desk",this::configureBlocks);
                 link("Склады",name(location),"desk",()->locations(0));
                 link("Товары","Каталог и поиск","catalog",()->catalog(""));
                 link(staff()?"Журнал":"Мои выдачи","Движения деталей","docs",()->journal(0));
@@ -157,20 +162,173 @@ abstract class Terminal extends NativeUI {
                 action("Сменить профиль",this::logout);
         }
     }
-    void locations(int pid){
-        screen("Склады");for(JSONObject l:rows(array(db,"locations"))){
-            int id=l.optInt("id");LinearLayout v=row(s(l,"name"),id==location?"Активный склад":"",id==location?"ok":"desk",()->switchLocation(id,pid));
-            try{((ImageView)v.getChildAt(0)).setColorFilter(Color.parseColor(s(l,"color")));}catch(Exception ignored){}
-            add(v);
+
+    ImageView art17(String file,int n,int size){
+        ImageView image=new ImageView(this);
+        int resource=getResources().getIdentifier(file+n,"drawable",getPackageName());
+        if(resource!=0)image.setImageResource(resource);else image.setImageDrawable(Dashboard.glyph(this,"catalog",BLUE));
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setLayoutParams(new LinearLayout.LayoutParams(dp(size),dp(size)));
+        return image;
+    }
+    LinearLayout illustrated(String title,String detail,int art,Runnable click){
+        LinearLayout l=row(title,detail,null,click);
+        l.addView(art17("work_art",art,68),0);
+        return l;
+    }
+    String blockKey(int i){return "home-block."+owner()+"."+location+"."+i;}
+    boolean enabledBlock(int i){return prefs.getBoolean(blockKey(i),i==0);}
+    void configureBlocks(){
+        screen("Настройка главной");heading(name(location));note("Какие блоки показать под быстрыми действиями");
+        CheckBox history=check("Последние операции",enabledBlock(0)),waiting=check("Заявки на ремонт",enabledBlock(1)),current=check("Текущие ремонты",enabledBlock(2));
+        primary("Сохранить",()->{
+            prefs.edit().putBoolean(blockKey(0),history.isChecked()).putBoolean(blockKey(1),waiting.isChecked()).putBoolean(blockKey(2),current.isChecked()).apply();home();
+        });
+    }
+    void editLocation(JSONObject old,int pid){
+        if(!admin())return;
+        screen(old==null?"Новый склад":"Изменить склад");
+        EditText name=field("Название",s(old,"name"));
+        heading("Изображение");
+        int[] selected={old==null?5:old.optInt("avatar",3)};
+        LinearLayout list=line();add(list);
+        Runnable mark=()->{for(int j=0;j<list.getChildCount();j++){
+            View v=list.getChildAt(j);boolean on=j+3==selected[0];
+            v.setSelected(on);v.setBackground(Dashboard.shape(on?0xffd5e4ff:0xfff2f4f8,dp(14)));
+        }};
+        for(int j=3;j<=5;j++){
+            final int n=j;ImageView image=art17("work_art",n,88);
+            image.setContentDescription(new String[]{"Синий склад","Гараж","Ангар"}[j-3]);
+            image.setPadding(dp(5),dp(5),dp(5),dp(5));image.setMinimumHeight(dp(88));image.setAdjustViewBounds(true);
+            image.setOnClickListener(v->{selected[0]=n;mark.run();if(android.animation.ValueAnimator.areAnimatorsEnabled()){
+                v.animate().cancel();v.animate().scaleX(.91f).scaleY(.91f).setDuration(75).withEndAction(()->v.animate().scaleX(1).scaleY(1).setDuration(130).start()).start();}});
+            flex(list,image);
         }
-        if(admin()){
-            primary("Добавить склад",()->{
-                screen("Новый склад");EditText title=field("Название","");
-                Spinner color=select("Цвет",Arrays.asList("Синий","Зелёный","Оранжевый","Красный","Фиолетовый"),0);
-                primary("Создать склад",()->send("stock/locations",obj("name",value(title),"color",
-                    new String[]{"#2156e5","#078066","#d37812","#cb4248","#7946c3"}[color.getSelectedItemPosition()]),l->switchLocation(l.optInt("id"),pid)));
+        mark.run();
+        primary(old==null?"Создать склад":"Сохранить",()->{
+            String t=value(name);if(t.isEmpty()||t.length()>90){error("Укажите название до 90 символов");return;}
+            JSONObject data=obj("name",t,"avatar",selected[0]);
+            if(old==null)set(data,"color","#2156e5");else{
+                set(data,"id",old.optInt("id"));set(data,"original",s(old,"name"));set(data,"previous",old.optInt("avatar",3));
+            }
+            send(old==null?"stock/locations":"stock/locations/edit",data,r->{
+                int active=old==null?r.optInt("id"):location;
+                load(active,()->{home();locations(pid);toast("Склад сохранён");});
             });
-            action("Настроить склады",()->desk("places",0));
+        });
+    }
+    void shopHub(){
+        screen("Мастерская");
+        for(JSONObject l:rows(array(db,"locations")))if(l.optBoolean("workshop")){
+            add(illustrated("Склад",s(l,"name")+" · детали в наличии",0,()->load(l.optInt("id"),()->{home();catalog("");})));
+        }
+        add(illustrated("Текущие ремонты",staff()?"Техника и исполнители":"Мои задания",1,()->taskList(true)));
+        add(illustrated("Заявки","Ожидают механика",2,()->taskList(false)));
+        if(staff())primary("Создать заявку",this::newTask);
+        link("Выдачи и расход","Установка и возврат деталей","docs",this::workshop);
+    }
+    String taskInfo(JSONObject task){
+        String source="fleet".equals(s(task,"source"))?"Парк":"Обслуживание";
+        return source+" №"+s(task,"number")+(task.isNull("assignee")?"":" · "+s(task,"assignee"));
+    }
+    void taskList(boolean claimed){
+        screen(claimed?"Текущие ремонты":"Заявки");
+        if(staff()&&!claimed)primary("Создать заявку",this::newTask);
+        action("Обновить",()->{replace();taskList(claimed);});
+        get("stock/tasks",res->{
+            EditText q=field("Поиск по технике или номеру","");
+            LinearLayout list=column();add(list);
+            Runnable render=()->{
+                list.removeAllViews();
+                for(JSONObject t:rows(array(res,"tasks"))){
+                    if(claimed==t.isNull("employee")||!normal(taskInfo(t)+s(t,"vehicle")).contains(normal(value(q))))continue;
+                    add(list,illustrated(s(t,"vehicle"),taskInfo(t),claimed?1:2,()->taskDetail(t)),9);
+                }
+                if(list.getChildCount()==0)add(list,label("Нет подходящих заданий",16,DIM),10);
+            };
+            watch(q,render);render.run();
+        });
+    }
+    void taskDetail(JSONObject t){
+        boolean fleet="fleet".equals(s(t,"source")),waiting=t.isNull("employee");
+        screen(waiting?"Заявка":"Текущий ремонт");
+        add(illustrated(s(t,"vehicle"),taskInfo(t),waiting?2:1,null));
+        if(!s(t,"description").isEmpty())note(s(t,"description"));
+        if(waiting&&!staff()){
+            if(demo)note("Для принятия нужна учётная запись механика.");
+            else primary("Взять в работу",()->send("stock/tasks/take",obj("source",s(t,"source"),"id",t.optLong("id")),r->{home();taskList(true);toast("Заявка принята");}));
+        }
+        if(fleet){
+            heading("Установлено · "+t.optInt("installed")+" шт.");
+            action("Выдачи по ремонту",()->workshop(t.optLong("id")));
+        }else if(staff()){
+            get("service-orders/"+s(t,"id"),res->{
+                JSONObject o=res.optJSONObject("order");if(o==null)return;
+                note(s(o,"customerName"));heading("Осталось оплатить · "+s(o.optJSONObject("totals"),"left")+" ₽");
+                for(JSONObject item:rows(array(o,"items")))add(row(s(item,"name"),s(item,"qty")+" × "+s(item,"price")+" ₽",null,null));
+                if("in_work".equals(s(o,"status")))primary("Добавить из прайса",()->pricePicker(t));
+            });
+        }
+    }
+    void pricePicker(JSONObject t){
+        screen("Прайс работ");
+        get("price-list?kind=service",data->{
+            EditText q=field("Найти работу","");LinearLayout list=column();add(list);
+            Runnable render=()->{
+                list.removeAllViews();
+                for(JSONObject g:rows(array(data,"groups")))for(JSONObject p:rows(array(g,"items"))){
+                    if(!normal(s(p,"name")+s(g,"name")).contains(normal(value(q)))||p.isNull("priceA"))continue;
+                    add(list,row(s(p,"name"),s(g,"name")+" · "+s(p,"priceA")+" ₽",null,()->{
+                        screen("Добавить работу");heading(s(p,"name"));note(s(t,"vehicle")+" · "+s(p,"priceA")+" ₽ за работу");
+                        EditText quantity=qty(1);
+                        primary("Добавить в заказ",()->{
+                            if(!valid(quantity,999))return;
+                            JSONObject line=obj("kind","work","priceItemId",p.optLong("id"),"name",s(p,"name"),"qty",integer(quantity));
+                            send("service-orders/"+s(t,"id")+"/items",line,r->{home();taskDetail(t);});
+                        });
+                    }),6);
+                }
+                if(list.getChildCount()==0)add(list,label("Нет работ с указанной ценой",16,DIM),10);
+            };
+            watch(q,render);render.run();
+        });
+    }
+    void newTask(){
+        if(!staff())return;
+        screen("Новая заявка");
+        get("service-orders/clients",data->{
+            ArrayList<JSONObject> clients=rows(array(data,"clients"));
+            List<String> names=new ArrayList<>();names.add("Сторонний ремонт");
+            for(JSONObject u:clients)names.add(s(u,"name")+" · "+s(u,"phone"));
+            Spinner client=select("Клиент",names,0);
+            LinearLayout outer=body,external=column();add(external);body=external;
+            EditText person=field("Имя","");body=outer;
+            client.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+                public void onNothingSelected(AdapterView<?> v){}
+                public void onItemSelected(AdapterView<?> v,View child,int i,long id){external.setVisibility(i==0?View.VISIBLE:View.GONE);}
+            });
+            EditText vehicle=field("Название техники","");
+            primary("Создать заявку",()->{
+                int selected=client.getSelectedItemPosition();
+                JSONObject u=selected>0?clients.get(selected-1):null;
+                String name=u==null?value(person):s(u,"name");
+                if(name.isEmpty()||value(vehicle).isEmpty()||name.length()>200||value(vehicle).length()>200){error("Проверьте имя и технику, до 200 символов");return;}
+                JSONObject body=obj("customerName",name,"vehicle",value(vehicle));
+                if(u!=null){set(body,"clientId",u.optLong("id"));set(body,"customerPhone",s(u,"phone"));}
+                send("service-orders",body,r->{home();taskList(false);toast("Заявка создана");});
+            });
+        });
+    }
+    void locations(int pid){
+        screen("Склады");
+        if(admin())primary("Добавить склад",()->editLocation(null,pid));
+        for(JSONObject l:rows(array(db,"locations"))){
+            int id=l.optInt("id");LinearLayout line=line();
+            flex(line,illustrated(s(l,"name"),id==location?"Активный склад":"Открыть",l.optInt("avatar",3),()->switchLocation(id,pid)));
+            if(admin()){
+                Button edit=soft("✎",()->editLocation(l,pid));edit.setTextSize(22);edit.setPadding(0,0,0,0);
+                edit.setContentDescription("Изменить "+s(l,"name"));line.addView(edit,dp(48),dp(52));
+            }
+            add(line);
         }
     }
     void switchLocation(int id,int pid){load(id,()->{home();if(pid!=0)card(pid);});}
@@ -239,31 +397,93 @@ abstract class Terminal extends NativeUI {
             }
         });
     }
+    Dialog filterDialog;
     void catalog(String op){
-        screen(title(op));EditText q=field("Название, артикул или штрихкод","");
-        LinearLayout filter=column();
-        pair(soft("Сканировать",()->scan(x->find(x,op))),soft("Фильтры",()->{filter.setVisibility(filter.getVisibility()==0?8:0);motion(filter,0,-6,165);}));
-        add(filter);filter.setVisibility(8);
+        screen(title(op));
+        LinearLayout search=line(),filter=column();add(search);
+        Button filters=soft("☷",()->{});
+        filters.setContentDescription("Фильтры");filters.setPadding(0,0,0,0);filters.setTextSize(24);search.addView(filters,dp(48),dp(50));
+        EditText q=new EditText(this);q.setSingleLine(true);q.setTextSize(15);q.setHint("Товар, код, ячейка");q.setTextColor(INK);q.setHintTextColor(DIM);
+        q.setMinHeight(dp(50));q.setBackground(Dashboard.shape(0xfff0f4fb,dp(13)));q.setPadding(dp(10),0,dp(8),0);flex(search,q);
+        ImageView scan=icon("scan",24);scan.setContentDescription("Сканировать");scan.setPadding(dp(11),dp(11),dp(11),dp(11));tap(scan,PALE,()->scan(x->find(x,op)));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(48),dp(50));lp.leftMargin=dp(6);search.addView(scan,lp);
+        Button active=soft("",()->{});add(active);active.setVisibility(8);
+        String[] category={""},draft={""};
+        Map<String,LinearLayout> tiles=new LinkedHashMap<>();
+        Set<String> names=new LinkedHashSet<>();names.add("");
+        for(JSONObject p:rows(array(db,"items")))if(!s(p,"category").isEmpty()&&(!shop()||p.optInt("quantity")>0))names.add(s(p,"category"));
+        LinearLayout strip=null;int index=0;
+        List<String> groups=Arrays.asList("Подвеска","Тормоза","Двигатель","Электрика","Кузов","Колёса");
+        Runnable[] repaint={()->{}};
+        Consumer<String> choose=c->{category[0]=c;active.setText(c+"   ×");active.setVisibility(c.isEmpty()?8:0);repaint[0].run();};
+        active.setOnClickListener(v->choose.accept(""));
+        for(String c:names){
+            if(index++%3==0){strip=line();add(filter,strip,6);}
+            LinearLayout tile=column();tile.setGravity(Gravity.CENTER);tile.setPadding(dp(3),dp(6),dp(3),dp(6));
+            tile.addView(art17("cat_art",groups.indexOf(c),45));TextView txt=label(c.isEmpty()?"Все":c,13,INK);txt.setGravity(Gravity.CENTER);tile.addView(txt);
+            tiles.put(c,tile);
+            tap(tile,0xfff2f5f9,()->{
+                draft[0]=c;
+                for(Map.Entry<String,LinearLayout> e:tiles.entrySet()){
+                    boolean selected=e.getKey().equals(c);e.getValue().setSelected(selected);
+                    e.getValue().setBackground(Dashboard.shape(selected?0xffd5e4ff:0xfff2f5f9,dp(14)));
+                }
+                if(android.animation.ValueAnimator.areAnimatorsEnabled()){
+                    View pic=tile.getChildAt(0);pic.animate().cancel();
+                    pic.animate().scaleX(.88f).scaleY(.88f).setDuration(72).withEndAction(()->pic.animate().scaleX(1).scaleY(1).setDuration(120).start()).start();
+                }
+            });flex(strip,tile);
+        }
+        while(strip!=null&&strip.getChildCount()<3)flex(strip,new Space(this));
+        filter.setPadding(0,0,0,dp(10));
         LinearLayout parent=body;body=filter;
         Spinner field=select("Где искать",Arrays.asList("Везде","Название","Код"),0),
-            stock=select("Остаток",Arrays.asList("Все","Есть","Нет","У меня"),op.equals("return")?3:0),
+            stock=select("Остаток",Arrays.asList("Все","Есть","Нет","У меня"),op.equals("return")?3:(shop()||op.equals("issue"))?1:0),
             order=select("Порядок",Arrays.asList("Новые","А → Я","Код","Меньше","Больше"),0);
         CheckBox phrase=check("Фраза целиком",false);
-        action("Сбросить",()->{field.setSelection(0);stock.setSelection(0);order.setSelection(0);phrase.setChecked(false);q.setText("");});
+        action("Сбросить",()->{field.setSelection(0);stock.setSelection(0);order.setSelection(0);phrase.setChecked(false);tiles.get("").performClick();});
         body=parent;
+        int[] applied={0,stock.getSelectedItemPosition(),0,0};
+        filters.setOnClickListener(v->{
+            hideKeys();
+            Dialog sheet=new Dialog(this,android.R.style.Theme_Material_Light_Dialog_NoActionBar);
+            filterDialog=sheet;
+            LinearLayout frame=column();frame.setBackground(Dashboard.shape(WHITE,dp(24)));frame.setPadding(dp(16),dp(12),dp(16),dp(14));
+            LinearLayout bar=line();TextView h=label("Фильтры",21,INK);h.setTypeface(Typeface.DEFAULT_BOLD);flex(bar,h);
+            Button close=soft("×",sheet::dismiss);close.setTextSize(21);close.setContentDescription("Закрыть");bar.addView(close,dp(48),dp(48));
+            frame.addView(bar,MATCH,WRAP);
+            if(filter.getParent()!=null)((ViewGroup)filter.getParent()).removeView(filter);
+            ScrollView wrap=new ScrollView(this);wrap.addView(filter,MATCH,WRAP);
+            frame.addView(wrap,new LinearLayout.LayoutParams(MATCH,0,1));
+            field.setSelection(applied[0]);stock.setSelection(applied[1]);order.setSelection(applied[2]);phrase.setChecked(applied[3]==1);
+            tiles.get(category[0]).performClick();
+            add(frame,button("Показать товары",BLUE,()->{
+                applied[0]=field.getSelectedItemPosition();applied[1]=stock.getSelectedItemPosition();applied[2]=order.getSelectedItemPosition();applied[3]=phrase.isChecked()?1:0;
+                choose.accept(draft[0]);sheet.dismiss();
+            }),8);
+            sheet.setContentView(frame);Window window=sheet.getWindow();
+            window.setGravity(Gravity.BOTTOM);window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));window.setWindowAnimations(0);
+            sheet.setOnDismissListener(x->{if(filterDialog==sheet)filterDialog=null;});
+            sheet.show();window.setLayout(Math.min(shell.getWidth(),dp(510)),(int)(shell.getHeight()*.87));
+            if(android.animation.ValueAnimator.areAnimatorsEnabled()){
+                frame.setTranslationY(shell.getHeight()*.85f);
+                frame.animate().translationY(0).setDuration(248).setInterpolator(new android.view.animation.DecelerateInterpolator(1.7f)).start();
+            }
+        });
         if(admin()&&op.isEmpty())primary("Добавить товар",()->product(null,""));
         if(!staff()&&!shop())action("Набор деталей",this::basket);
         TextView count=note("");LinearLayout list=column();add(list);int[] limit={50};
         refresh=()->{
             List<JSONObject> matches=rows(array(db,"items"));
-            int f=field.getSelectedItemPosition(),mode=stock.getSelectedItemPosition();
-            String[] words=phrase.isChecked()?new String[]{value(q)}:value(q).split("\\s+");
+            int f=applied[0],mode=applied[1];
+            String[] words=applied[3]==1?new String[]{value(q)}:value(q).split("\\s+");
             matches.removeIf(p->{
-                String data=normal((f==2?"":s(p,"name"))+" "+(f==1?"":s(p,"sku")+" "+s(p,"barcode")));
+                if(!category[0].isEmpty()&&!category[0].equals(s(p,"category")))return true;
+                String data=normal((f==0?s(p,"shelf")+" ":"")+(f==2?"":s(p,"name"))+" "+(f==1?"":s(p,"sku")+" "+s(p,"barcode")));
                 for(String w:words)if(!data.contains(normal(w)))return true;
                 return mode==1&&p.optInt("quantity")==0||mode==2&&p.optInt("quantity")>0||mode==3&&p.optInt("held")==0;
             });
-            int sort=order.getSelectedItemPosition();
+            int sort=applied[2];
             if(sort!=0)matches.sort((a,b)->sort<3?s(a,sort==1?"name":"sku").compareToIgnoreCase(s(b,sort==1?"name":"sku")):
                 Integer.compare(a.optInt("quantity"),b.optInt("quantity"))*(sort==3?1:-1));
             count.setText(name(location)+" · "+matches.size()+" поз.");list.removeAllViews();
@@ -275,12 +495,12 @@ abstract class Terminal extends NativeUI {
             if(matches.isEmpty())add(list,label("Товар не найден",18,DIM),5);
             if(matches.size()>limit[0])add(list,soft("Ещё",()->{limit[0]+=50;refresh.run();}),6);
         };
-        Runnable draw=refresh;
+        Runnable draw=refresh;repaint[0]=draw;
         for(Spinner sp:new Spinner[]{field,stock,order})sp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
             public void onNothingSelected(AdapterView<?> v){}
-            public void onItemSelected(AdapterView<?> v,View child,int i,long id){if(list.isAttachedToWindow())draw.run();}
+            public void onItemSelected(AdapterView<?> v,View child,int i,long id){if(list.isAttachedToWindow()&&filterDialog==null)draw.run();}
         });
-        watch(q,draw);phrase.setOnCheckedChangeListener((v,b)->draw.run());draw.run();
+        watch(q,draw);draw.run();
     }
     void image(JSONObject p,ImageView view){
         if(p!=null&&p.optBoolean("has_photo"))get("stock/photo/"+p.optInt("id"),r->{
@@ -487,8 +707,9 @@ abstract class Terminal extends NativeUI {
     void afterWorkshop(String title){
         clearStack();screen("Мастерская");note(title);load(location,()->{home();workshop();toast(title);});
     }
-    void workshop(){
-        screen("Мастерская");action("Обновить",()->{replace();workshop();});
+    void workshop(){workshop(0);}
+    void workshop(long task){
+        screen("Мастерская");action("Обновить",()->{replace();workshop(task);});
         if(admin())action("Кто подтверждает расход",this::policy);
         if(!"admin".equals(s(me,"role")))action("Вернуть прежнюю выдачу",()->catalog("return"));
         get("stock/workshop",res->{
@@ -498,6 +719,7 @@ abstract class Terminal extends NativeUI {
             Runnable run=()->{
                 list.removeAllViews();
                 for(JSONObject l:rows(array(res,"lines"))){
+                    if(task>0&&task!=l.optLong("job"))continue;
                     boolean request=l.optInt("proposed")>0;
                     String line=s(l,"issuer")+" → "+s(l,"receiver")+" · "+s(l,"origin");
                     String job=l.isNull("job")?"Без ремонта":"Ремонт №"+s(l,"job")+" · "+s(l,"scooter");
