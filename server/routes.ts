@@ -9,6 +9,7 @@ import {
   type Thread,
 } from "./engine.js";
 import { Issue, explain, channels } from "./provider.js";
+import { availability, type LookupAccount } from "./availability.js";
 const uuid = z.string().uuid();
 const identity = z.number().int().positive();
 const threadParams = (req: FastifyRequest) =>
@@ -145,6 +146,26 @@ export async function registerInbox(app: FastifyInstance, options: Options) {
       clearTimeout(expiry);
       listeners.delete(emit);
     });
+  });
+  app.post("/clients/:id/availability", async (req, reply) => {
+    const u = actor(req);
+    const { id } = z
+      .object({ id: z.coerce.number().int().positive() })
+      .parse(req.params);
+    z.object({})
+      .strict()
+      .parse(req.body ?? {});
+    const phones = await host.clientPhones?.(u, id);
+    if (!phones) throw new Issue("Карточка недоступна.", 404);
+    const accounts = await db<
+      LookupAccount[]
+    >`select a.provider,a.slot,a.remote,a.capabilities from msg_accounts a
+      where a.enabled and a.provider in ('max','whatsapp','telegram') and ${access(u)}`;
+    reply.header("Cache-Control", "private, no-store");
+    return {
+      numbers: await availability(engine, accounts, phones),
+      checkedAt: Date.now(),
+    };
   });
   app.get("/summary", async (req) => {
     const u = actor(req);

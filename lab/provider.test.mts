@@ -123,3 +123,81 @@ test("Канал и адресат привязаны к источнику да
     );
   }
 });
+
+test("Проверка номеров без отправки, запрет подмены и частичные ответы", async (t) => {
+  const { availability, normalizePhone } = await import(
+    folder + "/availability.ts"
+  );
+  const { Engine } = await import(folder + "/engine.ts");
+  assert.equal(normalizePhone("8 (900) 000-00-00"), "+79000000000");
+  assert.equal(normalizePhone("900 000 00 00"), "+79000000000");
+  assert.equal(normalizePhone("телефон"), null);
+  const tokens = {
+    max: randomUUID(),
+    telegram: randomUUID(),
+    whatsapp: randomUUID(),
+  };
+  const server = bridge(tokens, 0);
+  t.after(() => server.close());
+  await new Promise((resolve) => server.once("listening", resolve));
+  const url = "http://127.0.0.1:" + server.address().port;
+  const slots = Object.entries(tokens).map(([provider, token]) =>
+    slotSchema.parse({
+      provider,
+      org: "lab",
+      key: provider,
+      label: provider,
+      url,
+      token,
+      test: true,
+      allowPhoneLookup: true,
+    }),
+  );
+  const accounts = slots.map(({ provider }) => ({
+    provider,
+    slot: provider,
+    remote: provider,
+    capabilities: { phoneLookup: true },
+  }));
+  const engine = new Engine({
+    org: "lab",
+    slots,
+    provider: new AvitoBridge(),
+    additionalProviders: slots.map((s) => new ChannelBridge(s.provider)),
+  });
+  const rows = await availability(engine, accounts, [
+    "+1 (202) 555-0131",
+    "+12025550132",
+    "+12025550133",
+    "12",
+    null,
+  ]);
+  assert.deepEqual(
+    rows[0].channels.map((c) => c.status),
+    ["available", "unknown", "unavailable"],
+  );
+  assert.deepEqual(
+    rows[1].channels.map((c) => c.status),
+    ["unavailable", "available", "available"],
+  );
+  assert.deepEqual(
+    rows[2].channels.map((c) => c.status),
+    ["unknown", "error", "unknown"],
+  );
+  assert.equal(rows[3].invalid, true);
+  const service = engine.provider("max");
+  await assert.rejects(service.lookup(slots[0], "other", "+12025550131"));
+  await assert.rejects(
+    service.lookup(
+      { ...slots[0], allowPhoneLookup: false },
+      "max",
+      "+12025550131",
+    ),
+  );
+  const disabled = await availability(
+    engine,
+    accounts.map((a) => ({ ...a, capabilities: {} })),
+    ["+12025550131"],
+  );
+  assert(disabled[0].channels.every((c) => c.status === "unsupported"));
+});

@@ -37,6 +37,10 @@ export type Thread = {
   complete: boolean;
 };
 export interface Host {
+  clientPhones?(
+    actor: Actor,
+    client: number,
+  ): Promise<(string | null)[] | null>;
   actor(req: import("fastify").FastifyRequest): Actor;
   people(
     org: string,

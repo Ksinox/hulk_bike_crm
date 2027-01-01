@@ -31,9 +31,9 @@ export function bridge(tokens, port = 19878) {
   const sources = {
     north: ["avito", "Север", 0, 0],
     city: ["avito", "Центр", 4, 15],
-    telegram: ["telegram", "Аренда", 1, 3],
-    max: ["max", "Сервис", 3, 6],
-    whatsapp: ["whatsapp", "Продажи", 6, 12],
+    telegram: ["telegram", "Telegram", 1, 3],
+    max: ["max", "MAX", 3, 6],
+    whatsapp: ["whatsapp", "WhatsApp", 6, 12],
   };
   for (const [a, token] of Object.entries(tokens)) {
     const [provider, alias, shift, minutes] = sources[a];
@@ -118,13 +118,45 @@ export function bridge(tokens, port = 19878) {
               (a === "north" ? "jog1" : "jog3") +
               ".webp"
             : null,
-        capabilities: { text: true, images: true, receipts: true },
+        capabilities: {
+          text: true,
+          images: true,
+          receipts: true,
+          phoneLookup: provider !== "avito",
+        },
       });
     let raw = "";
     for await (const part of req) raw += part;
     const args = raw ? JSON.parse(raw) : Object.fromEntries(url.searchParams);
     const { account, thread, nonce, body, image } = args;
     if (account !== a) return send({}, 409);
+    if (
+      url.pathname === "/v1/availability" &&
+      req.method === "POST" &&
+      provider !== "avito"
+    ) {
+      const phone = args.phone;
+      const cases = {
+        "+12025550131": {
+          max: "available",
+          telegram: "unknown",
+          whatsapp: "unavailable",
+        },
+        "+12025550132": {
+          max: "unavailable",
+          telegram: "available",
+          whatsapp: "available",
+        },
+      };
+      if (phone === "+12025550133" && provider === "telegram")
+        return send({}, 503);
+      return send({
+        account,
+        provider,
+        phone,
+        status: cases[phone]?.[provider] ?? "unknown",
+      });
+    }
     const slice = (items) =>
       items.slice(+args.offset, +args.offset + +args.limit);
     if (url.pathname === "/v1/disconnect") return send({});
