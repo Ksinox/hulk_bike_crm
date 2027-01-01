@@ -125,7 +125,7 @@ export class AvitoBridge implements Provider {
       };
       throw new Issue(
         errors[r.status] ?? "Источник недоступен. Проверьте подключение.",
-        502,
+        r.status === 429 || r.status >= 500 ? 502 : 409,
       );
     }
     return r.status === 204 ? null : r.json();

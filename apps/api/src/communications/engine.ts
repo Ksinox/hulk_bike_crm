@@ -139,7 +139,15 @@ export class Engine {
           >`insert into msg_threads(account,remote,person,name,avatar,item,updated,assignee)
  values(${account},${chat.id},${chat.person ?? null},${chat.name},${chat.avatar ?? null},${JSON.stringify(chat.item)},${chat.updated},${rules.assignee})
  on conflict(account,remote) do update set name=excluded.name,avatar=excluded.avatar,item=excluded.item,updated=excluded.updated,refreshed=null returning *`;
-          if (!before) await host.first(tx, org, t!, rules);
+          if (
+            !before &&
+            (
+              await tx`select 1 from msg_audit where thread=${t!.id} and action='Новый диалог'`
+            ).length === 0
+          ) {
+            await host.first(tx, org, t!, rules);
+            await tx`insert into msg_audit(account,thread,action) values(${account},${t!.id},'Новый диалог')`;
+          }
           return t!.id;
         });
         await this.pull(id);
@@ -150,7 +158,7 @@ export class Engine {
     if (changed) await this.changed(org);
   }
   private async dispatch(account: string) {
-    const { db, provider, org, host } = this.options;
+    const { db, provider, org } = this.options;
     const [m] =
       await db`update msg_messages set state='sending',claimed=now(),attempts=attempts+1 where id=(
  select m.id from msg_messages m join msg_threads t on t.id=m.thread join msg_accounts a on a.id=t.account
@@ -163,6 +171,9 @@ export class Engine {
         await db`select a.*,t.remote chat from msg_threads t join msg_accounts a on a.id=t.account where t.id=${m.thread} and a.enabled and a.org=${org}`;
       if (!a || !(await this.authorized(a.id, m.author)))
         throw new Issue("Доступ отозван.");
+      const session = await provider.connect(this.slot(org, a.slot));
+      if (session.id !== a.remote)
+        throw new Issue("Сменился профиль. Отправка остановлена.", 409);
       const remote = await provider.send(
         this.slot(org, a.slot),
         a.remote,
@@ -180,7 +191,10 @@ export class Engine {
       });
     } catch (e) {
       const retry =
-        m.attempts < 3 && (!(e instanceof Issue) || e.status === 502);
+        m.attempts < 3 &&
+        (e instanceof TypeError ||
+          (e instanceof DOMException && e.name === "TimeoutError") ||
+          (e instanceof Issue && e.status === 502));
       await db`update msg_messages set state=${retry ? "sending" : "failed"},failure=${explain(e)},attachment=case when ${retry} then attachment else null end where id=${m.id}`;
     }
     await this.changed(org);

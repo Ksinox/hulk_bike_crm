@@ -219,10 +219,12 @@ export async function registerInbox(app: FastifyInstance, options: Options) {
         );
       return { revoked };
     }
-    const ids = (await host.people(org)).map((p) => p.id);
+    const people = await host.people(org);
+    const ids = people.map((p) => p.id);
     if (
       data.settings.members.some((id) => !ids.includes(id)) ||
       (data.settings.assignee &&
+        !people.some((p) => p.id === data.settings.assignee && p.manage) &&
         !data.settings.members.includes(data.settings.assignee))
     )
       throw new Issue("Проверьте доступ ответственного.");
