@@ -87,7 +87,7 @@ abstract class Visual extends Activity {
     class Rail extends LinearLayout {
         float pos;int selected;ValueAnimator move;
         final boolean nav;
-        boolean chips;
+        boolean chips,warehouses;
         final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
         Rail(boolean tabs){super(Visual.this);nav=tabs;setGravity(Gravity.CENTER_VERTICAL);setWillNotDraw(false);
             if(!nav){round(this,SURFACE,16);pad(this,4,4);}else setBackgroundColor(WHITE);}
@@ -100,7 +100,9 @@ abstract class Visual extends Activity {
             if(move!=null)move.cancel();
             selected=idx;
             for(int i=0;i<getChildCount();i++){
-                View v=getChildAt(i);v.setSelected(i==idx);tint(v,i==idx?(nav?BLUE:chips?WHITE:INK):DIM);
+                View v=getChildAt(i);v.setSelected(i==idx);
+                if(warehouses)((TextView)((ViewGroup)v).getChildAt(1)).setTextColor(i==idx?BLUE:INK);
+                else tint(v,i==idx?(nav?BLUE:chips?WHITE:INK):DIM);
             }
             if(!animate||!isShown()||!ValueAnimator.areAnimatorsEnabled()||pos==idx){pos=idx;invalidate();return;}
             move=ValueAnimator.ofFloat(pos,idx);move.setDuration(255);move.setInterpolator(new android.view.animation.PathInterpolator(.22f,.8f,.26f,1));
@@ -108,6 +110,20 @@ abstract class Visual extends Activity {
         }
         protected void onDraw(Canvas c){
             if(getChildCount()<1)return;
+            if(warehouses){
+                View first=getChildAt(0);
+                float stride=getChildCount()>1?getChildAt(1).getLeft()-first.getLeft():first.getWidth();
+                float left=first.getLeft()+stride*pos;
+                float stretch=.04f*stride*Math.abs((float)Math.sin(pos*Math.PI));
+                paint.setColor(SURFACE);
+                for(int i=0;i<getChildCount();i++){
+                    View child=getChildAt(i);
+                    c.drawRoundRect(child.getLeft(),0,child.getRight(),getHeight(),dp(17),dp(17),paint);
+                }
+                paint.setColor(PALE);
+                c.drawRoundRect(left-stretch,0,left+first.getWidth()+stretch,getHeight(),dp(17),dp(17),paint);
+                return;
+            }
             if(nav){paint.setColor(EDGE);c.drawRect(0,0,getWidth(),dp(.7f),paint);}
             float step=(getWidth()-getPaddingLeft()-getPaddingRight())/(float)getChildCount();
             float x=getPaddingLeft()+step*pos,margin=dp(nav?4:1),top=dp(nav?6:4),radius=dp(nav?19:12);

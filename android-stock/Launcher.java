@@ -59,8 +59,8 @@ abstract class Launcher extends Terminal {
         for(String k:keys){
             int index=Arrays.asList("new:sale","create","catalog","basket","return","incoming","ongoing").indexOf(k);
             String title=new String[]{staff()?"Выдать":"Взять","Добавить товар","Товары","Набор","Мастерская","Заявки","Ремонты"}[index];
-            LinearLayout b=centerBox();b.setMinimumHeight(dp(94));String art=new String[]{"issue","new","catalog","basket","work","journal","work"}[index];b.addView(symbol("quick-"+art+(dark?"Night":""),29,0));b.setTag(k);
-            TextView t=centered(title,13,780,INK);t.setMaxLines(1);t.setAutoSizeTextTypeUniformWithConfiguration(10,13,1,2);
+            LinearLayout b=centerBox();b.setMinimumHeight(dp(94));String art=new String[]{"issue","new","catalog","basket","work","journal","work"}[index];b.addView(symbol("quick-"+art+(dark?"Night":""),31,0));b.setTag(k);
+            TextView t=centered(title,14,780,INK);t.setMaxLines(1);t.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,2);
             add(b,t,11);t.getLayoutParams().height=dp(21);
             press(b,SURFACE,20,()->{if(!edit){if(k.equals("create"))catalog("receive");else choose(k);}
                 else{int i=keys.indexOf(k);Collections.swap(keys,i,(i+1)%3);arrange(strip,keys);}});
@@ -111,7 +111,7 @@ abstract class Launcher extends Terminal {
         LinearLayout[] parts=new LinearLayout[3];
         for(int i=0;i<3;i++)if(enabledBlock(i)){
             LinearLayout head=line();titleLine(new String[]{"Последние операции","Заявки на ремонт","Текущие ремонты"}[i],head);
-            int n=i;LinearLayout more=line();more.addView(type("Все",14,730,BLUE));more.addView(symbol("ChevronRight",20,BLUE));more.setMinimumHeight(dp(44));
+            int n=i;LinearLayout more=line();more.addView(symbol("ChevronRight",20,BLUE));more.addView(type("Все",14,730,BLUE));more.setMinimumHeight(dp(44));
             press(more,WHITE,14,()->{if(n==0)navigate(2);else taskList(n==2);});head.addView(more);add(body,head,15);
             parts[i]=column();add(body,parts[i],0);
         }
@@ -122,8 +122,8 @@ abstract class Launcher extends Terminal {
         refresh=this::home;
         if(parts[1]!=null||parts[2]!=null)get("stock/tasks",res->{
             for(int i=1;i<=2;i++)if(parts[i]!=null){
-                for(JSONObject t:rows(array(res,"tasks")))if((i==1)==t.isNull("employee")&&parts[i].getChildCount()<3)
-                    add(parts[i],illustrated(s(t,"vehicle"),taskInfo(t),i==1?2:1,()->taskDetail(t)),5);
+                for(JSONObject t:rows(array(res,"tasks")))if((i==1)==t.isNull("employee")&&parts[i].getChildCount()<5)
+                    taskRow(parts[i],t);
                 if(parts[i].getChildCount()==0)add(parts[i],label("Нет заданий",14,DIM),2);
             }
         });
@@ -133,8 +133,8 @@ abstract class Launcher extends Terminal {
         if(supplier)art.addView(symbol("hub0",116,0),MATCH,MATCH);
         else for(int i=1;i>=0;i--){
             ImageView p=art17("cat_art",i,100);
-            int w=dp(getResources().getConfiguration().screenWidthDp<365?78:104);
-            FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(w,w,Gravity.CENTER);lp.leftMargin=dp(i==1?-24:24);art.addView(p,lp);
+            int w=dp(getResources().getConfiguration().screenWidthDp<365?78:96);
+            FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(w,w,Gravity.CENTER);lp.leftMargin=dp(i==1?-28:28);art.addView(p,lp);
         }
         b.addView(art,MATCH,dp(110));TextView h=type(supplier?"Поставщики":"Товары",19,800,INK);
         h.setMaxLines(1);h.setAutoSizeTextTypeUniformWithConfiguration(13,19,1,2);b.addView(h,MATCH,dp(27));
@@ -144,7 +144,7 @@ abstract class Launcher extends Terminal {
     void categories(){
         screen("Категории");LinearLayout two=line();flex(two,hubTile(false));if(admin())flex(two,hubTile(true));add(body,two,7);
         LinearLayout shop=line();pad(shop,19,9);LinearLayout word=column();
-        word.addView(type("Мастерская",20,800,INK));add(word,type("Остатки и текущие ремонты",13,550,DIM),5);flex(shop,word);
+        word.addView(type("Мастерская",20,800,INK));add(word,type("Остатки и текущие\nремонты",14,550,DIM),5);flex(shop,word);
         shop.addView(symbol("hub1",110,0));press(shop,PALE,23,this::shopHub);add(body,shop,12);
         if(!staff()&&!shop())link("Набор деталей","","ShoppingBasket",this::basket);
     }
@@ -201,7 +201,7 @@ abstract class Launcher extends Terminal {
         LinearLayout l=column();pad(l,18,16);round(l,WHITE,28);
         LinearLayout head=line();titleLine("Выбор склада",head);head.addView(roundButton("X","Закрыть",SURFACE,sheet::dismiss));l.addView(head);
         ScrollView scroll=new ScrollView(this);LinearLayout rows=column();scroll.addView(rows);l.addView(scroll,new LinearLayout.LayoutParams(MATCH,WRAP,1));
-        for(JSONObject loc:rows(array(db,"locations"))){
+        for(JSONObject loc:orderedLocations()){
             int id=loc.optInt("id");LinearLayout r=row(name(id),id==location?"Активный склад":"",null,()->{sheet.dismiss();switchLocation(id,0);});
             r.addView(art17("work_art",loc.optInt("avatar",3),48),0);
             if(id==location){r.removeViewAt(r.getChildCount()-1);r.addView(symbol("Check",20,BLUE));}
@@ -357,17 +357,46 @@ abstract class Launcher extends Terminal {
         if(admin()&&m.optInt("document")>0)action("Документ №"+s(m,"document"),()->desk("doc",m.optInt("document")));
         pin(soft("История товара",()->journal(id)));
     }
-    void journalScopes(LinearLayout bar,List<String> places,Spinner loc,Runnable reload){
+    FrameLayout warehouseCluster(List<JSONObject> locations){
+        FrameLayout art=new FrameLayout(this);
+        art.setLayoutParams(new LinearLayout.LayoutParams(dp(74),dp(51)));
+        art.setTag("warehouse-cluster");
+        int count=Math.min(3,Math.max(2,locations.size()));
+        for(int i=0;i<count;i++){
+            int avatar=i<locations.size()?locations.get(i).optInt("avatar",3):3;
+            int side=count==2?44:i==0?39:37;
+            int x=count==2?(i==0?2:28):i==0?18:i==1?3:34;
+            int y=count==2?(i==0?0:7):i==0?0:14;
+            FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(side),dp(side),Gravity.TOP|Gravity.START);
+            lp.leftMargin=dp(x);lp.topMargin=dp(y);
+            art.addView(art17("work_art",avatar>=3&&avatar<=5?avatar:3,side),lp);
+        }
+        return art;
+    }
+    void journalScopes(Rail bar,List<String> places,Spinner loc,Runnable reload){
+        List<JSONObject> order=orderedLocations();
+        int selected=loc.getSelectedItemPosition();
+        boolean narrow=getResources().getConfiguration().screenWidthDp<380;
         for(int i=0;i<places.size();i++){
-            int idx=i;LinearLayout tile=centerBox();pad(tile,4,5);
-            tile.addView(i==0?symbol("Boxes",47,BLUE):art17("work_art",array(db,"locations").optJSONObject(i-1).optInt("avatar",3),47));
-            TextView t=centered(places.get(i),12,730,INK);t.setMaxLines(2);t.setEllipsize(TextUtils.TruncateAt.END);tile.addView(t);
-            press(tile,i==0?PALE:SURFACE,17,()->{
-                loc.setSelection(idx);for(int j=0;j<bar.getChildCount();j++)round(bar.getChildAt(j),j==idx?PALE:SURFACE,17);
-                motion(tile.getChildAt(0),0,4,125);bar.post(reload);
+            int idx=i;LinearLayout tile=centerBox();pad(tile,3,4);
+            tile.setTag("scope-"+(i==0?0:order.get(i-1).optInt("id")));
+            tile.setSelected(i==selected);
+            tile.setContentDescription(places.get(i));
+            tile.addView(i==0?warehouseCluster(order):art17("work_art",order.get(i-1).optInt("avatar",3),51));
+            TextView t=centered(places.get(i),13,760,i==selected?BLUE:INK);
+            t.setMaxLines(narrow?2:1);t.setEllipsize(TextUtils.TruncateAt.END);
+            t.setAutoSizeTextTypeUniformWithConfiguration(10,13,1,2);
+            tile.addView(t,MATCH,dp(narrow?34:21));
+            press(tile,Color.TRANSPARENT,17,()->{
+                if(tile.isSelected())return;
+                loc.setSelection(idx);
+                bar.select(idx,true);
+                motion(tile.getChildAt(0),0,4,150);bar.post(reload);
             });
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(Math.max(94,(getResources().getConfiguration().screenWidthDp-52)/3)),dp(88));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(Math.max(84,(getResources().getConfiguration().screenWidthDp-52)/3)),dp(narrow?96:88));
             if(i>0)lp.leftMargin=dp(8);bar.addView(tile,lp);
         }
+        bar.select(selected,false);
     }
+
 }

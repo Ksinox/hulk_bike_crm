@@ -11,15 +11,18 @@ const id=z.number().int().positive().safe();
 export function registerTasks(app:FastifyInstance){
   app.get("/tasks",async(req)=>{
     const actor=req.user.userId, mechanic=req.user.role==="mechanic";
+    const withCustomer=["director","creator","admin"].includes(req.user.role);
     const tasks=await db.execute(sql`
       WITH queue AS (
         SELECT 'fleet' AS source,j.id, j.id AS number,
           concat_ws(' ',s.name,s.model) AS vehicle, j.breakdown_reason AS description,
           j.stock_assignee AS employee, j.started_at AS opened,
-          (SELECT coalesce(sum(w.used),0)::int FROM stock_workshop_lines w WHERE w.job=j.id) AS installed
+          (SELECT coalesce(sum(w.used),0)::int FROM stock_workshop_lines w WHERE w.job=j.id) AS installed,
+          NULL::text AS "customerName"
         FROM repair_jobs j JOIN scooters s ON s.id=j.scooter_id WHERE j.status='in_progress'
         UNION ALL
-        SELECT 'service',o.id,o.number,o.vehicle,o.complaint,o.stock_assignee,o.accepted_at,NULL
+        SELECT 'service',o.id,o.number,o.vehicle,o.complaint,o.stock_assignee,o.accepted_at,NULL,
+          ${withCustomer?sql`o.customer_name`:sql`NULL::text`}
         FROM service_orders o WHERE o.status='in_work'
       )
       SELECT q.*,u.name AS assignee FROM queue q LEFT JOIN users u ON u.id=q.employee

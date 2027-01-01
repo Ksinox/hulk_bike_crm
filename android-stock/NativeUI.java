@@ -34,9 +34,9 @@ abstract class NativeUI extends Visual {
         tabs=new Rail(true);
         String[] names={"Главная","Категории","Журнал","Настройки"},icons={"House","Grid2X2","History","Settings"};
         for(int i=0;i<4;i++){
-            int idx=i;LinearLayout v=column();v.setGravity(17);v.addView(symbol(icons[i],21,DIM));
-            TextView label=type(names[i],12,760,DIM);label.setGravity(17);label.setPadding(0,dp(2),0,0);
-            label.setMaxLines(1);label.setAutoSizeTextTypeUniformWithConfiguration(9,12,1,2);
+            int idx=i;LinearLayout v=column();v.setGravity(17);v.addView(symbol(icons[i],23,DIM));
+            TextView label=type(names[i],13,760,DIM);label.setGravity(17);label.setPadding(0,dp(2),0,0);
+            label.setMaxLines(1);label.setAutoSizeTextTypeUniformWithConfiguration(10,13,1,2);
             v.addView(label,MATCH,dp(20));v.setContentDescription(names[i]);
             v.setOnClickListener(t->{if(busy)return;if(tab==idx){if(scroll!=null)scroll.smoothScrollTo(0,0);}else navigate(idx);});
             tabs.addView(v,new LinearLayout.LayoutParams(0,MATCH,1));
@@ -194,7 +194,7 @@ abstract class NativeUI extends Visual {
         toolbar=line();pad(toolbar,17,7);
         if(tab<0){
             toolbar.addView(roundButton("ArrowLeft","Назад",SURFACE,this::back));
-            TextView head=type(title,18,800,INK);head.setGravity(17);head.setPadding(0,dp(3),dp(6),dp(3));head.setMaxLines(2);
+            TextView head=type(title,20,800,INK);head.setGravity(17);head.setPadding(0,dp(3),dp(6),dp(3));head.setMaxLines(2);
             if(Build.VERSION.SDK_INT>=28)head.setAccessibilityHeading(true);flex(toolbar,head);
             toolbar.addView(new Space(this),dp(44),dp(44));
         }else if(!title.isEmpty()){
@@ -238,7 +238,7 @@ abstract class NativeUI extends Visual {
     }
     Spinner select(String title,List<String> labels,int index){
         TextView v=note(title);Spinner sp=new Spinner(this,Spinner.MODE_DIALOG);
-        sp.setPrompt(title);sp.setId(View.generateViewId());v.setLabelFor(sp.getId());
+        sp.setGravity(Gravity.FILL_HORIZONTAL|Gravity.CENTER_VERTICAL);sp.setPrompt(title);sp.setId(View.generateViewId());v.setLabelFor(sp.getId());
         sp.setBackground(Dashboard.shape(SURFACE,dp(15)));
         sp.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,labels){
             public View getView(int i,View old,ViewGroup p){

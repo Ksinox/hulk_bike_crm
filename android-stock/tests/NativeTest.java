@@ -97,6 +97,58 @@ public final class NativeTest extends Instrumentation {
         JSONObject item=app.db.getJSONArray("items").getJSONObject(0);
         for(JSONObject p:NativeUI.rows(app.db.getJSONArray("items")))if(p.optInt("quantity")>0){item=p;if(p.optBoolean("has_photo"))break;}
         JSONObject p=item;int id=p.optInt("id");String name=p.optString("name");
+        if(group.startsWith("ui18design")){
+            click("Категории");click("Мастерская");click("Заявки");get("Ожидают механика");get("Android Test 17");
+            snap("tasks"+tag);click("Поиск заявок");sleep(460);
+            EditText q=(EditText)((ViewGroup)((ViewGroup)app.current).getChildAt(1)).getChildAt(0);
+            runOnMainSync(()->q.setText("нет_такой_заявки"));get("Ничего не найдено");
+            runOnMainSync(()->q.setText("Android"));get("Android Test 17");snap("tasksearch"+tag);
+            click("Обновить");get("Android Test 17");click("Закрыть поиск");click("Android Test 17");
+            get("Заявка");snap("service"+tag);goBack();get("Ожидают механика");click("Создать заявку");get("Сторонний");goBack();
+            scene("ongoing"+tag,()->app.taskList(true));
+            scene("warehouse"+tag,()->app.locations(0));
+            click("Изменить "+app.name(app.workshopId()));get("Изменить склад");snap("wh-edit"+tag);goBack();
+            click("Добавить склад");get("Новый склад");snap("wh-new"+tag);
+            scene("log"+tag,()->app.navigate(2));get("Все склады");
+            FrameLayout cluster=app.current.findViewWithTag("warehouse-cluster");
+            if(cluster.getChildCount()!=3)throw new AssertionError("warehouse thumbnails");
+            runOnMainSync(()->{
+                FrameLayout pair=app.warehouseCluster(app.orderedLocations().subList(0,2));
+                if(pair.getChildCount()!=2)throw new AssertionError("two warehouses");
+                LinearLayout tile=(LinearLayout)cluster.getParent();tile.removeView(cluster);tile.addView(pair,0);
+            });
+            snap("logpair"+tag);
+            for(int lid:new int[]{app.workshopId(),1,0}){
+                String label=lid==0?"Все склады":app.name(lid);click(label);sleep(470);
+                if(!app.current.findViewWithTag("scope-"+lid).isSelected())throw new AssertionError("selection "+lid);
+                snap((lid==0?"logall":lid==1?"logmain":"logwork")+tag);
+            }
+            scene("scoped"+tag,()->app.journal(0,app.workshopId()));
+            if(!app.current.findViewWithTag("scope-"+app.workshopId()).isSelected())throw new AssertionError("scope");
+            scene("desk"+tag,()->app.desk("",0));get("Новый документ");
+            scene("groupnew"+tag,()->app.editGroup(-1));
+            if(get("Сохранить").isEnabled())throw new AssertionError("empty group");
+            type("Название","Привод");get("Привод");
+            click("Запросить картинку");snap("requested"+tag);click("Отменить запрос");get("Запросить картинку");
+            File imageFile=new File(app.getCacheDir(),"asset.png");
+            try(InputStream is=app.getResources().openRawResource(app.getResources().getIdentifier("cat_art1","drawable",app.getPackageName()));
+                OutputStream os=new FileOutputStream(imageFile)){os.write(StockApi.read(is,6000000));}
+            IntentFilter filter=new IntentFilter(Intent.ACTION_OPEN_DOCUMENT);
+            filter.addCategory(Intent.CATEGORY_OPENABLE);filter.addDataType("image/png");
+            ActivityMonitor picker=addMonitor(filter,new ActivityResult(Activity.RESULT_OK,new Intent().setData(Uri.fromFile(imageFile))),true);
+            click("Загрузить PNG");get("Заменить PNG");snap("groupimage"+tag);click("Заменить PNG");get("Убрать PNG");
+            if(picker.getHits()!=2)throw new AssertionError("PNG intents");
+            click("Убрать PNG");get("Загрузить PNG");
+            if(tag.isEmpty()){
+                click("Загрузить PNG");get("Заменить PNG");
+                String category="Привод "+System.currentTimeMillis();type("Название",category);click("Сохранить");
+                get("Группы товаров");get(category);
+                scene("desk-reload",()->app.desk("",0));get("Новый документ");
+                JSONObject info=app.book.getJSONObject("folderInfo").getJSONObject(category);
+                if(!info.optString("photo").startsWith("data:image/png;base64,")||info.optBoolean("artRequested"))throw new AssertionError("persist PNG");
+            }
+            removeMonitor(picker);pass("PNG/undo");return;
+        }
         if(group.equals("ui18placement")){
             if(!app.perShelf())throw new AssertionError("Старая версия API");
             click("Добавить товар");click("Создать новый товар");String key="000"+System.currentTimeMillis(),groupName="Детали "+key.substring(11);
@@ -230,12 +282,12 @@ public final class NativeTest extends Instrumentation {
     }
     void ui17()throws Exception{
         get("Мастерская");snap("home17");click("Мастерская");get("Текущие ремонты");snap("hub17");
-        click("Заявки");get("Поиск по технике или номеру");snap("tasks17");
+        click("Заявки");get("Ожидают механика");snap("tasks17");
         if(group.equals("ui17mechanic")){
             click("Android Test 17");get("Взять в работу");snap("take17");click("Взять в работу");get("Текущие ремонты");get("Android Test 17");snap("claimed17");return;
         }
         goBack();click("Создать заявку");type("Имя","Локальный тест");type("Название техники","Android Test 17");snap("external17");
-        click("Создать заявку");get("Поиск по технике или номеру");get("Android Test 17");click("Android Test 17");click("Добавить из прайса");get("Замена фильтра 17");snap("price17");
+        click("Создать заявку");get("Ожидают механика");get("Android Test 17");click("Android Test 17");click("Добавить из прайса");get("Замена фильтра 17");snap("price17");
         click("Замена фильтра 17");click("Добавить в заказ");get("Осталось оплатить · 500 ₽");snap("billed17");
         goBack();click("Товары");click("Фильтры");snap("filter17");click("Все");click("Показать товары");goBack();
         click("Мой профиль");click("Настройка главной");if(((CheckBox)get("Последние операции")).isChecked())click("Последние операции");if(!((CheckBox)get("Заявки на ремонт")).isChecked())click("Заявки на ремонт");click("Сохранить");get("Заявки на ремонт");snap("blocks17");
