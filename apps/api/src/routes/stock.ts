@@ -586,4 +586,3 @@ export async function stockRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 }
-
