@@ -1,3 +1,4 @@
+import { registerTasks } from "./stockTasks.js";
 import { dispatch, registerWorkshop } from "./stockWorkshop.js";
 import { archiveReview } from "./stockArchive.js";
 import { registerDesk } from "./stockDesk.js";
@@ -191,6 +192,7 @@ export async function stockRoutes(app: FastifyInstance) {
   });
 
   registerWorkshop(app,supervisors);
+  registerTasks(app);
   registerDesk(app);
   app.get("/", async (req, reply) => {
     const query = locationQuery.safeParse(req.query);
@@ -200,7 +202,7 @@ export async function stockRoutes(app: FastifyInstance) {
     const scope = role === "mechanic" ? sql`(m.actor = ${userId} OR m.payload->>'recipient'=${String(userId)})` : sql`true`;
     const result = await db.transaction(async (tx) => {
       await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`);
-      const locations = await tx.execute(sql`SELECT id,name,color,workshop FROM stock_locations ORDER BY id`);
+      const locations = await tx.execute(sql`SELECT id,name,color,workshop,coalesce(avatar,CASE WHEN workshop THEN 4 ELSE 3 END) AS avatar FROM stock_locations ORDER BY id`);
       if (!locations.some(l => l.id === location)) return null;
       const workshop = locations.some(l=>l.id===location && l.workshop);
       const origins = workshop && role==="mechanic" ? await tx.execute(sql`
@@ -208,13 +210,17 @@ export async function stockRoutes(app: FastifyInstance) {
         FROM stock_moves WHERE actor=${userId} AND kind IN ('issue','return') GROUP BY part,location_id
         HAVING sum(CASE WHEN kind='issue' THEN amount ELSE -amount END)>0 ORDER BY location_id`) : [];
       const items = await tx.execute(sql`
-        SELECT p.id,p.sku,coalesce((SELECT code FROM stock_aliases WHERE part=p.id ORDER BY code LIMIT 1),'') AS barcode,p.name,p.description,p.detail_version,
+        WITH indexed AS (
+          SELECT id, (row_number() OVER (ORDER BY id)-1)::int AS position FROM stock_parts
+        )
+        SELECT coalesce(d.body->'extras'->idx.position->>'cat','Без группы') AS category,
+          coalesce(d.body->'extras'->idx.position->>'place','') AS shelf,p.id,p.sku,coalesce((SELECT code FROM stock_aliases WHERE part=p.id ORDER BY code LIMIT 1),'') AS barcode,p.name,p.description,p.detail_version,
           (SELECT coalesce(json_agg(a.code),'[]'::json) FROM stock_aliases a WHERE a.part=p.id) AS codes,
           EXISTS(SELECT 1 FROM stock_part_photos f WHERE f.part=p.id) AS has_photo,
           ${(role === "mechanic" || role==="admin") ? sql`NULL::text` : sql`p.supplier_ref`} AS supplier_ref,
           CASE WHEN ${location}::int=1 THEN p.quantity ELSE coalesce(b.quantity,0) END AS quantity,
           coalesce(o.held,0)::int AS held
-        FROM stock_parts p
+        FROM stock_parts p JOIN indexed idx ON idx.id=p.id LEFT JOIN stock_desk d ON d.singleton
         LEFT JOIN stock_location_balances b ON b.part=p.id AND b.location_id=${location}
         LEFT JOIN (
           SELECT part,sum(CASE WHEN kind='issue' THEN amount ELSE -amount END) held
@@ -305,12 +311,13 @@ export async function stockRoutes(app: FastifyInstance) {
     const parsed = z.object({
       name: z.string().trim().min(1).max(90),
       color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+      avatar: z.number().int().min(3).max(5).optional(),
     }).strict().safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ message: "Проверьте название и цвет" });
     const { name, color } = parsed.data;
     const location = await db.transaction(async (tx) => {
-      const [row] = await tx.execute(sql`INSERT INTO stock_locations (name,color) VALUES (${name},${color})
-        ON CONFLICT DO NOTHING RETURNING id,name,color`);
+      const [row] = await tx.execute(sql`INSERT INTO stock_locations (name,color,avatar) VALUES (${name},${color},${parsed.data.avatar??3})
+        ON CONFLICT DO NOTHING RETURNING id,name,color,avatar`);
       if (row) await logActivity(req, {
         entity: "stock_location", entityId: Number(row.id), action: "created",
         summary: `Добавлен склад «${name}»`,
@@ -579,3 +586,4 @@ export async function stockRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 }
+

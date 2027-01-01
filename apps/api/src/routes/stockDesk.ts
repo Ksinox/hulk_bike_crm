@@ -145,7 +145,7 @@ async function commit(tx:Tx,view:View,next:Row,actor:number,token:string,hash:st
    check(!info?.hidden,"Скрытие общего склада недоступно");
    const color=/^#[0-9a-f]{6}$/i.test(info?.color)?info.color:"#2156e5";
    if(l){
-    check(!(l.workshop||l.id===1)||l.name===label,"Системный склад нельзя переименовать");
+    check(label.trim().length>0 && label.length<=90,"Проверьте название склада");
     if(label!==l.name||l.color!==color)await tx.execute(sql`UPDATE stock_locations SET name=${label},color=${color} WHERE id=${l.id}`);
     wids.push(Number(l.id));
    }else{
@@ -279,3 +279,4 @@ export function registerDesk(app:FastifyInstance){
    }
  });
 }
+
