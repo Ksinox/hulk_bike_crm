@@ -9,7 +9,8 @@ const folder = existsSync(new URL("../server", import.meta.url))
 const { AvitoBridge, slotSchema } = await import(folder + "/provider.ts");
 test("Профили, страницы, неверный отправитель, повтор, отказ", async (t) => {
   const token = randomUUID();
-  const server = bridge({ north: token, city: randomUUID() }, 0);
+  const second = randomUUID();
+  const server = bridge({ north: token, city: second }, 0);
   t.after(() => server.close());
   await new Promise((resolve) => server.once("listening", resolve));
   const url = "http://127.0.0.1:" + server.address().port;
@@ -19,6 +20,7 @@ test("Профили, страницы, неверный отправитель,
     label: "Тест",
     url,
     token,
+    test: true,
   });
   const api = new AvitoBridge();
   assert.equal((await api.connect(s)).id, "north");
@@ -42,5 +44,19 @@ test("Профили, страницы, неверный отправитель,
     slotSchema.safeParse({ ...s, url: "http://example.org" }).success,
     false,
   );
+  const city = { ...s, token: second };
+  const msg = await api.send(s, "north", "chat-2", randomUUID(), "check");
+  assert.ok(
+    (await api.history(city, "city", "chat-2", 0)).some(
+      (m) => m.id === msg && m.kind === "in",
+    ),
+  );
+  const reply = await api.send(city, "city", "chat-2", randomUUID(), "answer");
+  assert.ok(
+    (await api.history(s, "north", "chat-2", 0)).some(
+      (m) => m.id === reply && m.kind === "in",
+    ),
+  );
+  assert.equal((await api.listing(s, "north", "chat-2")).photos.length, 2);
   await api.disconnect(s, "north");
 });

@@ -247,6 +247,23 @@ export async function registerInbox(app: FastifyInstance, options: Options) {
  ${q ? db`and concat_ws(' ',t.name,t.item->>'title',t.tags,t.preview) ilike ${"%" + q + "%"}` : db``}
  order by t.updated desc,t.id limit 60 offset ${offset}`;
   });
+  app.get("/threads/:id/listing", async (req) => {
+    const t = await thread(req);
+    if (!t.enabled || !provider.listing)
+      throw new Issue("Объявление недоступно.", 404);
+    const [a] =
+      await db`select slot,remote from msg_accounts where id=${t.account} and org=${org} and enabled`;
+    if (!a) throw new Issue("Аккаунт отключён.", 409);
+    try {
+      return await provider.listing(
+        engine.slot(org, a.slot),
+        a.remote,
+        t.remote,
+      );
+    } catch (e) {
+      throw new Issue(explain(e), 502);
+    }
+  });
   app.get("/threads/:id", async (req) => {
     const t = await thread(req),
       u = actor(req);

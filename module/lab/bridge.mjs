@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 const names = [
@@ -37,7 +38,9 @@ export function bridge(tokens, port = 19878) {
         name,
         updated,
         item: {
-          title: i % 2 ? "Yamaha Gear · прокат" : "Аренда Yamaha Jog",
+          title: i % 2 ? "Аренда Yamaha Gear" : "Аренда Yamaha Jog",
+          firstContact: i % 4 === 1,
+          photo: i % 2 ? null : "http://127.0.0.1:19878/lab/jog1.webp",
           price: i % 2 ? "600 ₽/сут" : "500 ₽/сут",
         },
       };
@@ -55,6 +58,19 @@ export function bridge(tokens, port = 19878) {
                 ? "Интересует аренда на несколько дней."
                 : "Здравствуйте! Объявление актуально?",
       }));
+      if (i % 4 === 1) messages.splice(1);
+      if (i === 2) {
+        const lines = [
+          "Сколько будет за неделю с доставкой?",
+          "А вы можете привезти скутер к метро?",
+          "Добрый день! Да, свободен. Когда хотите забрать?",
+          "Здравствуйте, подскажите, этот скутер ещё свободен?",
+        ];
+        messages.forEach((m, j) => {
+          m.body = lines[j];
+          m.stamp = updated - j * 90000;
+        });
+      }
       return { chat, messages };
     });
     data.set(token, { a, chats });
@@ -65,6 +81,15 @@ export function bridge(tokens, port = 19878) {
       res.writeHead(code, { "content-type": "application/json" });
       res.end(JSON.stringify(v));
     };
+    if (/^\/lab\/jog[13]\.webp$/.test(url.pathname)) {
+      res.writeHead(200, {
+        "Content-Type": "image/webp",
+        "Cache-Control": "public,max-age=3600",
+      });
+      return res.end(
+        readFileSync(new URL("." + url.pathname.slice(4), import.meta.url)),
+      );
+    }
     const source = data.get(req.headers.authorization?.replace(/^Bearer /, ""));
     if (!source) return send({}, 401);
     const { a, chats } = source;
@@ -91,6 +116,17 @@ export function bridge(tokens, port = 19878) {
       });
     const target = chats.find((x) => x.chat.id === thread);
     if (!target) return send({}, 404);
+    if (url.pathname === "/v1/listing")
+      return send({
+        account,
+        thread,
+        location: "Москва · самовывоз или доставка",
+        description:
+          "Скутер для поездок по городу и работы в доставке. Перед выдачей проверяем тормоза, свет и давление в шинах.\n\nВ стоимость входят шлем и замок. Срок аренды от суток.\n\nЗалог — 2 000 ₽. Для оформления возьмите паспорт и водительское удостоверение.",
+        photos: target.chat.item.photo
+          ? [target.chat.item.photo, "http://127.0.0.1:19878/lab/jog3.webp"]
+          : [],
+      });
     if (url.pathname === "/v1/history")
       return send({ account, thread, items: slice(target.messages) });
     if (url.pathname === "/v1/send" || url.pathname === "/lab/incoming") {
@@ -106,6 +142,21 @@ export function bridge(tokens, port = 19878) {
           body: body || (image ? "Фото" : ""),
         });
         target.chat.updated = stamp;
+        if (url.pathname === "/v1/send") target.chat.item.firstContact = false;
+        if (thread === "chat-2" && url.pathname === "/v1/send") {
+          const other = [...data.values()]
+            .find((x) => x.a !== a)
+            ?.chats.find((x) => x.chat.id === thread);
+          if (other) {
+            other.messages.unshift({
+              id,
+              stamp,
+              kind: "in",
+              body: body || "Фото",
+            });
+            other.chat.updated = stamp;
+          }
+        }
         sent.set(key, { account, thread, nonce, id });
       }
       return send(sent.get(key));

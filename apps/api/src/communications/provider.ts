@@ -49,6 +49,15 @@ const url = z
     );
   })
   .nullish();
+const photo = z.union([
+  url.unwrap().unwrap(),
+  z.string().regex(/^http:\/\/127\.0\.0\.1:19878\/lab\/jog[13]\.webp$/),
+]);
+const listing = z.object({
+  photos: z.array(photo).max(40),
+  description: z.string().max(20000),
+  location: z.string().max(300).optional(),
+});
 const capabilities = z.object({
   text: z.boolean(),
   images: z.boolean(),
@@ -65,7 +74,8 @@ const chat = z.object({
     .object({
       title: z.string().max(500).optional(),
       price: z.string().max(80).optional(),
-      photo: url,
+      photo: photo.nullish(),
+      firstContact: z.boolean().optional(),
       url,
     })
     .default({}),
@@ -92,6 +102,11 @@ export interface Provider {
     thread: string,
     offset: number,
   ): Promise<Entry[]>;
+  listing?(
+    slot: Slot,
+    account: string,
+    thread: string,
+  ): Promise<z.infer<typeof listing>>;
   send(
     slot: Slot,
     account: string,
@@ -136,18 +151,33 @@ export class AvitoBridge implements Provider {
   async disconnect(s: Slot, account: string) {
     await this.call(s, "disconnect", { account });
   }
+  async listing(s: Slot, account: string, thread: string) {
+    const query = new URLSearchParams({ account, thread });
+    const result = listing
+      .extend({ account: z.literal(account), thread: z.literal(thread) })
+      .parse(await this.call(s, "listing?" + query));
+    if (!s.test && result.photos.some((p) => !p.startsWith("https:")))
+      throw new Issue("Недопустимый адрес фото.");
+    return result;
+  }
   async chats(s: Slot, account: string, offset: number) {
     const query = new URLSearchParams({
       account,
       offset: String(offset),
       limit: String(pageSize),
     });
-    return z
+    const rows = z
       .object({
         account: z.literal(account),
         items: z.array(chat).max(pageSize),
       })
       .parse(await this.call(s, "threads?" + query)).items;
+    if (
+      !s.test &&
+      rows.some((r) => r.item.photo && !r.item.photo.startsWith("https:"))
+    )
+      throw new Issue("Недопустимый адрес фото.");
+    return rows;
   }
   async history(s: Slot, account: string, thread: string, offset: number) {
     const query = new URLSearchParams({
