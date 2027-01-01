@@ -16,7 +16,7 @@ import java.time.*;
 import java.time.format.DateTimeFormatter;
 import static ru.hulkbike.warehouse.Documents.*;
 abstract class Directories extends Desk {
-    abstract void exchange();
+
     abstract void sticker(JSONObject p);
     void directory(String route,int id){
         switch(route){
@@ -28,7 +28,7 @@ abstract class Directories extends Desk {
             case "places":places();return;
             case "expenses":costs();return;
             case "prefs":settings();return;
-            case "exchange":exchange();return;
+
             case "log":
                 screen("Журнал изменений");
                 for(JSONObject x:rows(array(book,"log")))link(s(x,"t"),s(x,"at")+" · "+s(x,"who"),"docs",null);
@@ -50,8 +50,10 @@ abstract class Directories extends Desk {
                 if(hidden.isChecked()!=p.optBoolean("hidden")||!normal(s(p,"name")+s(p,"sku")+s(p,"code")+s(p,"tags")+s(p,"note")).contains(normal(value(search))))continue;
                 if(group.getSelectedItemPosition()>0&&!s(p,"cat").equals(group.getSelectedItem()))continue;
                 int i=p.optInt("id");
-                add(l,row(s(p,"name"),s(p,"sku")+" · "+stock(p,wh)+" "+s(p,"unit")+" · "+money(p.optDouble("sell",0)),"catalog",
+                boolean low=pref().optBoolean("showMin")&&stock(p,wh)<p.optInt("min");
+                add(l,row(s(p,"name"),(low?"Ниже минимума · "+p.optInt("min")+" \n":"")+s(p,"sku")+" · "+stock(p,wh)+" "+s(p,"unit")+" · "+money(p.optDouble("sell",0)),"catalog",
                     ()->{if(p.optBoolean("hidden"))journal(array(snapshot,"partIds").optInt(i));else attributes(i);}),5);
+                if(low)try{((TextView)l.getChildAt(l.getChildCount()-1).findViewWithTag("row-title")).setTextColor(Color.parseColor(s(pref(),"minColor")));}catch(Exception ignored){}
             }
             if(l.getChildCount()==0)add(l,label("Нет товаров",16,DIM),5);
         };
@@ -69,13 +71,23 @@ abstract class Directories extends Desk {
         String[] keys={"buy","sell","min","unit","place","tags","fit","expiry","field"};
         String[] titles={"Закупка","Розница","Минимальный остаток","Единица","Место хранения","Метки","Совместимость","Срок годности",s(pref(),"field").isEmpty()?"Дополнительное поле":s(pref(),"field")};
         EditText[] fields=new EditText[keys.length];for(int j=0;j<keys.length;j++)fields[j]=field(titles[j],s(p,keys[j]),j<2?8194:j==2?2:1);
+        action("Выбрать метки",()->{
+            List<String> choices=new ArrayList<>();for(JSONObject t:rows(array(book,"tags")))choices.add(s(t,"name"));
+            Set<String> chosen=new LinkedHashSet<>();for(String t:value(fields[5]).split(","))if(!t.trim().isEmpty())chosen.add(t.trim());
+            if(choices.isEmpty()){toast("Добавьте метки в настройках");return;}
+            boolean[] checked=new boolean[choices.size()];for(int j=0;j<checked.length;j++)checked[j]=chosen.contains(choices.get(j));
+            new AlertDialog.Builder(this).setTitle("Метки").setMultiChoiceItems(choices.toArray(new String[0]),checked,(d,j,b)->{
+                if(b)chosen.add(choices.get(j));else chosen.remove(choices.get(j));
+            }).setPositiveButton("Применить",(d,j)->fields[5].setText(String.join(", ",chosen))).setNegativeButton("Отмена",null).show();
+        });
         primary("Сохранить",()->attempt(()->{
-            JSONObject data=copy(book),target=product(data,i);
+            JSONObject data=copy(book),target=Documents.product(data,i);
             require(integer(fields[2])>=0,"Минимальный остаток должен быть целым");
             require(!value(fields[3]).isEmpty(),"Укажите единицу");
             for(int j=0;j<keys.length;j++)set(target,keys[j],j<3?number(value(fields[j])):value(fields[j]));
             set(target,"cat",group.getSelectedItem());save(data,"Карточка сохранена","item",id);
         }));
+        action("Создать копию",()->copyProduct(p));
         action("Редактировать название, коды и фото",()->product(part(id),""));
         action("История товара",()->journal(id));
     }
@@ -184,16 +196,80 @@ abstract class Directories extends Desk {
         });
         for(JSONObject e:rows(array(book,"expenses")))if(e.optInt("wh")==wh)link(s(e,"name"),s(e,"date")+" · "+money(e.optDouble("amount")),null,null);
     }
+    void units(){
+        screen("Единицы измерения");
+        ArrayList<String> labels=new ArrayList<>(Arrays.asList("шт.","компл.","л","кг","м"));
+        labels.addAll(strings(array(book,"units")));
+        Spinner unit=select("По умолчанию",labels,labels.indexOf(s(pref(),"unit")));
+        EditText name=field("Новая единица","");
+        note("Складские движения учитываются в целых единицах");
+        primary("Сохранить",()->attempt(()->{
+            String v=value(name);JSONObject data=copy(book);
+            if(!v.isEmpty()){
+                require(!labels.contains(v),"Единица уже есть");
+                JSONArray list=array(data,"units");list.put(v);set(data,"units",list);
+            }
+            set(data.optJSONObject("settings"),"unit",v.isEmpty()?unit.getSelectedItem():v);
+            save(data,"Единицы сохранены","",0);
+        }));
+    }
+    void tags(){
+        screen("Метки");EditText name=field("Название метки",""),color=field("Цвет · #RRGGBB","#2054da");
+        primary("Создать метку",()->attempt(()->{
+            String v=value(name);require(!v.isEmpty()&&!v.contains(",")&&by(array(book,"tags"),"name",v)==null,"Проверьте название метки");
+            require(value(color).matches("#[0-9a-fA-F]{6}"),"Укажите цвет вида #2054da");
+            JSONObject data=copy(book);JSONArray tags=array(data,"tags");tags.put(obj("name",v,"color",value(color)));set(data,"tags",tags);
+            save(data,"Метка добавлена","",0);
+        }));
+        for(JSONObject tag:rows(array(book,"tags"))){
+            TextView t=heading(s(tag,"name"));try{t.setTextColor(Color.parseColor(s(tag,"color")));}catch(Exception ignored){}
+        }
+    }
+    void homeLayout(){
+        screen("Настройка главной");note("Порядок плиток для вашего профиля на этом устройстве");
+        String[] keys={"catalog","docs","reports","create","new:inc","new:sale","scan","return"};
+        List<String> names=Arrays.asList("Товары","Журнал","Отчёты","Добавить товар","Новый приход","Взять со склада","Сканировать","Возврат");
+        String[] stored=prefs.getString("tiles."+owner(),String.join(",",keys)).split(",");
+        List<Spinner> fields=new ArrayList<>();
+        for(int i=0;i<keys.length;i++)fields.add(select("Плитка "+(i+1),names,Arrays.asList(keys).indexOf(stored[i])));
+        primary("Применить",()->{
+            Set<String> selected=new LinkedHashSet<>();for(Spinner field:fields)selected.add(keys[field.getSelectedItemPosition()]);
+            if(selected.size()<keys.length){error("Выберите каждое действие один раз");return;}
+            prefs.edit().putString("tiles."+owner(),String.join(",",selected)).apply();home();
+        });
+        action("Вернуть расположение",()->{prefs.edit().remove("tiles."+owner()).apply();home();});
+    }
+    void copyProduct(JSONObject p){
+        screen("Копия товара");EditText name=field("Название",s(p,"name")),sku=field("Артикул",""),code=field("Штрихкод","");
+        action("Сканировать",()->scan(code::setText));note("Будет создана новая карточка с нулевым остатком");
+        primary("Создать копию",()->attempt(()->{
+            require(!value(name).isEmpty()&&(!value(sku).isEmpty()||!value(code).isEmpty()),"Укажите название и новый артикул или штрихкод");
+            JSONObject data=copy(book),out=copy(p);JSONArray entries=array(data,"items"),zero=new JSONArray();
+            for(int w=0;w<array(data,"places").length();w++)zero.put(0);
+            set(out,"id",entries.length());set(out,"stock",zero);set(out,"name",value(name));set(out,"sku",value(sku));set(out,"code",value(code));
+            out.remove("kit");entries.put(out);save(data,"Копия создана","",0);
+        }));
+    }
     void settings(){
-        screen("Настройки");String[] keys={"company","tel","email","address","tax","field","closed"};
+        screen("Настройки");
+        action("Настройка главной",this::homeLayout);
+        pair(soft("Единицы",this::units),soft("Метки",this::tags));
+        String[] keys={"company","tel","email","address","tax","field","closed"};
         String[] labels={"Организация","Телефон","Электронная почта","Адрес","ИНН","Поле товара","Закрыто по дату · ГГГГ-ММ-ДД"};
         EditText[] fields=new EditText[keys.length];for(int i=0;i<keys.length;i++)fields[i]=field(labels[i],s(pref(),keys[i]));
         note("Закрытие периода распространяется на расширенные документы и затраты. Быстрые движения доступны.");
+        Spinner rule=select("Розничная цена",Arrays.asList("Из карточки","Последняя продажа","Себестоимость × коэффициент"),Arrays.asList("fixed","recent","factor").indexOf(s(pref(),"saleRule")));
+        EditText factor=field("Коэффициент",pref().optString("saleFactor","1"),8194);
+        CheckBox min=check("Показывать минимальные остатки",pref().optBoolean("showMin"));
+        EditText color=field("Цвет предупреждения",pref().optString("minColor","#af2923"));
         CheckBox paid=check("Приход и продажа сразу оплачены",pref().optBoolean("defaultPaid"));
         primary("Сохранить",()->attempt(()->{
             if(!value(fields[6]).isEmpty())date(value(fields[6]));
             JSONObject data=copy(book),x=data.optJSONObject("settings");
             for(int i=0;i<keys.length;i++)set(x,keys[i],value(fields[i]));
+            require(value(color).matches("#[0-9a-fA-F]{6}"),"Проверьте цвет предупреждения");
+            set(x,"showMin",min.isChecked());set(x,"minColor",value(color));set(x,"saleFactor",number(value(factor)));
+            set(x,"saleRule",new String[]{"fixed","recent","factor"}[rule.getSelectedItemPosition()]);
             set(x,"defaultPaid",paid.isChecked());save(data,"Настройки сохранены","",0);
         }));
     }

@@ -163,6 +163,10 @@ final class Dashboard extends ScrollView {
         ArrayList<String> order=new ArrayList<>();
         for(String k:new String[]{"catalog","docs","reports","create","new:inc","new:sale","scan","return","basket"})
             if(labels.containsKey(k))order.add(k);
+        if(!data.optString("layout").isEmpty()){
+            List<String> desired=Arrays.asList(data.optString("layout").split(","));
+            order.sort(Comparator.comparingInt(desired::indexOf));
+        }
         if(labels.containsKey("basket")&&order.size()%2==0){
             order.remove("scan");order.add(order.size()-1,"scan");
         }

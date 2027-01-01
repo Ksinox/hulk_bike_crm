@@ -1,141 +1,109 @@
 package ru.hulkbike.warehouse;
-import android.app.Activity;
-import android.app.AlertDialog;
-import android.net.Uri;
-import android.os.Bundle;
-import android.webkit.*;
-import android.content.Intent;
-import android.content.res.ColorStateList;
+import android.app.*;
+import android.content.*;
 import android.graphics.*;
 import android.graphics.drawable.*;
+import android.os.*;
 import android.view.*;
 import android.widget.*;
+import android.text.*;
+import android.net.Uri;
+import java.io.*;
+import java.util.*;
+import java.util.function.*;
 import org.json.*;
+import java.time.*;
+import java.time.format.DateTimeFormatter;
+import android.graphics.pdf.PdfDocument;
+import android.print.*;
+import com.google.zxing.oned.Code128Writer;
+import com.google.zxing.common.BitMatrix;
+import static ru.hulkbike.warehouse.Documents.*;
 
-public final class Warehouse extends Activity {
-    private FrameLayout root;
-    private Dashboard home;
-    private int scanId;
-    private void display(JSONObject model)throws JSONException{
-        if(model==null){
-            if(home!=null){root.removeView(home);home=null;}
-            web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
-            return;
+public final class Warehouse extends Reports {
+    byte[] outputBytes;
+    void write(String type,String name,byte[] buffer){
+        outputBytes=buffer;
+        startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(type).putExtra(Intent.EXTRA_TITLE,name),301);
+    }
+    protected void onActivityResult(int request,int result,Intent intent){
+        super.onActivityResult(request,result,intent);
+        if(request!=301||result!=RESULT_OK||intent==null||intent.getData()==null||!admin()||outputBytes==null)return;
+        byte[] data=outputBytes;outputBytes=null;
+        new Thread(()->{
+            try(OutputStream out=getContentResolver().openOutputStream(intent.getData(),"wt")){
+                out.write(data);runOnUiThread(()->toast("Файл сохранён"));
+            }catch(Exception e){runOnUiThread(()->error("Не удалось записать файл"));}
+        }).start();
+    }
+    Bitmap barcode(String data){
+        try{
+            BitMatrix m=new Code128Writer().encode(data,com.google.zxing.BarcodeFormat.CODE_128,900,175);
+            Bitmap bmp=Bitmap.createBitmap(m.getWidth(),m.getHeight(),Bitmap.Config.ARGB_8888);
+            for(int x=0;x<m.getWidth();x++)for(int y=0;y<m.getHeight();y++)bmp.setPixel(x,y,m.get(x,y)?Color.BLACK:Color.WHITE);
+            return bmp;
+        }catch(Exception e){return null;}
+    }
+    void sticker(JSONObject p){
+        screen("Этикетка");String code=s(p,"code").isEmpty()?s(p,"sku"):s(p,"code");
+        Bitmap image=barcode(code);
+        if(image==null){note("Для Code 128 нужен код из цифр и латинских символов");return;}
+        heading(s(p,"name"));ImageView v=new ImageView(this);v.setImageBitmap(image);v.setAdjustViewBounds(true);add(v);
+        note(code);CheckBox price=check("Показывать цену",true);
+        Runnable run=()->{
+            List<String> lines=new ArrayList<>(Arrays.asList(s(p,"name"),code));
+            if(price.isChecked())lines.add(money(p.optDouble("sell",0)));
+            pdf("Этикетка",lines,image);
+        };primary("Предпросмотр",run);
+    }
+    void output(JSONObject d){
+        List<String> lines=new ArrayList<>();
+        lines.add(s(pref(),"company"));lines.add(s(pref(),"address")+" "+s(pref(),"tel"));lines.add(numberTitle(d));lines.add(subtitle(d));
+        if(!s(d,"cancel").isEmpty())lines.add("ОТМЕНЁН · "+s(d,"cancel"));
+        if("move".equals(s(d,"k")))lines.add("Куда · "+place(d.optInt("to")));
+        int index=1;
+        for(JSONObject l:rows(array(d,"lines"))){
+            JSONObject p=item(l.optInt("p"));
+            lines.add(index+++". "+s(p,"name")+" · "+s(p,"sku"));
+            lines.add((l.optBoolean("output")?"Выпуск · ":"")+l.optInt("q")+" "+s(p,"unit")+(commercial(s(d,"k"))?" × "+money(l.optDouble("price",0)):""));
         }
-        Dashboard next=new Dashboard(this,model,action->{
-            if(action.equals("update"))Update.check(this);
-            else web.evaluateJavascript("window.androidAction("+JSONObject.quote(action)+")",null);
-        });
-        if(home!=null){next.setScrollY(home.getScrollY());root.removeView(home);}
-        home=next;
-        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        root.addView(home);
+        if(commercial(s(d,"k"))){lines.add("Скидка "+s(d,"discount")+"%");lines.add("Итого "+money(d.optDouble("total",0))+" · оплачено "+money(d.optDouble("paid",0)));}
+        lines.add(s(d,"note"));lines.add("Подпись _____________________");pdf(numberTitle(d),lines,null);
     }
-    private boolean trusted(String url){
-        return url!=null&&url.split("[?#]",2)[0].equals(Channel.URL);
-    }
-    protected void onActivityResult(int request,int result,Intent data){
-        super.onActivityResult(request,result,data);
-        if(request!=81||!trusted(web.getUrl()))return;
-        String mode=result==RESULT_OK&&data!=null?data.getStringExtra("mode"):"cancel";
-        String code=data==null?"":data.getStringExtra("code");
-        web.evaluateJavascript("window.androidRead("+scanId+","+JSONObject.quote(mode)+","+JSONObject.quote(code)+")",null);
-    }
-    private WebView web;
-    private PermissionRequest pending;
-    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
-        super.onRequestPermissionsResult(code,permissions,results);
-        if(code!=11 || pending==null)return;
-        if(results.length==1 && results[0]==0)pending.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
-        else pending.deny();
-        pending=null;
-    }
-    @Override public void onCreate(Bundle state) {
-        super.onCreate(state);
-        web = new WebView(this);
-        root=new FrameLayout(this);
-        root.addView(web);setContentView(root);
-        getWindow().setStatusBarColor(Color.WHITE);
-        getWindow().setNavigationBarColor(Color.WHITE);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        WebSettings settings = web.getSettings();
-        settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(true);
-        settings.setAllowFileAccess(false);
-        settings.setAllowContentAccess(false);
-        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
-        WebView.setWebContentsDebuggingEnabled(Channel.LOCAL);
-        web.setWebViewClient(new WebViewClient() {
-            @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest req){
-                Uri uri=req.getUrl(),base=Uri.parse(Channel.URL);
-                if(!base.getScheme().equals(uri.getScheme())||!base.getAuthority().equals(uri.getAuthority()))return null;
-                String name=uri.getLastPathSegment();
-                if(name!=null&&uri.getEncodedPath().equals("/stock-terminal/"+name)&&name.matches("[a-zA-Z0-9._-]+[.](js|html|css|txt)")){
-                    String mime=name.endsWith(".js")?"application/javascript":name.endsWith(".css")?"text/css":name.endsWith(".html")?"text/html":"text/plain";
-                    try{
-                        return new WebResourceResponse(mime,"UTF-8",200,"OK",java.util.Collections.singletonMap("Cache-Control","no-store"),getAssets().open(name));
-                    }catch(java.io.IOException ignored){}
-                }
-                return new WebResourceResponse("text/plain","UTF-8",404,"Not bundled",null,null);
-            }
-            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return !trusted(request.getUrl().toString());
-            }
-            @Override public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError error) {
-                if (req.isForMainFrame() && !isFinishing())
-                    new AlertDialog.Builder(Warehouse.this).setTitle("Нет связи с CRM")
-                        .setMessage("Проверьте интернет и повторите попытку.")
-                        .setPositiveButton("Повторить", (dialog, id) -> web.loadUrl(Channel.URL))
-                        .setNegativeButton("Закрыть", (dialog, id) -> finish()).show();
-            }
-        });
-        web.setWebChromeClient(new WebChromeClient(){
-            @Override public boolean onJsPrompt(WebView view,String url,String message,String value,JsPromptResult result){
-                if(!trusted(url)||!"stock.android".equals(message)||!trusted(view.getUrl()))return false;
-                try{
-                    JSONObject model=new JSONObject(value);
-                    if(model.has("toast")){
-                        Toast.makeText(Warehouse.this,model.getString("toast"),Toast.LENGTH_SHORT).show();
-                    }else if(model.has("camera")){
-                        scanId=model.getInt("camera");
-                        startActivityForResult(new Intent(Warehouse.this,ScanActivity.class),81);
-                    }else display(model.optJSONObject("home"));
-                    result.confirm("ok");
-                }catch(Exception ex){result.cancel();}
-                return true;
-            }
-            @Override public void onPermissionRequest(PermissionRequest request){
-                Uri origin=Uri.parse(Channel.URL);
-                if(pending!=null || !origin.getScheme().equals(request.getOrigin().getScheme())
-                    || !origin.getAuthority().equals(request.getOrigin().getAuthority())
-                    || !java.util.Arrays.asList(request.getResources()).contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)){
-                    request.deny();
-                    return;
-                }
-                if(checkSelfPermission(android.Manifest.permission.CAMERA)==0)
-                    request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
-                else{
-                    pending=request;
-                    requestPermissions(new String[]{android.Manifest.permission.CAMERA},11);
+    void pdf(String name,List<String> lines,Bitmap code){
+        screen("Предпросмотр");ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        PdfDocument doc=new PdfDocument();try{
+            boolean label=code!=null;
+            int w=label?283:595,h=label?160:842,m=label?10:32,y=m,pageNo=0;
+            Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);pen.setColor(INK);pen.setTextSize(label?10:13);
+            PdfDocument.Page page=doc.startPage(new PdfDocument.PageInfo.Builder(w,h,++pageNo).create());
+            int i=0;
+            for(String text:lines){
+                if(i==1&&label){page.getCanvas().drawBitmap(code,null,new Rect(m,y+4,w-m,y+60),pen);y+=62;ImageView v=new ImageView(this);v.setImageBitmap(code);v.setAdjustViewBounds(true);add(v);}
+                if(i==0)heading(text);else note(text);
+                i++;
+                while(!text.isEmpty()){
+                    int count=Math.max(1,pen.breakText(text,true,w-2*m,null));y+=label?13:19;
+                    if(y>h-m){
+                        doc.finishPage(page);page=doc.startPage(new PdfDocument.PageInfo.Builder(w,h,++pageNo).create());y=m+18;
+                    }
+                    page.getCanvas().drawText(text.substring(0,count),m,y,pen);text=text.substring(count);
                 }
             }
-            @Override public void onPermissionRequestCanceled(PermissionRequest request){
-                if(request==pending)pending=null;
+            doc.finishPage(page);doc.writeTo(bytes);
+        }catch(IOException e){error("Не удалось создать PDF");return;}finally{doc.close();}
+        primary("Сохранить PDF",()->write("application/pdf",name+".pdf",bytes.toByteArray()));
+        action("Печать",()->getSystemService(PrintManager.class).print(name,new PrintDocumentAdapter(){
+            public void onLayout(PrintAttributes old,PrintAttributes now,CancellationSignal signal,LayoutResultCallback cb,Bundle extra){
+                if(signal.isCanceled()){cb.onLayoutCancelled();return;}
+                cb.onLayoutFinished(new PrintDocumentInfo.Builder(name+".pdf").setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).build(),true);
             }
-        });
-        web.loadUrl(Channel.URL);
-    }
-    @Override public void onBackPressed() {
-        if (web.canGoBack()) web.goBack(); else moveTaskToBack(true);
-    }
-    @Override protected void onPause() {
-        CookieManager.getInstance().flush();
-        web.onPause();
-        super.onPause();
-    }
-    @Override protected void onResume() {
-        super.onResume();
-        web.onResume();
+            public void onWrite(PageRange[] pages,ParcelFileDescriptor file,CancellationSignal signal,WriteResultCallback cb){
+                if(signal.isCanceled()){cb.onWriteCancelled();return;}
+                try(OutputStream out=new ParcelFileDescriptor.AutoCloseOutputStream(file)){bytes.writeTo(out);cb.onWriteFinished(new PageRange[]{PageRange.ALL_PAGES});}
+                catch(IOException e){cb.onWriteFailed("Ошибка печати");}
+            }
+        },null));
     }
 }

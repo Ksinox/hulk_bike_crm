@@ -87,7 +87,7 @@ abstract class Terminal extends NativeUI {
         if(!admin()&&!shop())a.put(new JSONArray(Arrays.asList("basket","Набор деталей"+(count>0?" · "+count:""))));
         if(db.optBoolean("canSwitch"))a.put(new JSONArray(Arrays.asList("testProfile",demo?"Вернуться к директору":"Проверить как механик")));
         int n=array(db,"history").length();
-        try{show(new Dashboard((Warehouse)this,obj("title",name(location),"role",role(),"items",array(db,"items").length(),
+        try{show(new Dashboard((Warehouse)this,obj("layout",admin()?prefs.getString("tiles."+owner(),""):"","title",name(location),"role",role(),"items",array(db,"items").length(),
             "history",n==100?"100+":""+n,"buttons",a),this::choose),false);}catch(JSONException bad){throw new IllegalStateException(bad);}
         refresh=this::home;
     }

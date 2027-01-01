@@ -1,4 +1,4 @@
-param([ValidateSet('local','preview','stable')]$Channel='preview',[int]$VersionCode=4,
+param([ValidateSet('local','preview','stable')]$Channel='preview',[int]$VersionCode=5,
   $Sdk=$env:ANDROID_HOME,$Java=$env:JAVA_HOME,$Output="$env:USERPROFILE/HulkStock")
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$true
@@ -22,15 +22,13 @@ try {
     if((Get-FileHash $jar).Hash -ne '8D8064C1636FDAEF7189DD9055C7D59950A8940A12F2293956446EC3C109FD82'){throw 'Invalid ZXing core'}
     New-Item -ItemType Directory assets | Out-Null
     $terminal="$PSScriptRoot/../apps/web/public/stock-terminal"
-    Get-ChildItem $terminal -File | Where-Object Extension -in '.js','.css','.txt','.html' | Copy-Item -Destination assets
-    # The Android camera pauses the host activity. Preserve its pending callback.
-    $live=Get-Content assets/live.js -Raw
-    if(!$live.Contains('document.hidden&&scanner)closeCamera()')){throw 'Check native camera lifecycle hook'}
-    $live.Replace('document.hidden&&scanner)closeCamera()','document.hidden&&scanner&&!scanner.native)closeCamera()') | Set-Content assets/live.js -Encoding utf8NoBOM
-    Copy-Item "$PSScriptRoot/native.js" assets/
+    Copy-Item "$terminal/LICENSE-*.txt" assets/
     & node "$PSScriptRoot/pack-icons.cjs" $terminal "assets/glyphs"
-    (Get-Content assets/index.html -Raw).Replace('</body>','<script src="native.js"></script></body>') | Set-Content assets/index.html -Encoding utf8NoBOM
     $sources=(Get-ChildItem $PSScriptRoot -Filter *.java).FullName
+    if($Channel -eq 'local' -and $env:STOCK_ANDROID_TEST){
+        $sources+=@($env:STOCK_ANDROID_TEST)
+        (Get-Content AndroidManifest.xml -Raw).Replace('<application ', '<application android:debuggable="true" ').Replace('</manifest>','<instrumentation android:name="ru.hulkbike.warehouse.NativeTest" android:targetPackage="ru.hulkbike.warehouse.local"/></manifest>') | Set-Content AndroidManifest.xml -Encoding utf8NoBOM
+    }
     & "$bin/javac.exe" --release 8 -classpath "$platform;$jar" -d classes -encoding utf-8 $sources Channel.java
     $compiled=(Get-ChildItem classes -Recurse -Filter '*.class').FullName
     & "$bin/java.exe" -cp "$tools/lib/d8.jar" com.android.tools.r8.D8 --min-api 26 --lib $platform --output . $compiled $jar
