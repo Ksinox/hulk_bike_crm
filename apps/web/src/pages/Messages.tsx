@@ -1,11 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import { MessageCircle } from "lucide-react";
+
 import { navigate } from "@/app/navigationStore";
 import { useMe } from "@/lib/api/auth";
 import { api } from "@/lib/api";
 import { Inbox } from "@/communications/Inbox";
 import {
   Live,
+  Source,
+  channels,
   root,
   prefix,
   useSummary,
@@ -80,12 +82,15 @@ export function MessageLinks({
             onClick={() => {
               close?.();
               sessionStorage.setItem("im:" + host.user + ":id", t.id);
+              sessionStorage.setItem("im:" + host.user + ":account", t.account);
               navigate({ route: "messages" });
               window.dispatchEvent(new Event("im-open"));
             }}
           >
-            <MessageCircle size={16} />
-            Авито · {t.name}
+            <span className="size-4">
+              <Source provider={t.provider} />
+            </span>
+            {channels[t.provider]} · {t.name}
             {t.unread ? " (" + t.unread + ")" : ""}
           </button>
         ))}

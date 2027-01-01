@@ -2,6 +2,8 @@ import { useState } from "react";
 import { ArrowLeft, Plus } from "lucide-react";
 import {
   Avatar,
+  Source,
+  channels,
   label,
   Notice,
   useAction,
@@ -22,7 +24,6 @@ export function Accounts({
   const [add, setAdd] = useState(!data.accounts.length);
   const [selected, select] = useState("");
   const a = data.accounts.find((x) => x.id === selected);
-  const [choose, setChoose] = useState(false);
   const [confirm, setConfirm] = useState(false);
   function close() {
     select("");
@@ -99,43 +100,31 @@ export function Accounts({
         </RulesForm>
       ) : add ? (
         <div className="im-stack">
-          <button
-            className="im-line"
-            aria-expanded={choose}
-            onClick={() => setChoose(!choose)}
-          >
-            <b>Авито</b>
-            <Plus />
-          </button>
-          {choose && (
-            <>
-              <p>
-                Выберите профиль, авторизованный в вашем источнике. Пароль Авито
-                в CRM не требуется.
-              </p>
-              {!data.slots.length && (
-                <p role="status">
-                  На сервере нет подключённых источников Авито. Обратитесь к
-                  администратору.
-                </p>
-              )}
-              {data.slots.map((s) => (
-                <button
-                  className="im-line"
-                  key={s.key}
-                  disabled={action.isPending}
-                  onClick={() =>
-                    action.mutate(
-                      { path: "connect", body: { slot: s.key } },
-                      { onSuccess: close },
-                    )
-                  }
-                >
-                  {s.label} {s.test ? "· Тест" : ""}
-                </button>
-              ))}
-            </>
+          <p>Выберите профиль, авторизованный в вашем источнике.</p>
+          {!data.slots.length && (
+            <p role="status">
+              На сервере нет настроенных источников. Обратитесь к
+              администратору.
+            </p>
           )}
+          {data.slots.map((s) => (
+            <button
+              className="im-line"
+              key={s.key}
+              disabled={action.isPending}
+              onClick={() =>
+                action.mutate(
+                  { path: "connect", body: { slot: s.key } },
+                  { onSuccess: close },
+                )
+              }
+            >
+              <Source provider={s.provider} />
+              <span>
+                {channels[s.provider]} · {s.label} {s.test ? "· Тест" : ""}
+              </span>
+            </button>
+          ))}
           {action.isPending && <p>Проверяем профиль…</p>}
         </div>
       ) : (
@@ -149,9 +138,14 @@ export function Accounts({
                 select(x.id);
               }}
             >
-              <Avatar name={label(x)} url={x.avatar} />
+              <span className="im-source">
+                <Avatar name={label(x)} url={x.avatar} />
+                <Source provider={x.provider} />
+              </span>
               <span>
-                <b>{label(x)}</b>
+                <b>
+                  {channels[x.provider]} · {label(x)}
+                </b>
                 <small>
                   {x.test ? "Тест · " : ""}
                   {!x.enabled
@@ -169,7 +163,6 @@ export function Accounts({
           <button
             className="im-primary"
             onClick={() => {
-              setChoose(false);
               setAdd(true);
             }}
           >

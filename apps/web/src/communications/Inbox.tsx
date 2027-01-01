@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { MessagesSquare, Plus, Search, Settings2, Star } from "lucide-react";
+import { MessagesSquare, Plus, Star } from "lucide-react";
 import {
   Avatar,
   clock,
@@ -8,6 +8,7 @@ import {
   label,
   Notice,
   Source,
+  channels,
   fresh,
   prefix,
   root,
@@ -19,15 +20,7 @@ import {
 import { Accounts } from "./Accounts";
 import { Conversation } from "./Conversation";
 import "./inbox.css";
-const filters = {
-  all: "Все диалоги",
-  unread: "Непрочитанные",
-  mine: "Мои",
-  free: "Без ответственного",
-  waiting: "Ждут ответа",
-  star: "Избранные",
-  archive: "Архив",
-};
+import { InboxHeader } from "./InboxHeader";
 const rowHeight = 94;
 export function Inbox({ host: h }: { host: Host }) {
   const saved = "im:" + h.user + ":";
@@ -41,7 +34,8 @@ export function Inbox({ host: h }: { host: Host }) {
     [filter, setFilter] = useState(get("filter") || "all"),
     [q, setQ] = useState(get("q"));
   const query = useDelay(q);
-  const [top, scroll] = useState(+get("top")),
+  const scrollKey = (a: string, f: string) => "top:" + a + ":" + f;
+  const [top, scroll] = useState(+get(scrollKey(account, filter))),
     [height, size] = useState(1000);
   const [id, select] = useState(get("id")),
     [settings, manage] = useState(false),
@@ -119,9 +113,27 @@ export function Inbox({ host: h }: { host: Host }) {
     }
     show(!info);
   }
+  function switchList(a: string, f: string) {
+    const y = +get(scrollKey(a, f));
+    state("account", a);
+    state("filter", f);
+    setAccount(a);
+    setFilter(f);
+    scroll(y);
+    if (list.current) list.current.scrollTop = y;
+  }
+  useEffect(() => {
+    if (
+      data &&
+      account &&
+      !data.accounts.some((a) => a.enabled && a.id === account)
+    ) {
+      switchList("", filter);
+    }
+  }, [data, account, filter]);
   function reset() {
     scroll(0);
-    state("top", "0");
+    state(scrollKey(account, filter), "0");
     if (list.current) list.current.scrollTop = 0;
   }
   useEffect(() => {
@@ -131,7 +143,10 @@ export function Inbox({ host: h }: { host: Host }) {
       else if (info && innerWidth < 1200) show(false);
       else setThread("");
     };
-    const jump = () => setThread(get("id"));
+    const jump = () => {
+      switchList(get("account"), filter);
+      setThread(get("id"));
+    };
     const resize = () => {
       const v = visualViewport;
       if (frame.current && v)
@@ -154,13 +169,13 @@ export function Inbox({ host: h }: { host: Host }) {
   useLayoutEffect(() => {
     const el = list.current;
     if (!el) return;
-    if (items.length) el.scrollTop = +get("top");
+    if (items.length) el.scrollTop = +get(scrollKey(account, filter));
     const observer = new ResizeObserver(() => {
       if (el.clientHeight) size(el.clientHeight);
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [!!items.length, settings, !!data, id]);
+  }, [!!items.length, settings, !!data, id, account, filter]);
   useLayoutEffect(() => {
     if (!id && focus.current) {
       row(focus.current)?.focus({ preventScroll: true });
@@ -257,7 +272,7 @@ export function Inbox({ host: h }: { host: Host }) {
           <h2>Сообщения</h2>
           <p>
             {data.manage
-              ? "Подключите профиль Авито, чтобы получить диалоги."
+              ? "Подключите аккаунт мессенджера, чтобы получить диалоги."
               : "Нет доступных аккаунтов. Обратитесь к директору."}
           </p>
           {data.manage && (
@@ -270,70 +285,32 @@ export function Inbox({ host: h }: { host: Host }) {
       ) : (
         <div className="im-grid">
           <section className="im-list">
-            <header>
-              <h2>Сообщения</h2>
-              {accounts.some((a) => a.test) && (
-                <small
-                  title="Тестовый источник, ответы не уходят покупателям"
-                  className="im-lab"
-                >
-                  Стенд
-                </small>
-              )}
-              {data.manage && (
-                <button aria-label="Аккаунты" title="Аккаунты" onClick={setup}>
-                  <Settings2 />
-                </button>
-              )}
-            </header>
-            <label className="im-search">
-              <Search />
-              <input
-                type="search"
-                maxLength={100}
-                placeholder="Поиск по диалогам"
-                aria-label="Поиск по диалогам"
-                value={q}
-                onChange={(e) => {
-                  reset();
-                  state("q", e.target.value);
-                  setQ(e.target.value);
-                }}
-              />
-            </label>
-            <div className="im-filters">
-              <select
-                aria-label="Аккаунт"
-                value={account}
-                onChange={(e) => {
-                  reset();
-                  state("account", e.target.value);
-                  setAccount(e.target.value);
-                }}
-              >
-                <option value="">Все аккаунты</option>
-                {accounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {label(a)} · {a.unread}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label="Фильтр"
-                value={filter}
-                onChange={(e) => {
-                  reset();
-                  state("filter", e.target.value);
-                  setFilter(e.target.value);
-                }}
-              >
-                {Object.entries(filters).map(([v, x]) => (
-                  <option key={v} value={v}>
-                    {x}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <InboxHeader
+              accounts={accounts}
+              account={account}
+              choose={(next) => {
+                if (next === account) return;
+                if (
+                  id &&
+                  next &&
+                  !items.some((t) => t.id === id && t.account === next)
+                ) {
+                  setThread("");
+                  if (history.state?.im === "thread")
+                    history.replaceState(null, "");
+                }
+                switchList(next, filter);
+              }}
+              filter={filter}
+              change={(f) => switchList(account, f)}
+              q={q}
+              search={(text) => {
+                reset();
+                state("q", text);
+                setQ(text);
+              }}
+              setup={data.manage ? setup : undefined}
+            />
             {accounts
               .filter((a) => a.error || !a.synced)
               .map((a) => (
@@ -353,7 +330,10 @@ export function Inbox({ host: h }: { host: Host }) {
               onScroll={(e) => {
                 if (!e.currentTarget.clientHeight || !items.length) return;
                 scroll(e.currentTarget.scrollTop);
-                state("top", String(e.currentTarget.scrollTop));
+                state(
+                  scrollKey(account, filter),
+                  String(e.currentTarget.scrollTop),
+                );
               }}
             >
               {!items.length && (
@@ -379,13 +359,15 @@ export function Inbox({ host: h }: { host: Host }) {
                       key={t.id}
                       data-key={t.id}
                       className="im-row"
+                      data-provider={a.provider}
+                      data-unread={!!t.unread}
                       style={{ height: rowHeight }}
                       aria-current={id === t.id}
                       onClick={() => open(t.id)}
                     >
                       <span className="im-source">
                         <Avatar name={t.name} url={t.avatar} />
-                        <Source />
+                        <Source provider={a.provider} />
                       </span>
                       <span className="im-text">
                         <span>
@@ -399,7 +381,16 @@ export function Inbox({ host: h }: { host: Host }) {
                           </time>
                         </span>
                         <small>
-                          {label(a)} · {t.item.title || "Без объявления"}
+                          {a.provider === "avito" ? (
+                            <>
+                              {!account && label(a) + " · "}
+                              {t.item.title || "Без объявления"}
+                            </>
+                          ) : (
+                            <>
+                              {channels[a.provider]} · {label(a)}
+                            </>
+                          )}
                         </small>
                         <span className="im-preview">
                           <span>{t.preview || "Нет сообщений"}</span>
