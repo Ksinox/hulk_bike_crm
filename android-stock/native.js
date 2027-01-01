@@ -2,13 +2,16 @@
 // Only the bundled top-level document may request Android UI. No session data crosses this bridge.
 ;(()=>{
   const send = data => prompt('stock.android',JSON.stringify(data))
-  let previous='',serial=0
+  let previous='',lastNotice='',serial=0
   function reflect(){
     const board=document.querySelector('main [data-route=home]')
-    const visible=board && me && !desk && !scanner && !modal.open && !$('#status').textContent && !$('#notice').textContent
+    const visible=board && me && !desk && !scanner && !modal.open && !$('#status').textContent
     const model = visible?{title:warehouse(),role:testingMechanic?'Механик · тест':admin()?'Директор':'Механик',
-      qty:db.items.reduce((s,p)=>s+p.quantity,0),items:db.items.length,
-      buttons:[...board.querySelectorAll('button[data-a]')].map(b=>[b.dataset.a,b.title||b.innerText])}:null
+      history:db.history.length>=100?'100+':String(db.history.length),items:db.items.length,
+      buttons:[...board.querySelectorAll('button[data-a]')].map(b=>[b.dataset.a,b.classList.contains('launch')?b.querySelector('span').textContent:b.title||b.innerText])}:null
+    const info=$('#notice').textContent
+    if(visible && info && info!==lastNotice)send({toast:info})
+    lastNotice=info
     const key=JSON.stringify(model)
     if(key!==previous){previous=key;send({home:model})}
   }

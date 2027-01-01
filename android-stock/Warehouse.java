@@ -14,58 +14,21 @@ import org.json.*;
 
 public final class Warehouse extends Activity {
     private FrameLayout root;
-    private ScrollView home;
+    private Dashboard home;
     private int scanId;
-    private int dp(int n){return Math.round(getResources().getDisplayMetrics().density*n);}
-    private static final int NAVY=0xff0f2947, WHITE=0xffffffff, BLUE=0xff165ccc;
-    private Button tile(String label,String action,int bg,int color) {
-        Button b=new Button(this);
-        b.setAllCaps(false);b.setTextSize(16);b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setText(label);b.setTextColor(color);b.setGravity(Gravity.CENTER);
-        b.setMinHeight(dp(54));b.setPadding(dp(6),dp(10),dp(6),dp(10));
-        GradientDrawable shape=new GradientDrawable();shape.setColor(bg);shape.setCornerRadius(dp(15));
-        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x302873DD),shape,null));
-        b.setOnClickListener(v->{
+    private void display(JSONObject model)throws JSONException{
+        if(model==null){
+            if(home!=null){root.removeView(home);home=null;}
+            web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+            return;
+        }
+        Dashboard next=new Dashboard(this,model,action->{
             if(action.equals("update"))Update.check(this);
             else web.evaluateJavascript("window.androidAction("+JSONObject.quote(action)+")",null);
         });
-        return b;
-    }
-    private void add(LinearLayout box,View v){
-        boolean row=box.getOrientation()==LinearLayout.HORIZONTAL;
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(row?0:-1,row?-1:-2,row?1:0);
-        lp.setMargins(dp(4),dp(4),dp(4),dp(4));box.addView(v,lp);
-    }
-    private void display(JSONObject model)throws JSONException{
-        if(home!=null){root.removeView(home);home=null;}
-        if(model==null)return;
-        home=new ScrollView(this);home.setBackgroundColor(0xffeff4fa);
-        LinearLayout list=new LinearLayout(this);list.setOrientation(1);
-        list.setPadding(dp(10),dp(8),dp(10),dp(18));home.addView(list);
-        LinearLayout bar=new LinearLayout(this);
-        add(bar,tile("☰  Меню","drawer",WHITE,NAVY));
-        add(bar,tile(model.getString("role"),"profile",WHITE,NAVY));add(list,bar);
-        Button place=tile(model.getString("title")+"  ▾\n"+model.getInt("items")+" поз.   ·   "+model.getLong("qty")+" шт.","locations",NAVY,WHITE);
-        place.setTextSize(19);place.setMinHeight(dp(82));add(list,place);
-        Button scan=tile("▥    Сканировать код","scan",0xff71edc6,NAVY);scan.setTextSize(18);add(list,scan);
-        JSONArray actions=model.getJSONArray("buttons");
-        LinearLayout row=null;
-        Button mode=null,desk=null;
-        for(int i=0;i<actions.length();i++){
-            JSONArray entry=actions.getJSONArray(i);
-            String key=entry.getString(0),text=entry.getString(1);
-            if(key.equals("catalog"))text="Товары";
-            if(key.equals("docs"))text=text.split(" · ")[0];
-            if(key.equals("scan")||key.equals("drawer")||key.equals("profile")||key.equals("locations"))continue;
-            if(key.equals("testProfile")){mode=tile(text,key,0xffffedc5,NAVY);continue;}
-            if(key.equals("desk")){desk=tile(text,key,BLUE,WHITE);continue;}
-            if(row==null){row=new LinearLayout(this);row.setMinimumHeight(dp(76));list.addView(row);}
-            add(row,tile(text,key,WHITE,NAVY));
-            if(row.getChildCount()==2)row=null;
-        }
-        if(desk!=null)add(list,desk);
-        if(mode!=null)add(list,mode);
-        add(list,tile("Обновиться  ·  "+Update.installed(this),"update",0xffdbe8ff,BLUE));
+        if(home!=null){next.setScrollY(home.getScrollY());root.removeView(home);}
+        home=next;
+        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         root.addView(home);
     }
     private boolean trusted(String url){
@@ -92,7 +55,9 @@ public final class Warehouse extends Activity {
         web = new WebView(this);
         root=new FrameLayout(this);
         root.addView(web);setContentView(root);
-        getWindow().setStatusBarColor(NAVY);
+        getWindow().setStatusBarColor(Color.WHITE);
+        getWindow().setNavigationBarColor(Color.WHITE);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -130,7 +95,9 @@ public final class Warehouse extends Activity {
                 if(!trusted(url)||!"stock.android".equals(message)||!trusted(view.getUrl()))return false;
                 try{
                     JSONObject model=new JSONObject(value);
-                    if(model.has("camera")){
+                    if(model.has("toast")){
+                        Toast.makeText(Warehouse.this,model.getString("toast"),Toast.LENGTH_SHORT).show();
+                    }else if(model.has("camera")){
                         scanId=model.getInt("camera");
                         startActivityForResult(new Intent(Warehouse.this,ScanActivity.class),81);
                     }else display(model.optJSONObject("home"));

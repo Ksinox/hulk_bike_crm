@@ -21,15 +21,29 @@ public final class ScanActivity extends Activity {
     private int width,height,angle,epoch;
     private boolean reviewing,active;
     private Reader decoder;
-    private final int navy=0xff102b49, mint=0xff74efc9;
+    private final int navy=0xff101c34, blue=0xff2054da;
     private int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
     private TextView text(String title,int size){
         TextView v=new TextView(this);v.setText(title);v.setTextColor(Color.WHITE);
         v.setTextSize(size);v.setGravity(Gravity.CENTER);v.setPadding(dp(8),dp(8),dp(8),dp(8));return v;
     }
     private Button btn(String label,Runnable task){
-        Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setTextSize(15);
-        b.setMinHeight(dp(52));b.setTextColor(navy);b.setOnClickListener(v->task.run());return b;
+        Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setTextSize(14);
+        boolean primary=label.equals("Подтвердить"),close=label.equals("× Закрыть");
+        int fg=primary?Color.WHITE:blue;
+        b.setMinHeight(dp(50));b.setMinimumHeight(dp(50));b.setMinWidth(dp(48));b.setMinimumWidth(dp(48));
+        b.setPadding(dp(9),dp(8),dp(9),dp(8));b.setTextColor(fg);
+        b.setStateListAnimator(null);b.setElevation(0);
+        b.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x282578ff),
+            Dashboard.shape(primary?blue:0xfff1f5ff,dp(14)),null));
+        if(close||primary||label.equals("Ещё раз")){
+            if(close)b.setText("Закрыть");
+            android.graphics.drawable.Drawable icon=Dashboard.glyph(this,close?"close":primary?"ok":"retry",fg);
+            icon.setBounds(0,0,dp(17),dp(17));b.setCompoundDrawablePadding(dp(4));
+            b.setCompoundDrawables(icon,null,null,null);
+        }
+        b.setOnClickListener(v->task.run());return b;
     }
     private LinearLayout row(){LinearLayout v=new LinearLayout(this);v.setGravity(Gravity.CENTER);return v;}
     private void weight(LinearLayout parent,View child){
@@ -62,15 +76,20 @@ public final class ScanActivity extends Activity {
                 paint.setColor(0x70020c19);c.drawRect(0,0,w,a,paint);c.drawRect(0,b,w,h,paint);
                 paint.setColor(Color.WHITE);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(2));
                 c.drawRoundRect(m,a,w-m,b,dp(14),dp(14),paint);
-                paint.setColor(mint);c.drawLine(m+10,h/2,w-m-10,h/2,paint);paint.setStyle(Paint.Style.FILL);
+                paint.setColor(0xff77e1ff);c.drawLine(m+10,h/2,w-m-10,h/2,paint);paint.setStyle(Paint.Style.FILL);
             }
         });
-        LinearLayout top=row();top.setBackgroundColor(0xb510233b);
+        LinearLayout top=row();top.setPadding(dp(8),dp(7),dp(8),dp(7));top.setBackgroundColor(0xb510233b);
         weight(top,text("Сканировать",18));top.addView(btn("×  Закрыть",this::finish));
         root.addView(top,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
         LinearLayout bottom=row();bottom.setOrientation(1);bottom.setBackgroundColor(0xc010233b);
         hint=text("Наведите рамку на весь код",16);bottom.addView(hint);
-        controls=row();controls.addView(btn("Ввести вручную",()->finishRead("manual","")));
+        controls=row();controls.setPadding(dp(4),0,dp(4),dp(10));
+        controls.setDividerDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT){
+            @Override public int getIntrinsicWidth(){return dp(7);}
+        });
+        controls.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
+        controls.addView(btn("Ввести вручную",()->finishRead("manual","")));
         bottom.addView(controls);root.addView(bottom,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
         setContentView(root);
         preview.setSurfaceTextureListener(new TextureView.SurfaceTextureListener(){
@@ -164,22 +183,24 @@ public final class ScanActivity extends Activity {
     private void review(Result r,Bitmap image){
         reviewing=true;stop();
         LinearLayout body=row();body.setOrientation(1);body.setBackgroundColor(navy);
-        LinearLayout top=row();weight(top,text("Сверьте код",18));top.addView(btn("× Закрыть",this::finish));body.addView(top);
+        LinearLayout top=row();top.setPadding(dp(8),dp(7),dp(8),dp(7));weight(top,text("Сверьте код",18));top.addView(btn("× Закрыть",this::finish));body.addView(top);
         ImageView shot=new ImageView(this);shot.setImageBitmap(image);
         shot.setOnClickListener(v->shot.setScaleType(shot.getScaleType()==ImageView.ScaleType.CENTER_CROP?ImageView.ScaleType.FIT_CENTER:ImageView.ScaleType.CENTER_CROP));
         weight(body,shot);
         body.addView(text(r.getBarcodeFormat().toString().replace('_','-')+" · нажмите на код для правки",14));
         EditText code=new EditText(this);code.setText(r.getText());code.setSingleLine(true);code.setTextSize(23);
-        code.setTextColor(navy);code.setBackgroundColor(Color.WHITE);code.setGravity(Gravity.CENTER);code.setMinHeight(dp(54));
+        code.setTextColor(navy);code.setBackground(Dashboard.shape(Color.WHITE,dp(14)));code.setGravity(Gravity.CENTER);code.setMinHeight(dp(54));
         code.setInputType(r.getText().matches("[0-9]+")?2:android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS|1);
-        body.addView(code,new LinearLayout.LayoutParams(-1,-2));
-        LinearLayout actions=row();weight(actions,btn("Ещё раз",this::start));
+        LinearLayout.LayoutParams edit=new LinearLayout.LayoutParams(-1,-2);
+        edit.setMargins(dp(10),dp(2),dp(10),dp(9));body.addView(code,edit);
+        LinearLayout actions=row();actions.setPadding(dp(10),0,dp(10),dp(10));
+        weight(actions,btn("Ещё раз",this::start));actions.addView(new Space(this),dp(8),1);
         Button use=btn("Подтвердить",()->{
             String v=code.getText().toString().trim();
             if(v.isEmpty()||v.length()>64||v.matches("(?s).*\\p{Cntrl}.*"))code.setError("Нужен код до 64 знаков");
             else finishRead("read",v);
         });
-        use.setBackgroundTintList(android.content.res.ColorStateList.valueOf(mint));weight(actions,use);body.addView(actions);
+        weight(actions,use);body.addView(actions);
         setContentView(body);
     }
 }

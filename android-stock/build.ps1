@@ -1,4 +1,4 @@
-param([ValidateSet('local','preview','stable')]$Channel='preview',[int]$VersionCode=3,
+param([ValidateSet('local','preview','stable')]$Channel='preview',[int]$VersionCode=4,
   $Sdk=$env:ANDROID_HOME,$Java=$env:JAVA_HOME,$Output="$env:USERPROFILE/HulkStock")
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$true
@@ -28,6 +28,7 @@ try {
     if(!$live.Contains('document.hidden&&scanner)closeCamera()')){throw 'Check native camera lifecycle hook'}
     $live.Replace('document.hidden&&scanner)closeCamera()','document.hidden&&scanner&&!scanner.native)closeCamera()') | Set-Content assets/live.js -Encoding utf8NoBOM
     Copy-Item "$PSScriptRoot/native.js" assets/
+    & node "$PSScriptRoot/pack-icons.cjs" $terminal "assets/glyphs"
     (Get-Content assets/index.html -Raw).Replace('</body>','<script src="native.js"></script></body>') | Set-Content assets/index.html -Encoding utf8NoBOM
     $sources=(Get-ChildItem $PSScriptRoot -Filter *.java).FullName
     & "$bin/javac.exe" --release 8 -classpath "$platform;$jar" -d classes -encoding utf-8 $sources Channel.java
