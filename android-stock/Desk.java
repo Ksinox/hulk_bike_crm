@@ -16,7 +16,7 @@ import java.time.*;
 import java.time.format.DateTimeFormatter;
 import static ru.hulkbike.warehouse.Documents.*;
 
-abstract class Desk extends Terminal {
+abstract class Desk extends Launcher {
     JSONObject book,snapshot;
     int wh;
     String money(double v){return String.format(Locale.forLanguageTag("ru"),"%,.2f ₽",v);}
@@ -43,6 +43,7 @@ abstract class Desk extends Terminal {
             if(wh<0){error("Выберите склад заново");return;}
             set(book,"wh",wh);replace();
             switch(route){
+                case "groups":directory("groups",0);break;
                 case "item":directory("item",lookup("partIds",id));break;
                 case "loss":JSONObject d=fresh("loss");addLine(d,lookup("partIds",id));editor(d);break;
                 case "doc":detail(by(docs(),"id",id));break;

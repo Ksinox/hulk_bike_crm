@@ -22,14 +22,14 @@ public final class ScanActivity extends Activity {
     private boolean reviewing,active,snap;
     private boolean photoMode(){return getIntent().getBooleanExtra("photo",false);}
     private Reader decoder;
-    private final int navy=0xff101c34, blue=0xff2054da;
+    private final int navy=0xff141922, blue=0xff2054f4;
     private int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
     private TextView text(String title,int size){
         TextView v=new TextView(this);v.setText(title);v.setTextColor(Color.WHITE);
-        v.setTextSize(size);v.setGravity(Gravity.CENTER);v.setPadding(dp(8),dp(8),dp(8),dp(8));return v;
+        v.setTypeface(new Typeface.Builder(getAssets(),"visual/Manrope.ttf").setFontVariationSettings("'wght' 720").build());v.setTextSize(size);v.setGravity(Gravity.CENTER);v.setPadding(dp(8),dp(8),dp(8),dp(8));return v;
     }
     private Button btn(String label,Runnable task){
-        Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setTextSize(14);
+        Button b=new Button(this);b.setText(label);b.setTypeface(new Typeface.Builder(getAssets(),"visual/Manrope.ttf").setFontVariationSettings("'wght' 750").build());b.setAllCaps(false);b.setTextSize(14);
         boolean primary=label.equals("Подтвердить"),close=label.equals("× Закрыть");
         int fg=primary?Color.WHITE:blue;
         b.setMinHeight(dp(50));b.setMinimumHeight(dp(50));b.setMinWidth(dp(48));b.setMinimumWidth(dp(48));
@@ -191,16 +191,16 @@ public final class ScanActivity extends Activity {
             hint.postDelayed(()->{if(epoch==run)hint.setText("Уберите блик. Коснитесь экрана для фокусировки");},1800);
         }catch(Exception e){stop();finishRead("fallback","");}
     }
-    private void review(Result r,Bitmap image){
+    void review(Result r,Bitmap image){
         reviewing=true;stop();
-        LinearLayout body=row();body.setOrientation(1);body.setBackgroundColor(navy);
-        LinearLayout top=row();top.setPadding(dp(8),dp(7),dp(8),dp(7));weight(top,text("Сверьте код",18));top.addView(btn("× Закрыть",this::finish));body.addView(top);
-        ImageView shot=new ImageView(this);shot.setImageBitmap(image);
+        LinearLayout body=row();body.setOrientation(1);body.setBackgroundColor(NativeUI.WHITE);body.setPadding(dp(12),0,dp(12),dp(10));
+        LinearLayout top=row();top.setPadding(dp(8),dp(7),dp(8),dp(7));TextView title=text("Проверка кода",19);title.setTextColor(NativeUI.INK);weight(top,title);top.addView(btn("× Закрыть",this::finish));body.addView(top);
+        ImageView shot=new ImageView(this);shot.setImageBitmap(image);shot.setBackground(Dashboard.shape(0xff3f495c,dp(21)));shot.setClipToOutline(true);shot.setPadding(dp(10),dp(10),dp(10),dp(10));
         shot.setOnClickListener(v->shot.setScaleType(shot.getScaleType()==ImageView.ScaleType.CENTER_CROP?ImageView.ScaleType.FIT_CENTER:ImageView.ScaleType.CENTER_CROP));
         weight(body,shot);
-        body.addView(text(r.getBarcodeFormat().toString().replace('_','-')+" · нажмите на код для правки",14));
+        TextView note=text(r.getBarcodeFormat().toString().replace('_','-')+" · Сверьте цифры с этикеткой. Нажмите на код для правки.",14);note.setTextColor(NativeUI.DIM);body.addView(note);
         EditText code=new EditText(this);code.setText(r.getText());code.setSingleLine(true);code.setTextSize(23);
-        code.setTextColor(navy);code.setBackground(Dashboard.shape(Color.WHITE,dp(14)));code.setGravity(Gravity.CENTER);code.setMinHeight(dp(54));
+        code.setTextColor(NativeUI.INK);code.setBackground(Dashboard.shape(NativeUI.SURFACE,dp(14)));code.setGravity(Gravity.CENTER);code.setMinHeight(dp(54));
         code.setInputType(r.getText().matches("[0-9]+")?2:android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS|1);
         LinearLayout.LayoutParams edit=new LinearLayout.LayoutParams(-1,-2);
         edit.setMargins(dp(10),dp(2),dp(10),dp(9));body.addView(code,edit);

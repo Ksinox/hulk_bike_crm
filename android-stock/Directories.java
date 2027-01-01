@@ -225,20 +225,7 @@ abstract class Directories extends Desk {
             TextView t=heading(s(tag,"name"));try{t.setTextColor(Color.parseColor(s(tag,"color")));}catch(Exception ignored){}
         }
     }
-    void homeLayout(){
-        screen("Настройка главной");note("Порядок плиток для вашего профиля на этом устройстве");
-        String[] keys={"catalog","docs","reports","create","new:inc","new:sale","scan","return"};
-        List<String> names=Arrays.asList("Товары","Журнал","Отчёты","Добавить товар","Новый приход","Выдать","Сканировать","Мастерская");
-        String[] stored=prefs.getString("tiles."+owner(),String.join(",",keys)).split(",");
-        List<Spinner> fields=new ArrayList<>();
-        for(int i=0;i<keys.length;i++)fields.add(select("Плитка "+(i+1),names,Arrays.asList(keys).indexOf(stored[i])));
-        primary("Применить",()->{
-            Set<String> selected=new LinkedHashSet<>();for(Spinner field:fields)selected.add(keys[field.getSelectedItemPosition()]);
-            if(selected.size()<keys.length){error("Выберите каждое действие один раз");return;}
-            prefs.edit().putString("tiles."+owner(),String.join(",",selected)).apply();home();
-        });
-        action("Вернуть расположение",()->{prefs.edit().remove("tiles."+owner()).apply();home();});
-    }
+    void homeLayout(){configureBlocks();}
     void copyProduct(JSONObject p){
         screen("Копия товара");EditText name=field("Название",s(p,"name")),sku=field("Артикул",""),code=field("Штрихкод","");
         action("Сканировать",()->scan(code::setText));note("Будет создана новая карточка с нулевым остатком");

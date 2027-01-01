@@ -21,6 +21,7 @@ try {
     if(!(Test-Path $jar)){Invoke-WebRequest https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar -OutFile $jar}
     if((Get-FileHash $jar).Hash -ne '8D8064C1636FDAEF7189DD9055C7D59950A8940A12F2293956446EC3C109FD82'){throw 'Invalid ZXing core'}
     New-Item -ItemType Directory assets | Out-Null
+    Copy-Item -Recurse "$PSScriptRoot/visual" assets/visual
     $terminal="$PSScriptRoot/../apps/web/public/stock-terminal"
     Copy-Item "$terminal/LICENSE-*.txt" assets/
     & node "$PSScriptRoot/pack-icons.cjs" $terminal "assets/glyphs"
