@@ -1,4 +1,6 @@
-import { Search, ChevronDown, ChevronRight, History, Package, PanelsTopLeft, Pencil, Plus } from "lucide-react";
+import { SupplierField, Suppliers } from "./Suppliers";
+import type { Supplier } from "./supplierDirectory";
+import { Search, ChevronDown, ChevronRight, History, Package, Pencil, Plus } from "lucide-react";
 import { StockPanel } from "./StockPanel";
 import { StockBoard, CategoryFilter } from "./StockBoard";
 import { useWorkshop, useStockJobs } from "./Workshop";
@@ -136,7 +138,7 @@ export function Stock() {
   });
   const { data, isError, refetch, isLoading, isPaused } = useQuery({
     queryKey: ["stock", me?.id, me?.role, locationId],
-    queryFn: () => api.get<{ shelfVersion?:number; groups?:string[]; items: Part[]; history: Move[]; locations: Location[]; origins: {part:number;origin:number;held:number}[]; suppliers: {id:string; name:string; hidden:boolean}[] }>(
+    queryFn: () => api.get<{ shelfVersion?:number; groups?:string[]; items: Part[]; history: Move[]; locations: Location[]; origins: {part:number;origin:number;held:number}[]; suppliers: Supplier[] }>(
       endpoint + "?location=" + locationId,
     ),
     retry: false,
@@ -162,9 +164,11 @@ export function Stock() {
   const query = search.trim().toLowerCase();
   const inStock=present??!!data?.locations.find(l=>l.id===locationId)?.workshop;
   const [sort,arrange]=useState("latest");
+  const supplierNames = new Map(data?.suppliers.map(s => [s.id,s.name]));
+  const supplier=(i:Part)=>manager&&i.supplier_ref?supplierNames.get(i.supplier_ref):undefined;
   const items =
     data?.items.filter((i) =>
-      (!category||i.category===category)&&(!inStock||i.quantity>0)&&[i.sku, i.name, i.barcode||"", i.category||"", i.shelf||"", i.description || "", ...(i.codes || [])].some((v) => v.toLowerCase().includes(query)),
+      (!category||i.category===category)&&(!inStock||i.quantity>0)&&[i.sku, i.name, i.barcode||"", i.category||"", supplier(i)||"", i.shelf||"", i.description || "", ...(i.codes || [])].some((v) => v.toLowerCase().includes(query)),
     ) ?? [];
   if(sort==="name")items.sort((a,b)=>a.name.localeCompare(b.name,"ru",{numeric:true}));
   if(sort==="few"||sort==="many")items.sort((a,b)=>(a.quantity-b.quantity)*(sort==="few"?1:-1));
@@ -209,8 +213,8 @@ export function Stock() {
     const values=new FormData(form);
     pending.current=true;wait(true);warn("");
     try {
-      await api.post(endpoint+"/edit",{part:part.id,name:part.name,sku:part.sku,barcode:part.barcode,
-        previous:{name:part.name,sku:part.sku},extra:{supplier:part.supplier_ref??null,
+      await api.post(endpoint+"/edit",{part:part.id,name:part.name,sku:part.sku,
+        previous:{name:part.name,sku:part.sku},extra:{supplier:values.get("supplier")||null,
           version:part.detail_version,description:part.description??"",placement:placement(values,part)}});
       open();find("");group("");report("Сохранено · "+part.name);await refetch();
     } catch (e) {
@@ -267,7 +271,6 @@ export function Stock() {
     }
   }
   const part=data?.items.find(i=>i.id===detail);
-  const supplier=(i:Part)=>manager&&i.supplier_ref?data?.suppliers?.find(s=>s.id===i.supplier_ref)?.name:undefined;
   const issue=staff?"Выдать в мастерскую":"Взять в мастерскую";
   const setPlace=(next:number)=>{
     if(!data)return;
@@ -294,8 +297,7 @@ export function Stock() {
           <button type="button" className="hb-default" onClick={()=>{showHistory(!history);report("")}}>
             {history?<Package size={17}/>:<History size={17}/>}{history?"К деталям":staff?"Журнал":"Мои операции"}
           </button>
-          {manager&&["localhost","crm-preview.104-128-128-96.sslip.io"].includes(window.location.hostname)&&
-            <a className="hb-default" href={"/stock-terminal/index.html?store="+locationId+"#desk"} target="_blank" rel="noopener noreferrer"><PanelsTopLeft size={17}/>Все разделы склада</a>}
+          {manager&&<Suppliers suppliers={data.suppliers} items={data.items} offline={offline}/>}
           {!history&&manager&&locationId===1&&<button className="hb-primary" disabled={offline} onClick={()=>open("create")}><Plus size={18}/>Добавить деталь</button>}
         </div>
       </header>}
@@ -324,6 +326,7 @@ export function Stock() {
         onSubmit={e=>{e.preventDefault();void savePlacement(e.currentTarget,editing)}}>
         <h2 className="text-xl font-bold">{editing.name}</h2>
         {addressFields(editing)}
+        <SupplierField suppliers={data?.suppliers??[]} current={editing.supplier_ref} offline={offline} field={field}/>
         {error && <p role="alert" className="text-red-600">{error}</p>}
         <div className="flex flex-wrap gap-2">
           <button className={primary} disabled={busy||offline||!data?.shelfVersion}>Сохранить</button>
@@ -404,15 +407,7 @@ export function Stock() {
                   Описание
                   <textarea name="description" rows={2} maxLength={2000} className={field} />
                 </label>
-                <label className="block">
-                  Поставщик
-                  <select name="supplier" className={field} defaultValue="">
-                    <option value="">Не выбран</option>
-                    {data?.suppliers?.filter(s => !s.hidden).map(s =>
-                      <option key={s.id} value={s.id}>{s.name}</option>
-                    )}
-                  </select>
-                </label>
+                <SupplierField suppliers={data?.suppliers??[]} offline={offline} field={field}/>
             </>
           )}
           <label className="block">
@@ -464,7 +459,8 @@ export function Stock() {
           <h3>{part.name}</h3>
           <p>{codes(part)}</p>
           <p>{part.category}</p>
-          {supplier(part)&&<p>Поставщик · {supplier(part)}</p>}
+          {manager&&!!data?.shelfVersion&&<button type="button" className="hb-part-supplier" disabled={offline}
+            onClick={()=>{open();edit(part)}}>{supplier(part)?"Поставщик · "+supplier(part):"Указать поставщика"}<Pencil size={14}/></button>}
         </div></div>
         {part.description&&<p className="whitespace-pre-wrap">{part.description}</p>}
         <div>
@@ -501,7 +497,7 @@ export function Stock() {
           {!!items.length&&<div aria-hidden className="hb-part hb-caption"><span>Деталь</span><span>Группа</span><span>Место хранения</span><span>В наличии</span><span>Действия</span></div>}
           {items.map(i=><article key={i.id} className="hb-line hb-part">
             <button type="button" className="hb-key" onClick={e=>{anchor(e.currentTarget.getBoundingClientRect());inspect(i.id)}}>
-              <PartPhoto part={i}/><span><b>{i.name}</b><small>{codes(i)}</small></span>
+              <PartPhoto part={i}/><span><b>{i.name}</b><small>{[codes(i),supplier(i)].filter(Boolean).join(" · ")}</small></span>
             </button>
             <span className="hb-group">{i.category||"Без группы"}</span>
             <span className="hb-shelf" data-empty={!i.shelf}>{i.shelf||"—"}</span>

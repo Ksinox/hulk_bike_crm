@@ -236,3 +236,21 @@
   .hb-stock .hb-actions .hb-secondary {font-size:13px;padding-inline:4px}
   .hb-toolbar {display:flex}
 }
+
+.hb-vendor-field,.hb-vendor-visibility,.hb-vendor-link,.hb-part-supplier {
+  display:flex;
+  align-items:center;
+  gap:10px;
+}
+.hb-vendor-field {align-items:flex-end;flex-wrap:wrap}
+.hb-vendor-field>button {flex:auto}
+.hb-vendor-field>label+button {flex:none;min-height:48px}
+.hb-vendor-visibility,.hb-vendor-link {justify-content:space-between;padding:12px 0}
+.hb-vendor-link+.hb-vendor-link {border-top:1px solid var(--line)}
+.hb-vendor-link button {flex:none}
+.hb-vendor-add {position:sticky;bottom:0;box-shadow:0 0 0 7px var(--paper)}
+.hb-part-supplier {color:var(--accent);text-align:left;font-weight:600;min-height:44px}
+.hb-part-supplier svg {flex:none}
+@container(max-width:530px) {
+  .hb-main-actions>.hb-primary:nth-child(3) {flex-basis:100%}
+}
