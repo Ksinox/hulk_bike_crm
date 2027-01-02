@@ -284,10 +284,12 @@ abstract class Launcher extends Terminal {
         },true,e->{});
         if(admin())add(categories,row("Группы товаров","Создать или переименовать группу","Layers",()->desk("groups",0)),10);
         watch(query,()->{
+            Runnable settle=flow.reflow(result);
             result.removeAllViews();String key=normal(value(query));categories.setVisibility(key.isEmpty()?0:8);
-            if(key.isEmpty())return;
+            if(key.isEmpty()){motion(categories,0,6,180);return;}
             for(JSONObject p:rows(array(db,"items")))if((!shop()||p.optInt("quantity")>0)&&normal(s(p,"name")+codes(p)+shelf(p)).contains(key))productRow(result,p,"");
             if(result.getChildCount()==0)result.addView(label("Товар не найден",15,DIM));
+            settle.run();
         });
     }
     JSONObject groupInfo;
@@ -378,7 +380,7 @@ abstract class Launcher extends Terminal {
         TextView t=type(s(m,"name")+(m.optBoolean("archived")?" · архив":""),15,780,INK);t.setTag("row-title");w.addView(t);
         add(w,type(route(m),12,560,DIM),2);add(w,type(s(m,"employee")+" · "+when(m,false),12,550,DIM),2);flex(r,w);
         gap(r,4);TextView amount=type(signed(m),15,800,signed(m).startsWith("+")?GREEN:INK);r.addView(amount);
-        press(r,WHITE,13,()->movement(m));add(list,r,0);divider(list);
+        r.setTag("flow:move:"+s(m,"id"));press(r,WHITE,13,()->movement(m));add(list,r,0);divider(list);
     }
     void movement(JSONObject m){
         String kind=s(m,"kind");int id=m.optInt("part");JSONObject p=part(id);

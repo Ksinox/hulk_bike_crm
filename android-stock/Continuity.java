@@ -41,7 +41,8 @@ final class Continuity {
         return null;
     }
     private void positions(View root,Map<String,Rect> old,List<View> visible){
-        if(root.getTag() instanceof String&&((String)root.getTag()).startsWith("part-")){
+        Object key=root.getTag();
+        if(key instanceof String&&(((String)key).startsWith("part-")||((String)key).startsWith("flow:"))){
             Rect full=new Rect();
             if(root.getGlobalVisibleRect(full)){
                 int[] xy=new int[2];root.getLocationOnScreen(xy);
@@ -53,7 +54,7 @@ final class Continuity {
             for(int i=0;i<group.getChildCount();i++)positions(group.getChildAt(i),old,visible);
         }
     }
-    // Для поиска и переключения сетки сопоставляем товары по id, а не по номеру строки.
+    // Для поиска и переключения сетки сопоставляем строки по id, а не по номеру строки.
     Runnable reflow(View list){
         if(!list.isLaidOut()||!ValueAnimator.areAnimatorsEnabled())return ()->{};
         Map<String,Rect> old=new HashMap<>();

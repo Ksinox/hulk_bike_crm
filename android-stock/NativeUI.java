@@ -85,12 +85,26 @@ abstract class NativeUI extends Visual {
     int page;
     private static class Entry {
         View source;int tab;LinearLayout toolbar;View view;LinearLayout body;ScrollView scroll;Runnable refresh,taskRefresh;
+        Runnable destination;
+        Entry(Runnable destination){this.destination=destination;}
         Entry(NativeUI a){tab=a.tab;toolbar=a.toolbar;source=a.anchor!=null?a.current.findViewWithTag(a.anchor):a.tapped;view=a.current;body=a.body;scroll=a.scroll;refresh=a.refresh;taskRefresh=a.taskRefresh;}
     }
     private final Deque<Entry> stack=new ArrayDeque<>();
     private boolean replacing;
     void replace(){replacing=true;}
     void clearStack(){stack.clear();replace();}
+    private boolean returningFromResult;
+    // Анимируем результат поверх исходной формы. После записи нельзя вернуться
+    // к кнопке повторной отправки. Главную создаём только при выходе из результата.
+    void showResult(Runnable open,Runnable exit){
+        replacing=false;
+        if(current instanceof ViewGroup){
+            ViewGroup frame=(ViewGroup)current;
+            if(frame.getChildCount()>1)tapped=frame.getChildAt(frame.getChildCount()-1);
+        }
+        try{open.run();}finally{tapped=null;}
+        stack.clear();stack.push(new Entry(exit));
+    }
     abstract void startSession();
     abstract void poll();
     final Runnable tick=new Runnable(){public void run(){
@@ -118,7 +132,13 @@ abstract class NativeUI extends Visual {
     void back(){
         if(busy){toast("Дождитесь сохранения");return;}
         if(stack.isEmpty()){finish();return;}
-        Entry e=stack.pop();tapped=e.source;requested=e.tab;show(e.view,true);tapped=null;toolbar=e.toolbar;body=e.body;scroll=e.scroll;refresh=e.refresh;taskRefresh=e.taskRefresh;
+        Entry e=stack.pop();
+        if(e.destination!=null){
+            returningFromResult=true;
+            try{e.destination.run();}finally{returningFromResult=false;}
+            return;
+        }
+        tapped=e.source;requested=e.tab;show(e.view,true);tapped=null;toolbar=e.toolbar;body=e.body;scroll=e.scroll;refresh=e.refresh;taskRefresh=e.taskRefresh;
         if(refresh!=null&&(e.source==null||!e.source.isAttachedToWindow()))refresh.run();
     }
     public void onBackPressed(){back();}
@@ -137,7 +157,8 @@ abstract class NativeUI extends Visual {
             entry.source=source=toolbar.getChildAt(0);
         int old=tab;dock(requested);requested=-1;replacing=false;
         View previous=current;current=next;refresh=null;taskRefresh=null;body=null;scroll=null;anchor=null;toolbar=null;
-        if(previous!=null&&old>=0&&tab>=0&&old!=tab)
+        if(returningFromResult&&previous!=null)flow.run(next,previous,tab>=0?tabs.getChildAt(tab):null,true);
+        else if(previous!=null&&old>=0&&tab>=0&&old!=tab)
             flow.run(previous,next,tabs.getChildAt(tab),false,true);
         else if(previous!=null&&transit)flow.run(returning?next:previous,returning?previous:next,source,returning);
         else{

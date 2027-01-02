@@ -104,29 +104,69 @@ public final class NativeTest extends Instrumentation {
         JSONObject item=app.db.getJSONArray("items").getJSONObject(0);
         for(JSONObject p:NativeUI.rows(app.db.getJSONArray("items")))if(p.optInt("quantity")>0){item=p;if(p.optBoolean("has_photo"))break;}
         JSONObject p=item;int id=p.optInt("id");String name=p.optString("name");
+        if(group.equals("ui18basket")){
+            if(!app.staff())throw new AssertionError("Нужен администратор или директор");
+            JSONArray old=app.cart();
+            try{
+                runOnMainSync(()->{app.cartSave(new JSONArray().put(NativeUI.obj("part",id,"amount",1)));app.basket();});
+                get("Выдать в мастерскую");
+                if(find(app.current,"Ремонт")!=null)throw new AssertionError("Привязка ремонта сотрудником склада");
+            }finally{runOnMainSync(()->app.cartSave(old));}
+            pass("Без выбора ремонта при выдаче набора");return;
+        }
         if(group.equals("ui18ledger")){
             String sku="UI-"+System.currentTimeMillis(),partName="Кольца · "+sku;
             runOnMainSync(()->app.send("stock",NativeUI.obj("token",NativeUI.token(),"kind","create","name",partName,"sku",sku,"amount",10),
                 reply->app.load(1,()->{app.home();app.catalog("issue");})));
             click(partName);get("Выдача в мастерскую");type("Количество, шт.","10");sleep(420);snap("dispatch10");
             if(find(app.current,"Получатель")!=null||find(app.current,"Назначение")!=null)throw new AssertionError("Лишние поля выдачи");
-            click("Выдать в мастерскую");yes();get("Выдачи в мастерскую");get(partName);
-            runOnMainSync(app::home);click("Профиль");click("Роль Механик");get("Сканировать");
+            click("Выдать в мастерскую");yes();get("Выдача завершена");get(partName);get("Открыть в мастерской");get("10 → 0");get("0 → 10");sleep(720);snap("receipt10");
+            click("История товара");get("История товара");goBack();get("Выдача завершена");click("Готово");get("Сканировать");sleep(390);
+            if(app.tab!=0||app.shell.getChildCount()!=1)throw new AssertionError("Слои после подтверждения");
+            click("Профиль");click("Роль Механик");get("Сканировать");
             runOnMainSync(app::workshop);click(partName);get("Ремонт");selectOne("Ремонт");type("Количество, шт.","8");snap("install8");
-            click("Установлено на скутер");yes();get("Выдачи в мастерскую");click(partName);get("2 шт.");get("Ремонт");snap("rest2");
-            type("Количество, шт.","2");click("Вернуть на "+app.name(1));yes();get("Выдачи в мастерскую");
-            runOnMainSync(app::home);click("Профиль");click("Роль Директор");get("Сканировать");
+            click("Установлено на скутер");yes();get("Выдачи в мастерскую");click(partName);get("2 шт.");get("Ремонт");sleep(470);snap("rest2");
+            View meter=app.current.findViewWithTag("used-fraction");
+            if(meter==null||Math.abs(meter.getScaleX()-.8f)>.001f)throw new AssertionError("Расход не 80%");
+            pass("80% confirmed");
+            type("Количество, шт.","2");click("Вернуть на "+app.name(1));yes();get("Детали возвращены");get("2");sleep(710);snap("receipt2");click("Готово");get("Сканировать");sleep(390);
+            if(app.tab!=0||app.shell.getChildCount()!=1)throw new AssertionError("Слои после подтверждения");
+            click("Профиль");click("Роль Директор");get("Сканировать");
             JSONObject[] itemAfter={null};for(JSONObject x:NativeUI.rows(NativeUI.array(app.db,"items")))if(sku.equals(x.optString("sku")))itemAfter[0]=x;
             if(itemAfter[0]==null||itemAfter[0].optInt("quantity")!=2)throw new AssertionError("Остаток после возврата");
             runOnMainSync(()->app.journal(itemAfter[0].optInt("id")));sleep(500);snap("ledger2");pass("10-8-2=0 / 2");return;
         }
+        if(group.equals("ui18queue")){
+            runOnMainSync(()->app.taskList(false));get("Ожидают механика");sleep(440);
+            click("Поиск заявок");sleep(400);
+            EditText field=(EditText)((LinearLayout)((LinearLayout)app.current).getChildAt(1)).getChildAt(0);
+            for(String q:new String[]{"a","т","тест","тест12","", "а",""}){
+                runOnMainSync(()->field.setText(q));SystemClock.sleep(42);
+            }
+            sleep(450);
+            LinearLayout rows=(LinearLayout)app.body.getChildAt(app.body.getChildCount()-1);
+            int found=0;
+            for(int i=0;i<rows.getChildCount();i++){
+                View row=rows.getChildAt(i);
+                if(!row.isClickable())continue;
+                found++;
+                if(row.getAlpha()!=1||row.getTranslationY()!=0||row.getScaleX()!=1)throw new AssertionError("Смещение после поиска");
+            }
+            if(found==0)throw new AssertionError("Пустая очередь");
+            pass("Очередь после прерванного поиска");return;
+        }
         if(group.equals("ui18motions")){
             if(!android.animation.ValueAnimator.areAnimatorsEnabled())throw new AssertionError("Анимации выключены");
-            runOnMainSync(()->app.navigate(1));SystemClock.sleep(105);
-            runOnMainSync(()->{
-                RectF at=new RectF(app.tabs.ink.current);app.navigate(3);
-                if(!app.tabs.ink.current.equals(at))throw new AssertionError("Прыжок при прерывании");
-            });
+            runOnMainSync(()->app.navigate(1));
+            for(int next:new int[]{3,0,1,3,1,0,1,3}){
+                SystemClock.sleep(88+next*7);
+                RectF before=new RectF(),after=new RectF();
+                runOnMainSync(()->{
+                    before.set(app.tabs.ink.current);app.navigate(next);after.set(app.tabs.ink.current);
+                });
+                if(!before.equals(after))throw new AssertionError("Прыжок при прерывании "+before+" → "+after);
+            }
+            pass("8 прерываний без смещения");
             sleep(410);if(app.shell.getChildCount()!=1)throw new AssertionError("Лишний слой");
             click("Внешний вид");click("Тёмная");click("Светлая");click("Сетка");click("Список");
             if(app.dark||app.shell.getChildCount()!=1)throw new AssertionError("Слои темы");

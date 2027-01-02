@@ -45,7 +45,11 @@ final class Elastic {
             float along=pullSize*pull-w*.085f*bounce;
             float across=(h*(1-squish)-(vertical?width:height))*amp*pull+h*squish*.38f*bounce;
             float rx=(width+(vertical?across:along))/2,ry=(height+(vertical?along:across))/2;
-            if(t==1)current.set(b);else current.set(cx-rx,cy-ry,cx+rx,cy+ry);
+            // В первом кадре прерванного движения сохраняем исходные границы побитно.
+            // Пересчёт через центр и полуоси теряет младшие биты дробных координат.
+            if(t==0)current.set(a);
+            else if(t==1)current.set(b);
+            else current.set(cx-rx,cy-ry,cx+rx,cy+ry);
             paint.accept(phase);
         });
         animator.start();
