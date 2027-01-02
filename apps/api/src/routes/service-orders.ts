@@ -1343,7 +1343,7 @@ export async function serviceOrderRoutes(app: FastifyInstance) {
     const q = (query.data.q ?? "").toLowerCase().replace(/ё/g,"е");
     const digits = q.replace(/\D/g,"").replace(/^[78](?=\d{10}$)/,"");
     const byName = q.split(/\s+/).map(word =>
-      sql`strpos(replace(lower(${clients.name}),'ё','е'),${word})>0`);
+      sql`strpos(translate(lower(${clients.name}),'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯё','абвгдеежзийклмнопрстуфхцчшщъыьэюяе'),${word})>0`);
     const match = digits && !/[a-zа-я]/i.test(q)
       ? sql`strpos(regexp_replace(${clients.phone},'[^0-9]','','g'),${digits})>0 OR (${and(...byName)})`
       : and(...byName);
