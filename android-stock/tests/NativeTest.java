@@ -94,6 +94,40 @@ public final class NativeTest extends Instrumentation {
             event.setSource(InputDevice.SOURCE_TOUCHSCREEN);sendPointerSync(event);event.recycle();SystemClock.sleep(16);
         }
     }
+    void filter(String tag,String query){
+        runOnMainSync(()->((EditText)app.current.findViewWithTag(tag)).setText(query));sleep(390);
+    }
+    void testPickers()throws Exception{
+        if(!Channel.LOCAL)throw new AssertionError("Только локальная проверка");
+        boolean write=group.equals("ui18pickSave");
+        runOnMainSync(()->app.newTask());
+        type("Проблема","Стук на неровностях");
+        click("Выберите клиента");get("Семён Романов");snap("clients43");
+        filter("client-search","романов семен");get("Семён Романов");
+        filter("client-search","неттакойфамилии");get("Клиент не найден. Проверьте имя или телефон.");
+        filter("client-search","8 (999) 777-20-42");get("Семён Романов");snap("phone43");
+        click("Семён Романов");get("Стук на неровностях");get("Название техники");snap("selected43");
+        click("Семён Романов");goBack();get("Стук на неровностях");get("Семён Романов");
+        click("Семён Романов");filter("client-search","романов");get("Семён Романов");
+        runOnMainSync(()->{
+            EditText input=app.current.findViewWithTag("client-search");
+            input.setText("251823");input.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        });get("Техника");sleep(540);snap("rental43");
+        click("Сторонний");get("Имя");click("Клиент из CRM");get("Стук на неровностях");
+        JSONObject job=NativeUI.obj("id",2,"source","service","vehicle","Yamaha Gear","number","2");
+        runOnMainSync(()->app.pricePicker(job));click("Добавить Проверка подвески");snap("services43");
+        click("Запчасти");get("Колодки передние Yamaha Gear");click("Привод");
+        if(find(app.current,"Колодки передние Yamaha Gear")!=null)throw new AssertionError("Раздел");
+        filter("price-search","Gear колодки");click("Добавить Колодки передние Yamaha Gear");click("Добавить Колодки передние Yamaha Gear");
+        snap("prices43");click("Работы");get("Проверка подвески");click("Запчасти");get("Gear колодки");
+        filter("price-search","");click("Все");snap("allprices43");
+        if(write){
+            click("Добавить в заказ");get("Запчасти в счёте");get("Осталось оплатить · 2850 ₽");snap("billed43");
+        }else goBack();
+        runOnMainSync(()->app.pricePicker(NativeUI.obj("id",1,"source","fleet")));
+        get("Проверка подвески");if(find(app.current,"Запчасти")!=null)throw new AssertionError("Парк");
+        pass("CRM search, rental, draft, service, part, model, group, mixed quantities, fleet");
+    }
     void recordPair(int id,String name)throws Exception{
         String[] sequence={"Категории","Товары","Все товары","Фильтры","Сетка","Список","Показать товары","@part","Выдать","Увеличить","Назад","Назад","Назад","Назад","Мастерская","Склад","Назад","Заявки","Создать заявку","Назад","Назад","Назад","Журнал","Мастерская","Все склады","Настройки","Кто подтверждает расход","Согласование с директором","Механик в мастерской","Назад","Внешний вид","Тёмная","Светлая","Сетка","Список","Назад","Главная","Профиль","Назад","Сканировать","@frame"};
         ActivityMonitor observer=addMonitor(ScanActivity.class.getName(),null,false);
@@ -264,6 +298,7 @@ public final class NativeTest extends Instrumentation {
             click("Механик · Молоток");click("Сохранить");get("Значки сотрудников");
             return;
         }
+        if(group.startsWith("ui18pick")){testPickers();return;}
         if(group.equals("ui18pair")){recordPair(id,name);return;}
         if(group.equals("ui18basket")){
             if(!app.staff())throw new AssertionError("Нужен администратор или директор");
@@ -471,7 +506,7 @@ public final class NativeTest extends Instrumentation {
             for(JSONObject w:NativeUI.rows(NativeUI.array(floorData[0],"items")))if(w.optInt("quantity")>0){scene("loose",()->app.workPart(w));break;}
             JSONObject[] tasks={null};runOnMainSync(()->app.get("stock/tasks",r->tasks[0]=r));sleep(650);
             for(JSONObject t:NativeUI.rows(NativeUI.array(tasks[0],"tasks")))if("service".equals(t.optString("source"))&&!t.isNull("employee")){
-                scene("repair-service",()->app.taskDetail(t));scene("price",()->app.pricePicker(t));get("Сохранить работы");click("Добавить Замена фильтра 17");snap("priceplus");break;
+                scene("repair-service",()->app.taskDetail(t));scene("price",()->app.pricePicker(t));get("Добавить в заказ");click("Добавить Замена фильтра 17");snap("priceplus");break;
             }
             scene("suppliers",()->app.suppliers(null));scene("ongoing",()->app.taskList(true));
             scene("appearance",app::appearance);click("Сетка");click("Открыть склад");sleep(400);snap("grid");runOnMainSync(()->app.prefs.edit().putBoolean("grid",false).commit());
@@ -576,7 +611,7 @@ public final class NativeTest extends Instrumentation {
         if(group.equals("ui17mechanic")){
             click("Android Test 17");get("Взять в работу");snap("take17");click("Взять в работу");get("Текущие ремонты");get("Android Test 17");snap("claimed17");return;
         }
-        goBack();click("Создать заявку");type("Имя","Локальный тест");type("Название техники","Android Test 17");snap("external17");
+        goBack();click("Создать заявку");click("Сторонний");type("Имя","Локальный тест");type("Название техники","Android Test 17");snap("external17");
         click("Создать заявку");get("Ожидают механика");get("Android Test 17");click("Android Test 17");click("Добавить из прайса");get("Замена фильтра 17");snap("price17");
         click("Замена фильтра 17");click("Добавить в заказ");get("Осталось оплатить · 500 ₽");snap("billed17");
         goBack();click("Товары");click("Фильтры");snap("filter17");click("Все");click("Показать товары");goBack();

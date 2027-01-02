@@ -368,7 +368,8 @@ abstract class NativeUI extends Visual {
         if(busy)return;
         boolean oldTest=demo,oldAdmin=adminView;
         if(test&&!path.startsWith("stock")&&!(asAdmin&&(path.equals("service-orders")||
-            path.matches("service-orders/(clients|[0-9]+(/items)?)")||path.equals("price-list?kind=service")))){
+            path.matches("service-orders/(clients|[0-9]+(/items)?)")||
+            (data==null&&(path.startsWith("service-orders/clients?q=")||path.equals("price-list?kind=service")||path.equals("price-list?kind=part")))))){
             error("Раздел недоступен для этой роли");return;
         }
         int ticket=page;

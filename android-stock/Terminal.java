@@ -535,10 +535,17 @@ abstract class Terminal extends NativeUI {
                 add(body,row(s(item,"name"),item.isNull("price")?s(item,"qty")+" шт.":detail,null,null),0);
             }
             if(!fleet&&data.optBoolean("canPrice")){
+                LinearLayout partsBill=column();add(body,partsBill,0);
                 TextView balance=type("",15,740,INK);add(body,balance,4);
                 get("service-orders/"+s(t,"id"),res->{
                     JSONObject o=res.optJSONObject("order");
-                    if(o!=null)balance.setText("Осталось оплатить · "+s(o.optJSONObject("totals"),"left")+" ₽");
+                    if(o==null)return;
+                    boolean first=true;
+                    for(JSONObject item:rows(array(o,"items")))if("part".equals(s(item,"kind"))){
+                        if(first){add(partsBill,type("Запчасти в счёте",18,800,INK),12);first=false;}
+                        add(partsBill,row(s(item,"name"),s(item,"qty")+" × "+s(item,"price")+" ₽",null,null),0);
+                    }
+                    balance.setText("Осталось оплатить · "+s(o.optJSONObject("totals"),"left")+" ₽");
                 });
             }
             if(waiting)return;
@@ -678,50 +685,7 @@ abstract class Terminal extends NativeUI {
     }
     void pricePicker(JSONObject t){
         if(!staff())return;
-        screen("Прайс работ");heading(s(t,"vehicle"));
-        get("price-list?kind=service",data->{
-            EditText q=searchField("Найти работу");add(q);LinearLayout list=column();add(list);
-            LinearLayout cost=line();flex(cost,type("К оплате",19,780,INK));TextView total=type("0 ₽",19,800,INK);cost.addView(total);add(body,cost,16);
-            Map<Long,Integer> quantities=new LinkedHashMap<>();Map<Long,JSONObject> byId=new LinkedHashMap<>();
-            Button submit=iconButton("Сохранить работы","Check",BLUE,()->{});pin(submit);boolean[] unknown={false};
-            Runnable sum=()->{
-                double value=0;boolean any=false;
-                for(Map.Entry<Long,Integer> e:quantities.entrySet()){value+=e.getValue()*byId.get(e.getKey()).optDouble("priceA",0);any|=e.getValue()>0;}
-                total.setText(new java.text.DecimalFormat("#,##0.##").format(value)+" ₽");submit.setEnabled(any&&!unknown[0]);submit.setAlpha(any&&!unknown[0]?1f:.46f);
-            };
-            Runnable render=()->{
-                list.removeAllViews();
-                for(JSONObject g:rows(array(data,"groups")))for(JSONObject p:rows(array(g,"items"))){
-                    if(!normal(s(p,"name")+s(g,"name")).contains(normal(value(q)))||p.isNull("priceA"))continue;
-                    long id=p.optLong("id");byId.put(id,p);
-                    LinearLayout r=line(),words=column();words.addView(type(s(p,"name"),15,800,INK));words.addView(type(s(p,"priceA")+" ₽",13,560,DIM));flex(r,words);pad(r,0,9);
-                    TextView n=type(""+quantities.getOrDefault(id,0),16,800,INK);n.setGravity(17);
-                    IntConsumer adjust=diff->{int value=Math.max(0,Math.min(99,quantities.getOrDefault(id,0)+diff));
-                        quantities.put(id,value);n.setText(""+value);motion(n,0,diff*5,130);sum.run();};
-                    r.addView(roundButton("Minus","Убрать "+s(p,"name"),PALE,()->adjust.accept(-1)));
-                    r.addView(n,dp(38),dp(44));r.addView(roundButton("Plus","Добавить "+s(p,"name"),PALE,()->adjust.accept(1)));
-                    add(list,r,0);divider(list);
-                }
-                if(list.getChildCount()==0)add(list,label("Нет работ с указанной ценой",16,DIM),10);
-            };
-            class Post {
-                void next(){
-                    for(Map.Entry<Long,Integer> e:quantities.entrySet())if(e.getValue()>0){
-                        long id=e.getKey();JSONObject item=byId.get(id);
-                        JSONObject line=obj("kind","work","priceItemId",id,"name",s(item,"name"),"qty",e.getValue());
-                        boolean fleet="fleet".equals(s(t,"source"));
-                        if(fleet)line=obj("priceId",id,"qty",e.getValue(),"token",token());
-                        fetch(fleet?"stock/tasks/fleet/"+s(t,"id")+"/work":"service-orders/"+s(t,"id")+"/items",line,r->{quantities.put(id,0);next();},false,f->{
-                            render.run();sum.run();if(f.status==0){unknown[0]=true;submit.setEnabled(false);error("Связь прервалась. Проверьте уже добавленные работы в заказе перед повтором.");}
-                            else error(f.getMessage());
-                        });return;
-                    }
-                    home();taskList(!t.isNull("employee"));taskDetail(t);toast("Работы добавлены");
-                }
-            }
-            submit.setOnClickListener(v->{if(!busy&&staff()&&!unknown[0])new Post().next();});
-            watch(q,render);render.run();sum.run();
-        });
+        new OrderPrices(this,t).open();
     }
     String vehicleCaption(JSONObject r){
         return s(r,"vehicle")+(r.isNull("slot")?"":" · № "+s(r,"slot"));
@@ -729,89 +693,95 @@ abstract class Terminal extends NativeUI {
     void newTask(){
         if(!staff())return;
         screen("Новая заявка");
-        get("service-orders/clients",data->{
-            ArrayList<JSONObject> clients=rows(array(data,"clients"));
-            List<String> names=new ArrayList<>();names.add("Выберите клиента");
-            for(JSONObject u:clients)names.add(s(u,"name")+" · "+s(u,"phone"));
-            LinearLayout form=body,internal=column(),external=column(),machines=column(),manual=column();
-            body=internal;Spinner client=select("Клиент",names,clients.size()==1?1:0);add(machines);
-            body=external;EditText person=field("Имя","");
-            body=manual;EditText vehicle=field("Название техники","");vehicle.setHint("Например, Honda Dio");body=form;
-            class Intake {
-                boolean outside=clients.isEmpty(),loading,failed;
-                int seq;
-                JSONObject selected,rental;
-                String key=token();
-                void render(){
-                    internal.setVisibility(outside?8:0);external.setVisibility(outside?0:8);
-                    manual.setVisibility(outside||selected!=null&&!loading&&!failed&&rental==null?0:8);
-                }
-                void chooseClient(int position){
-                    int ticket=++seq;machines.removeAllViews();rental=null;failed=false;key=token();
-                    selected=position>0?clients.get(position-1):null;loading=selected!=null;
-                    render();if(!loading)return;
-                    fetch("stock/tasks/rentals/"+s(selected,"id"),null,r->{
-                        if(ticket!=seq)return;loading=false;
-                        List<JSONObject> rentals=rows(array(r,"rentals"));
-                        if(rentals.isEmpty()){
-                            add(machines,type("Нет действующей аренды. Укажите технику клиента.",14,550,DIM),5);
-                        }else{
-                            List<String> choices=new ArrayList<>();
-                            for(JSONObject entry:rentals)choices.add(vehicleCaption(entry)+" · аренда № "+s(entry,"id"));
-                            choices.add("Собственная техника клиента");
-                            LinearLayout old=body;body=machines;
-                            Spinner bike=select("Техника",choices,0);body=old;
-                            TextView status=type("",14,550,DIM);add(machines,status,8);
-                            rental=rentals.get(0);
-                            bike.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
-                                public void onNothingSelected(AdapterView<?> v){}
-                                public void onItemSelected(AdapterView<?> v,View child,int i,long id){
-                                    if(ticket!=seq)return;
-                                    rental=i<rentals.size()?rentals.get(i):null;key=token();render();
-                                    status.setVisibility(rental==null?8:0);
-                                    if(rental!=null)status.setText(rental.isNull("requestId")?
-                                        "До сдачи или замены техника останется в аренде.":"Уже есть заявка № "+s(rental,"requestId"));
-                                }
-                            });
-                        }
-                        render();motion(machines,0,6,165);
-                    },false,e->{
-                        if(ticket!=seq)return;
-                        loading=false;failed=true;render();add(machines,label(e.getMessage(),14,RED),4);
-                        add(machines,soft("Загрузить аренду ещё раз",()->chooseClient(position)),6);
-                    });
-                }
+        LinearLayout form=body,internal=column(),external=column(),machines=column(),manual=column();
+        LinearLayout client=column();
+        add(internal,client,8);add(internal,machines,0);
+        body=external;EditText person=field("Имя","");
+        body=manual;EditText vehicle=field("Название техники","");vehicle.setHint("Например, Honda Dio");body=form;
+        class Intake {
+            boolean outside,loading,failed,needsChoice;
+            int seq;
+            JSONObject selected,rental;
+            String key=token();
+            void render(){
+                internal.setVisibility(outside?8:0);external.setVisibility(outside?0:8);
+                manual.setVisibility(outside||selected!=null&&!loading&&!failed&&!needsChoice&&rental==null?0:8);
             }
-            Intake f=new Intake();
-            if(!clients.isEmpty())add(segments(new String[]{"Клиент из CRM","Сторонний"},0,i->{
-                f.outside=i==1;f.render();motion(f.outside?external:internal,0,5,160);
-            }));
-            add(internal);add(external);add(manual);f.render();
-            client.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
-                public void onNothingSelected(AdapterView<?> v){}
-                public void onItemSelected(AdapterView<?> v,View child,int i,long id){f.chooseClient(i);}
-            });
-            EditText reason=field("Проблема","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-            reason.setHint("Что нужно проверить или устранить");reason.setMinLines(3);reason.setGravity(Gravity.TOP|Gravity.START);
-            watch(reason,()->f.key=token());
-            pinCreate("Создать заявку",()->{
-                JSONObject u=f.outside?null:f.selected;
-                if(!f.outside&&(u==null||f.loading||f.failed)){error("Выберите клиента и дождитесь загрузки аренды");return;}
-                String complaint=value(reason);
-                if(complaint.length()>2000){error("Описание до 2000 символов");return;}
-                Consumer<JSONObject> done=r->{home();taskList(false);toast("Заявка создана");};
-                if(!f.outside&&f.rental!=null){
-                    if(!f.rental.isNull("requestId")){error("Уже есть заявка № "+s(f.rental,"requestId"));return;}
-                    if(complaint.isEmpty()){error("Опишите проблему с техникой");reason.requestFocus();return;}
-                    send("stock/tasks/rental",obj("token",f.key,"client",u.optLong("id"),"rental",f.rental.optLong("id"),
-                        "scooter",f.rental.optLong("scooterId"),"complaint",complaint),done);return;
-                }
-                String name=u==null?value(person):s(u,"name");
-                if(name.isEmpty()||value(vehicle).isEmpty()||name.length()>200||value(vehicle).length()>200){error("Проверьте имя и технику, до 200 символов");return;}
-                JSONObject payload=obj("customerName",name,"vehicle",value(vehicle),"complaint",complaint);
-                if(u!=null){set(payload,"clientId",u.optLong("id"));set(payload,"customerPhone",s(u,"phone"));}
-                send("service-orders",payload,done);
-            });
+            void clientRow(){
+                client.removeAllViews();
+                Runnable open=()->{if(!loading)new ClientPicker(Terminal.this,selected,this::chooseClient).open();};
+                LinearLayout button=selected==null?row("Выберите клиента","","user",open):
+                    ClientPicker.person(Terminal.this,selected,false,open);
+                pad(button,10,9);press(button,SURFACE,16,open);add(client,button,0);
+            }
+            void chooseClient(JSONObject person){
+                int ticket=++seq;machines.removeAllViews();rental=null;failed=false;needsChoice=false;key=token();
+                selected=person;loading=true;
+                vehicle.setText("");clientRow();add(machines,label("Проверяем аренды…",14,DIM),6);
+                render();
+                fetch("stock/tasks/rentals/"+s(selected,"id"),null,r->{
+                    if(ticket!=seq)return;loading=false;machines.removeAllViews();
+                    List<JSONObject> rentals=rows(array(r,"rentals"));
+                    if(rentals.isEmpty()){
+                        add(machines,type("Нет действующей аренды. Укажите технику клиента.",14,550,DIM),5);
+                    }else{
+                        List<String> choices=new ArrayList<>();
+                        int offset=rentals.size()>1?1:0;
+                        if(offset==1)choices.add("Выберите технику");
+                        for(JSONObject entry:rentals)choices.add(vehicleCaption(entry)+" · аренда № "+s(entry,"id"));
+                        choices.add("Собственная техника клиента");
+                        LinearLayout old=body;body=machines;
+                        Spinner bike=select("Техника",choices,0);body=old;
+                        TextView status=type("",14,550,DIM);add(machines,status,8);
+                        needsChoice=offset==1;rental=needsChoice?null:rentals.get(0);
+                        bike.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+                            public void onNothingSelected(AdapterView<?> v){}
+                            public void onItemSelected(AdapterView<?> v,View child,int i,long id){
+                                if(ticket!=seq)return;
+                                int index=i-offset;needsChoice=index<0;
+                                rental=!needsChoice&&index<rentals.size()?rentals.get(index):null;key=token();render();
+                                status.setVisibility(rental==null?8:0);
+                                if(rental!=null)status.setText(rental.isNull("requestId")?
+                                    "До сдачи или замены техника останется в аренде.":"Уже есть заявка № "+s(rental,"requestId"));
+                            }
+                        });
+                    }
+                    render();motion(machines,0,6,165);
+                },false,e->{
+                    if(ticket!=seq)return;
+                    machines.removeAllViews();loading=false;failed=true;render();add(machines,label(e.getMessage(),14,RED),4);
+                    add(machines,soft("Загрузить аренду ещё раз",()->chooseClient(person)),6);
+                });
+            }
+        }
+        Intake f=new Intake();
+        add(segments(new String[]{"Клиент из CRM","Сторонний"},0,i->{
+            f.outside=i==1;f.render();motion(f.outside?external:internal,0,5,160);
+        }));
+        add(internal);add(external);add(manual);f.render();
+        f.clientRow();
+        EditText reason=field("Проблема","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        reason.setHint("Что нужно проверить или устранить");reason.setMinLines(3);reason.setGravity(Gravity.TOP|Gravity.START);
+        watch(reason,()->f.key=token());
+        pinCreate("Создать заявку",()->{
+            JSONObject u=f.outside?null:f.selected;
+            if(!f.outside&&u==null){new ClientPicker(Terminal.this,null,f::chooseClient).open();return;}
+            if(!f.outside&&(f.loading||f.failed)){error(f.loading?"Дождитесь загрузки аренды":"Загрузите аренду ещё раз");return;}
+            if(!f.outside&&f.needsChoice){error("Выберите технику из аренды");return;}
+            String complaint=value(reason);
+            if(complaint.length()>2000){error("Описание до 2000 символов");return;}
+            Consumer<JSONObject> done=r->{home();taskList(false);toast("Заявка создана");};
+            if(!f.outside&&f.rental!=null){
+                if(!f.rental.isNull("requestId")){error("Уже есть заявка № "+s(f.rental,"requestId"));return;}
+                if(complaint.isEmpty()){error("Опишите проблему с техникой");reason.requestFocus();return;}
+                send("stock/tasks/rental",obj("token",f.key,"client",u.optLong("id"),"rental",f.rental.optLong("id"),
+                    "scooter",f.rental.optLong("scooterId"),"complaint",complaint),done);return;
+            }
+            String name=u==null?value(person):s(u,"name");
+            if(name.isEmpty()||value(vehicle).isEmpty()||name.length()>200||value(vehicle).length()>200){error("Проверьте имя и технику, до 200 символов");return;}
+            JSONObject payload=obj("customerName",name,"vehicle",value(vehicle),"complaint",complaint);
+            if(u!=null){set(payload,"clientId",u.optLong("id"));set(payload,"customerPhone",s(u,"phone"));}
+            send("service-orders",payload,done);
         });
     }
     List<JSONObject> orderedLocations(){
