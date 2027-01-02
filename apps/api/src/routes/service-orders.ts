@@ -1336,13 +1336,23 @@ export async function serviceOrderRoutes(app: FastifyInstance) {
     return { masters: rows };
   });
 
-  /** Клиенты для подсказки при вводе имени. */
-  app.get("/clients", async () => {
+  // Заявка на ремонт доступна и для клиента с действующей арендой.
+  app.get("/clients", async (req,reply) => {
+    const query = z.object({q:z.string().trim().max(120).optional()}).safeParse(req.query);
+    if (!query.success) return reply.code(400).send({message:"Сократите запрос до 120 символов"});
+    const q = (query.data.q ?? "").toLowerCase().replace(/ё/g,"е");
+    const digits = q.replace(/\D/g,"").replace(/^[78](?=\d{10}$)/,"");
+    const byName = q.split(/\s+/).map(word =>
+      sql`strpos(replace(lower(${clients.name}),'ё','е'),${word})>0`);
+    const match = digits && !/[a-zа-я]/i.test(q)
+      ? sql`strpos(regexp_replace(${clients.phone},'[^0-9]','','g'),${digits})>0 OR (${and(...byName)})`
+      : and(...byName);
     const rows = await db
       .select({ id: clients.id, name: clients.name, phone: clients.phone })
       .from(clients)
-      .orderBy(asc(clients.name))
-      .limit(500);
-    return { clients: rows };
+      .where(q ? match : undefined)
+      .orderBy(asc(clients.name),asc(clients.id))
+      .limit(501);
+    return { clients: rows.slice(0,500), hasMore: rows.length>500 };
   });
 }
