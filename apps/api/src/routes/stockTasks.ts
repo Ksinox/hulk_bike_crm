@@ -5,12 +5,36 @@ import { requireRole } from "../auth/plugin.js";
 import { db } from "../db/index.js";
 import { logActivity } from "../services/activityLog.js";
 
+import { registerTaskDetail } from "./stockTaskDetail.js";
+
 const id=z.number().int().positive().safe();
 
 // Keep CRM service mechanics (payroll) and the account doing the work separate.
-export function registerTasks(app:FastifyInstance){
+export function registerTasks(app:FastifyInstance,supervisors:WeakMap<object,number>){
+  registerTaskDetail(app);
+  const icon=z.enum(["ShieldCheck","BadgeCheck","KeyRound","Monitor","Smartphone","Layers",
+    "Wrench","Hammer","Cog","UserRoundCog","ClipboardList","UsersRound"]);
+  app.get("/staff-icons",{preHandler:requireRole("director")},async req=>{
+    const items=await db.execute(sql`SELECT id,name,role,stock_icon AS "stockIcon" FROM users
+      WHERE active AND (role<>'creator' OR id=${req.user.userId}) ORDER BY name,id`);
+    return {items};
+  });
+  app.post("/staff-icons",{preHandler:requireRole("director")},async(req,reply)=>{
+    const data=z.object({id,icon}).strict().safeParse(req.body);
+    if(!data.success)return reply.code(400).send({message:"Выберите значок сотрудника"});
+    const {id:user,icon:badge}=data.data;
+    const updated=await db.transaction(async tx=>{
+      const [row]=await tx.execute(sql`UPDATE users SET stock_icon=${badge}
+        WHERE id=${user} AND active AND (role<>'creator' OR id=${req.user.userId}) RETURNING id`);
+      if(row)await logActivity(req,{entity:"user",entityId:user,action:"updated",
+        summary:"Изменён значок сотрудника в складе",meta:{icon:badge}},tx);
+      return row;
+    });
+    if(!updated)return reply.code(404).send({message:"Профиль недоступен"});
+    return {ok:true};
+  });
   app.get("/tasks/rentals/:client",async(req,reply)=>{
-    if(req.user.role==="mechanic"||req.headers["x-stock-preview"]!==undefined)
+    if(req.user.role==="mechanic")
       return reply.code(403).send({message:"Требуются права администратора"});
     const client=id.safeParse(Number((req.params as {client:string}).client));
     if(!client.success)return reply.code(400).send({message:"Выберите клиента"});
@@ -23,7 +47,7 @@ export function registerTasks(app:FastifyInstance){
     return {rentals};
   });
   app.post("/tasks/rental",async(req,reply)=>{
-    if(req.user.role==="mechanic"||req.headers["x-stock-preview"]!==undefined)
+    if(req.user.role==="mechanic")
       return reply.code(403).send({message:"Требуются права администратора"});
     const parsed=z.object({token:z.string().uuid(),client:id,rental:id,scooter:id,complaint:z.string().trim().min(1).max(2000)}).strict().safeParse(req.body);
     if(!parsed.success)return reply.code(400).send({message:"Выберите аренду и опишите проблему"});
@@ -74,17 +98,22 @@ export function registerTasks(app:FastifyInstance){
           (r.status='active' AND r.scooter_id=q.scooter_id)
         FROM stock_rental_requests q JOIN clients c ON c.id=q.client_id JOIN rentals r ON r.id=q.rental_id WHERE q.job_id IS NULL
         UNION ALL
-        SELECT 'service',o.id,o.number,o.vehicle,o.complaint,o.stock_assignee,o.accepted_at,NULL,
+        SELECT 'service',o.id,o.number,o.vehicle,o.complaint,o.stock_assignee,o.accepted_at,
+          (SELECT coalesce(sum(m.amount),0)::int FROM stock_moves m WHERE m.kind='doc_out'
+            AND m.payload->>'action'='repair_use' AND m.payload->>'service'=o.id::text),
           ${withCustomer?sql`o.customer_name`:sql`NULL::text`},NULL,NULL,NULL,NULL,NULL,NULL,false
         FROM service_orders o WHERE o.status='in_work'
       )
       SELECT q.*,u.name AS assignee FROM queue q LEFT JOIN users u ON u.id=q.employee
       WHERE ${mechanic?sql`q.employee IS NULL OR q.employee=${actor}`:sql`true`}
       ORDER BY q.opened DESC,q.source,q.id DESC`);
-    return {tasks};
+    const [stats]=await db.execute(sql`SELECT count(*) FILTER(WHERE decided IS NULL)::int AS count,
+      max(id)::text AS latest,max(decided)::text AS decision FROM stock_part_requests
+      WHERE ${mechanic?sql`employee=${actor}`:sql`true`}`);
+    return {tasks,requests:stats};
   });
   app.post("/tasks/take",async(req,reply)=>{
-    if(req.user.role!=="mechanic"||req.headers["x-stock-preview"]!==undefined)
+    if(req.user.role!=="mechanic"||(req.headers["x-stock-preview"]!==undefined&&!supervisors.has(req)))
       return reply.code(403).send({message:"Взять заявку можно только из учётной записи механика"});
     const p=z.object({source:z.enum(["fleet","service","rental"]),id}).strict().safeParse(req.body);
     if(!p.success)return reply.code(400).send({message:"Проверьте заявку"});
@@ -100,11 +129,11 @@ export function registerTasks(app:FastifyInstance){
       await tx.execute(sql`UPDATE ${table} SET stock_assignee=${actor}${pending?sql``:sql`,updated_at=now()`} WHERE id=${task}`);
       if(pending){
         await logActivity(req,{entity:"scooter",entityId:Number(current.scooter_id),action:"updated",
-          summary:`Механик принял заявку №${task} по аренде`},tx);
+          meta:{previewDirector:supervisors.get(req)},summary:`Механик принял заявку №${task} по аренде`},tx);
         return true;
       }
       await logActivity(req,{entity:fleet?"repair_job":"service_order",entityId:task,action:"updated",
-        summary:`Механик принял ${fleet?"ремонт парка":"заказ на обслуживание"} №${task}`},tx);
+        meta:{previewDirector:supervisors.get(req)},summary:`Механик принял ${fleet?"ремонт парка":"заказ на обслуживание"} №${task}`},tx);
       return true;
     });
     if(!result)return reply.code(409).send({message:"Заявку уже взяли или закрыли. Обновите список."});

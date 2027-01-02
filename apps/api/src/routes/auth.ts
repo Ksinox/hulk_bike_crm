@@ -54,6 +54,7 @@ export async function authRoutes(app: FastifyInstance) {
           login: users.login,
           role: users.role,
           avatarColor: users.avatarColor,
+          stockIcon: users.stockIcon,
           position: users.position,
         })
         .from(users)
@@ -131,6 +132,7 @@ export async function authRoutes(app: FastifyInstance) {
         login: row.login,
         role: row.role,
         avatarColor: row.avatarColor,
+        stockIcon: row.stockIcon,
       });
   },
   );
@@ -160,6 +162,7 @@ export async function authRoutes(app: FastifyInstance) {
           login: users.login,
           role: users.role,
           avatarColor: users.avatarColor,
+          stockIcon: users.stockIcon,
           mustChangePassword: users.mustChangePassword,
           active: users.active,
           position: users.position,
@@ -183,6 +186,7 @@ export async function authRoutes(app: FastifyInstance) {
         login: row.login,
         role: row.role,
         avatarColor: row.avatarColor,
+        stockIcon: row.stockIcon,
         // Сотруднику пароль задаёт директор — требовать смену нельзя, иначе
         // старый аккаунт с этим флагом застрял бы на экране смены пароля.
         mustChangePassword: isFullAccessRole(row.role) ? row.mustChangePassword : false,
@@ -235,6 +239,7 @@ export async function authRoutes(app: FastifyInstance) {
           login: users.login,
           role: users.role,
           avatarColor: users.avatarColor,
+          stockIcon: users.stockIcon,
         });
       return updated;
     },

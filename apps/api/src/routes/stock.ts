@@ -179,15 +179,19 @@ export async function stockRoutes(app: FastifyInstance) {
   app.addHook("preHandler", async (req,reply) => {
     const mode = req.headers["x-stock-preview"];
     if (mode === undefined) return;
-    if(preview && mode==="admin-demo" && ["director","creator"].includes(req.user.role) && req.method==="GET" &&
-       /^\/api\/stock(?:\/?|\/(?:history|availability\/[^/]+|photo\/[^/]+|workshop|tasks|jobs))$/.test(req.routeOptions.url||"")){
+    const route=req.routeOptions.url||"";
+    if(preview && mode==="admin-demo" && ["director","creator"].includes(req.user.role) && (
+      req.method==="GET" && /^\/api\/stock(?:\/?|\/(?:history|availability\/[^/]+|photo\/[^/]+|workshop|part-requests|tasks|tasks\/rentals\/:client|tasks\/:source\/:id\/detail|jobs))$/.test(route) ||
+      req.method==="POST" && /^\/api\/stock(?:\/(?:basket|workshop\/(?:action|dispatch)|part-requests\/decision|tasks\/rental|tasks\/fleet\/:id\/work))\/?$/.test(route)
+    )){
       supervisors.set(req,req.user.userId);
       req.user={...req.user,role:"admin"};
       return;
     }
-    if (!preview || mode !== "mechanic-demo" || req.routeOptions.url?.includes("/desk") || req.routeOptions.url?.includes("/archive") ||
+    if (!preview || mode !== "mechanic-demo" ||
+        (req.method==="GET"&&!/^\/api\/stock(?:\/?|\/(?:history|availability\/[^/]+|photo\/[^/]+|workshop|part-requests|tasks|tasks\/:source\/:id\/detail|jobs))$/.test(route)) ||
         !["director","creator"].includes(req.user.role) ||
-        (req.method !== "GET" && !(req.method === "POST" && /^\/api\/stock(?:\/basket|\/workshop\/(?:action|dispatch))?\/?$/.test(req.routeOptions.url || ""))))
+        (req.method !== "GET" && !(req.method === "POST" && /^\/api\/stock(?:\/tasks\/take|\/part-requests|\/basket|\/workshop\/(?:action|dispatch))?\/?$/.test(req.routeOptions.url || ""))))
       return reply.code(403).send({message:"Режим недоступен"});
     const target = await demo();
     if (!target) return reply.code(403).send({message:"Тестовый механик недоступен"});
@@ -248,7 +252,7 @@ export async function stockRoutes(app: FastifyInstance) {
   });
 
   registerWorkshop(app,supervisors);
-  registerTasks(app);
+  registerTasks(app,supervisors);
   registerDesk(app);
   app.get("/", async (req, reply) => {
     const query = locationQuery.safeParse(req.query);
@@ -293,7 +297,7 @@ export async function stockRoutes(app: FastifyInstance) {
         SELECT m.id,m.part,m.created_at,m.kind,m.amount,m.balance,p.name,p.sku,(SELECT code FROM stock_aliases WHERE part=p.id LIMIT 1) AS barcode,
                u.name AS employee, m.other_location_id,
              (SELECT name FROM stock_locations WHERE id=m.other_location_id) AS other_location,
-             m.pair_id, m.payload->>'action' AS action,CASE WHEN m.payload->>'toWorkshop'='true' THEN NULL ELSE (SELECT name FROM users WHERE id::text=m.payload->>'recipient') END AS receiver,m.payload->>'document' AS document,m.payload->>'job' AS job,m.payload->>'memo' AS memo, (m.payload ? 'previewDirector') AS tested,l.name AS location
+             m.pair_id, m.payload->>'action' AS action,CASE WHEN m.payload->>'toWorkshop'='true' THEN NULL ELSE (SELECT name FROM users WHERE id::text=m.payload->>'recipient') END AS receiver,m.payload->>'document' AS document,m.payload->>'job' AS job,m.payload->>'service' AS service,m.payload->>'memo' AS memo, (m.payload ? 'previewDirector') AS tested,l.name AS location
         FROM stock_moves m JOIN stock_parts p ON m.part=p.id JOIN users u ON u.id=m.actor
         JOIN stock_locations l ON l.id=m.location_id
         WHERE ${scope} AND m.location_id=${location} ORDER BY m.id DESC LIMIT 100`);
@@ -457,7 +461,7 @@ export async function stockRoutes(app: FastifyInstance) {
       SELECT m.id::text AS id, m.part, m.created_at, m.kind, m.amount, m.balance,
              p.name, p.sku,(SELECT code FROM stock_aliases WHERE part=p.id LIMIT 1) AS barcode, u.name AS employee, m.other_location_id,
              (SELECT name FROM stock_locations WHERE id=m.other_location_id) AS other_location,
-             m.pair_id, m.payload->>'action' AS action,CASE WHEN m.payload->>'toWorkshop'='true' THEN NULL ELSE (SELECT name FROM users WHERE id::text=m.payload->>'recipient') END AS receiver,m.payload->>'document' AS document,m.payload->>'job' AS job,m.payload->>'memo' AS memo, (m.payload ? 'previewDirector') AS tested, l.name AS location, l.id AS location_id, p.archived_at IS NOT NULL AS archived
+             m.pair_id, m.payload->>'action' AS action,CASE WHEN m.payload->>'toWorkshop'='true' THEN NULL ELSE (SELECT name FROM users WHERE id::text=m.payload->>'recipient') END AS receiver,m.payload->>'document' AS document,m.payload->>'job' AS job,m.payload->>'service' AS service,m.payload->>'memo' AS memo, (m.payload ? 'previewDirector') AS tested, l.name AS location, l.id AS location_id, p.archived_at IS NOT NULL AS archived
       FROM stock_moves m
       JOIN stock_parts p ON p.id = m.part
       JOIN users u ON u.id = m.actor JOIN stock_locations l ON l.id=m.location_id

@@ -1,10 +1,10 @@
-// Run only with the disposable hb17 fixture and local API on port 45446.
+// Run only with the disposable hb17 fixture and local API on port 45450.
 // Requires psql on PATH, STOCK_QA_ACCOUNTS pointing to the fixture's JSON
 // {pass,users:[{id,login},...]}, 1=director, 2/3=mechanics and 4=admin.
 // Creates vehicles, rentals, repairs and stock operations in the fixture.
 const assert=require("node:assert/strict");
 const {pass,users}=JSON.parse(require("node:fs").readFileSync(process.env.STOCK_QA_ACCOUNTS,"utf8"));
-const url="http://127.0.0.1:45446/api/";
+const url="http://127.0.0.1:45450/api/";
 const cookies={};
 async function api(u,route,data,status=200){
  const response=await fetch(url+route,{method:data?"POST":"GET",redirect:"error",

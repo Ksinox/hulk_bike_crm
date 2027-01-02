@@ -193,6 +193,7 @@ export const users = pgTable("users", {
   role: userRoleEnum("role").notNull().default("admin"),
   active: boolean("active").notNull().default(true),
   /** Цвет тайла на экране входа: blue / purple / green / orange / pink */
+  stockIcon: text("stock_icon"),
   avatarColor: text("avatar_color").notNull().default("blue"),
   /**
    * true → при ближайшем входе юзер обязан поменять пароль, до смены
