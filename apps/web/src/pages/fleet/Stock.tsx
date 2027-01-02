@@ -1,3 +1,6 @@
+import { StockDeletion } from "./StockDeletion";
+import { deletionEvent } from "./stockDeletionLogic";
+import { StockPartPhoto, type PhotoValue } from "./StockPartPhoto";
 import { SupplierField, Suppliers } from "./Suppliers";
 import type { Supplier } from "./supplierDirectory";
 import { Search, ChevronDown, ChevronRight, History, Package, Pencil, Plus } from "lucide-react";
@@ -75,8 +78,9 @@ function Movements({part,location}:{part?:number;location?:number}){
   return <div className="hb-moves">
     {!part&&<label className="hb-search"><Search size={18}/><input aria-label="Поиск в журнале" type="search" placeholder="Деталь, код или сотрудник" maxLength={60} value={query} onChange={e=>filter(e.target.value)}/></label>}
     {pages.data?.pages.flatMap(p=>p.items).map(m=>{
-      const out=["doc_out","issue","transfer_out","workshop_out"].includes(m.kind);
-      const what={create:"Добавлено",receive:"Приём товара",transfer_in:"Перемещение",transfer_out:"Перемещение",
+      const deletion = deletionEvent(m.action);
+      const out = deletion ? m.action === "delete_part" : ["doc_out","issue","transfer_out","workshop_out"].includes(m.kind);
+      const what=deletion??{create:"Добавлено",receive:"Приём товара",transfer_in:"Перемещение",transfer_out:"Перемещение",
         doc_out:m.action==="repair_use"?"Установка":"Расход по документу",doc_in:"Приём по документу",
         workshop_in:"В мастерскую",workshop_out:"Из мастерской",issue:"Выдача",return:"Возврат"}[m.kind];
       const route=!m.other_location?m.location:out?m.location+" → "+m.other_location:m.other_location+" → "+m.location;
@@ -85,7 +89,7 @@ function Movements({part,location}:{part?:number;location?:number}){
           <small>{[!part&&codes(m),!part&&what,route,m.job&&"Ремонт №"+m.job,m.memo,m.document&&"№ "+m.document].filter(Boolean).join(" · ")}</small>
           <small>{m.employee}{m.receiver?" → "+m.receiver:""}{m.tested?" · тест":""} · {new Date(m.created_at).toLocaleString("ru-RU")}</small>
         </div>
-        <div className="text-right"><b data-in={!out}>{out?"−":"+"}{m.amount} шт.</b><small>Остаток {m.balance}</small>{part&&<small>{m.location}</small>}</div>
+        <div className="text-right">{(!deletion || m.amount>0)&&<b data-in={!out}>{out?"−":"+"}{m.amount} шт.</b>}<small>Остаток {m.balance}</small>{part&&<small>{m.location}</small>}</div>
       </article>
     })}
     {pages.isPending?<p className="hb-empty">Загружаем операции…</p>:pages.isError?<button className="hb-secondary" onClick={()=>pages.refetch()}>Повторить загрузку</button>:
@@ -149,6 +153,7 @@ export function Stock() {
   const [category,group] = useState("");
   const [present,onlyStock] = useState<boolean|undefined>();
   const [search, find] = useState("");
+  const [photo, setPhoto] = useState<PhotoValue>({});
   const [detail,inspect]=useState<number>();
   const [originRect,anchor]=useState<DOMRect>();
   const [selected, select] = useState<number>();
@@ -181,7 +186,7 @@ export function Stock() {
   const limit = fromWorkshop ? Math.min(source?.held ?? 0,item?.quantity ?? 0) :
     kind === "issue" || kind === "transfer" ? item?.quantity : kind === "return" ? item?.held : 100000;
   function open(action?: Kind, id?: number) {
-    inspect(undefined);setOrigin(0);edit(undefined);
+    inspect(undefined);setOrigin(0);edit(undefined);setPhoto({});
     choose(action);
     select(id);
     count("1");
@@ -223,7 +228,7 @@ export function Stock() {
     } finally {pending.current=false;wait(false);}
   }
   async function submit(form: HTMLFormElement) {
-    if (!kind || pending.current || offline) return;
+    if (!kind || pending.current || offline || photo.busy || photo.error) return;
     const values = new FormData(form);
     const input = kind==="issue"?{
       location:locationId, lines:[{part:item?.id,amount:Number(amount)}],
@@ -239,7 +244,8 @@ export function Stock() {
             name: values.get("name"), sku: values.get("sku"), barcode: values.get("barcode"),
             extra: {
               description: String(values.get("description") ?? "").trim(),
-              supplier: values.get("supplier") || null,
+              supplier: manager ? values.get("supplier") || null : null,
+              ...(photo.jpeg ? {photo:photo.jpeg} : {}),
               ...(data?.shelfVersion ? {placement:placement(values)} : {}),
             },
           }),
@@ -298,7 +304,8 @@ export function Stock() {
             {history?<Package size={17}/>:<History size={17}/>}{history?"К деталям":staff?"Журнал":"Мои операции"}
           </button>
           {manager&&<Suppliers suppliers={data.suppliers} items={data.items} offline={offline}/>}
-          {!history&&manager&&locationId===1&&<button className="hb-primary" disabled={offline} onClick={()=>open("create")}><Plus size={18}/>Добавить деталь</button>}
+          {staff&&<StockDeletion manager={manager} offline={offline}/>}
+          {!history&&staff&&locationId===1&&<button className="hb-primary" disabled={offline} onClick={()=>open("create")}><Plus size={18}/>Добавить деталь</button>}
         </div>
       </header>}
       {data&&<StockBoard key={me?.id} manager={manager} staff={staff} locations={data.locations} reload={()=>void refetch()} select={setPlace}/>}
@@ -341,6 +348,7 @@ export function Stock() {
             void submit(e.currentTarget);
           }}
         >
+          {kind==="create"&&<StockPartPhoto value={photo} change={setPhoto} disabled={busy}/>}
           {item&&<div className="hb-note"><PartPhoto part={item}/><h3>{item.name}</h3></div>}
           {kind === "transfer" && (
             <label className="block">
@@ -407,7 +415,7 @@ export function Stock() {
                   Описание
                   <textarea name="description" rows={2} maxLength={2000} className={field} />
                 </label>
-                <SupplierField suppliers={data?.suppliers??[]} offline={offline} field={field}/>
+                {manager&&<SupplierField suppliers={data?.suppliers??[]} offline={offline} field={field}/>}
             </>
           )}
           <label className="block">
@@ -445,6 +453,7 @@ export function Stock() {
             disabled={
               busy ||
               offline ||
+              photo.busy || !!photo.error ||
               !Number.isInteger(+amount) ||
               +amount < 1 ||
               +amount > (limit ?? 0)
@@ -473,6 +482,8 @@ export function Stock() {
           {manager&&<button className="hb-default" disabled={offline||!part.quantity} onClick={()=>open("transfer",part.id)}>Переместить</button>}
           {manager&&!!data?.shelfVersion&&<button className="hb-default" disabled={offline} onClick={()=>{open();edit(part)}}>Группа и ячейка</button>}
           {part.held>0&&<button className="hb-default" disabled={offline} onClick={()=>open("return",part.id)}>Вернуть прежнюю выдачу · {part.held} шт.</button>}
+          {staff&&<StockDeletion manager={manager} offline={offline} part={part.id}
+            finished={text=>{open();report(text)}}/>}
         </div>
         <Availability id={part.id}/>
         <div><h3>История детали</h3><Movements part={part.id}/></div>

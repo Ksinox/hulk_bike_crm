@@ -1,0 +1,67 @@
+.hb-stock .hb-removals b {
+  display:inline-grid;
+  place-items:center;
+  min-width:20px;
+  min-height:20px;
+  padding-inline:5px;
+  color:var(--accent);
+  background:var(--tint);
+  border-radius:12px;
+  font-size:12px;
+  font-variant-numeric:tabular-nums;
+}
+.hb-stock .hb-delete-link {color:hsl(var(--red-ink, 0 70% 44%))}
+.hb-stock .hb-primary.hb-danger {background:#bb2936;color:#fff}
+@media (hover:hover) {
+  .hb-stock .hb-primary.hb-danger:enabled:hover {background:#a51b2c}
+  .hb-stock .hb-delete-link:enabled:hover {background:#fff0f2;color:#ab2030}
+}
+.hb-del-row .hb-thumb {flex:none}
+.hb-del-row span,.hb-del-product>div,.hb-del-total>span,.hb-panel-body .whitespace-pre-wrap {
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+.hb-del-row strong {white-space:nowrap;font-size:15px}
+.hb-del-product,.hb-del-total,.hb-add-image {
+  display:flex;
+  align-items:center;
+  gap:15px;
+}
+.hb-del-product .hb-thumb {width:86px;height:86px}
+.hb-panel-body .hb-del-product h3 {font-size:21px;letter-spacing:-.02em}
+.hb-del-total {
+  justify-content:space-between;
+  padding-bottom:12px;
+  border-bottom:1px solid var(--line);
+  font-weight:600;
+}
+.hb-del-total b {font-weight:780;font-size:24px;letter-spacing:-.03em;white-space:nowrap}
+.hb-del-explain {padding:14px;background:var(--soft);border-radius:14px;color:var(--label)}
+.hb-del-actions {display:flex;gap:8px;flex-wrap:wrap}
+.hb-del-actions button {flex:auto}
+.hb-stock .hb-del-actions button:first-child {min-height:48px}
+.hb-add-image {
+  justify-content:space-between;
+  background:var(--soft);
+  border-radius:16px;
+  padding:12px;
+}
+.hb-add-image .hb-thumb {width:80px;height:80px;background:var(--paper)}
+.hb-add-image .hb-thumb img {object-fit:contain}
+.hb-add-image .hb-key {flex:1;color:var(--accent)}
+@container(max-width:565px) {
+  .hb-stock .hb-main-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+  .hb-stock .hb-main-actions>:last-child:nth-child(odd) {grid-column:1/-1}
+  .hb-stock .hb-main-actions>* {padding:0 6px}
+}
+@media(max-width:400px) {
+  .hb-stock .hb-del-row {gap:8px}
+  .hb-del-row .hb-thumb {height:42px;width:42px}
+  .hb-del-row strong {font-size:14px}
+  .hb-del-product .hb-thumb {width:66px;height:66px}
+  .hb-panel-body .hb-del-product h3 {font-size:18px}
+  .hb-add-image .hb-thumb {width:60px;height:60px}
+  .hb-add-image .hb-key {gap:8px}
+  .hb-add-image {gap:6px;padding:8px}
+  .hb-del-actions button {flex-basis:100%}
+}
