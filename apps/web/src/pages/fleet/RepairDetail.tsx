@@ -3,6 +3,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronRight, Minus, PackageOpen, Plus, Search, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { useMe } from "@/lib/api/auth";
+import { guessPartModel } from "../service/partModels";
+import { StockPriceList, type Rate, type RateKind, type RateFilter } from "./StockPriceList";
+import type { ApiPriceGroup } from "@/lib/api/price-list";
 import { StockPanel } from "./StockPanel";
 import { RequestHistory, usePartRequests } from "./PartRequests";
 import "./repairDetail.css";
@@ -42,10 +45,9 @@ type Bill = {
   items: (Work & { kind: "part" | "work" })[];
   totals: { parts: number; discount: number; paid: number; left: number; overpaid: number };
 };
-type Rate = { id: number; name: string; priceA: number | null };
 type Picker =
   | { kind: "supply"; supply?: Supply }
-  | { kind: "work"; rate?: Rate }
+  | { kind: "rates"; rate?: Rate }
   | { kind: "part"; choice?: Choice; mode: Details["mode"] }
   | { kind: "approve" | "reject"; line: Pending };
 
@@ -73,10 +75,10 @@ function BillSummary({ bill }: { bill: Bill }) {
   const { totals } = bill;
   const items = bill.items.filter(i => i.kind === "part");
   return <div className="hb-repair-bill">
-    {items.length > 0 && <details>
-      <summary>Детали в счёте · {rub(totals.parts)}</summary>
+    {items.length > 0 && <div className="hb-invoice-parts">
+      <b>Запчасти в счёте</b>
       <Lines rows={items}/>
-    </details>}
+    </div>}
     {totals.discount > 0 && <div className="hb-repair-line">Скидка<span>−{rub(totals.discount)}</span></div>}
     {totals.paid > 0 && <div className="hb-repair-line">Оплачено<span>{rub(totals.paid)}</span></div>}
     <div className="hb-repair-line">
@@ -137,10 +139,16 @@ export function RepairDetail({ source, id, number, vehicle, employee }: Repair) 
     enabled: service && !!data?.canPrice,
     queryFn: () => api.get<{ order: Bill }>(orderUrl), refetchInterval: 2500, refetchOnMount: 'always', retry: false,
   });
+  const [priceKind, switchPrice] = useState<RateKind>("work");
+  const [filters, setFilters] = useState<Record<RateKind, RateFilter>>({
+    work: { query: "", zone: null }, part: { query: "", zone: null, model: guessPartModel(vehicle) },
+  });
+  const billedPart = service && priceKind === "part";
+  const priceSource = billedPart ? "part" : "service";
   const prices = useQuery({
-    queryKey: ["stock-work-rates", ...scope],
-    enabled: !!data?.canPrice && picker?.kind === "work",
-    queryFn: () => api.get<{ groups: { name: string; items: Rate[] }[] }>("/api/price-list?kind=service"),
+    queryKey: ["stock-work-rates", ...scope, priceSource],
+    enabled: !!data?.canPrice && picker?.kind === "rates",
+    queryFn: () => api.get<{ groups: ApiPriceGroup[] }>("/api/price-list?kind=" + priceSource),
     retry: false,
   });
   const saving = useRef(false);
@@ -155,7 +163,7 @@ export function RepairDetail({ source, id, number, vehicle, employee }: Repair) 
     },
   });
   const busy = mutation.isPending;
-  const rate = picker?.kind === "work" ? picker.rate : undefined;
+  const rate = picker?.kind === "rates" ? picker.rate : undefined;
   const choice = picker?.kind === "part" ? picker.choice : undefined;
   const decision = picker && "line" in picker ? picker.line : undefined;
   const supply = picker?.kind === "supply" ? picker.supply : undefined;
@@ -165,9 +173,7 @@ export function RepairDetail({ source, id, number, vehicle, employee }: Repair) 
   const issued = supply ?? choice;
   const max = issued ? Math.min(issued.quantity, 100000) : (service ? 999 : 99);
   const valid = Number.isInteger(qty) && qty > 0 && qty <= max;
-  const rows = prices.data?.groups.flatMap(g => g.items.filter(i => i.priceA != null).map(i => ({ ...i, group: g.name }))) ?? [];
   const query = search.trim().toLowerCase();
-  const rates = rows.filter(r => (r.name + " " + r.group).toLowerCase().includes(query));
   const supplies = requesting ? stock.data?.items.filter(s => s.quantity > 0 &&
     [s.name, s.sku, s.shelf, ...(s.codes ?? [])].join(" ").toLowerCase().includes(query)) ?? [] : [];
   const parts = data?.choices.filter(c => [c.name, c.sku, c.origin].join(" ").toLowerCase().includes(query)) ?? [];
@@ -176,9 +182,9 @@ export function RepairDetail({ source, id, number, vehicle, employee }: Repair) 
     || (requesting && (!canRequest || stock.isError || requests.isError))
     || (supply && (waiting.has(Number(supply.id)) || !stock.data?.items.some(i => i.id === supply.id && i.quantity === supply.quantity)))
     || (picker?.kind === "part" && (!data?.canUse || data.mode !== picker.mode))
-    || (picker?.kind === "work" && (!data?.canPrice || prices.isError))
+    || (picker?.kind === "rates" && (!data?.canPrice || prices.isError))
     || (choice && !data?.choices.some(c => sameIssue(c, choice) && c.quantity === choice.quantity && c.free === choice.free && c.assigned === choice.assigned))
-    || (rate && !rows.some(r => r.id === rate.id && r.name === rate.name && r.priceA === rate.priceA))
+    || (rate && !prices.data?.groups.some(group => group.items.some(r => r.id === rate.id && r.name === rate.name && r.priceA === rate.priceA)))
     || (decision && !data?.pending.some(c => sameIssue(c, decision)));
   useLayoutEffect(() => {
     const saved = anchor.current;
@@ -192,6 +198,10 @@ export function RepairDetail({ source, id, number, vehicle, employee }: Repair) 
   function start(next: Picker, button: HTMLButtonElement) {
     mutation.reset();
     anchor.current = null;
+    if (next.kind === "rates") {
+      switchPrice("work");
+      setFilters({ work: { query: "", zone: null }, part: { query: "", zone: null, model: guessPartModel(vehicle) } });
+    }
     from(button.getBoundingClientRect());
     find("");
     setPicker(next);
@@ -211,7 +221,7 @@ export function RepairDetail({ source, id, number, vehicle, employee }: Repair) 
       }));
     } else if (rate) {
       mutation.mutate(() => service
-        ? api.post(orderUrl + "/items", { kind: "work", priceItemId: rate.id, name: rate.name, qty })
+        ? api.post(orderUrl + "/items", { kind: billedPart ? "part" : "work", priceItemId: rate.id, name: rate.name, qty })
         : api.post(taskUrl + "/work", { token, priceId: rate.id, qty }));
     } else if (choice || decision) {
       const { movement, revision } = (choice ?? decision)!;
@@ -225,12 +235,13 @@ export function RepairDetail({ source, id, number, vehicle, employee }: Repair) 
 
   if (!data || !detail.isFetchedAfterMount) return detail.isError ? <div role="alert">Не удалось загрузить ремонт. <button className="hb-default"
     onClick={() => detail.refetch()}>Повторить</button></div> : <p role="status">Загружаем ремонт…</p>;
-  const work = picker?.kind === "work";
+  const pricing = picker?.kind === "rates";
   const rejecting = picker?.kind === "reject";
   const title = requesting ? (supply ? "Запрос детали" : "Запрос со склада") : decision ? (rejecting ? "Отклонить расход?" : "Подтвердить расход?") :
-    selected ? (work ? "Добавить работу" : "Установка детали") : work ? "Работы из прайса" : "Детали в мастерской";
+    selected ? (pricing ? (billedPart ? "Запчасть в счёт" : "Добавить работу") : "Установка детали") :
+    pricing ? (service ? "Добавить из прайса" : "Работы из прайса") : "Детали в мастерской";
   const submit = requesting ? "Отправить запрос" : decision ? (rejecting ? "Отклонить" : "Подтвердить расход") :
-    work ? (service ? "Добавить в заказ" : "Добавить работу") : approval ? "Отправить на согласование" : "Подтвердить установку";
+    pricing ? (service ? "Добавить в заказ" : "Добавить работу") : approval ? "Отправить на согласование" : "Подтвердить установку";
   return <div className="hb-repair">
     {detail.isError && <p role="alert">Данные могли измениться. <button className="hb-default"
       onClick={() => detail.refetch()}>Обновить ремонт</button></p>}
@@ -238,7 +249,7 @@ export function RepairDetail({ source, id, number, vehicle, employee }: Repair) 
       <div className="hb-repair-bar">
         <h3>Работы</h3>
         {data.canPrice && <button className="hb-repair-add" disabled={busy || detail.isError}
-          onClick={e => start({ kind: "work" }, e.currentTarget)}><Plus size={17}/>Добавить из прайса</button>}
+          onClick={e => start({ kind: "rates" }, e.currentTarget)}><Plus size={17}/>Добавить из прайса</button>}
       </div>
       {!data.works.length && <p className="hb-muted">Работы ещё не добавлены.</p>}
       <Lines rows={data.works}/>
@@ -284,13 +295,13 @@ export function RepairDetail({ source, id, number, vehicle, employee }: Repair) 
     {picker && <StockPanel title={title} busy={busy} origin={origin} close={() => setPicker(undefined)}
       back={selected && !decision ? () => {
         mutation.reset();
-        setPicker(requesting ? { kind: "supply" } : work ? { kind: "work" } : { kind: "part", mode: data.mode });
+        setPicker(requesting ? { kind: "supply" } : pricing ? { kind: "rates" } : { kind: "part", mode: data.mode });
       } : undefined}>
       {selected ? <form className="hb-form hb-repair-confirm" onSubmit={e => { e.preventDefault(); save(); }}>
         <p className="hb-muted">{vehicle} · {service ? "Обслуживание" : "Ремонт"} №{number}</p>
         <div>
           <h3>{selected.name}</h3>
-          {rate?.priceA != null && <p>{rub(rate.priceA)} за работу</p>}
+          {rate?.priceA != null && <p>{rub(rate.priceA)} {billedPart ? "за штуку" : "за работу"}</p>}
           {supply && <p className="hb-muted">{supply.sku && supply.sku + " · "}На основном складе · {count(supply.quantity)}</p>}
           {choice && <>
             <p className="hb-muted">{choice.sku && choice.sku + " · "}Свободно в мастерской · {count(choice.free)}</p>
@@ -300,8 +311,8 @@ export function RepairDetail({ source, id, number, vehicle, employee }: Repair) 
         </div>
         {!decision && <Amount value={amount} max={max} change={change}/>}
         {!decision && !valid && <p role="alert">Введите целое число от 1 до {max}.</p>}
-        {rate?.priceA != null && valid && <div className="hb-repair-line">Стоимость работ<strong>{rub(rate.priceA * qty)}</strong></div>}
-        <p className="hb-muted">{supply ? "После подтверждения склад передаст детали в мастерскую. Установку нужно отметить отдельно." : rate ? (service ? "Работа войдёт в счёт. Остатки деталей не изменятся." :
+        {rate?.priceA != null && valid && <div className="hb-repair-line">{billedPart ? "Стоимость запчастей" : "Стоимость работ"}<strong>{rub(rate.priceA * qty)}</strong></div>}
+        <p className="hb-muted">{supply ? "После подтверждения склад передаст детали в мастерскую. Установку нужно отметить отдельно." : rate ? billedPart ? "Запчасть войдёт в счёт. Выдачу и установку оформляйте отдельно." : (service ? "Работа войдёт в счёт. Остатки деталей не изменятся." :
           "Работа войдёт в план ремонта парка. Клиенту ничего не начислится.") :
           rejecting ? "Детали останутся в мастерской." : !decision && approval ?
           "Детали спишутся после подтверждения директора." :
@@ -311,10 +322,16 @@ export function RepairDetail({ source, id, number, vehicle, employee }: Repair) 
         <button type="submit" className="hb-primary" disabled={busy || outdated || (!decision && !valid)}>
           {rejecting ? <X size={18}/> : <Check size={18}/>}{busy ? "Сохраняем…" : submit}
         </button>
-      </form> : <>
+      </form> : pricing ? <div ref={results} className="hb-price-browser">
+        <StockPriceList service={service} kind={priceKind} switchTo={switchPrice}
+          filter={filters[priceKind]} filterBy={filter => setFilters(prev => ({ ...prev, [priceKind]: filter }))}
+          groups={prices.data?.groups ?? []} loading={prices.isPending} error={prices.isError}
+          retry={() => prices.refetch()} returning={!!anchor.current}
+          onPick={(item, button) => select({ kind: "rates", rate: item }, button)}/>
+      </div> : <>
         <label className="hb-search hb-sticky"><Search size={18}/>
-          <input type="search" aria-label={work ? "Поиск работы" : "Поиск детали"}
-            placeholder={work ? "Работа или раздел прайса" : requesting ? "Деталь, артикул или ячейка" : "Деталь, артикул или склад"}
+          <input type="search" aria-label="Поиск детали"
+            placeholder={requesting ? "Деталь, артикул или ячейка" : "Деталь, артикул или склад"}
             value={search} onChange={e => find(e.target.value)}/>
         </label>
         <div className="hb-repair-options" ref={results}>
@@ -329,13 +346,6 @@ export function RepairDetail({ source, id, number, vehicle, employee }: Repair) 
                 {waiting.has(Number(item.id)) && <small>Уже запрошено</small>}
               </span><strong>{count(item.quantity)}</strong><ChevronRight size={17}/>
             </button>) : <p className="hb-muted">{query ? "Нет таких деталей в наличии." : "На основном складе пока нет деталей."}</p>
-          : work ? prices.isError ? <p role="alert">Не удалось получить прайс. <button className="hb-default"
-            onClick={() => prices.refetch()}>Повторить</button></p> :
-            prices.isPending ? <p role="status">Загружаем прайс…</p> :
-            rates.length ? rates.map(r => <button key={r.id} className="hb-request" data-row={r.id}
-              onClick={e => select({ kind: "work", rate: r }, e.currentTarget)}>
-              <span><b>{r.name}</b><small>{r.group}</small></span><strong>{rub(r.priceA!)}</strong><ChevronRight size={17}/>
-            </button>) : <p className="hb-muted">{query ? "Работы не найдены." : "В прайсе нет работ с ценой."}</p>
           : parts.length ? parts.map(c => <button key={c.movement} className="hb-request" data-row={c.movement}
             onClick={e => select({ kind: "part", choice: c, mode: data.mode }, e.currentTarget)}>
             <span><b>{c.name}</b>

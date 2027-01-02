@@ -1,4 +1,5 @@
 import { Switch } from "@/components/ui/switch";
+import { StockClientField, type StockClient } from "./StockClientField";
 import { StockPanel } from "./StockPanel";
 import { Workshop } from "./Workshop";
 import { PartRequestQueue } from "./PartRequests";
@@ -12,7 +13,6 @@ import { api } from "@/lib/api";
 type Place={id:number;name:string;avatar:number;workshop:boolean};
 type Task={id:string;number:string;vehicle:string;description:string|null;source:"fleet"|"service"|"rental";customerName:string|null;onRent?:boolean;opened:string;reportedAt:string|null;receivedAt:string|null;slot:number|null;requestId:string|null;rentalId:string|null;assignee:string|null;employee:string|null;installed:number|null};
 type Props={manager:boolean;staff:boolean;locations:Place[];reload:()=>void;select:(id:number)=>void};
-type Client={id:number;name:string;phone:string};
 const plain="min-h-11 rounded-xl bg-surface-soft px-3 font-semibold transition-colors hover:text-blue motion-reduce:transition-none";
 const save="hb-primary";
 const field="mt-1 block w-full min-h-12 min-w-0 rounded-xl bg-surface-soft px-3 text-base";
@@ -50,10 +50,13 @@ function requestTitle(t:Task){
 }
 function NewTask({busy,submit,warn}:{busy:boolean;submit:(action:()=>Promise<unknown>,next:string)=>Promise<void>;warn:(s:string)=>void}){
   const [external,change]=useState(false);
-  const [client,choose]=useState(0);
+  const [customer,choose]=useState<StockClient>();
+  const client=customer?.id;
+  const [person,setPerson]=useState("");
+  const [personal,setPersonal]=useState("");
+  const [thirdParty,setThirdParty]=useState("");
   const [vehicle,pick]=useState<string>();
   const [complaint,describe]=useState("");
-  const clients=useQuery({queryKey:["stock-client-list"],enabled:!external,queryFn:()=>api.get<{clients:Client[]}>("/api/service-orders/clients")});
   const rentals=useQuery({queryKey:["stock-rentals",client],enabled:!!client&&!external,retry:false,
     queryFn:()=>api.get<{rentals:Rental[]}>("/api/stock/tasks/rentals/"+client)});
   const owned=rentals.data?.rentals??[];
@@ -71,7 +74,7 @@ function NewTask({busy,submit,warn}:{busy:boolean;submit:(action:()=>Promise<unk
   return <form className="hb-task-form" onSubmit={e=>{
     e.preventDefault();if(!valid||busy||(!external&&(rentals.isError||rentals.isFetching)))return;
     const values=new FormData(e.currentTarget);
-    const c=external?undefined:clients.data?.clients.find(u=>u.id===client);
+    const c=external?undefined:customer;
     if(!external&&!c){warn("Выберите клиента");return}
     if(active){
       const params={client,rental:Number(active.id),scooter:Number(active.scooterId),complaint:complaint.trim()};
@@ -86,11 +89,10 @@ function NewTask({busy,submit,warn}:{busy:boolean;submit:(action:()=>Promise<unk
     <div className="hb-tabs" data-parts={external}>
       {["Клиент из CRM","Сторонний"].map((n,i)=><button type="button" key={n} aria-pressed={external===!!i} onClick={()=>{change(!!i);warn("")}}>{n}</button>)}
     </div>
-    {!external?<label>Клиент<select className={field} required value={client||""} onChange={e=>{choose(Number(e.target.value));chooseInitial(undefined);pick(undefined);warn("")}}>
-      <option value="">Выберите клиента</option>
-      {clients.data?.clients.map(c=><option key={c.id} value={c.id}>{c.name} · {c.phone}</option>)}
-    </select></label>:<label>Имя<input required name="person" maxLength={200} className={field}/></label>}
-    {!external&&clients.isError&&<p role="alert">Не удалось загрузить клиентов</p>}
+    {!external?<StockClientField value={customer} onPick={chosen=>{
+      if(client!==chosen.id){chooseInitial(undefined);pick(undefined);setPersonal("")}
+      choose(chosen);warn("");
+    }}/>:<label>Имя<input required name="person" value={person} onChange={e=>setPerson(e.target.value)} maxLength={200} className={field}/></label>}
     {!external&&!!client&&(rentals.isError?<p role="alert">Не удалось проверить аренду. <button type="button" className={plain} onClick={()=>rentals.refetch()}>Повторить</button></p>:rentals.isPending?<p>Проверяем аренды…</p>:
       owned.length?<label>Техника<select value={selection??""} required className={field} onChange={e=>pick(e.target.value)}>
         <option value="">Выберите технику</option>
@@ -101,7 +103,7 @@ function NewTask({busy,submit,warn}:{busy:boolean;submit:(action:()=>Promise<unk
       <p>Аренда №{active.id} с {dateTime(active.started)}</p>
       <p>{active.requestId?"Уже есть заявка №"+active.requestId:"Аренда продолжится до возврата или замены."}</p></div></div>}
     {!external&&!manual&&!!selection&&!active&&!rentals.isPending&&<p role="alert">Аренда изменилась. Выберите технику заново.</p>}
-    {manual&&<label>Название техники<input name="vehicle" placeholder="Например, Honda Dio" required maxLength={200} className={field}/></label>}
+    {manual&&<label>Название техники<input name="vehicle" value={external?thirdParty:personal} onChange={e=>(external?setThirdParty:setPersonal)(e.target.value)} placeholder="Например, Honda Dio" required maxLength={200} className={field}/></label>}
     <label>Проблема<textarea required={!manual} maxLength={2000} className={field} rows={3} value={complaint} onChange={e=>describe(e.target.value)} placeholder="Что произошло с техникой?"/></label>
     <button className="hb-primary" disabled={busy||!valid||(!external&&(rentals.isError||rentals.isFetching))}><Plus size={18}/>{busy?"Сохраняем…":"Создать заявку"}</button>
   </form>;
