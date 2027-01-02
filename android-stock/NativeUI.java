@@ -145,12 +145,13 @@ abstract class NativeUI extends Visual {
         }
         tapped=e.source;requested=e.tab;show(e.view,true);tapped=null;toolbar=e.toolbar;body=e.body;scroll=e.scroll;refresh=e.refresh;taskRefresh=e.taskRefresh;
         if(refresh!=null&&(e.source==null||!e.source.isAttachedToWindow()))refresh.run();
+        if(taskRefresh!=null)taskRefresh.run();
     }
     public void onBackPressed(){back();}
     void motion(View v,int dx,int dy,int ms){
         if(!ValueAnimator.areAnimatorsEnabled())return;
         v.animate().cancel();v.setTranslationX(dp(dx));v.setTranslationY(dp(dy));v.setAlpha(.48f);
-        v.animate().translationX(0).translationY(0).alpha(1).setDuration(ms).setInterpolator(new DecelerateInterpolator(1.6f)).start();
+        v.animate().translationX(0).translationY(0).alpha(1).setDuration(ms).setInterpolator(new android.view.animation.PathInterpolator(.23f,1, .32f,1)).start();
     }
     void show(View next,boolean returning){
         hideKeys();page++;
@@ -233,6 +234,17 @@ abstract class NativeUI extends Visual {
                 mark.setImageDrawable(((ImageView)tapped.findViewWithTag("work-0")).getDrawable());
                 mark.setTransitionName("work-0");group.addView(mark,dp(31),dp(31));group.addView(head);
                 flex(toolbar,group);
+            }else if(tapped!=null&&"Товары".equals(title)&&tapped.findViewWithTag("catalogue-1")!=null){
+                LinearLayout group=line();group.setGravity(Gravity.CENTER);
+                FrameLayout pair=new FrameLayout(this);
+                for(int i=1;i>=0;i--){
+                    ImageView mark=new ImageView(this);
+                    mark.setImageDrawable(((ImageView)tapped.findViewWithTag("catalogue-"+i)).getDrawable());
+                    mark.setTransitionName("catalogue-"+i);
+                    FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(27),dp(27),Gravity.CENTER);
+                    lp.leftMargin=dp(i==1?-6:6);pair.addView(mark,lp);
+                }
+                group.addView(pair,dp(44),dp(34));group.addView(head);flex(toolbar,group);
             }else flex(toolbar,head);
             toolbar.addView(new Space(this),dp(44),dp(44));
         }else if(!title.isEmpty()){
@@ -268,7 +280,7 @@ abstract class NativeUI extends Visual {
     }
     EditText qty(int n){
         LinearLayout l=line();EditText v=field("Количество, шт.",String.valueOf(n),2);body.removeView(v);
-        v.setGravity(Gravity.CENTER);v.setSelectAllOnFocus(true);v.setTextSize(28);v.setTypeface(face(800));
+        v.setTag("focus15");v.setGravity(Gravity.CENTER);v.setSelectAllOnFocus(true);v.setTextSize(28);v.setTypeface(face(800));
         round(l,SURFACE,18);pad(l,6,6);l.addView(roundButton("Minus","Уменьшить",WHITE,()->step(v,-1)));
         flex(l,v);l.addView(new Space(this),dp(6),1);l.addView(roundButton("Plus","Увеличить",WHITE,()->step(v,1)));
         add(l);return v;
@@ -334,9 +346,7 @@ abstract class NativeUI extends Visual {
         int ink=color==SURFACE?INK:color==BLUE?(dark?WHITE:Color.WHITE):BLUE;
         b.setTextColor(ink);
         Drawable icon=symbol(glyph,19,ink).getDrawable().mutate();icon.setTint(ink);
-        icon.setBounds(0,0,dp(19),dp(19));SpannableString caption=new SpannableString("  "+label);
-        caption.setSpan(new android.text.style.ImageSpan(icon,android.text.style.ImageSpan.ALIGN_BASELINE),0,1,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        b.setText(caption);b.setContentDescription(label);return b;
+        icon.setBounds(0,0,dp(19),dp(19));ButtonGlyph.set(b,label,icon,dp(8));return b;
     }
     void pinAction(String label,String glyph,Runnable click){
         divider((LinearLayout)current);pin(iconButton(label,glyph,BLUE,click));
@@ -357,8 +367,9 @@ abstract class NativeUI extends Visual {
                boolean test,boolean asAdmin,boolean switching){
         if(busy)return;
         boolean oldTest=demo,oldAdmin=adminView;
-        if(asAdmin&&(!path.startsWith("stock")||data!=null)){
-            error("Просмотр администратора. Для изменения данных войдите под рабочей учётной записью.");return;
+        if(test&&!path.startsWith("stock")&&!(asAdmin&&(path.equals("service-orders")||
+            path.matches("service-orders/(clients|[0-9]+(/items)?)")||path.equals("price-list?kind=service")))){
+            error("Раздел недоступен для этой роли");return;
         }
         int ticket=page;
         if(!silent)progress.setVisibility(View.VISIBLE);
@@ -382,8 +393,17 @@ abstract class NativeUI extends Visual {
         });
     }
     private Consumer<String> scanning,photograph;
-    void capture(boolean photo){
+    private Consumer<JSONArray> basketResult;
+    void batchScan(JSONArray products,Consumer<JSONArray> result,Consumer<String> fallback){
+        try(OutputStream out=openFileOutput("scan-items.json",MODE_PRIVATE)){
+            out.write(products.toString().getBytes("UTF-8"));
+        }catch(IOException e){error("Не удалось открыть набор");return;}
+        scanning=fallback;basketResult=result;capture(false,true);
+    }
+    void capture(boolean photo){capture(photo,false);}
+    void capture(boolean photo,boolean basket){
         hideKeys();Intent i=new Intent(this,ScanActivity.class).putExtra("photo",photo);
+        if(basket)i.putExtra("basket","scan-items.json");
         Rect source=new Rect();
         if(tapped!=null&&tapped.getGlobalVisibleRect(source))i.putExtra("origin",source);
         startActivityForResult(i,photo?82:81);overridePendingTransition(0,0);
@@ -392,6 +412,14 @@ abstract class NativeUI extends Visual {
     void photo(Consumer<String> target){photograph=target;capture(true);}
     protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==81){
+            deleteFile("scan-items.json");
+            Consumer<JSONArray> sink=basketResult;basketResult=null;
+            if(result==RESULT_OK&&data!=null&&sink!=null&&"basket".equals(data.getStringExtra("mode"))){
+                try{sink.accept(new JSONArray(data.getStringExtra("lines")));}catch(JSONException e){error("Не удалось прочитать набор");}
+                return;
+            }
+        }
         if(result!=RESULT_OK||data==null)return;
         if(request==82&&photograph!=null){
             try{photograph.accept(Base64.getEncoder().encodeToString(StockApi.read(openFileInput("photo.jpg"),600000)));}

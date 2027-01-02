@@ -1,0 +1,31 @@
+plugins { id 'com.android.application' version '8.7.3' }
+
+android {
+    namespace 'ru.hulkbike.warehouse'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+    defaultConfig {
+        applicationId 'ru.hulkbike.warehouse.' + project.property('channel')
+        minSdk 26
+        targetSdk 34
+        versionCode project.property('buildNumber').toInteger()
+        versionName '1.0.' + versionCode + '-' + project.property('channel')
+    }
+    sourceSets {
+        main {
+            manifest.srcFile 'AndroidManifest.xml'
+            java.srcDirs = ['src']
+            res.srcDirs = ['res']
+            assets.srcDirs = ['assets']
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+dependencies {
+    implementation 'com.google.zxing:core:3.5.3'
+    // Bundle the detector. No first-scan download or Play services UI.
+    implementation 'com.google.mlkit:barcode-scanning:17.3.0'
+}

@@ -21,7 +21,84 @@ public final class ScanActivity extends Activity {
     private int width,height,angle,epoch;
     private boolean reviewing,active,snap;
     private boolean photoMode(){return getIntent().getBooleanExtra("photo",false);}
-    private Reader decoder;
+    private StockDetector decoder;
+    private android.content.SharedPreferences options;
+    private final ScanLatch latch=new ScanLatch();
+    private android.media.ToneGenerator tone;
+    private boolean selecting;
+    private final org.json.JSONArray additions=new org.json.JSONArray();
+    private org.json.JSONArray products;
+    private int total;
+    private Button done;
+    private boolean batch(){return products!=null;}
+    private void feedback(){
+        if(tone!=null)tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP,90);
+        if(options.getBoolean("haptic",true))hint.performHapticFeedback(Build.VERSION.SDK_INT>=30?HapticFeedbackConstants.CONFIRM:HapticFeedbackConstants.VIRTUAL_KEY);
+    }
+    private void complete(){
+        if(total>0)setResult(RESULT_OK,new Intent().putExtra("mode","basket").putExtra("lines",additions.toString()));
+        finish();
+    }
+    public void onBackPressed(){complete();}
+    private void accept(String code){
+        if(!batch()){finishRead("read",code);return;}
+        String key=NativeUI.normal(code);if(key.isEmpty())return;
+        for(org.json.JSONObject p:NativeUI.rows(products)){
+            if(!key.equals(NativeUI.normal(NativeUI.s(p,"sku")))&&!key.equals(NativeUI.normal(NativeUI.s(p,"barcode"))))continue;
+            int left=p.optInt("quantity");
+            if(left<1){hint.setText("Нет свободных деталей · "+p.optString("name"));return;}
+            if(!options.getBoolean("askQty",false)){append(p,1);return;}
+            selecting=true;
+            EditText field=new EditText(this);field.setInputType(2);field.setText("1");field.selectAll();
+            AlertDialog dialog=new AlertDialog.Builder(this).setTitle(p.optString("name")).setMessage("Доступно · "+left+" шт.")
+                .setView(field).setPositiveButton("Добавить",null).setNegativeButton("Отмена",null).create();
+            dialog.setOnDismissListener(d->selecting=false);dialog.show();
+            dialog.getButton(-1).setOnClickListener(v->{
+                int n=0;try{n=Integer.parseInt(field.getText().toString());}catch(Exception ignored){}
+                if(n<=0||n>left){field.setError("От 1 до "+left);return;}
+                append(p,n);dialog.dismiss();
+            });
+            return;
+        }
+        hint.setText("Нет в каталоге · "+code);
+    }
+    private void append(org.json.JSONObject p,int n){
+        int id=p.optInt("id");
+        NativeUI.set(p,"quantity",p.optInt("quantity")-n);
+        org.json.JSONObject line=NativeUI.by(additions,"part",id);
+        if(line==null)additions.put(NativeUI.obj("part",id,"amount",n));
+        else NativeUI.set(line,"amount",line.optInt("amount")+n);
+        total+=n;done.setText("Готово · "+total+" шт.");hint.setText(p.optString("name")+" · +"+n);
+    }
+    private void manual(){
+        if(!batch()){finishRead("manual","");return;}
+        selecting=true;
+        EditText code=new EditText(this);code.setSingleLine(true);code.setHint("Штрихкод или артикул");
+        new AlertDialog.Builder(this).setTitle("Ввести вручную").setView(code).setNegativeButton("Отмена",null)
+            .setPositiveButton("Добавить",(d,w)->{
+                String value=code.getText().toString().trim();
+                if(Reader.valid(value))hint.post(()->accept(value));
+            }).setOnDismissListener(d->selecting=false).show();
+    }
+    private final StringBuilder external=new StringBuilder();
+    private long lastKey;
+    public boolean dispatchKeyEvent(KeyEvent event){
+        if(photoMode()||reviewing||selecting||closing||hint==null||!event.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD))
+            return super.dispatchKeyEvent(event);
+        int k=event.getKeyCode();
+        boolean enter=k==KeyEvent.KEYCODE_ENTER||k==KeyEvent.KEYCODE_NUMPAD_ENTER||k==KeyEvent.KEYCODE_TAB||k==KeyEvent.KEYCODE_SPACE;
+        if(!enter&&event.getUnicodeChar()<32)return super.dispatchKeyEvent(event);
+        if(event.getAction()==KeyEvent.ACTION_DOWN){
+            long now=event.getEventTime();
+            if(now-lastKey>600)external.setLength(0);
+            lastKey=now;
+            if(enter){
+                String code=external.toString();external.setLength(0);
+                if(Reader.valid(code)){feedback();accept(code);}
+            }else if(external.length()<65)external.appendCodePoint(event.getUnicodeChar());
+        }
+        return true;
+    }
     private final int navy=0xff141922, blue=0xff2054f4;
     private int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
     private TextView text(String title,int size){
@@ -50,13 +127,11 @@ public final class ScanActivity extends Activity {
         b.setStateListAnimator(null);b.setElevation(0);
         b.setBackground(new android.graphics.drawable.RippleDrawable(
             android.content.res.ColorStateList.valueOf(0x402578ff),Dashboard.shape(bg,dp(17)),null));
-        android.text.SpannableString caption=new android.text.SpannableString("  "+label);
-        caption.setSpan(new android.text.style.ImageSpan(glyph(icon,19,fg),android.text.style.ImageSpan.ALIGN_BASELINE),0,1,33);
-        b.setText(caption);b.setOnClickListener(v->task.run());return b;
+        ButtonGlyph.set(b,label,glyph(icon,19,fg),dp(8));b.setOnClickListener(v->task.run());return b;
     }
     private LinearLayout header(String title,boolean check){
         LinearLayout top=row();top.setPadding(dp(16),dp(8),dp(16),dp(8));
-        top.addView(round("ArrowLeft","Закрыть",check,this::finish));
+        top.addView(round("ArrowLeft","Закрыть",check,this::complete));
         TextView t=text(title,20);t.setTypeface(face(800));if(check)t.setTextColor(NativeUI.INK);weight(top,t);
         if(check)top.addView(new Space(this),dp(44),dp(44));
         else{
@@ -74,17 +149,29 @@ public final class ScanActivity extends Activity {
         }catch(RuntimeException e){hint.setText("Фонарик недоступен");}
     }
     private ImageButton flash;
-    private Button zoom;
+    private long captureUntil;
     private LinearLayout row(){LinearLayout v=new LinearLayout(this);v.setGravity(Gravity.CENTER);return v;}
     private void weight(LinearLayout parent,View child){
         parent.addView(child,new LinearLayout.LayoutParams(parent.getOrientation()==0?0:-1,parent.getOrientation()==0?-2:0,1));
     }
     private void finishRead(String mode,String code){
+        if(total>0&&batch()){complete();return;}
         if(photoMode()&&!mode.equals("photo")){finish();return;}
         setResult(RESULT_OK,new Intent().putExtra("mode",mode).putExtra("code",code));finish();
     }
     public void onCreate(Bundle state){
-        super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        super.onCreate(state);
+        options=getSharedPreferences("stock",0);
+        if(getIntent().hasExtra("basket")){
+            try(java.io.InputStream in=openFileInput(getIntent().getStringExtra("basket"))){
+                products=new org.json.JSONArray(new String(StockApi.read(in,12000000),"UTF-8"));
+            }catch(Exception e){finishRead("fallback","");return;}
+        }
+        if(!photoMode()&&options.getBoolean("beep",true))worker.execute(()->{try{
+            android.media.ToneGenerator created=new android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC,65);
+            runOnUiThread(()->{if(closing||isDestroyed())created.release();else tone=created;});
+        }catch(RuntimeException ignored){}});
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setStatusBarColor(navy);
         if(checkSelfPermission(android.Manifest.permission.CAMERA)!=0)requestPermissions(new String[]{android.Manifest.permission.CAMERA},7);
         else start();
@@ -94,22 +181,42 @@ public final class ScanActivity extends Activity {
     }
     protected void onResume(){super.onResume();active=true;open();}
     protected void onPause(){active=false;stop();super.onPause();}
-    protected void onDestroy(){worker.shutdownNow();super.onDestroy();}
-    private boolean closing;
+    protected void onDestroy(){if(tone!=null)tone.release();worker.shutdown();super.onDestroy();}
+    private boolean closing,opening;
     private void unfold(View root,boolean reverse){
-        Rect origin=getIntent().getParcelableExtra("origin");
+        Rect source=getIntent().getParcelableExtra("origin");
+        Rect origin=source==null?null:new Rect(source);
         if(origin==null||!android.animation.ValueAnimator.areAnimatorsEnabled()){
             if(reverse)closeNow();
             return;
         }
         int[] location=new int[2];root.getLocationOnScreen(location);
-        int x=origin.centerX()-location[0],y=origin.centerY()-location[1];
-        float radius=(float)Math.hypot(root.getWidth(),root.getHeight()),small=Math.min(origin.width(),origin.height())*.45f;
-        android.animation.Animator clip=ViewAnimationUtils.createCircularReveal(root,x,y,reverse?radius:small,reverse?small:radius);
+        origin.offset(-location[0],-location[1]);
+        morph(root,origin,reverse);
+    }
+    private void morph(View layer,Rect origin,boolean reverse){
+        final int w=layer.getWidth(),h=layer.getHeight();
+        if(w==0||h==0||!origin.intersect(0,0,w,h)){
+            layer.setAlpha(1);if(reverse)closeNow();return;
+        }
+        Rect mask=new Rect(origin);
+        float[] radius={dp(20)};
+        layer.setOutlineProvider(new ViewOutlineProvider(){
+            public void getOutline(View view,Outline out){out.setRoundRect(mask,radius[0]);}
+        });
+        layer.setClipToOutline(true);layer.setAlpha(1);
+        android.animation.ValueAnimator clip=android.animation.ValueAnimator.ofFloat(reverse?1:0,reverse?0:1);
         clip.setDuration(reverse?245:308);clip.setInterpolator(reverse?new android.view.animation.PathInterpolator(.36f,.03f,.45f,1)
             :new android.view.animation.PathInterpolator(.27f,.73f,.17f,1));
-        if(reverse)clip.addListener(new android.animation.AnimatorListenerAdapter(){
-            public void onAnimationEnd(android.animation.Animator a){closeNow();}
+        clip.addUpdateListener(v->{
+            float t=(float)v.getAnimatedValue(),u=1-t;
+            mask.set(Math.round(origin.left*u),Math.round(origin.top*u),Math.round(w*t+origin.right*u),Math.round(h*t+origin.bottom*u));
+            radius[0]=dp(20)*u;layer.invalidateOutline();
+        });
+        clip.addListener(new android.animation.AnimatorListenerAdapter(){
+            public void onAnimationEnd(android.animation.Animator a){
+                if(reverse)closeNow();else layer.setClipToOutline(false);
+            }
         });
         clip.start();
     }
@@ -121,7 +228,7 @@ public final class ScanActivity extends Activity {
         if(root!=null&&root.isAttachedToWindow()&&root.isLaidOut()&&active)unfold(root,true);else closeNow();
     }
     private void start(){
-        reviewing=false;preview=new TextureView(this);
+        reviewing=false;captureUntil=0;preview=new TextureView(this);
         FrameLayout root=new FrameLayout(this);
         root.setBackgroundColor(navy);root.addView(preview);
         if(!photoMode())root.addView(new View(this){
@@ -141,24 +248,28 @@ public final class ScanActivity extends Activity {
         bottom.setBackground(gradient);
         hint=text(photoMode()?"Коснитесь товара для фокусировки":"Поместите код в рамку",19);
         bottom.addView(hint,-1,-2);
-        Button capture=btn(photoMode()?"Снять":"Сфокусироваться",photoMode()?"Camera":"ScanLine",blue,Color.WHITE,()->{if(photoMode())snap=true;else focus();});
-        bottom.addView(capture,-1,-2);
-        zoom=btn("Приблизить","ZoomIn",0x38ffffff,Color.WHITE,()->{
-            if(camera==null)return;
-            try{
-                Camera.Parameters p=camera.getParameters();int target=0;
-                if(p.getZoom()==0)while(target<p.getMaxZoom()&&p.getZoomRatios().get(target)<180)target++;
-                p.setZoom(target);camera.setParameters(p);zoom.setSelected(target>0);
-                String caption=target>0?"Вернуть масштаб":"Приблизить";
-                zoom.setText(caption);zoom.setContentDescription(caption);
-            }catch(RuntimeException e){hint.setText("Масштаб недоступен");}
+        if(!photoMode())bottom.addView(btn("Ввести вручную","Pencil",Color.TRANSPARENT,Color.WHITE,this::manual),-1,-2);
+        Button capture=btn(photoMode()?"Снять":"Зафиксировать код",photoMode()?"Camera":"ScanLine",blue,Color.WHITE,()->{
+            if(photoMode()){snap=true;return;}
+            captureUntil=SystemClock.elapsedRealtime()+1800;
+            hint.setText("Считываю код…");
+            focus();
+            hint.postDelayed(()->{
+                if(!reviewing&&!closing&&SystemClock.elapsedRealtime()>=captureUntil)hint.setText("Код не виден. Поднесите ближе");
+            },1850);
         });
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(10);bottom.addView(zoom,lp);
-        zoom.setVisibility(View.GONE);
-        if(!photoMode())bottom.addView(btn("Ввести вручную","Pencil",Color.TRANSPARENT,Color.WHITE,()->finishRead("manual","")),-1,-2);
+        if(batch()){
+            done=btn("Готово","Check",blue,Color.WHITE,this::complete);bottom.addView(done,-1,-2);
+        }else bottom.addView(capture,-1,-2);
         root.addView(bottom,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
+        if(android.animation.ValueAnimator.areAnimatorsEnabled()&&getIntent().hasExtra("origin"))root.setAlpha(0);
         setContentView(root);
-        root.post(()->{if(!closing&&root.isAttachedToWindow())unfold(root,false);});
+        root.addOnLayoutChangeListener(new View.OnLayoutChangeListener(){
+            public void onLayoutChange(View v,int l,int t,int r,int b,int ol,int ot,int or,int ob){
+                root.removeOnLayoutChangeListener(this);
+                if(!closing&&root.isAttachedToWindow()){root.setAlpha(1);unfold(root,false);}
+            }
+        });
         preview.setSurfaceTextureListener(new TextureView.SurfaceTextureListener(){
             public void onSurfaceTextureAvailable(SurfaceTexture t,int w,int h){open();}
             public boolean onSurfaceTextureDestroyed(SurfaceTexture t){stop();return true;}
@@ -168,67 +279,133 @@ public final class ScanActivity extends Activity {
         preview.setOnClickListener(v->focus());
     }
     private void fit(){
-        if(camera==null||width==0)return;
+        if(camera==null||width==0||preview.getWidth()==0||preview.getHeight()==0)return;
         float aspect=angle%180==0?(float)width/height:(float)height/width;
         float scale=aspect*preview.getHeight()/preview.getWidth();
         Matrix m=new Matrix();m.setScale(Math.max(1,scale),Math.max(1,1/scale),preview.getWidth()/2f,preview.getHeight()/2f);
         preview.setTransform(m);
     }
     private void stop(){
-        epoch++;
+        epoch++;opening=false;
         Camera c=camera;camera=null;
-        if(c!=null){try{c.setPreviewCallbackWithBuffer(null);c.stopPreview();}catch(RuntimeException ignored){}c.release();}
+        StockDetector old=decoder;decoder=null;
+        if(old!=null&&!worker.isShutdown())worker.execute(old::close);
+        if(c!=null){
+            try{c.setPreviewCallbackWithBuffer(null);}catch(RuntimeException ignored){}
+            Runnable release=()->{try{c.stopPreview();}catch(RuntimeException ignored){}finally{c.release();}};
+            if(worker.isShutdown())release.run();else worker.execute(release);
+        }
     }
     private void focus(){
         if(camera==null)return;
         try{camera.cancelAutoFocus();camera.autoFocus((ok,c)->{if(c==camera)try{c.cancelAutoFocus();}catch(RuntimeException ignored){}});}
         catch(RuntimeException ignored){}
     }
-    private void open(){
-        if(!active||camera!=null||reviewing||preview==null||!preview.isAvailable())return;
+    private boolean zoom(int run,float ratio){
+        if(epoch!=run||camera==null||closing||reviewing||selecting)return false;
         try{
-            Camera.CameraInfo info=new Camera.CameraInfo();int id=0;
-            for(int i=0;i<Camera.getNumberOfCameras();i++){
-                Camera.getCameraInfo(i,info);if(info.facing==Camera.CameraInfo.CAMERA_FACING_BACK){id=i;break;}
+            Camera.Parameters params=camera.getParameters();
+            if(!params.isZoomSupported())return false;
+            java.util.List<Integer> ratios=params.getZoomRatios();
+            int best=0;
+            for(int i=1;i<ratios.size();i++)if(Math.abs(ratios.get(i)-ratio*100)<Math.abs(ratios.get(best)-ratio*100))best=i;
+            params.setZoom(best);camera.setParameters(params);return true;
+        }catch(RuntimeException unsupported){return false;}
+    }
+    private void refocus(int run){
+        if(run!=epoch||camera==null||closing)return;
+        if(!selecting)focus();
+        preview.postDelayed(()->refocus(run),2000);
+    }
+    private void open(){
+        if(!active||opening||closing||camera!=null||reviewing||preview==null||!preview.isAvailable())return;
+        opening=true;
+        final int request=++epoch;
+        // Camera.open can synchronously block for hundreds of milliseconds. Let the
+        // origin morph draw immediately. A worker without a Looper delivers callbacks
+        // to the main Looper, where the camera is owned after this handoff.
+        worker.execute(()->{
+            try{
+                Camera.CameraInfo info=new Camera.CameraInfo();int id=0;
+                for(int i=0;i<Camera.getNumberOfCameras();i++){
+                    Camera.getCameraInfo(i,info);if(info.facing==Camera.CameraInfo.CAMERA_FACING_BACK){id=i;break;}
+                }
+                Camera.getCameraInfo(id,info);
+                Camera opened=Camera.open(id);
+                runOnUiThread(()->{
+                    if(request!=epoch||!active||closing||!preview.isAvailable()){opened.release();return;}
+                    opening=false;
+                    int degrees=getWindowManager().getDefaultDisplay().getRotation()*90;
+                    angle=info.facing==Camera.CameraInfo.CAMERA_FACING_BACK?(info.orientation-degrees+360)%360:
+                        (360-(info.orientation+degrees)%360)%360;
+                    camera=opened;configure(opened);
+                });
+            }catch(RuntimeException e){
+                runOnUiThread(()->{if(request==epoch&&!closing){opening=false;finishRead("fallback","");}});
             }
-            Camera.getCameraInfo(id,info);angle=info.orientation;
-            Camera c=camera=Camera.open(id);
+        });
+    }
+    private void configure(Camera c){
+        try{
             Camera.Parameters params=c.getParameters();
-            Camera.Size best=null;
-            for(Camera.Size s:params.getSupportedPreviewSizes()){
-                if(best==null||Math.abs(s.width*s.height-921600)<Math.abs(best.width*best.height-921600))best=s;
-            }
+            int vw=preview.getWidth(),vh=preview.getHeight();
+            Camera.Size best=StockDetector.size(params.getSupportedPreviewSizes(),vw,vh);
             width=best.width;height=best.height;params.setPreviewSize(width,height);
             params.setPreviewFormat(ImageFormat.NV21);
-            for(String mode:new String[]{"continuous-picture","continuous-video","auto"}){
-                if(params.getSupportedFocusModes().contains(mode)){params.setFocusMode(mode);break;}
-            }
-            c.setParameters(params);c.setDisplayOrientation(angle);
+            String[] modes=photoMode()?new String[]{"continuous-picture","continuous-video","auto"}:
+                new String[]{"continuous-video","continuous-picture","auto"};
+            for(String mode:modes)if(params.getSupportedFocusModes().contains(mode)){params.setFocusMode(mode);break;}
+            c.setParameters(params);
+            if(!photoMode())try{
+                Camera.Parameters tuned=c.getParameters();
+                int[] fps=StockDetector.fps(tuned.getSupportedPreviewFpsRange());
+                if(fps!=null){tuned.setPreviewFpsRange(fps[0],fps[1]);c.setParameters(tuned);}
+            }catch(RuntimeException ignored){} // Some drivers reject an advertised size/FPS pair.
+            c.setDisplayOrientation(angle);
             c.setPreviewTexture(preview.getSurfaceTexture());fit();
             if(params.getSupportedFlashModes()!=null&&params.getSupportedFlashModes().contains("torch"))flash.setVisibility(View.VISIBLE);
-            if(params.isZoomSupported())zoom.setVisibility(View.VISIBLE);
+
             final int run=++epoch;
-            decoder=new Reader();
+            if(!photoMode()){
+                float max=1;
+                if(params.isZoomSupported()&&params.getZoomRatios()!=null)max=params.getZoomRatios().get(params.getMaxZoom())/100f;
+                decoder=new StockDetector(options,max,ratio->zoom(run,ratio));
+            }
             c.setPreviewCallbackWithBuffer((bytes,cam)->{
                 if(cam!=camera||run!=epoch||bytes==null)return;
-                if(photoMode()&&!snap){cam.addCallbackBuffer(bytes);return;}
+                if(selecting||closing||photoMode()&&!snap){cam.addCallbackBuffer(bytes);return;}
                 snap=false;
                 if(!busy.compareAndSet(false,true)){cam.addCallbackBuffer(bytes);return;}
                 final int w=width,h=height,rot=angle;
-                final Reader reader=decoder;
+                final StockDetector reader=decoder;
+                final boolean isPhoto=photoMode(),verify=!isPhoto&&!batch()&&options.getBoolean("verify",false);
+                int pw=preview.getWidth(),ph=preview.getHeight();
+                Rect region=StockDetector.region(w,h,rot,pw,ph,Math.min(ph/2,ph-dp(261)-pw/5));
+                final boolean capture=SystemClock.elapsedRealtime()<captureUntil;
                 worker.execute(()->{
-                    Result r=photoMode()?null:reader.read(bytes,w,h,rot%180!=0,SystemClock.elapsedRealtime());
+                    Result r=isPhoto?null:reader.read(bytes,w,h,rot,region,SystemClock.elapsedRealtime(),capture);
+                    if(!isPhoto&&!verify){
+                        runOnUiThread(()->{
+                            busy.set(false);
+                            if(run!=epoch||cam!=camera||closing)return;
+                            if(!selecting&&latch.update(r==null?null:r.getText(),SystemClock.elapsedRealtime())){
+                                feedback();accept(r.getText());
+                            }
+                            if(!closing&&run==epoch)cam.addCallbackBuffer(bytes);
+                        });
+                        return;
+                    }
                     Bitmap photo=null;
-                    if(r!=null||photoMode()){
+                    if(r!=null||isPhoto){
                         ByteArrayOutputStream jpeg=new ByteArrayOutputStream();
                         new YuvImage(bytes,ImageFormat.NV21,w,h,null).compressToJpeg(new Rect(0,0,w,h),96,jpeg);
                         byte[] image=jpeg.toByteArray();Bitmap raw=BitmapFactory.decodeByteArray(image,0,image.length);
                         Matrix m=new Matrix();m.setRotate(rot);photo=Bitmap.createBitmap(raw,0,0,w,h,m,true);
                     }
-                    if(photoMode()&&photo!=null){
+                    if(isPhoto&&photo!=null){
                         try(java.io.OutputStream out=openFileOutput("photo.jpg",MODE_PRIVATE)){
                             photo.compress(Bitmap.CompressFormat.JPEG,82,out);
-                            runOnUiThread(()->{if(run==epoch)finishRead("photo","");});
+                            runOnUiThread(()->{busy.set(false);if(run==epoch)finishRead("photo","");});
                         }catch(Exception e){runOnUiThread(this::finish);}
                         return;
                     }
@@ -236,21 +413,23 @@ public final class ScanActivity extends Activity {
                     runOnUiThread(()->{
                         busy.set(false);
                         if(run!=epoch||cam!=camera||closing)return;
-                        if(r!=null)review(r,still);else cam.addCallbackBuffer(bytes);
+                        if(r!=null){feedback();review(r,still);}else cam.addCallbackBuffer(bytes);
                     });
                 });
             });
             for(int i=0;i<3;i++)c.addCallbackBuffer(new byte[width*height*3/2]);
             c.startPreview();
-            if("auto".equals(params.getFocusMode()))focus();
-            if(!photoMode())hint.postDelayed(()->{if(epoch==run)hint.setText("Держите код в рамке без бликов");},3500);
+            if("auto".equals(params.getFocusMode()))refocus(run);
+            if(!photoMode())hint.postDelayed(()->{if(epoch==run&&captureUntil==0&&total==0&&!batch())hint.setText("Держите код в рамке без бликов");},3500);
         }catch(Exception e){stop();finishRead("fallback","");}
     }
     void review(Result r,Bitmap image){
         reviewing=true;stop();
+        ViewGroup host=findViewById(android.R.id.content);
+        View cameraLayer=host.getChildAt(0);
         LinearLayout screen=new LinearLayout(this);screen.setOrientation(1);screen.setBackgroundColor(NativeUI.WHITE);
         screen.addView(header("Проверка кода",true));
-        ScrollView scroll=new ScrollView(this);screen.addView(scroll,-1,-1);
+        ScrollView scroll=new ScrollView(this);screen.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout body=new LinearLayout(this);body.setOrientation(1);body.setPadding(dp(18),dp(8),dp(18),dp(16));scroll.addView(body,-1,-2);
         ImageView shot=new ImageView(this);
         Bitmap crop=image;
@@ -285,18 +464,30 @@ public final class ScanActivity extends Activity {
             if(v.isEmpty()||v.length()>64||v.matches("(?s).*\\p{Cntrl}.*"))code.setError("Нужен код до 64 знаков");
             else finishRead("read",v);
         });
-        body.addView(use,-1,-2);
+
         Button again=btn("Сканировать ещё раз","ScanLine",Color.TRANSPARENT,NativeUI.BLUE,()->{
             getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(code.getWindowToken(),0);start();
         });
-        again.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);body.addView(again,-1,-2);
+        LinearLayout footer=row();footer.setOrientation(1);footer.setPadding(dp(18),0,dp(18),dp(10));
+        footer.addView(again,-1,-2);footer.addView(use,-1,-2);screen.addView(footer,-1,-2);
         scroll.addOnLayoutChangeListener((v,l,t,rr,b,oldL,oldT,oldR,oldB)->{
-            if(code.hasFocus()&&b<oldB)scroll.post(()->scroll.smoothScrollTo(0,Math.max(0,use.getBottom()-scroll.getHeight()+dp(8))));
+            if(code.hasFocus()&&b<oldB)scroll.post(()->scroll.smoothScrollTo(0,Math.max(0,code.getBottom()-scroll.getHeight()+dp(8))));
         });
-        setContentView(screen);
-        if(android.animation.ValueAnimator.areAnimatorsEnabled()){
-            shot.setScaleX(1.04f);shot.setScaleY(.87f);shot.setTranslationY(Math.max(dp(62),getResources().getDisplayMetrics().heightPixels*.36f-dp(130)));
-            shot.animate().translationY(0).scaleX(1).scaleY(1).setDuration(288).setInterpolator(new android.view.animation.PathInterpolator(.22f,.77f,.2f,1)).start();
+        if(!android.animation.ValueAnimator.areAnimatorsEnabled()||cameraLayer==null){
+            setContentView(screen);return;
         }
+        host.addView(screen,-1,-1);screen.setAlpha(0);
+        screen.addOnLayoutChangeListener(new View.OnLayoutChangeListener(){
+            public void onLayoutChange(View v,int l,int t,int r,int b,int ol,int ot,int or,int ob){
+                screen.removeOnLayoutChangeListener(this);
+                int w=r-l,h=b-t,cy=Math.min(h/2,h-dp(261)-w/5);
+                morph(screen,new Rect(w/19,cy-w/5,w-w/19,cy+w/5),false);
+                shot.setTranslationY(cy-shot.getTop()-shot.getHeight()/2f-dp(60));
+                shot.setScaleY((w*.4f)/Math.max(1,shot.getHeight()));
+                shot.animate().translationY(0).scaleY(1).setDuration(308)
+                    .setInterpolator(new android.view.animation.PathInterpolator(.27f,.73f,.17f,1))
+                    .withEndAction(()->host.removeView(cameraLayer)).start();
+            }
+        });
     }
 }

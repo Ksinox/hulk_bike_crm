@@ -14,12 +14,11 @@ $secret="$dir/password.xml"
 $apk=(New-Item -ItemType Directory -Force $Output).FullName+"/HulkStock-$Channel-$VersionCode.apk"
 Push-Location (New-Item -ItemType Directory "$env:TEMP/stock-$([guid]::NewGuid())").FullName
 try {
-    New-Item -ItemType Directory classes | Out-Null
-    (Get-Content "$PSScriptRoot/AndroidManifest.xml" -Raw).Replace('CHANNEL',$Channel).Replace('VERSIONCODE',"$VersionCode").Replace('LOCAL',$localBuild) | Set-Content AndroidManifest.xml -Encoding utf8NoBOM
-    "package ru.hulkbike.warehouse; final class Channel { static final String URL = `"$url`"; static final boolean LOCAL = $localBuild; }" | Set-Content Channel.java -Encoding utf8NoBOM
-    $jar="$env:LOCALAPPDATA/HulkStock/core-3.5.3.jar"
-    if(!(Test-Path $jar)){Invoke-WebRequest https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar -OutFile $jar}
-    if((Get-FileHash $jar).Hash -ne '8D8064C1636FDAEF7189DD9055C7D59950A8940A12F2293956446EC3C109FD82'){throw 'Invalid ZXing core'}
+    New-Item -ItemType Directory src | Out-Null
+    (Get-Content "$PSScriptRoot/AndroidManifest.xml" -Raw).Replace('package="ru.hulkbike.warehouse.CHANNEL"','').Replace('CHANNEL',$Channel).Replace('VERSIONCODE',"$VersionCode").Replace('LOCAL',$localBuild) | Set-Content AndroidManifest.xml -Encoding utf8NoBOM
+    "package ru.hulkbike.warehouse; final class Channel { static final String URL = `"$url`"; static final boolean LOCAL = $localBuild; }" | Set-Content src/Channel.java -Encoding utf8NoBOM
+    Copy-Item "$PSScriptRoot/res" res -Recurse
+    Copy-Item "$PSScriptRoot/*.gradle","$PSScriptRoot/gradle.properties" .
     New-Item -ItemType Directory assets | Out-Null
     Copy-Item -Recurse "$PSScriptRoot/visual" assets/visual
     $terminal="$PSScriptRoot/../apps/web/public/stock-terminal"
@@ -30,12 +29,12 @@ try {
         $sources+=@($env:STOCK_ANDROID_TEST)
         (Get-Content AndroidManifest.xml -Raw).Replace('<application ', '<application android:debuggable="true" ').Replace('</manifest>','<instrumentation android:name="ru.hulkbike.warehouse.NativeTest" android:targetPackage="ru.hulkbike.warehouse.local"/></manifest>') | Set-Content AndroidManifest.xml -Encoding utf8NoBOM
     }
-    & "$bin/javac.exe" --release 8 -classpath "$platform;$jar" -d classes -encoding utf-8 $sources Channel.java
-    $compiled=(Get-ChildItem classes -Recurse -Filter '*.class').FullName
-    & "$bin/java.exe" -cp "$tools/lib/d8.jar" com.android.tools.r8.D8 --min-api 26 --lib $platform --output . $compiled $jar
-    & "$tools/aapt.exe" package -f -M AndroidManifest.xml -I $platform -S "$PSScriptRoot/res" -A assets -F base.apk
-    & "$tools/aapt.exe" add base.apk classes.dex
-    & "$tools/zipalign.exe" -f 4 base.apk aligned.apk
+    Copy-Item -LiteralPath $sources -Destination src/
+    $env:ANDROID_HOME=$Sdk
+    $env:JAVA_HOME=$Java
+    $gradle=if($env:GRADLE_HOME){"$env:GRADLE_HOME/bin/gradle.bat"}else{'gradle.bat'}
+    & $gradle "-Pchannel=$Channel" "-PbuildNumber=$VersionCode" --console=plain assembleRelease -x lintVitalRelease
+    Copy-Item -Path 'build/outputs/apk/release/*-release-unsigned.apk' aligned.apk
     if (!(Test-Path $key) -and !(Test-Path $secret)) {
         if ($Channel -eq 'preview'){throw 'Missing original Preview key. Restore the signing backup.'}
         $env:STOCK_PASS=[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
