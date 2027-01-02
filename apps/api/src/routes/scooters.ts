@@ -8,7 +8,7 @@ import { logActivity } from "../services/activityLog.js";
 import { requireDirectorApproval } from "./approvals.js";
 import { briefScooterStatus, scooterFacts } from "../services/approvalBrief.js";
 import { scooterStatusLabel } from "../services/activityMessages.js";
-import { ensureRepairJobForScooter } from "./repair-jobs.js";
+import { registerBreakdown } from "./stockBreakdown.js";
 
 const ScooterModelEnum = z.enum(["jog", "gear", "honda", "tank"]);
 const ScooterBaseStatusEnum = z.enum([
@@ -63,7 +63,7 @@ const CreateScooterBody = z
   })
   .strict();
 
-const PatchScooterBody = CreateScooterBody.partial();
+const PatchScooterBody = CreateScooterBody.partial().extend({breakdownReason:z.string().trim().max(200).optional()});
 
 /**
  * Релиз 2.0.1: добавление техники партией. Общее (модель, категория,
@@ -1548,6 +1548,7 @@ export async function scootersRoutes(app: FastifyInstance) {
 
     // ── Пункт 15: арендные места ──
     const patch: Record<string, unknown> = { ...parsed.data };
+    delete patch.breakdownReason;
     // Номер места меняется независимо от одометра. При смене рамы
     // прежнее показание сохраняем для истории, но просим сверить его.
     const frameChanged = [[before.vin, parsed.data.vin], [before.frameNumber, parsed.data.frameNumber]]
@@ -1624,11 +1625,20 @@ export async function scootersRoutes(app: FastifyInstance) {
       patch.isPartner = patch.investorId != null;
     }
 
-    const [row] = await db
-      .update(scooters)
-      .set({ ...patch, updatedAt: sql`now()` })
-      .where(eq(scooters.id, id))
-      .returning();
+    const row = await db.transaction(async tx=>{
+      const repair=parsed.data.baseStatus==="repair"&&before.baseStatus!=="repair";
+      if(repair){
+        const [live]=await tx.execute(sql`SELECT base_status FROM scooters WHERE id=${id} FOR UPDATE`);
+        if(live?.base_status!==before.baseStatus)return false;
+        const [out]=await tx.execute(sql`SELECT id FROM rentals WHERE scooter_id=${id} AND status='active' LIMIT 1`);
+        if(out)return false;
+      }
+      const [updated]=await tx.update(scooters).set({ ...patch, updatedAt: sql`now()` })
+        .where(eq(scooters.id, id)).returning();
+      if(updated&&repair)await registerBreakdown(tx,req,id,parsed.data.breakdownReason);
+      return updated;
+    });
+    if(row===false)return reply.code(409).send({message:"Статус изменился. Обновите карточку скутера."});
     if (!row) return reply.code(404).send({ error: "not found" });
 
     // Пункт 15: смена места — отдельная запись в журнал с diff.
@@ -1656,22 +1666,7 @@ export async function scootersRoutes(app: FastifyInstance) {
     // Если сменился статус — отдельным summary с русскими лейблами
     const statusChanged =
       parsed.data.baseStatus && parsed.data.baseStatus !== before.baseStatus;
-    // v0.2.94: при ручном переводе скутера в repair (через карточку
-    // скутера) автоматически открываем repair_job — пустой, без чек-листа
-    // от акта. Оператор может добавлять пункты вручную в разделе Ремонты.
-    if (statusChanged && parsed.data.baseStatus === "repair") {
-      try {
-        await ensureRepairJobForScooter({
-          scooterId: id,
-          createdByUserId:
-            (req as unknown as { user?: { userId?: number } }).user?.userId ??
-            null,
-        });
-      } catch (e) {
-        req.log?.warn?.({ err: e }, "ensureRepairJobForScooter failed");
-      }
-    }
-/**
+    /**
      * Смена статуса техники пишется ПОДРОБНО (правка 31.08).
      *
      * Причина: у заказчика в парке «исчез» скутер, и по журналу нельзя было

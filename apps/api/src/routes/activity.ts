@@ -260,6 +260,11 @@ export async function activityRoutes(app: FastifyInstance) {
         );
       }
 
+      // Поломка относится к исходному скутеру даже после замены в той же аренде.
+      const key = entity === "scooter" ? "scooterId" : entity === "client" ? "clientId" : "rentalId";
+      orParts.push(and(inArray(activityLog.entity,["repair_job","scooter"]),
+        inArray(activityLog.action,["breakdown_registered","rental_service_requested"]),
+        sql`${activityLog.meta}->>${key}::text = ${String(id)}::text`));
       if (orParts.length === 0) return { items: [] };
       const rows = await db
         .select()

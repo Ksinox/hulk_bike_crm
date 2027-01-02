@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { and, asc, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../db/index.js";
 import {
@@ -138,9 +138,11 @@ export async function ensureRepairJobForScooter(opts: {
   createdByUserId?: number | null;
   /** 22.10: причина поломки (замена «Поломка», сдача в ремонт). */
   breakdownReason?: string | null;
-}): Promise<number> {
+}, transaction?: Parameters<Parameters<typeof db.transaction>[0]>[0]): Promise<number> {
+  if (!transaction) return db.transaction(tx=>ensureRepairJobForScooter(opts,tx));
+  await transaction.execute(sql`SELECT id FROM scooters WHERE id=${opts.scooterId} FOR UPDATE`);
   const breakdown = opts.breakdownReason?.trim() || null;
-  const [existing] = await db
+  const [existing] = await transaction
     .select()
     .from(repairJobs)
     .where(
@@ -150,15 +152,17 @@ export async function ensureRepairJobForScooter(opts: {
       ),
     );
   if (existing) {
+    if(opts.rentalId && !existing.rentalId)
+      await transaction.update(repairJobs).set({rentalId:opts.rentalId}).where(eq(repairJobs.id,existing.id));
     // Новая поломка у уже открытого ремонта — дописываем, а не теряем.
     if (breakdown && !(existing.breakdownReason ?? "").includes(breakdown)) {
-      await db
+      await transaction
         .update(repairJobs)
         .set({
           breakdownReason: existing.breakdownReason
             ? `${existing.breakdownReason}; ${breakdown}`
             : breakdown,
-          rentalId: opts.rentalId ?? existing.rentalId,
+          rentalId: existing.rentalId ?? opts.rentalId,
           updatedAt: new Date(),
         })
         .where(eq(repairJobs.id, existing.id));
@@ -170,18 +174,18 @@ export async function ensureRepairJobForScooter(opts: {
       opts.damageReportId &&
       existing.damageReportId !== opts.damageReportId
     ) {
-      await db
+      await transaction
         .update(repairJobs)
         .set({
           damageReportId: opts.damageReportId,
-          rentalId: opts.rentalId ?? existing.rentalId,
+          rentalId: existing.rentalId ?? opts.rentalId,
           updatedAt: new Date(),
         })
         .where(eq(repairJobs.id, existing.id));
     }
     return existing.id;
   }
-  const [created] = await db
+  const [created] = await transaction
     .insert(repairJobs)
     .values({
       scooterId: opts.scooterId,
@@ -194,13 +198,13 @@ export async function ensureRepairJobForScooter(opts: {
     .returning();
   // Если есть damageReport — наполняем чек-лист его позициями.
   if (opts.damageReportId) {
-    const items = await db
+    const items = await transaction
       .select()
       .from(damageReportItems)
       .where(eq(damageReportItems.reportId, opts.damageReportId))
       .orderBy(asc(damageReportItems.sortOrder), asc(damageReportItems.id));
     if (items.length > 0) {
-      await db.insert(repairProgress).values(
+      await transaction.insert(repairProgress).values(
         items.map((it, i) => ({
           repairJobId: created!.id,
           damageReportItemId: it.id,

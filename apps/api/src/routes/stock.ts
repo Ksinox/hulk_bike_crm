@@ -1,5 +1,5 @@
 import { registerTasks } from "./stockTasks.js";
-import { dispatch, registerWorkshop } from "./stockWorkshop.js";
+import { dispatch, registerWorkshop, waitingQuantity } from "./stockWorkshop.js";
 import { archiveReview } from "./stockArchive.js";
 import { registerDesk } from "./stockDesk.js";
 import type { FastifyInstance } from "fastify";
@@ -179,6 +179,12 @@ export async function stockRoutes(app: FastifyInstance) {
   app.addHook("preHandler", async (req,reply) => {
     const mode = req.headers["x-stock-preview"];
     if (mode === undefined) return;
+    if(preview && mode==="admin-demo" && ["director","creator"].includes(req.user.role) && req.method==="GET" &&
+       /^\/api\/stock(?:\/?|\/(?:history|availability\/[^/]+|photo\/[^/]+|workshop|tasks|jobs))$/.test(req.routeOptions.url||"")){
+      supervisors.set(req,req.user.userId);
+      req.user={...req.user,role:"admin"};
+      return;
+    }
     if (!preview || mode !== "mechanic-demo" || req.routeOptions.url?.includes("/desk") || req.routeOptions.url?.includes("/archive") ||
         !["director","creator"].includes(req.user.role) ||
         (req.method !== "GET" && !(req.method === "POST" && /^\/api\/stock(?:\/basket|\/workshop\/(?:action|dispatch))?\/?$/.test(req.routeOptions.url || ""))))
@@ -249,7 +255,7 @@ export async function stockRoutes(app: FastifyInstance) {
     if (!query.success) return reply.code(400).send({ message: "Проверьте склад" });
     const location = Number(query.data.location ?? 1);
     const { userId, role } = req.user;
-    const scope = role === "mechanic" ? sql`(m.actor = ${userId} OR m.payload->>'recipient'=${String(userId)})` : sql`true`;
+    const scope = role === "mechanic" ? sql`(m.actor = ${userId} OR m.payload->>'recipient'=${String(userId)} OR m.payload->>'toWorkshop'='true')` : sql`true`;
     const result = await db.transaction(async (tx) => {
       await tx.execute(sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`);
       const locations = await tx.execute(sql`SELECT id,name,color,workshop,coalesce(avatar,CASE WHEN workshop THEN 4 ELSE 3 END) AS avatar FROM stock_locations ORDER BY id`);
@@ -269,10 +275,15 @@ export async function stockRoutes(app: FastifyInstance) {
           (SELECT coalesce(json_agg(a.code),'[]'::json) FROM stock_aliases a WHERE a.part=p.id) AS codes,
           EXISTS(SELECT 1 FROM stock_part_photos f WHERE f.part=p.id) AS has_photo,
           ${(role === "mechanic" || role==="admin") ? sql`NULL::text` : sql`p.supplier_ref`} AS supplier_ref,
-          CASE WHEN ${location}::int=1 THEN p.quantity ELSE coalesce(b.quantity,0) END AS quantity,
+          CASE WHEN ${location}::int=1 THEN p.quantity ELSE greatest(0,coalesce(b.quantity,0)-coalesce(a.pending,0)) END AS quantity,
+          coalesce(a.pending,0) AS pending,
           coalesce(o.held,0)::int AS held
         FROM stock_parts p JOIN indexed idx ON idx.id=p.id LEFT JOIN stock_desk d ON d.singleton
         LEFT JOIN stock_location_balances b ON b.part=p.id AND b.location_id=${location}
+        LEFT JOIN (
+          SELECT m.part,sum(l.proposed)::int AS pending FROM stock_workshop_lines l JOIN stock_moves m ON m.id=l.movement
+          WHERE l.proposed IS NOT NULL AND m.other_location_id=${location} GROUP BY m.part
+        ) a ON a.part=p.id
         LEFT JOIN (
           SELECT part,sum(CASE WHEN kind='issue' THEN amount ELSE -amount END) held
           FROM stock_moves WHERE actor=${userId} AND (${workshop && role==='mechanic'}::boolean OR location_id=${location})
@@ -282,7 +293,7 @@ export async function stockRoutes(app: FastifyInstance) {
         SELECT m.id,m.part,m.created_at,m.kind,m.amount,m.balance,p.name,p.sku,(SELECT code FROM stock_aliases WHERE part=p.id LIMIT 1) AS barcode,
                u.name AS employee, m.other_location_id,
              (SELECT name FROM stock_locations WHERE id=m.other_location_id) AS other_location,
-             m.pair_id, m.payload->>'action' AS action,(SELECT name FROM users WHERE id::text=m.payload->>'recipient') AS receiver,m.payload->>'document' AS document,m.payload->>'job' AS job,m.payload->>'memo' AS memo, (m.payload ? 'previewDirector') AS tested,l.name AS location
+             m.pair_id, m.payload->>'action' AS action,CASE WHEN m.payload->>'toWorkshop'='true' THEN NULL ELSE (SELECT name FROM users WHERE id::text=m.payload->>'recipient') END AS receiver,m.payload->>'document' AS document,m.payload->>'job' AS job,m.payload->>'memo' AS memo, (m.payload ? 'previewDirector') AS tested,l.name AS location
         FROM stock_moves m JOIN stock_parts p ON m.part=p.id JOIN users u ON u.id=m.actor
         JOIN stock_locations l ON l.id=m.location_id
         WHERE ${scope} AND m.location_id=${location} ORDER BY m.id DESC LIMIT 100`);
@@ -294,7 +305,7 @@ export async function stockRoutes(app: FastifyInstance) {
     });
     if (!result) return reply.code(404).send({ message: "Склад не найден" });
     const canSwitch = preview && (["director","creator"].includes(role) || supervisors.has(req)) && !!(await demo());
-    return {...result, workshopVersion:1, canSwitch, demo: supervisors.has(req)};
+    return {...result, workshopVersion:1, canSwitch, demo: supervisors.has(req), adminPreview:preview && (["director","creator"].includes(role) || supervisors.has(req)), previewRole:supervisors.has(req)?role:null};
   });
 
   app.get("/photo/:part", async (req,reply) => {
@@ -313,6 +324,8 @@ export async function stockRoutes(app: FastifyInstance) {
     if (!parsed.success) return reply.code(400).send({ message: "Проверьте товар" });
     const rows = await db.execute(sql`
       SELECT l.id,l.name,l.color,
+        (SELECT coalesce(sum(w.proposed),0)::int FROM stock_workshop_lines w JOIN stock_moves m ON m.id=w.movement
+          WHERE m.part=p.id AND m.other_location_id=l.id AND w.proposed IS NOT NULL) AS pending,
         CASE WHEN l.id=1 THEN p.quantity ELSE coalesce(b.quantity,0) END AS quantity
       FROM stock_parts p CROSS JOIN stock_locations l
       LEFT JOIN stock_location_balances b ON b.part=p.id AND b.location_id=l.id
@@ -428,7 +441,7 @@ export async function stockRoutes(app: FastifyInstance) {
 
     const { userId, role } = req.user;
     const { before, part, kind, q, from, until } = parsed.data;
-    const filters = [role === "mechanic" ? sql`(m.actor = ${userId} OR m.payload->>'recipient'=${String(userId)})` : sql`true`];
+    const filters = [role === "mechanic" ? sql`(m.actor = ${userId} OR m.payload->>'recipient'=${String(userId)} OR m.payload->>'toWorkshop'='true')` : sql`true`];
     if (parsed.data.location) filters.push(sql`m.location_id=${parsed.data.location}::int`);
     if (before) filters.push(sql`m.id < ${before}::bigint`);
     if (part) filters.push(sql`m.part = ${part}::integer`);
@@ -444,7 +457,7 @@ export async function stockRoutes(app: FastifyInstance) {
       SELECT m.id::text AS id, m.part, m.created_at, m.kind, m.amount, m.balance,
              p.name, p.sku,(SELECT code FROM stock_aliases WHERE part=p.id LIMIT 1) AS barcode, u.name AS employee, m.other_location_id,
              (SELECT name FROM stock_locations WHERE id=m.other_location_id) AS other_location,
-             m.pair_id, m.payload->>'action' AS action,(SELECT name FROM users WHERE id::text=m.payload->>'recipient') AS receiver,m.payload->>'document' AS document,m.payload->>'job' AS job,m.payload->>'memo' AS memo, (m.payload ? 'previewDirector') AS tested, l.name AS location, l.id AS location_id, p.archived_at IS NOT NULL AS archived
+             m.pair_id, m.payload->>'action' AS action,CASE WHEN m.payload->>'toWorkshop'='true' THEN NULL ELSE (SELECT name FROM users WHERE id::text=m.payload->>'recipient') END AS receiver,m.payload->>'document' AS document,m.payload->>'job' AS job,m.payload->>'memo' AS memo, (m.payload ? 'previewDirector') AS tested, l.name AS location, l.id AS location_id, p.archived_at IS NOT NULL AS archived
       FROM stock_moves m
       JOIN stock_parts p ON p.id = m.part
       JOIN users u ON u.id = m.actor JOIN stock_locations l ON l.id=m.location_id
@@ -527,6 +540,8 @@ export async function stockRoutes(app: FastifyInstance) {
     const input = parsed.data;
     const { userId, role } = req.user;
     const { kind, token, amount } = input;
+    if((kind==="create"||kind==="receive")&&(input.location??1)!==1)
+      return reply.code(400).send({message:"Товары поступают на основной склад"});
     if(kind==="issue"&&role!=="mechanic")return dispatch(req,reply,{token,location:input.location??1,lines:[{part:input.part,amount}]},supervisors.get(req));
     if(role==="admin")return reply.code(403).send({message:"Администратору доступна выдача в мастерскую"});
     if (role === "mechanic" && kind !== "issue" && kind !== "return")
@@ -599,6 +614,7 @@ export async function stockRoutes(app: FastifyInstance) {
         balance = Number(local?.quantity ?? 0) + (kind === "issue" || kind === "transfer" ? -amount : amount);
         if (balance < 0 || balance > 1000000000)
           return "Проверьте остаток и количество";
+        if(location!==1 && balance<await waitingQuantity(tx,part,location))return "Часть деталей ожидает согласования";
         if (kind === "return") {
           const [own] =
             await tx.execute(sql`SELECT coalesce(sum(CASE WHEN kind='issue' THEN amount ELSE -amount END),0) held
@@ -625,7 +641,7 @@ export async function stockRoutes(app: FastifyInstance) {
           const [destination] = other === 1 ? [row] : await tx.execute(sql`
             SELECT quantity FROM stock_location_balances WHERE part=${part} AND location_id=${other}`);
           const remaining = Number(destination?.quantity ?? 0) + (kind === "return" ? -amount : amount);
-          if (remaining < 0) return "В мастерской не хватает деталей для возврата";
+          if (remaining < 0 || (kind==="return"&&remaining<await waitingQuantity(tx,part,other))) return "В мастерской не хватает свободных деталей для возврата";
           if (remaining > 1000000000) return "Превышен допустимый остаток";
           pairId = randomUUID();
           otherLocation = other;

@@ -1,3 +1,4 @@
+import { waitingQuantity } from "./stockWorkshop.js";
 import { archiveReference } from "./stockArchive.js";
 import type { FastifyInstance } from "fastify";
 import { sql } from "drizzle-orm";
@@ -215,6 +216,7 @@ async function commit(tx:Tx,view:View,next:Row,actor:number,token:string,hash:st
  async function move(op:Delta,w:number,q:number,pair:string|null,other?:number){
    const b=counts[op.i]!,part=ids[op.i]!,loc=wids[w]!,balance=b[w]!+q;
    check(balance>=0&&balance<=1000000000,"Недостаточный остаток или превышен лимит");
+   if(loc!==1&&q<0)check(balance>=await waitingQuantity(tx,part,loc),"Часть деталей ожидает согласования");
    b[w]=balance;
    if(loc===1)await tx.execute(sql`UPDATE stock_parts SET quantity=${balance} WHERE id=${part}`);
    else await tx.execute(sql`INSERT INTO stock_location_balances(part,location_id,quantity) VALUES (${part},${loc},${balance})

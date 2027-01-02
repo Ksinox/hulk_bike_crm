@@ -64,7 +64,7 @@ import { paymentPeriods } from "../services/paymentPeriods.js";
 import { logActivity } from "../services/activityLog.js";
 import type { DiffPayload } from "../services/activityLog.js";
 import { keyRequired, requireDirectorApproval } from "./approvals.js";
-import { ensureRepairJobForScooter } from "./repair-jobs.js";
+import { registerBreakdown } from "./stockBreakdown.js";
 import {
   briefPayment,
   briefRentalDelete,
@@ -2171,6 +2171,8 @@ export async function rentalsRoutes(app: FastifyInstance) {
             },
           },
         }, tx);
+        if(r.scooterId && d.scooterNextStatus==="repair")
+          await registerBreakdown(tx,req,r.scooterId,d.breakdownReason,id,new Date());
         return {
           rental: r,
           earlyCredit,
@@ -2183,20 +2185,6 @@ export async function rentalsRoutes(app: FastifyInstance) {
       if (!result) return reply.code(409).send({
         error: "rental_changed", message: "Изменились условия аренды, пробег или расчёт. Откройте карточку заново.",
       });
-      // 22.10: скутер сдали в ремонт — открываем ремонт с причиной поломки
-      // (видна в карточке скутера, вкладка «Ремонты», и в разделе «Ремонты»).
-      if (result.scooterId && (d.scooterNextStatus ?? "rental_pool") === "repair") {
-        try {
-          await ensureRepairJobForScooter({
-            scooterId: result.scooterId,
-            rentalId: id,
-            createdByUserId: req.user?.userId ?? null,
-            breakdownReason: d.breakdownReason ?? null,
-          });
-        } catch (e) {
-          req.log?.warn?.({ err: e }, "ensureRepairJobForScooter (complete) failed");
-        }
-      }
       // v0.4.60: лог изменения пробега скутера (на сущность scooter,
       // чтобы запись была видна в карточке скутера и в его таймлайне).
       if (
@@ -4315,6 +4303,8 @@ export async function rentalsRoutes(app: FastifyInstance) {
           })
           .where(eq(rentals.id, id));
 
+        if(prevScooterId && d.oldScooterStatus==="repair")
+          await registerBreakdown(tx,req,prevScooterId,breakdown??(catLabel==="Поломка"?comment:null),id,now);
         return {
           rentalId: id,
           feeAmount,
@@ -4451,20 +4441,7 @@ export async function rentalsRoutes(app: FastifyInstance) {
         },
       });
 
-      // 22.10: снятый скутер ушёл в ремонт — открываем ремонт с причиной
-      // поломки, он виден в карточке скутера («Ремонты») и в «Ремонтах».
-      if (result.prevScooterId && d.oldScooterStatus === "repair") {
-        try {
-          await ensureRepairJobForScooter({
-            scooterId: result.prevScooterId,
-            rentalId: id,
-            createdByUserId: req.user?.userId ?? null,
-            breakdownReason: breakdown ?? (catLabel === "Поломка" ? comment : null),
-          });
-        } catch (e) {
-          req.log?.warn?.({ err: e }, "ensureRepairJobForScooter (swap) failed");
-        }
-      }
+
 
       // 17.10: пробег снятого скутера — в его хронологию (как при возврате).
       if (

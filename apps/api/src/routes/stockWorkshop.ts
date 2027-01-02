@@ -27,12 +27,20 @@ async function repair(tx:Tx,job:number){
   const [r]=await tx.execute(sql`SELECT id FROM repair_jobs WHERE id=${job} AND status='in_progress' FOR SHARE`);
   check(r,"Ремонт уже закрыт или удалён");
 }
-async function balance(tx:Tx,part:number,loc:number,delta:number){
+export async function waitingQuantity(tx:Tx,part:number,loc:number,ignore?:string){
+  const [row]=await tx.execute(sql`SELECT coalesce(sum(l.proposed),0)::int AS waiting
+    FROM stock_workshop_lines l JOIN stock_moves m ON m.id=l.movement
+    WHERE m.part=${part} AND m.other_location_id=${loc} AND l.proposed IS NOT NULL
+      AND l.movement<>${ignore??"0"}::bigint`);
+  return Number(row!.waiting);
+}
+async function balance(tx:Tx,part:number,loc:number,delta:number,ignore?:string){
   const [p]=await tx.execute(sql`SELECT quantity FROM stock_parts WHERE id=${part} AND archived_at IS NULL FOR UPDATE`);
   check(p,"Товар недоступен");
   const [row]=loc===1?[p]:await tx.execute(sql`SELECT quantity FROM stock_location_balances WHERE part=${part} AND location_id=${loc}`);
   const n=Number(row?.quantity??0)+delta;
   check(n>=0&&n<=1000000000,"Проверьте доступный остаток и количество");
+  if(delta<0&&loc!==1)check(n>=await waitingQuantity(tx,part,loc,ignore),"Часть деталей ожидает согласования");
   if(loc===1)await tx.execute(sql`UPDATE stock_parts SET quantity=${n} WHERE id=${part}`);
   else await tx.execute(sql`INSERT INTO stock_location_balances(part,location_id,quantity) VALUES (${part},${loc},${n})
     ON CONFLICT(part,location_id) DO UPDATE SET quantity=excluded.quantity`);
@@ -53,7 +61,10 @@ export async function dispatch(req:FastifyRequest,reply:FastifyReply,raw:unknown
   const recipient=input.recipient??actor;
   if(req.user.role==="mechanic"&&actor!==recipient)return reply.code(403).send({message:"Можно взять только на своё имя"});
   if(new Set(lines.map(x=>x.part)).size!==lines.length)return reply.code(400).send({message:"Объедините одинаковые позиции"});
-  const payload=JSON.stringify({...input,recipient,action:"workshop",previewDirector:supervisor});
+  // Для передачи в мастерскую нет персонального получателя. В старой схеме
+  // recipient обязателен, поэтому признак хранится в неизменяемом движении.
+  const shared=req.user.role!=="mechanic"&&!input.recipient&&!job;
+  const payload=JSON.stringify({...input,recipient,action:"workshop",previewDirector:supervisor,...(shared?{toWorkshop:true}:{})});
   return write(reply,async tx=>{
     await lockToken(tx,actor,token);
     const [existing]=await tx.execute(sql`SELECT payload=${payload}::jsonb AS ok FROM stock_moves WHERE actor=${actor} AND token=${token}`);
@@ -93,7 +104,8 @@ export function registerWorkshop(app:FastifyInstance,supervisors:WeakMap<object,
     const [policy]=await db.execute(sql`SELECT mode FROM stock_workshop_policy WHERE singleton`);
     const staff=role==="mechanic"?[]:await db.execute(sql`SELECT id::text,name FROM users WHERE active AND role='mechanic' ORDER BY name,id`);
     const lines=await db.execute(sql`SELECT l.movement::text,l.recipient::text,l.job::text,l.used,l.returned,l.proposed,
-      l.updated_at::text AS revision, r.name AS receiver,u.name AS issuer, s.name AS scooter, j.status,
+      l.updated_at::text AS revision, coalesce(m.payload->>'toWorkshop'='true',false) AS shared,
+      CASE WHEN m.payload->>'toWorkshop'='true' THEN 'Мастерская' ELSE r.name END AS receiver,u.name AS issuer, s.name AS scooter, j.status,
       m.created_at,m.part,p.name,p.sku,m.amount,w.name AS origin,coalesce(b.quantity,0) AS available,
       m.amount-l.used-l.returned AS remaining, (m.payload ? 'previewDirector') AS tested
       FROM stock_workshop_lines l JOIN stock_moves m ON m.id=l.movement
@@ -101,7 +113,7 @@ export function registerWorkshop(app:FastifyInstance,supervisors:WeakMap<object,
       JOIN stock_locations w ON w.id=m.location_id JOIN stock_parts p ON p.id=m.part
       LEFT JOIN stock_location_balances b ON b.part=m.part AND b.location_id=m.other_location_id
       LEFT JOIN repair_jobs j ON j.id=l.job LEFT JOIN scooters s ON s.id=j.scooter_id
-      WHERE ${role==="mechanic"?sql`l.recipient=${userId}`:sql`true`}
+      WHERE ${role==="mechanic"?sql`(l.recipient=${userId} OR m.payload->>'toWorkshop'='true')`:sql`true`}
       AND ${query.data.job?sql`l.job=${query.data.job}`:sql`true`}
       ORDER BY l.proposed IS NOT NULL DESC,l.movement DESC`);
     return {mode:policy!.mode,staff,lines};
@@ -117,9 +129,9 @@ export function registerWorkshop(app:FastifyInstance,supervisors:WeakMap<object,
       const [old]=await tx.execute(sql`SELECT input=${payload}::jsonb AS same,outcome FROM stock_workshop_actions WHERE actor=${actor} AND token=${token}`);
       if(old){check(old.same,"Номер операции уже занят");return String(old.outcome)}
       const [policy]=await tx.execute(sql`SELECT mode FROM stock_workshop_policy WHERE singleton FOR SHARE`);
-      const [l]=await tx.execute(sql`SELECT l.*,l.updated_at::text AS revision,m.amount,m.part,m.location_id AS origin,m.other_location_id AS shop
+      const [l]=await tx.execute(sql`SELECT l.*,l.updated_at::text AS revision,m.amount,m.part,m.location_id AS origin,m.other_location_id AS shop,m.payload->>'toWorkshop'='true' AS shared
         FROM stock_workshop_lines l JOIN stock_moves m ON m.id=l.movement WHERE l.movement=${movement} FOR UPDATE OF l`);
-      check(l&&(!mechanic||Number(l.recipient)===actor),"Нет доступа к этой выдаче",403);
+      check(l&&(!mechanic||l.shared||Number(l.recipient)===actor),"Нет доступа к этой выдаче",403);
       check(l.revision===input.revision,"Выдача изменилась. Обновите список.");
       check(amount<=Number(l.amount)-Number(l.used)-Number(l.returned),"Количество больше доступного по выдаче");
       const approval=kind==="approve"||kind==="reject";
@@ -129,26 +141,28 @@ export function registerWorkshop(app:FastifyInstance,supervisors:WeakMap<object,
       }else check(l.proposed===null,"Дождитесь решения директора");
       const job=Number(l.job??input.job??0);
       check(!input.job||job===input.job,"Указан другой ремонт");
-      const event=JSON.stringify({action:kind==="return"?"workshop_return":"repair_use",movement,job:job||undefined,recipient:l.recipient,previewDirector:supervisors.get(req)});
+      const event=JSON.stringify({action:kind==="return"?"workshop_return":"repair_use",movement,job:job||undefined,recipient:l.shared?actor:l.recipient,previewDirector:supervisors.get(req)});
       let outcome:string=kind;
       if(kind==="return"){
         await transfer(tx,actor,token,Number(l.part),Number(l.shop),Number(l.origin),amount,event);
         await tx.execute(sql`UPDATE stock_workshop_lines SET returned=returned+${amount},updated_at=clock_timestamp() WHERE movement=${movement}`);
       }else if(kind==="reject"){
-        await tx.execute(sql`UPDATE stock_workshop_lines SET proposed=null,decision_by=${actor},updated_at=clock_timestamp() WHERE movement=${movement}`);
+        await tx.execute(sql`UPDATE stock_workshop_lines SET proposed=null,job=CASE WHEN ${!!l.shared} THEN NULL ELSE job END,decision_by=${actor},updated_at=clock_timestamp() WHERE movement=${movement}`);
       }else{
         check(!mechanic||policy!.mode!=="staff","Списание доступно директору и администратору",403);
         check(job,"Выберите ремонт");await repair(tx,job);
         if(mechanic&&policy!.mode==="approval"){
+          await tx.execute(sql`SELECT id FROM stock_parts WHERE id=${l.part} FOR UPDATE`);
           const [b]=await tx.execute(sql`SELECT quantity FROM stock_location_balances WHERE part=${l.part} AND location_id=${l.shop} FOR UPDATE`);
-          check(Number(b?.quantity??0)>=amount,"В мастерской не хватает деталей");
+          check(Number(b?.quantity??0)-await waitingQuantity(tx,Number(l.part),Number(l.shop))>=amount,"В мастерской не хватает деталей");
           await tx.execute(sql`UPDATE stock_workshop_lines SET job=${job},proposed=${amount},proposed_by=${actor},updated_at=clock_timestamp() WHERE movement=${movement}`);
           outcome="pending";
         }else{
-          const n=await balance(tx,Number(l.part),Number(l.shop),-amount);
+          const n=await balance(tx,Number(l.part),Number(l.shop),-amount,movement);
           await tx.execute(sql`INSERT INTO stock_moves(actor,token,payload,part,kind,amount,balance,location_id)
             VALUES(${actor},${token},${event}::jsonb,${l.part},'doc_out',${amount},${n},${l.shop})`);
-          await tx.execute(sql`UPDATE stock_workshop_lines SET used=used+${amount},job=${job},proposed=null,decision_by=${actor},updated_at=clock_timestamp() WHERE movement=${movement}`);
+          await tx.execute(sql`UPDATE stock_workshop_lines SET used=used+${amount},
+            job=CASE WHEN ${!!l.shared} AND used+returned+${amount}<${Number(l.amount)} THEN NULL ELSE ${job}::bigint END,proposed=null,decision_by=${actor},updated_at=clock_timestamp() WHERE movement=${movement}`);
           outcome="used";
         }
       }
