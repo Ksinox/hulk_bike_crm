@@ -94,6 +94,11 @@ abstract class NativeUI extends Visual {
     void replace(){replacing=true;}
     void clearStack(){stack.clear();replace();}
     private boolean returningFromResult;
+    private View openingFrom;
+    void openHomeFrom(View origin,Runnable home){
+        openingFrom=origin;
+        try{home.run();}finally{openingFrom=null;}
+    }
     // Анимируем результат поверх исходной формы. После записи нельзя вернуться
     // к кнопке повторной отправки. Главную создаём только при выходе из результата.
     void showResult(Runnable open,Runnable exit){
@@ -157,7 +162,8 @@ abstract class NativeUI extends Visual {
             entry.source=source=toolbar.getChildAt(0);
         int old=tab;dock(requested);requested=-1;replacing=false;
         View previous=current;current=next;refresh=null;taskRefresh=null;body=null;scroll=null;anchor=null;toolbar=null;
-        if(returningFromResult&&previous!=null)flow.run(next,previous,tab>=0?tabs.getChildAt(tab):null,true);
+        if(openingFrom!=null&&previous!=null)flow.run(previous,next,openingFrom,false);
+        else if(returningFromResult&&previous!=null)flow.run(next,previous,tab>=0?tabs.getChildAt(tab):null,true);
         else if(previous!=null&&old>=0&&tab>=0&&old!=tab)
             flow.run(previous,next,tabs.getChildAt(tab),false,true);
         else if(previous!=null&&transit)flow.run(returning?next:previous,returning?previous:next,source,returning);
@@ -345,14 +351,18 @@ abstract class NativeUI extends Visual {
     void send(String path,JSONObject data,Consumer<JSONObject> done){fetch(path,data,done,false,null);}
     void get(String path,Consumer<JSONObject> done){fetch(path,null,done,false,null);}
     void fetch(String path,JSONObject data,Consumer<JSONObject> done,boolean silent,Consumer<StockApi.Failure> failure){
+        fetch(path,data,done,silent,failure,demo,adminView,false);
+    }
+    void fetch(String path,JSONObject data,Consumer<JSONObject> done,boolean silent,Consumer<StockApi.Failure> failure,
+               boolean test,boolean asAdmin,boolean switching){
         if(busy)return;
-        final boolean test=demo,asAdmin=adminView;
+        boolean oldTest=demo,oldAdmin=adminView;
         if(asAdmin&&(!path.startsWith("stock")||data!=null)){
             error("Просмотр администратора. Для изменения данных войдите под рабочей учётной записью.");return;
         }
         int ticket=page;
         if(!silent)progress.setVisibility(View.VISIBLE);
-        if(data!=null){busy=true;hideKeys();}
+        if(data!=null||switching){busy=true;hideKeys();}
         queue.execute(()->{
             JSONObject response=null;StockApi.Failure fault=null;
             try{response=api.call(path,data==null?null:data.toString(),test,asAdmin);}
@@ -361,9 +371,9 @@ abstract class NativeUI extends Visual {
             final StockApi.Failure err=fault;final JSONObject result=response;
             runOnUiThread(()->{
                 if(isDestroyed())return;
-                if(data!=null)busy=false;
+                if(data!=null||switching)busy=false;
                 if(!silent)progress.setVisibility(View.INVISIBLE);
-                if(page!=ticket||test!=demo||adminView!=asAdmin||busy)return;
+                if(page!=ticket||oldTest!=demo||adminView!=oldAdmin||busy)return;
                 if(err==null){if(!silent)banner.setVisibility(View.GONE);done.accept(result);}
                 else if(err.status==401&&path.startsWith("stock"))startSession();
                 else if(failure!=null)failure.accept(err);

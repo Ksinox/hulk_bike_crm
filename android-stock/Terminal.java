@@ -127,15 +127,17 @@ abstract class Terminal extends NativeUI {
     }
     void previewRole(int index){
         if(!db.optBoolean("adminPreview")&&!db.optBoolean("canSwitch"))return;
-        boolean old=demo,wasAdmin=adminView;
-        clearStack();screen("Переключаем профиль…");demo=index!=0;adminView=index==2;
-        Runnable rollback=()->{demo=old;adminView=wasAdmin;home();};
+        if(index<0||index>2||index==2&&!db.optBoolean("adminPreview")||index==1&&!db.optBoolean("canSwitch"))return;
+        // До подтверждения сервером оставляем текущий профиль и его права без изменений.
+        boolean mechanicTest=index!=0,adminTest=index==2;
+        View source=tapped;
         fetch("stock?location="+location,null,res->{
-            if(demo!=res.optBoolean("demo")||adminView!=s(res,"previewRole").equals("admin")){
-                rollback.run();error("Режим недоступен");return;
+            if(mechanicTest!=res.optBoolean("demo")||adminTest!=s(res,"previewRole").equals("admin")){
+                error("Режим недоступен");return;
             }
-            images.evictAll();db=res;home();
-        },false,e->{rollback.run();error(e.getMessage());});
+            demo=mechanicTest;adminView=adminTest;
+            images.evictAll();db=res;openHomeFrom(source,this::home);
+        },false,e->error(e.getMessage()),mechanicTest,adminTest,true);
     }
     void choose(String a){
         if(busy)return;
