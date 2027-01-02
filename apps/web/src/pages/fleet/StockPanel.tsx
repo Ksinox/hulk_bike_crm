@@ -42,7 +42,7 @@ export function StockPanel({ title, children, back, close, busy, large, origin }
   return createPortal(<dialog
     ref={ref} aria-labelledby={titleId} data-morph={!!origin}
     className={"hb-panel hb-stock"+(large?" hb-panel-large":"")}
-    onCancel={e=>{ e.preventDefault(); if (!busy) (back??close)(); }}
+    onCancel={e=>{ e.stopPropagation(); e.preventDefault(); if (!busy) (back??close)(); }}
     onClick={e=>{ if (!busy && e.target===ref.current) close(); }}
   >
     <section>

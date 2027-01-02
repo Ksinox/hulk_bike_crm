@@ -1,8 +1,10 @@
 import { Switch } from "@/components/ui/switch";
 import { StockPanel } from "./StockPanel";
 import { Workshop } from "./Workshop";
-import { useState, useRef, useEffect } from "react";
-import { SlidersHorizontal, Pencil, Plus, Warehouse, ArrowRightLeft, Search, ChevronRight } from "lucide-react";
+import { PartRequestQueue } from "./PartRequests";
+import { RepairDetail } from "./RepairDetail";
+import { useState, useRef, useEffect, useLayoutEffect } from "react";
+import { SlidersHorizontal, Pencil, Plus, Warehouse, ArrowRightLeft, PackageOpen, Search, ChevronRight } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useMe } from "@/lib/api/auth";
 import { api } from "@/lib/api";
@@ -11,8 +13,6 @@ type Place={id:number;name:string;avatar:number;workshop:boolean};
 type Task={id:string;number:string;vehicle:string;description:string|null;source:"fleet"|"service"|"rental";customerName:string|null;onRent?:boolean;opened:string;reportedAt:string|null;receivedAt:string|null;slot:number|null;requestId:string|null;rentalId:string|null;assignee:string|null;employee:string|null;installed:number|null};
 type Props={manager:boolean;staff:boolean;locations:Place[];reload:()=>void;select:(id:number)=>void};
 type Client={id:number;name:string;phone:string};
-type Price={id:number;name:string;priceA:number|null};
-type Order={customerName:string;totals:{left:number};items:{name:string;qty:number;price:number}[]};
 const plain="min-h-11 rounded-xl bg-surface-soft px-3 font-semibold transition-colors hover:text-blue motion-reduce:transition-none";
 const save="hb-primary";
 const field="mt-1 block w-full min-h-12 min-w-0 rounded-xl bg-surface-soft px-3 text-base";
@@ -108,41 +108,54 @@ function NewTask({busy,submit,warn}:{busy:boolean;submit:(action:()=>Promise<unk
 }
 export function StockBoard({staff,manager,locations,select,reload}:Props){
   const [panel,show]=useState(""),[busy,setBusy]=useState(false),[error,warn]=useState(""),[selectedTask,open]=useState<Task>();
-  const [location,edit]=useState<Place>(),[avatar,pick]=useState(3),[rate,price]=useState(0);
+  const [location,edit]=useState<Place>(),[avatar,pick]=useState(3);
   const [search,find]=useState("");
   const lock=useRef(false);
   const {data:me}=useMe();
-  const tasks=useQuery({queryKey:["stock-tasks",me?.id,me?.role],queryFn:()=>api.get<{tasks:Task[]}>("/api/stock/tasks"),refetchInterval:3500,retry:false});
+  const tasks=useQuery({queryKey:["stock-tasks",me?.id,me?.role],queryFn:()=>api.get<{tasks:Task[];requests?:{count:number}}>("/api/stock/tasks"),refetchInterval:2500,retry:false});
+  const incoming=tasks.data?.requests?.count;
   const task=tasks.data?.tasks.find(t=>(t.source===selectedTask?.source&&t.id===selectedTask.id)||(selectedTask?.source==="rental"&&t.source==="fleet"&&t.requestId===selectedTask.id));
-  const order=useQuery({queryKey:["stock-bill",task?.id],enabled:staff&&task?.source==="service"&&panel==="detail",queryFn:()=>api.get<{order:Order}>("/api/service-orders/"+task!.id),refetchInterval:4000});
-  const prices=useQuery({queryKey:["stock-work-rates"],enabled:staff&&panel==="detail"&&task?.source==="service",queryFn:()=>api.get<{groups:{name:string;items:Price[]}[]}>("/api/price-list?kind=service")});
+  const anchor=useRef<{panel:string;row:string;top:number}|null>(null);
+  const requests=useRef<HTMLDivElement>(null);
+  useLayoutEffect(()=>{
+    const saved=anchor.current;
+    const body=requests.current?.closest(".hb-panel-body");
+    if(!saved||!body||saved.panel!==panel)return;
+    body.scrollTop=saved.top;
+    requests.current?.querySelector<HTMLButtonElement>('[data-row="'+saved.row+'"]')?.focus({preventScroll:true});
+    anchor.current=null;
+  },[panel]);
   const shop=locations.find(l=>l.workshop);
   const list=tasks.data?.tasks||[];
   const active=list.filter(t=>t.employee),waiting=list.filter(t=>!t.employee);
-  function stage(name:string){if(lock.current)return;warn("");find("");price(0);show(name)}
+  function stage(name:string){if(lock.current)return;anchor.current=null;warn("");find("");show(name)}
   async function submit(action:()=>Promise<unknown>,next:string){
     if(lock.current)return;
     warn("");lock.current=true;setBusy(true);
-    try{await action();await tasks.refetch();reload();if(next==="detail")await order.refetch();show(next);find("");price(0)}
+    try{await action();await tasks.refetch();reload();anchor.current=null;show(next);find("")}
     catch(e){warn(e instanceof Error?e.message:"Не удалось сохранить")}
     finally{lock.current=false;setBusy(false)}
   }
   function place(p?:Place){edit(p);pick(p?.avatar||3);stage("edit")}
   const categories=panel==="queue"?waiting:active;
   const matches=categories.filter(t=>[t.vehicle,t.slot,t.number,t.rentalId,t.description,t.customerName,t.assignee].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
-  const title=({stores:"Склады",edit:location?"Изменить склад":"Новый склад",queue:"Ожидают механика",current:"Текущие ремонты",detail:task?vehicleName(task):"Заявка",create:"Новая заявка",workshop:"Выдачи, расход и возврат"} as Record<string,string>)[panel];
+  const title=({issues:"На выдачу",stores:"Склады",edit:location?"Изменить склад":"Новый склад",queue:"Ожидают механика",current:"Текущие ремонты",detail:task?vehicleName(task):"Заявка",create:"Новая заявка",workshop:"Выдачи, расход и возврат"} as Record<string,string>)[panel];
   return <div className="hb-board">
-    <div className="hb-tabs-ops" aria-label="Мастерская">
+    <div className={"hb-tabs-ops"+(staff?" hb-tabs-staff":"")} aria-label="Мастерская">
       {shop&&<button type="button" disabled={busy} onClick={()=>{select(shop.id);stage("")}}>{art(0)}<span>Склад мастерской</span></button>}
       <button type="button" disabled={busy} onClick={()=>stage("current")}>{art(1)}<span>Текущие ремонты</span><strong>{tasks.data?active.length:"…"}</strong></button>
       <button type="button" disabled={busy} onClick={()=>stage("queue")}>{art(2)}<span>Заявки</span><strong>{tasks.data?waiting.length:"…"}</strong></button>
+      {staff&&<button type="button" disabled={busy} className={incoming?"hb-needs-issue":""} onClick={()=>stage("issues")}>
+        <PackageOpen size={18}/><span>На выдачу</span><strong aria-live="polite">{incoming??"…"}</strong>
+      </button>}
       <button type="button" disabled={busy} onClick={()=>stage("workshop")}><ArrowRightLeft size={18}/><span>Выдачи и возврат</span></button>
       {manager&&<button type="button" disabled={busy} onClick={()=>stage("stores")}><Warehouse size={18}/><span>Склады</span></button>}
       {staff&&<button type="button" disabled={busy} className="hb-secondary" onClick={()=>stage("create")}><Plus size={17}/>Создать заявку</button>}
     </div>
     {tasks.isError&&<p role="alert">Не удалось обновить очередь. <button className={plain} onClick={()=>tasks.refetch()}>Повторить</button></p>}
     {panel&&<StockPanel title={title} busy={busy} close={()=>stage("")} large={panel==="workshop"}
-      back={panel==="detail"?()=>show(task?.employee?"current":"queue"):panel==="edit"?()=>stage("stores"):undefined}>
+      back={panel==="detail"?()=>{warn("");show(anchor.current?.panel??(task?.employee?"current":"queue"))}:panel==="edit"?()=>stage("stores"):undefined}>
+      {staff&&panel==="issues"&&<PartRequestQueue tasks={list}/>}
       {panel==="workshop"&&<Workshop expanded/>}
       {manager&&panel==="stores"&&<><button className={save} onClick={()=>place()}><Plus size={18}/>Добавить склад</button>
         <div className="hb-locations">{locations.map(p=><button key={p.id} className="hb-request" onClick={()=>place(p)}>{art(p.avatar)}<span><b>{p.name}</b><small>{p.workshop?"Ремонт техники":p.id===1?"Приём товара":"Хранение деталей"}</small></span><Pencil size={16}/></button>)}</div></>}
@@ -153,8 +166,11 @@ export function StockBoard({staff,manager,locations,select,reload}:Props){
         <button className={save} disabled={busy}>Сохранить склад</button></form>}
       {(panel==="current"||panel==="queue")&&<>
         <label className="hb-search hb-sticky"><Search size={18}/><input type="search" aria-label="Поиск заявок" placeholder="Техника, номер или механик" value={search} onChange={e=>find(e.target.value)}/></label>
-        <div className="hb-requests">
-          {matches.map(t=><button key={t.source+t.id} className="hb-request" onClick={()=>{open(t);show("detail");warn("");price(0)}}>
+        <div className="hb-requests" ref={requests}>
+          {matches.map(t=><button key={t.source+t.id} className="hb-request" data-row={t.source+t.id} onClick={e=>{
+            anchor.current={panel,row:t.source+t.id,top:e.currentTarget.closest(".hb-panel-body")?.scrollTop??0};
+            open(t);show("detail");warn("");
+          }}>
             {art(t.source==="fleet"||t.employee?1:2)}
             <span><b>{vehicleName(t)}{t.slot?" №"+t.slot:""}</b>
               <small>{requestTitle(t)}{t.source==="rental"&&t.onRent===false?" · Техника сдана":""}</small>
@@ -170,31 +186,20 @@ export function StockBoard({staff,manager,locations,select,reload}:Props){
       {panel==="create"&&staff&&<NewTask busy={busy} submit={submit} warn={warn}/>}
       {panel==="detail"&&!task&&<p role="status">Заявка уже закрыта или передана другому механику.</p>}
       {panel==="detail"&&task&&<>
-        <div className="hb-note">
+        <div className="hb-repair-summary">
           {art(task.source==="fleet"||task.employee?1:2)}
-          <div><b>{requestTitle(task)}</b><p>{task.assignee?"В работе · "+task.assignee:"Ожидает механика"}</p>
-            {task.slot&&<p>Номер в парке · {task.slot}</p>}
+          <div>
+            <b>{requestTitle(task)}</b>
+            <p>{task.assignee?"В работе · "+task.assignee:"Ожидает механика"}{task.slot?" · В парке №"+task.slot:""}</p>
+            <p>{task.source==="fleet"&&task.requestId?"Заявка №"+task.requestId+" от ":task.reportedAt?"Заявка от ":"Открыто "}{dateTime(task.reportedAt||task.opened)}</p>
+            {task.receivedAt&&<p>Принято в ремонт {dateTime(task.receivedAt)}</p>}
           </div>
         </div>
         {task.description&&<p className="whitespace-pre-wrap text-base">{task.description}</p>}
         {task.source==="rental"&&<p className="hb-muted">{task.onRent===false?"Техника сдана.":"Ожидает приёмки."} Расход деталей будет доступен после перевода техники в ремонт.</p>}
-        {task.source==="fleet"&&task.requestId&&<p>Заявка №{task.requestId}</p>}
-        <p className="hb-muted">{task.reportedAt?"Заявка от ":"Открыто "}{dateTime(task.reportedAt||task.opened)}
-          {task.receivedAt&&<><br/>Принято в ремонт {dateTime(task.receivedAt)}</>}</p>
-        {task.source==="fleet"&&<Workshop job={Number(task.id)}/>}
+        {task.source!=="rental"&&<RepairDetail key={task.source+task.id} source={task.source} id={task.id}
+          employee={task.employee} vehicle={vehicleName(task)} number={task.number}/>}
         {!staff&&!task.employee&&<button disabled={busy} className={save} onClick={()=>submit(()=>api.post("/api/stock/tasks/take",{id:Number(task.id),source:task.source}),"current")}>Взять в работу</button>}
-        {staff&&task.source==="service"&&order.data&&<><b>{order.data.order.customerName} · Осталось оплатить {order.data.order.totals.left} ₽</b>
-          {order.data.order.items.map((line,i)=><p key={i}>{line.name} · {line.qty} × {line.price} ₽</p>)}
-          <form className="flex max-w-lg flex-wrap items-end gap-3" onSubmit={e=>{
-            e.preventDefault();const qty=Number(new FormData(e.currentTarget).get("qty"));
-            const work=prices.data?.groups.flatMap(g=>g.items).find(i=>i.id===rate);if(!work)return;
-            void submit(()=>api.post("/api/service-orders/"+task.id+"/items",{kind:"work",priceItemId:work.id,name:work.name,qty}),"detail")}}>
-            <label className="min-w-0 flex-1">Работы из прайса<select required className={field} value={rate} onChange={e=>price(Number(e.target.value))}><option value={0}>Выберите работу</option>
-            {prices.data?.groups.map(g=><optgroup key={g.name} label={g.name}>{g.items.filter(i=>i.priceA!=null).map(i=><option key={i.id} value={i.id}>{i.name} · {i.priceA} ₽</option>)}</optgroup>)}</select></label>
-            <label>Количество<input name="qty" type="number" defaultValue={1} required min={1} max={999} className={field+" !w-24"}/></label>
-            <button disabled={busy||!rate} className={save}>Добавить в заказ</button>
-          </form></>}
-        {task.source==="service"&&staff&&(prices.isError||order.isError)&&<p role="alert">Не удалось получить заказ или прайс.</p>}
       </>}
       {error&&<p role="alert" className="text-red-600">{error}</p>}
     </StockPanel>}

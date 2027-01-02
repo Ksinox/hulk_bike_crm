@@ -1,0 +1,125 @@
+.hb-repair-summary {
+  display:flex;
+  align-items:center;
+  gap:16px;
+  min-width:0;
+}
+.hb-repair-summary img {flex:none;width:74px;height:74px}
+.hb-repair-summary b {font-weight:750;font-size:16px}
+.hb-repair-summary p {font-size:13px;color:var(--label);margin-top:3px}
+.hb-repair {
+  display:grid;
+  min-width:0;
+  gap:16px;
+  grid-template-columns:minmax(0,1fr);
+  border-top:1px solid var(--line);
+  padding-top:14px;
+}
+.hb-repair section {display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.hb-repair-bar,.hb-repair-line,.hb-repair-amount {
+  display:flex;
+  align-items:center;
+  gap:8px 14px;
+  justify-content:space-between;
+  flex-wrap:wrap;
+}
+.hb-repair-line {padding:4px 0;align-items:baseline;font-size:15px}
+.hb-repair-line+.hb-repair-line {border-top:1px solid var(--line);padding-top:10px}
+.hb-repair-line>:first-child:not(strong) {flex:1;min-width:0}
+.hb-repair-line strong,.hb-repair-options strong {flex:none;white-space:nowrap;margin-left:auto}
+.hb-repair-line small,.hb-repair-options small {display:block;color:var(--label);margin-top:3px;font-size:13px}
+.hb-repair-bill {padding:8px 14px;border-radius:14px;background:var(--soft)}
+.hb-repair-bill summary {padding-block:6px;cursor:pointer}
+.hb-repair-bill>.hb-repair-line {padding:6px 0}
+.hb-repair-bill>.hb-repair-line:last-child {font-weight:650}
+.hb-repair-bill>.hb-repair-line:last-child strong {font-size:18px}
+.hb-repair-add {
+  min-height:44px;
+  margin:-5px 0;
+  display:flex;
+  align-items:center;
+  gap:5px;
+  font-weight:650;
+  color:var(--accent);
+  border-radius:12px;
+}
+.hb-repair-action {
+  position:sticky;
+  bottom:0;
+  background:var(--paper);
+  box-shadow:0 10px 0 12px var(--paper);
+  padding-top:12px;
+  border-top:1px solid var(--line);
+  display:grid;
+  gap:8px;
+  text-align:center;
+}
+.hb-repair-action .hb-muted {font-size:13px}
+.hb-repair .hb-repair-action button,.hb-repair-confirm button[type=submit] {min-height:50px;font-size:15px}
+.hb-repair-options .hb-request {gap:9px;min-height:60px;scroll-margin-top:54px}
+.hb-repair-options .hb-request:first-child {padding-top:2px}
+.hb-repair-options .hb-request>span {min-width:0}
+.hb-repair-amount>div {
+  display:flex;
+  align-items:center;
+  padding:4px;
+  gap:3px;
+  background:var(--soft);
+  border-radius:16px;
+}
+.hb-repair-amount>div button {background:var(--paper);border-radius:50%}
+.hb-panel-body .hb-repair-amount input[type=number] {
+  margin:0;
+  padding:0;
+  width:74px;
+  min-height:44px;
+  text-align:center;
+  border:none;
+  font-size:21px;
+  font-weight:700;
+  appearance:textfield;
+}
+.hb-repair-amount input::-webkit-inner-spin-button {appearance:none}
+.hb-repair-confirm p {line-height:1.55}
+.hb-repair-confirm .hb-repair-line strong {font-size:20px}
+.hb-repair [role=alert],.hb-repair-confirm [role=alert] {color:hsl(var(--red-600,0 72% 45%))}
+@media (hover:hover) {
+  .hb-repair-add:hover {text-decoration:underline;text-underline-offset:4px}
+}
+@media (max-width:380px) {
+  .hb-repair-summary {gap:12px}
+  .hb-repair-summary img {width:56px;height:56px}
+  .hb-repair-bar {column-gap:8px}
+  .hb-repair-line {font-size:14px}
+  .hb-repair-add {font-size:13px}
+}
+@media (max-height:520px) {
+  .hb-repair-action {position:static}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .hb-repair-line {animation:hb-repair-in 210ms var(--ease)}
+  @keyframes hb-repair-in {
+    from {opacity:0;transform:translateY(6px)}
+    to {opacity:1;transform:none}
+  }
+}
+
+.hb-stock .hb-needs-issue {background:var(--tint);color:var(--accent)}
+.hb-tabs-ops .hb-needs-issue strong {
+  background:var(--accent);color:white;border-radius:20px;min-width:24px;padding:2px 6px;
+}
+.hb-request-status {padding:5px 14px;background:var(--soft);border-radius:14px}
+.hb-request-status summary {padding-block:7px;cursor:pointer;color:var(--accent);font-weight:600}
+@container(min-width:1021px) {
+  .hb-tabs-staff button {padding-inline:7px;gap:6px;flex:1 1 auto}
+}
+@container(max-width:1130px) and (min-width:650px) {
+  .hb-tabs-staff {display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  .hb-tabs-staff button {padding:4px;gap:5px}
+  .hb-tabs-staff button img {width:30px;height:30px}
+  .hb-tabs-staff button:nth-child(7) {grid-column:span 2}
+  .hb-tabs-staff button:nth-child(6):last-child {grid-column:span 3}
+}
+@container(max-width:649px) {
+  .hb-tabs-staff button:nth-child(7) {grid-column:span 2;justify-content:center}
+}
