@@ -227,7 +227,7 @@ export type CreateScooterInput = {
   note?: string | null;
 };
 
-export type PatchScooterInput = Partial<CreateScooterInput>;
+export type PatchScooterInput = Partial<CreateScooterInput> & { breakdownReason?: string };
 
 export function useCreateScooter() {
   const qc = useQueryClient();

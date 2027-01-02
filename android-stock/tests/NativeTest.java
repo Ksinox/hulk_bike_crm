@@ -87,6 +87,13 @@ public final class NativeTest extends Instrumentation {
         runOnMainSync(()->{app.clearStack();open.run();});sleep(485);snap(id);
         if(app.banner.getVisibility()==0)pass("banner-"+id);
     }
+    void swipePanel(int x,int y,int distance){
+        long start=SystemClock.uptimeMillis();
+        for(int i=0;i<=12;i++){
+            MotionEvent event=MotionEvent.obtain(start,SystemClock.uptimeMillis(),i==0?0:i==12?1:2,x,y+distance*i/12f,0);
+            event.setSource(InputDevice.SOURCE_TOUCHSCREEN);sendPointerSync(event);event.recycle();SystemClock.sleep(16);
+        }
+    }
     void review18()throws Exception{
         String tag=group.endsWith("small")?"320":group.endsWith("medium")?"360":"";
         if(group.startsWith("ui18role")){
@@ -97,6 +104,74 @@ public final class NativeTest extends Instrumentation {
         JSONObject item=app.db.getJSONArray("items").getJSONObject(0);
         for(JSONObject p:NativeUI.rows(app.db.getJSONArray("items")))if(p.optInt("quantity")>0){item=p;if(p.optBoolean("has_photo"))break;}
         JSONObject p=item;int id=p.optInt("id");String name=p.optString("name");
+        if(group.equals("ui18ledger")){
+            String sku="UI-"+System.currentTimeMillis(),partName="Кольца · "+sku;
+            runOnMainSync(()->app.send("stock",NativeUI.obj("token",NativeUI.token(),"kind","create","name",partName,"sku",sku,"amount",10),
+                reply->app.load(1,()->{app.home();app.catalog("issue");})));
+            click(partName);get("Выдача в мастерскую");type("Количество, шт.","10");sleep(420);snap("dispatch10");
+            if(find(app.current,"Получатель")!=null||find(app.current,"Назначение")!=null)throw new AssertionError("Лишние поля выдачи");
+            click("Выдать в мастерскую");yes();get("Выдачи в мастерскую");get(partName);
+            runOnMainSync(app::home);click("Профиль");click("Роль Механик");get("Сканировать");
+            runOnMainSync(app::workshop);click(partName);get("Ремонт");selectOne("Ремонт");type("Количество, шт.","8");snap("install8");
+            click("Установлено на скутер");yes();get("Выдачи в мастерскую");click(partName);get("2 шт.");get("Ремонт");snap("rest2");
+            type("Количество, шт.","2");click("Вернуть на "+app.name(1));yes();get("Выдачи в мастерскую");
+            runOnMainSync(app::home);click("Профиль");click("Роль Директор");get("Сканировать");
+            JSONObject[] itemAfter={null};for(JSONObject x:NativeUI.rows(NativeUI.array(app.db,"items")))if(sku.equals(x.optString("sku")))itemAfter[0]=x;
+            if(itemAfter[0]==null||itemAfter[0].optInt("quantity")!=2)throw new AssertionError("Остаток после возврата");
+            runOnMainSync(()->app.journal(itemAfter[0].optInt("id")));sleep(500);snap("ledger2");pass("10-8-2=0 / 2");return;
+        }
+        if(group.equals("ui18motions")){
+            if(!android.animation.ValueAnimator.areAnimatorsEnabled())throw new AssertionError("Анимации выключены");
+            runOnMainSync(()->app.navigate(1));SystemClock.sleep(105);
+            runOnMainSync(()->{
+                RectF at=new RectF(app.tabs.ink.current);app.navigate(3);
+                if(!app.tabs.ink.current.equals(at))throw new AssertionError("Прыжок при прерывании");
+            });
+            sleep(410);if(app.shell.getChildCount()!=1)throw new AssertionError("Лишний слой");
+            click("Внешний вид");click("Тёмная");click("Светлая");click("Сетка");click("Список");
+            if(app.dark||app.shell.getChildCount()!=1)throw new AssertionError("Слои темы");
+            goBack();click("Главная");click("Товары");click("Фильтры");
+            View header=get("Фильтры");int[] xy=new int[2];runOnMainSync(()->header.getLocationOnScreen(xy));
+            swipePanel(xy[0]+12,xy[1]+15,app.dp(245));sleep(420);
+            if(app.filterDialog!=null)throw new AssertionError("Панель не закрылась");
+            goBack();click("Категории");click("Мастерская");click("Склад");sleep(420);
+            if(app.shell.getChildCount()!=1)throw new AssertionError("Слои после открытия склада");
+            goBack();goBack();click("Журнал");click("Мастерская");sleep(390);
+            if(!get("Мастерская").isSelected())throw new AssertionError("Склад журнала");
+            return;
+        }
+        if(group.startsWith("ui18polish")){
+            for(String role:new String[]{"Администратор","Механик","Директор"}){
+                click("Профиль");click("Роль "+role);get("Сканировать");sleep(360);
+                if(app.adminView!=role.equals("Администратор")||app.admin()!=role.equals("Директор")||
+                    app.staff()==role.equals("Механик"))throw new AssertionError("Права "+role);
+                pass("Права "+role);
+            }
+            scene("policy"+tag,app::policy);click("Согласование с директором");snap("approval"+tag);
+            scene("archive"+tag,()->app.archive(p));get("Оформить списание");
+            scene("basket"+tag,app::basket);click("Каталог");goBack();
+            JSONObject print=new JSONObject(p.toString());print.put("barcode","0046010214438");
+            scene("print"+tag,()->app.sticker(print));click("Показывать цену");snap("printoff"+tag);
+            if(((Switch)get("Показывать цену")).isChecked())throw new AssertionError("тумблер");
+            scene("desk"+tag,()->app.desk("",0));get("Новый документ");return;
+        }
+        if(group.equals("ui18rental")){
+            String suffix;
+            try(FileInputStream source=new FileInputStream(new File(app.getExternalFilesDir(null),"rental.txt"))){
+                suffix=new String(StockApi.read(source,100),"UTF-8").trim();
+            }
+            runOnMainSync(()->app.newTask());View label=get("Клиент");
+            Spinner spin=app.current.findViewById(label.getLabelFor());
+            int choice=-1;
+            for(int j=0;j<spin.getCount();j++)if(spin.getItemAtPosition(j).toString().contains("Тест аренды "+suffix+" "))choice=j;
+            if(choice<1)throw new AssertionError("Клиент с арендой");
+            int selected=choice;
+            runOnMainSync(()->spin.setSelection(selected));get("Техника");sleep(350);
+            get("До сдачи или замены техника останется в аренде.");
+            String symptom="Стук вариатора при разгоне · "+suffix;
+            type("Проблема",symptom);snap("rental");click("Создать заявку");get("Ожидают механика");get(symptom);click(symptom);
+            get("Проблема");snap("rentalDetail");return;
+        }
         if(group.startsWith("ui18design")){
             click("Категории");click("Мастерская");click("Заявки");get("Ожидают механика");get("Android Test 17");
             snap("tasks"+tag);click("Поиск заявок");sleep(460);
@@ -187,7 +262,7 @@ public final class NativeTest extends Instrumentation {
             scene("shop",app::shopHub);click("Заявки");sleep(470);snap("tasks");click("Создать заявку");sleep(520);snap("create");click("Сторонний");snap("external");
             scene("desk",()->app.desk("",0));get("Новый документ");
             scene("groupnew",()->app.editGroup(-1));click("Запросить картинку");snap("requested");
-            scene("address",()->app.address(id));scene("print",()->app.sticker(p));click("Предпросмотр печати");snap("printed");
+            scene("address",()->app.address(id));JSONObject labelCopy=new JSONObject(p.toString());labelCopy.put("barcode","0046010214438");scene("print",()->app.sticker(labelCopy));click("Предпросмотр печати");snap("printed");
             JSONObject[] floorData={null};runOnMainSync(()->app.get("stock?location="+app.workshopId(),r->floorData[0]=r));sleep(650);
             for(JSONObject w:NativeUI.rows(NativeUI.array(floorData[0],"items")))if(w.optInt("quantity")>0){scene("loose",()->app.workPart(w));break;}
             JSONObject[] tasks={null};runOnMainSync(()->app.get("stock/tasks",r->tasks[0]=r));sleep(650);
@@ -216,22 +291,33 @@ public final class NativeTest extends Instrumentation {
             return;
         }
         if(group.equals("ui18video")){
-            pass("video_ready");sleep(2400);click("Категории");sleep(730);click("Товары");sleep(440);click("Все товары");sleep(780);
-            click("Фильтры");sleep(690);click("Показать товары");sleep(650);
+            pass("video_ready");sleep(2400);click("Категории");sleep(490);click("Товары");sleep(440);click("Все товары");sleep(780);
+            click("Фильтры");sleep(490);click("Сетка");click("Список");click("Показать товары");sleep(500);
+            runOnMainSync(()->((EditText)app.current.findViewWithTag("search")).setText(name));sleep(520);
             runOnMainSync(()->app.current.findViewWithTag("part-"+id).performClick());get("Карточка товара");sleep(1450);
             click("Выдать");sleep(700);click("Увеличить");sleep(730);goBack();sleep(500);
-            goBack();sleep(430);goBack();sleep(390);goBack();click("Журнал");sleep(1000);click("Настройки");sleep(800);click("Главная");sleep(1300);
+            goBack();sleep(430);goBack();sleep(390);goBack();click("Журнал");sleep(480);click("Мастерская");sleep(410);click("Все склады");click("Настройки");sleep(440);
+            click("Кто подтверждает расход");click("Согласование с директором");click("Механик в мастерской");goBack();
+            click("Внешний вид");click("Тёмная");sleep(400);click("Светлая");click("Сетка");click("Список");goBack();
+            click("Главная");sleep(900);
             return;
         }
-        if(group.equals("ui18camera")){
+        if(group.startsWith("ui18camera")){
             ActivityMonitor observer=addMonitor(ScanActivity.class.getName(),null,false);
             click("Сканировать");ScanActivity camera=(ScanActivity)waitForMonitorWithTimeout(observer,8500);
-            sleep(1600);snap("camera");if(camera==null)throw new AssertionError("camera");
+            sleep(1600);if(camera==null||app.checkSelfPermission(android.Manifest.permission.CAMERA)!=0)throw new AssertionError("camera");
+            snap("camera"+tag);
             runOnMainSync(()->{
                 Bitmap shot=app.barcode("0046010214438");
                 camera.review(new com.google.zxing.Result("0046010214438",null,null,com.google.zxing.BarcodeFormat.CODE_128),shot);
             });
-            sleep(380);snap("frame");runOnMainSync(camera::finish);return;
+            sleep(410);snap("frame"+tag);
+            runOnMainSync(()->{
+                View code=find(camera.getWindow().getDecorView(),"0046010214438");
+                if(!(code instanceof EditText))throw new AssertionError("Нет редактируемого кода");
+                ((EditText)code).setText("0046010214439");
+                camera.finish();
+            });return;
         }
         if(group.equals("ui18desk")){
             scene("desk",()->app.desk("",0));get("Новый документ");
@@ -290,7 +376,7 @@ public final class NativeTest extends Instrumentation {
         click("Создать заявку");get("Ожидают механика");get("Android Test 17");click("Android Test 17");click("Добавить из прайса");get("Замена фильтра 17");snap("price17");
         click("Замена фильтра 17");click("Добавить в заказ");get("Осталось оплатить · 500 ₽");snap("billed17");
         goBack();click("Товары");click("Фильтры");snap("filter17");click("Все");click("Показать товары");goBack();
-        click("Мой профиль");click("Настройка главной");if(((CheckBox)get("Последние операции")).isChecked())click("Последние операции");if(!((CheckBox)get("Заявки на ремонт")).isChecked())click("Заявки на ремонт");click("Сохранить");get("Заявки на ремонт");snap("blocks17");
+        click("Мой профиль");click("Настройка главной");if(((Switch)get("Последние операции")).isChecked())click("Последние операции");if(!((Switch)get("Заявки на ремонт")).isChecked())click("Заявки на ремонт");click("Сохранить");get("Заявки на ремонт");snap("blocks17");
         click("Мой профиль");click("Склады");click("Добавить склад");type("Название","Ангар "+System.currentTimeMillis());click("Гараж");snap("avatar17");click("Создать склад");get("Добавить склад");
     }
     void size()throws Exception{

@@ -30,6 +30,7 @@ export function ScooterStatusModal({
   scooter: ApiScooter;
   onClose: () => void;
 }) {
+  const [reason, setReason] = useState("");
   const [selected, setSelected] = useState<ScooterBaseStatus>(scooter.baseStatus);
   const patch = usePatchScooter();
   const { data: rentals = [] } = useApiRentals();
@@ -68,10 +69,11 @@ export function ScooterStatusModal({
         summary: `Перенос ${scooterModelName(scooter.name)}: «${optionLabel(scooter.baseStatus)}» → «${optionLabel(selected)}»`,
         details: [
           `Скутер: ${scooterModelName(scooter.name)}${scooter.frameNumber ? ` · рама ${scooter.frameNumber}` : ""}`,
+          ...(selected === "repair" && reason.trim() ? [`Причина ремонта: ${reason.trim()}`] : []),
           "Категория в парке изменится сразу после подтверждения.",
         ],
       });
-      await patch.mutateAsync({ id: scooter.id, patch: { baseStatus: selected } });
+      await patch.mutateAsync({ id: scooter.id, patch: { baseStatus: selected, ...(selected === "repair" && reason.trim() ? { breakdownReason: reason.trim() } : {}) } });
       toast.success("Статус изменён", `${scooterModelName(scooter.name)}: «${optionLabel(selected)}»`);
       onClose();
     } catch (e) {
@@ -197,6 +199,15 @@ export function ScooterStatusModal({
               </button>
             );
           })}
+          {selected === "repair" && selected !== scooter.baseStatus && (
+            <label className="block p-3 text-sm font-semibold text-ink">
+              Причина ремонта
+              <textarea rows={3} maxLength={200} value={reason} onChange={e => setReason(e.target.value)}
+                className="mt-2 block w-full resize-y rounded-xl border border-border bg-surface-soft p-3 text-sm font-normal"
+                placeholder="Что нужно проверить или устранить" />
+              <span className="text-xs font-normal text-muted">Механик увидит описание в заявке вместе с номером скутера.</span>
+            </label>
+          )}
         </div>
         <div className="flex justify-end gap-2 border-t border-border bg-surface-soft px-5 py-3">
           <button

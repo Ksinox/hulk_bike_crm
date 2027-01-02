@@ -1,6 +1,8 @@
+import { StockPanel } from "./StockPanel";
 import { SectionLoader } from "@/components/SectionLoader";
 import { useMemo, useState } from "react";
-import { Check, Loader2, Package, Pencil, Plus, Star, Trash2, X } from "lucide-react";
+import "./stockDesk.css";
+import { Search, Check, Loader2, Package, Pencil, Plus, Star, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -24,11 +26,10 @@ export function EquipmentCatalog(props: { embedded?: boolean }) {
   const { data: me } = useMe();
   const [parts, setParts] = useState(location.hash === "#/stock");
   if (me?.role !== "admin" && me?.role !== "creator" && me?.role !== "director") return <Equipment {...props}/>;
-  return <div className="min-w-0">
-    <nav aria-label="Раздел склада" className="mb-2 flex flex-wrap gap-2">
+  return <div className="hb-frame">
+    <nav aria-label="Раздел склада" className="hb-stock hb-tabs" data-parts={parts}>
       {["Экипировка", "Запчасти"].map((name,i)=><button key={name}
-        aria-pressed={parts===!!i} onClick={()=>setParts(!!i)}
-        className={cn("min-h-11 rounded-xl px-3 text-sm font-bold",parts===!!i?"bg-ink text-surface":"bg-surface text-ink")}>{name}</button>)}
+        aria-pressed={parts===!!i} onClick={()=>setParts(!!i)}>{name}</button>)}
     </nav>
     {parts?<Stock/>:<Equipment {...props}/>}
   </div>;
@@ -48,39 +49,29 @@ function Equipment({ embedded = false }: { embedded?: boolean }) {
     [items],
   );
 
+  const [query, search] = useState("");
+  const names = sorted.filter(item=>[item.name,item.note].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   return (
-    <div className="flex min-w-0 flex-col gap-4 pb-8">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold text-ink">{embedded ? "Экипировка" : "Склад"}</h1>
-        <button type="button" onClick={() => setAddOpen(true)}
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-blue px-4 text-sm font-bold text-white hover:bg-blue-700">
-          <Plus size={16} /> Добавить модель
-        </button>
+    <div className="hb-stock hb-catalog">
+      <header className="hb-title">
+        <div><h1>{embedded?"Экипировка":"Склад экипировки"}</h1>
+          {!isLoading&&!isError&&<span role="status">Моделей {names.length} · Выдано {names.reduce((a,v)=>a+v.issued,0)} шт.</span>}
+        </div>
+        <button type="button" className="hb-primary" onClick={()=>setAddOpen(true)}><Plus size={18}/>Добавить модель</button>
+      </header>
+      {isLoading&&<SectionLoader label="Считаем остатки"/>}
+      {isError&&<button className="hb-secondary" onClick={()=>refetch()}>Не удалось получить остатки. Обновить</button>}
+      <div className="hb-list">
+        <div className="hb-toolbar">
+          <label className="hb-search"><Search size={18}/><input aria-label="Поиск экипировки" type="search" value={query} placeholder="Модель или примечание" onChange={e=>search(e.target.value)}/></label>
+          {!isLoading&&!isError&&<span className="hb-muted">Без ревизии · {names.filter(i=>i.stockTotal==null).length}</span>}
+        </div>
+        <div aria-hidden className="hb-equipment hb-caption">
+          <span>Модель</span><span>Тариф</span><span>Всего</span><span>Выдано</span><span>Свободно</span><span>Действия</span>
+        </div>
+        {names.map(it=><EquipmentCard key={it.id} item={it} onEdit={()=>setEditing(it)}/>)}
+        {!names.length&&!isLoading&&!isError&&<p className="hb-empty">{query?"Модель не найдена":"Пока нет моделей. Добавьте первую."}</p>}
       </div>
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        {!embedded && <h2 className="text-base font-bold">Экипировка</h2>}
-        {!isLoading && !isError && <span className="text-sm text-muted" role="status">
-          Моделей {items.length} · Выдано {items.reduce((a, v) => a + v.issued, 0)} шт.
-        </span>}
-      </div>
-      {isLoading && <SectionLoader label="Считаем остатки"/>}
-      {isError && <button className="min-h-11 text-blue" onClick={() => refetch()}>Не удалось получить остатки. Обновить</button>}
-      <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-        {sorted.map((it) => (
-          <EquipmentCard
-            key={it.id}
-            item={it}
-            onEdit={() => setEditing(it)}
-          />
-        ))}
-        {sorted.length === 0 && !isLoading && !isError && (
-          <div className="col-span-full rounded-2xl bg-surface p-8 text-center text-muted shadow-card-sm">
-            <Package size={24} className="mx-auto mb-2" />
-            Пока ни одной позиции. Добавьте первую.
-          </div>
-        )}
-      </div>
-
       {addOpen && <EquipmentFormModal onClose={() => setAddOpen(false)} />}
       {editing && (
         <EquipmentFormModal initial={editing} onClose={() => setEditing(null)} />
@@ -106,8 +97,31 @@ function EquipmentCard({
     });
     if (ok) del.mutate(item.id);
   };
-  return <EquipmentCardView item={item} onEdit={onEdit} onDelete={onDelete}
+  return <EquipmentRow item={item} onEdit={onEdit} onDelete={onDelete}
     pending={del.isPending} error={del.isError ? del.error.message : undefined}/>;
+}
+
+function EquipmentRow({item,onEdit,onDelete,pending,error}:{
+  item:ApiEquipmentItem;onEdit:()=>void;onDelete:()=>void;pending:boolean;error?:string;
+}){
+  const available=item.stockTotal==null?null:item.stockTotal-item.issued;
+  return <article className="hb-equipment hb-line">
+    <button className="hb-key" onClick={onEdit} type="button">
+      <span className="hb-thumb">{item.avatarKey?<img alt="" src={fileUrl(item.avatarKey,{variant:"thumb"})??""}/>:<Package size={22}/>}</span>
+      <span><b>{item.name}{item.quickPick&&<Star aria-label="Быстрый выбор" size={14} className="ml-1 inline fill-amber-400 text-amber-500"/>}</b>
+      {item.note&&<small>{item.note}</small>}</span>
+    </button>
+    <span className="hb-rate">{item.isFree?"Бесплатно":item.price+" ₽/сут"}</span>
+    <span className="hb-n"><small>Всего</small>{item.stockTotal??"—"}</span>
+    <span className="hb-n"><small>Выдано</small>{item.issued}</span>
+    <span className="hb-n" data-state={available===null?"unknown":available<=0?"empty":"ok"}><small>Свободно</small>{available??"—"}</span>
+    <div className="hb-actions">
+      <button type="button" onClick={onEdit} className="hb-secondary" aria-label={(available===null?"Указать количество":"Провести ревизию")+" · "+item.name}>{available===null?"Указать количество":"Провести ревизию"}</button>
+      <button type="button" onClick={onEdit} className="hb-icon" aria-label={"Изменить "+item.name} title="Изменить"><Pencil size={16}/></button>
+      <button type="button" onClick={onDelete} className="hb-icon hb-delete" disabled={pending||item.issued>0} aria-label={"Удалить "+item.name} title={item.issued?"Сначала верните экипировку":"Удалить"}><Trash2 size={17}/></button>
+    </div>
+    {error&&<p role="alert" className="col-span-full text-red-600">{error}</p>}
+  </article>;
 }
 
 export function EquipmentCardView({ item, onEdit, onDelete, pending, error }: {
@@ -236,26 +250,7 @@ function EquipmentFormModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[100] flex items-stretch justify-center overflow-y-auto bg-ink/55 p-0 backdrop-blur-sm sm:items-start sm:p-6"
-    >
-      <div
-        className="min-h-[100dvh] w-full overflow-hidden rounded-none bg-surface shadow-card-lg sm:mt-16 sm:min-h-0 sm:max-w-[440px] sm:rounded-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-border bg-surface-soft px-5 py-3">
-          <div className="text-[15px] font-bold">
-            {isEdit ? "Изменить экипировку" : "Новая экипировка"}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-2 hover:bg-white hover:text-ink"
-          >
-            <X size={16} />
-          </button>
-        </div>
-        <div className="flex flex-col gap-4 px-5 py-5">
+    <StockPanel title={isEdit?"Изменить экипировку":"Новая экипировка"} close={onClose} busy={pending}>
           {isEdit && <EquipAvatarEditor item={initial} />}
           {!isEdit && (
             <div className="rounded-[10px] bg-surface-soft px-3 py-2 text-[11px] text-muted-2">
@@ -264,7 +259,7 @@ function EquipmentFormModal({
           )}
 
           <div>
-            <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-2">
+            <div className="mb-1 text-sm font-medium">
               Название
             </div>
             <input
@@ -272,7 +267,7 @@ function EquipmentFormModal({
               value={name}
               onChange={(e) => setName(e.target.value)}
               maxLength={100}
-              placeholder="Шлем, цепь, термокороб…"
+              aria-label="Название" placeholder="Шлем, цепь, термокороб…"
               className="h-12 w-full rounded-[10px] border border-border bg-white px-3 text-[15px] outline-none focus:border-blue"
             />
           </div>
@@ -296,11 +291,11 @@ function EquipmentFormModal({
 
           {!isFree && (
             <div>
-              <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-2">
+              <div className="mb-1 text-sm font-medium">
                 Цена (₽/сут)
               </div>
               <input
-                type="number"
+                aria-label="Цена" type="number"
                 value={price}
                 onChange={(e) => setPrice(Math.max(0, Number(e.target.value) || 0))}
                 className="h-12 w-full rounded-[10px] border border-border bg-white px-3 text-[15px] outline-none focus:border-blue"
@@ -314,11 +309,11 @@ function EquipmentFormModal({
           </label>
 
           <div>
-            <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-2">
+            <div className="mb-1 text-sm font-medium">
               Примечание
             </div>
             <textarea
-              value={note}
+              aria-label="Примечание" value={note}
               onChange={(e) => setNote(e.target.value)}
               rows={2}
               className="w-full rounded-[10px] border border-border bg-white px-3 py-2 text-[13px] outline-none focus:border-blue"
@@ -334,7 +329,7 @@ function EquipmentFormModal({
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={onClose} disabled={pending}
               className="rounded-full bg-surface-soft px-4 py-2 text-[13px] font-semibold hover:bg-border"
             >
               Отмена
@@ -343,20 +338,13 @@ function EquipmentFormModal({
               type="button"
               onClick={submit}
               disabled={!canSave || pending}
-              className={cn(
-                "inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-bold transition-colors",
-                !canSave || pending
-                  ? "cursor-not-allowed bg-surface-soft text-muted-2"
-                  : "bg-ink text-white hover:bg-blue-600",
-              )}
+              className="hb-primary"
             >
               {pending ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
               {isEdit ? "Сохранить" : "Создать"}
             </button>
           </div>
-        </div>
-      </div>
-    </div>
+    </StockPanel>
   );
 }
 
@@ -368,8 +356,8 @@ function EquipAvatarEditor({ item }: { item: ApiEquipmentItem }) {
   const live = all.find((x) => x.id === item.id) ?? item;
   return (
     <div>
-      <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-2">
-        Аватарка
+      <div className="mb-1 text-sm font-medium">
+        Фото модели
       </div>
       <AvatarUpload
         avatarKey={live.avatarKey}
@@ -380,7 +368,7 @@ function EquipAvatarEditor({ item }: { item: ApiEquipmentItem }) {
           uploadMut.mutateAsync({ id: item.id, file: full, thumb })
         }
         onRemove={() => deleteMut.mutateAsync(item.id)}
-        cropTitle={`Кропнуть аватарку «${item.name}»`}
+        cropTitle={`Обрезать фото «${item.name}»`}
       />
     </div>
   );

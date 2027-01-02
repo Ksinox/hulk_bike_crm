@@ -295,7 +295,7 @@ function RepairJobRow({
           <span>Ремонт #{String(job.id).padStart(3, "0")}</span>
           {job.rental?.clientName && (
             <span className="text-[11px] font-normal text-muted-2">
-              · по аренде клиента {job.rental.clientName}
+              · Аренда №{job.rental.id} · Последний арендатор {job.rental.clientName}
             </span>
           )}
         </div>
@@ -306,7 +306,7 @@ function RepairJobRow({
           </div>
         )}
         <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted">
-          <span>{formatDateRu(job.startedAt.slice(0, 10))}</span>
+          <span>{new Date(job.startedAt).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Moscow" })}</span>
           {job.completedAt && (
             <>
               <span>→</span>

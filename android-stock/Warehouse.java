@@ -46,22 +46,28 @@ public final class Warehouse extends Reports {
         }catch(Exception e){return null;}
     }
     void sticker(JSONObject p){
-        screen("Этикетка");String code=s(p,"code").isEmpty()?s(p,"sku"):s(p,"code");
+        screen("Этикетка");String code=s(p,"barcode").isEmpty()?s(p,"code").isEmpty()?s(p,"sku"):s(p,"code"):s(p,"barcode");
         Bitmap image=barcode(code);
         if(image==null){note("Для Code 128 нужен код из цифр и латинских символов");return;}
         LinearLayout sheet=column();pad(sheet,16,16);round(sheet,SURFACE,20);
         LinearLayout paper=column();pad(paper,13,16);round(paper,Color.WHITE,16);
         paper.addView(type(s(p,"name"),16,800,0xff121622));ImageView v=new ImageView(this);v.setImageBitmap(image);v.setAdjustViewBounds(true);add(paper,v,7);
-        paper.addView(centered(code,14,700,0xff121622));add(paper,centered(s(p,"sku"),24,800,0xff121622),14);sheet.addView(paper);add(sheet);
+        TextView digits=centered(code,14,700,0xff121622);digits.setLetterSpacing(.15f);paper.addView(digits);sheet.addView(paper);
+        if(!s(p,"sku").isEmpty()&&!code.equals(s(p,"sku"))){
+            TextView sku=centered(s(p,"sku"),28,800,0xff121622);round(sku,Color.WHITE,10);pad(sku,5,9);add(sheet,sku,2);
+        }
+        add(sheet);
         Spinner size=select("Размер этикетки",Arrays.asList("58 × 40 мм","100 × 56 мм"),0);
-        EditText copies=qty(1);((TextView)body.getChildAt(body.getChildCount()-2)).setText("Экземпляры");
-        CheckBox price=check("Показывать цену",true);
+        EditText copies=qty(1);copies.setTextSize(34);
+        TextView quantity=(TextView)body.getChildAt(body.getChildCount()-2);quantity.setText("Экземпляры");
+        quantity.setTextColor(INK);quantity.setTextSize(19);quantity.setTypeface(face(780));
+        Switch price=check("Показывать цену",true);
         Runnable run=()->{
             List<String> lines=new ArrayList<>(Arrays.asList(s(p,"name"),code));
             if(price.isChecked())lines.add(money(p.optDouble("sell",0)));
             if(!valid(copies,100))return;
             pdf("Этикетка",lines,image,size.getSelectedItemPosition()==0,integer(copies));
-        };pin(button("Предпросмотр печати",BLUE,run));
+        };pinAction("Предпросмотр печати","Printer",run);
     }
     void output(JSONObject d){
         List<String> lines=new ArrayList<>();

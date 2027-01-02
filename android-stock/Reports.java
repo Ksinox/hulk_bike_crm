@@ -21,7 +21,7 @@ abstract class Reports extends Directories {
     void analysis(){
         screen("Отчёты и касса");note(place(wh));
         EditText first=field("С даты",LocalDate.now().withDayOfMonth(1).toString()),last=field("По дату",today());
-        CheckBox all=check("Все склады",false);
+        Switch all=check("Все склады",false);
         for(String name:new String[]{"Остатки","Ниже минимума","Продажи","Прибыль и убытки","Касса","Задолженность","Возвраты","По дням","По месяцам","По товарам","По покупателям","По поставщикам","Движение товаров"}){
             link(name,"","reports",()->attempt(()->{
                 String a=value(first),b=value(last);date(a);date(b);require(a.compareTo(b)<=0,"Проверьте даты");

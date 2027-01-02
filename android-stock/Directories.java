@@ -41,7 +41,7 @@ abstract class Directories extends Desk {
     void goods(){
         screen("Товары и цены");pair(soft("Добавить товар",()->product(null,"")),soft("Прайс-листы",this::rates));
         EditText search=field("Название, артикул, метка","");
-        CheckBox hidden=check("Только архив",false);
+        Switch hidden=check("Только архив",false);
         ArrayList<String> labels=new ArrayList<>();labels.add("Все группы");labels.addAll(strings(array(book,"groups")));
         Spinner group=select("Группа",labels,0);
         LinearLayout l=column();add(l);
@@ -237,7 +237,7 @@ abstract class Directories extends Desk {
         EditText discount=field("Скидка, %",p==null?"0":p.optString("discount","0"),8194);
         List<String> options=prices();options.add(0,"Как на складе");
         Spinner rate=kind.equals("Покупатель")?select("Прайс-лист",options,p==null?0:p.optInt("tariff",-1)+1):null;
-        CheckBox hidden=check("Скрыть",p!=null&&p.optBoolean("hidden"));
+        Switch hidden=check("Скрыть",p!=null&&p.optBoolean("hidden"));
         primary("Сохранить",()->attempt(()->{
             JSONObject data=copy(book);JSONObject out=i<0?obj("kind",kind):array(data,"parties").optJSONObject(i);
             String key=normal(value(fields[0]));require(!key.isEmpty(),"Укажите название");
@@ -313,9 +313,9 @@ abstract class Directories extends Desk {
         note("Закрытие периода распространяется на расширенные документы и затраты. Быстрые движения доступны.");
         Spinner rule=select("Розничная цена",Arrays.asList("Из карточки","Последняя продажа","Себестоимость × коэффициент"),Arrays.asList("fixed","recent","factor").indexOf(s(pref(),"saleRule")));
         EditText factor=field("Коэффициент",pref().optString("saleFactor","1"),8194);
-        CheckBox min=check("Показывать минимальные остатки",pref().optBoolean("showMin"));
+        Switch min=check("Показывать минимальные остатки",pref().optBoolean("showMin"));
         EditText color=field("Цвет предупреждения",pref().optString("minColor","#af2923"));
-        CheckBox paid=check("Приход и продажа сразу оплачены",pref().optBoolean("defaultPaid"));
+        Switch paid=check("Приход и продажа сразу оплачены",pref().optBoolean("defaultPaid"));
         primary("Сохранить",()->attempt(()->{
             if(!value(fields[6]).isEmpty())date(value(fields[6]));
             JSONObject data=copy(book),x=data.optJSONObject("settings");

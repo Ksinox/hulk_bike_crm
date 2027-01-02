@@ -4,14 +4,14 @@ import { api } from "@/lib/api";
 import { useMe } from "@/lib/api/auth";
 
 type Line = {
-  movement:string; issuer:string; receiver:string; part:number;
+  movement:string; shared?:boolean; issuer:string; receiver:string; part:number;
   job:string|null; name:string; status:string; scooter:string; origin:string;
   amount:number; used:number; returned:number; proposed:number|null;
   remaining:number; available:number; revision:string;
 };
 type Policy = "own"|"staff"|"approval";
 const modes:Record<Policy,string>={
-  own:"Механик по своей выдаче, директор и администратор",
+  own:"Механик в мастерской, директор и администратор",
   staff:"Директор и администратор",
   approval:"Механик подаёт, директор подтверждает",
 };
@@ -53,9 +53,13 @@ function RecordLine({line:l,mode}:{line:Line;mode:Policy}){
     finally{wait(false)}
   }
   return <article className="min-w-0 space-y-1 break-words border-b border-current/10 py-3">
-    <strong>{l.name} · {l.job?"Ремонт №"+l.job+" · "+l.scooter:"Без ремонта"}</strong>
-    <p>{l.origin} → Мастерская · выдал {l.issuer}, получил {l.receiver}</p>
-    <p>Выдано {l.amount} · установлено {l.used} · возвращено {l.returned} · остаток по выдаче {l.remaining}</p>
+    <strong className="text-base">{l.name}</strong>
+    <p>{l.job?"Ремонт №"+l.job+" · "+l.scooter:"Без привязки к ремонту"}</p>
+    <p className="text-muted">{l.origin} → Мастерская · выдал {l.issuer}{!l.shared&&", получил "+l.receiver}</p>
+    <dl className="grid grid-cols-2 gap-3 rounded-xl bg-surface-soft p-3 sm:grid-cols-4">
+      {[["Выдано",l.amount],["Установлено",l.used],["Возвращено",l.returned],["Остаток",l.remaining]].map(([label,qty])=>
+        <div key={label}><dt className="text-sm text-muted">{label}</dt><dd className="text-lg font-bold tabular-nums">{qty}</dd></div>)}
+    </dl>
     <p>В мастерской сейчас {l.available} шт.</p>
     {l.proposed?<div className="flex flex-wrap items-center gap-2">
       Ждёт решения · {l.proposed} шт.
@@ -77,16 +81,15 @@ function RecordLine({line:l,mode}:{line:Line;mode:Policy}){
     {error&&<p role="alert" className="text-red-600">{error}</p>}
   </article>
 }
-export function Workshop({job}:{job?:number}){
+export function Workshop({job,expanded}:{job?:number;expanded?:boolean}){
   const me=useMe().data;
   const {data,isError,refetch}=useWorkshop();
   const [error,warn]=useState("");
   const [search,find]=useState("");
-  if(!data)return !job&&isError?<button className={btn} onClick={()=>refetch()}>Повторить загрузку мастерской</button>:null;
+  if(!data)return !job&&isError?<button className={btn} onClick={()=>refetch()}>Повторить загрузку мастерской</button>:expanded?<p role="status">Получаем выдачи…</p>:null;
   const rows=data.lines.filter(l=>(!job||Number(l.job)===job)&&[l.name,l.issuer,l.receiver,l.job,l.scooter].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
   if(job&&!data.lines.some(l=>Number(l.job)===job))return null;
-  return <details className="my-2 min-w-0 rounded-xl bg-surface px-3 py-1 text-sm text-ink">
-    <summary className="cursor-pointer py-3 font-bold text-blue">{job?"Детали ремонта":"Выдачи, расход и возврат"} · {rows.length}</summary>
+  const body=<>
     {!job&&<input className={field} type="search" aria-label="Поиск по выдачам" placeholder="Товар, сотрудник или ремонт" value={search} onChange={e=>find(e.target.value)}/>}
     {!job&&(me?.role==="director"||me?.role==="creator")&&<label className="mt-2 block">Кто подтверждает расход
       <select className={field} value={data.mode} onChange={async e=>{
@@ -96,6 +99,11 @@ export function Workshop({job}:{job?:number}){
     </label>}
     {error&&<p role="alert">{error}</p>}
     {rows.map(l=><RecordLine key={l.movement} line={l} mode={data.mode}/>)}
-    {!rows.length&&<p>Выдач пока нет</p>}
+    {!rows.length&&<p>{search?"Ничего не найдено":"Выдач пока нет"}</p>}
+  </>;
+  if(expanded)return <div className="hb-dispatch">{body}</div>;
+  return <details className="my-2 min-w-0 rounded-xl bg-surface px-3 py-1 text-sm text-ink">
+    <summary className="cursor-pointer py-3 font-bold text-blue">{job?"Детали ремонта":"Выдачи, расход и возврат"} · {rows.length}</summary>
+    {body}
   </details>
 }

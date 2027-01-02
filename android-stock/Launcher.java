@@ -84,12 +84,8 @@ abstract class Launcher extends Terminal {
         heading("Блоки под кнопками");android.widget.Switch[] controls=new android.widget.Switch[3];
         for(int i=0;i<3;i++){
             LinearLayout r=row(new String[]{"Последние операции","Заявки на ремонт","Текущие ремонты"}[i],"",new String[]{"History","ClipboardList","Wrench"}[i],null);
-            android.widget.Switch sw=controls[i]=new android.widget.Switch(this);
-            GradientDrawable track=new GradientDrawable();track.setSize(dp(46),dp(26));track.setCornerRadius(dp(15));
-            track.setColor(new android.content.res.ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{0xff2054f4,dark?0xff505565:0xffccd2de}));
-            GradientDrawable thumb=new GradientDrawable();thumb.setColor(Color.WHITE);thumb.setShape(GradientDrawable.OVAL);thumb.setSize(dp(22),dp(22));
-            sw.setShowText(false);sw.setTrackDrawable(track);sw.setThumbDrawable(new InsetDrawable(thumb,dp(2)));
-            sw.setSwitchMinWidth(dp(50));sw.setMinHeight(dp(44));sw.setChecked(enabledBlock(i));r.addView(sw);
+            Switch sw=controls[i]=toggle("",enabledBlock(i));r.addView(sw);
+            sw.setContentDescription(new String[]{"Последние операции","Заявки на ремонт","Текущие ремонты"}[i]);
             r.setOnClickListener(v->sw.toggle());add(body,r,0);divider(body);
         }
         pin(button("Сохранить",BLUE,()->{
@@ -107,7 +103,7 @@ abstract class Launcher extends Terminal {
         where.addView(name,new LinearLayout.LayoutParams(WRAP,WRAP,1));gap(where,5);where.addView(symbol("ChevronDown",21,INK));
         add(who,where,3);where.getLayoutParams().width=WRAP;press(who,WHITE,14,this::chooseLocation);
         flex(top,who);top.addView(roundButton("UserRound","Профиль",PALE,this::profile));
-        add(body,top,12);add(body,scanTile(),18);add(body,quick(shortcuts(),false),14);
+        top.getChildAt(1).setTransitionName("profile");add(body,top,12);add(body,scanTile(),18);add(body,quick(shortcuts(),false),14);
         LinearLayout[] parts=new LinearLayout[3];
         for(int i=0;i<3;i++)if(enabledBlock(i)){
             LinearLayout head=line();titleLine(new String[]{"Последние операции","Заявки на ремонт","Текущие ремонты"}[i],head);
@@ -120,8 +116,9 @@ abstract class Launcher extends Terminal {
             if(parts[0].getChildCount()==0)note("Пока нет операций");
         }
         refresh=this::home;
-        if(parts[1]!=null||parts[2]!=null)get("stock/tasks",res->{
+        if(parts[1]!=null||parts[2]!=null)watchTasks(res->{
             for(int i=1;i<=2;i++)if(parts[i]!=null){
+                parts[i].removeAllViews();
                 for(JSONObject t:rows(array(res,"tasks")))if((i==1)==t.isNull("employee")&&parts[i].getChildCount()<5)
                     taskRow(parts[i],t);
                 if(parts[i].getChildCount()==0)add(parts[i],label("Нет заданий",14,DIM),2);
@@ -145,7 +142,7 @@ abstract class Launcher extends Terminal {
         screen("Категории");LinearLayout two=line();flex(two,hubTile(false));if(admin())flex(two,hubTile(true));add(body,two,7);
         LinearLayout shop=line();pad(shop,19,9);LinearLayout word=column();
         word.addView(type("Мастерская",20,800,INK));add(word,type("Остатки и текущие\nремонты",14,550,DIM),5);flex(shop,word);
-        shop.addView(symbol("hub1",110,0));press(shop,PALE,23,this::shopHub);add(body,shop,12);
+        ImageView icon=symbol("hub1",110,0);icon.setTag("shop-art");icon.setTransitionName("shop-art");shop.addView(icon);press(shop,PALE,23,this::shopHub);add(body,shop,12);
         if(!staff()&&!shop())link("Набор деталей","","ShoppingBasket",this::basket);
     }
     void preferences(){
@@ -158,39 +155,82 @@ abstract class Launcher extends Terminal {
         if(admin())link("Кто подтверждает расход","","ShieldCheck",this::policy);
     }
     void identity(Runnable click){
-        LinearLayout r=row(demo?"Механик · тест":s(me,"name"),role()+(click!=null?" · Профиль":""),null,click);
-        ImageView badge=symbol("ShieldCheck",64,BLUE);pad(badge,16,16);round(badge,PALE,21);
+        LinearLayout r=row(s(me,"name"),role()+(click!=null?" · Профиль":""),null,click);
+        ImageView badge=symbol("ShieldCheck",64,BLUE);badge.setTransitionName("profile");pad(badge,16,16);round(badge,PALE,21);
         r.addView(badge,0);r.addView(new Space(this),1,new LinearLayout.LayoutParams(dp(12),1));
         ((TextView)r.findViewWithTag("row-title")).setTextSize(25);add(body,r,0);divider(body);
     }
     void profile(){
         screen("Профиль");identity(null);
-        if(db.optBoolean("canSwitch")){
-            heading("Проверить другую роль");link(demo?"Вернуться к директору":"Проверить как механик","","Wrench",()->choose("testProfile"));
-            note("Проверка прав в Preview. В журнале сохраняется автор операции.");
+        if(db.optBoolean("adminPreview")||db.optBoolean("canSwitch")){
+            heading("Проверить другую роль");
+            String[] titles={"Директор","Механик","Администратор"},keys={"ShieldCheck","Wrench","UserRoundCog"};
+            int selected=adminView?2:demo?1:0;
+            for(int i=0;i<titles.length;i++){
+                int roleIndex=i;
+                boolean available=i==0||db.optBoolean(i==1?"canSwitch":"adminPreview");
+                LinearLayout item=line();pad(item,8,7);item.setMinimumHeight(dp(52));
+                ImageView avatar=symbol(keys[i],34,i==selected?BLUE:INK);pad(avatar,9,9);
+                round(avatar,i==selected?PALE:SURFACE,17);item.addView(avatar);gap(item,5);
+                flex(item,type(titles[i],16,740,INK));
+                if(i==selected){
+                    item.addView(symbol("Check",18,BLUE));item.setSelected(true);
+                    item.setElevation(dp(2));item.setTranslationZ(dp(1));
+                }
+                item.setContentDescription("Роль "+titles[i]);
+                if(available)press(item,WHITE,15,()->{if(roleIndex!=selected)previewRole(roleIndex);});
+                else item.setAlpha(.46f);
+                add(body,item,0);
+            }
+            note(adminView?"Просмотр администратора. Изменения отключены.":"Тестовый механик работает в Preview. В журнале сохраняется автор операции.");
         }
-        if(admin())link("Все разделы","Документы, отчёты и справочники","Layers",()->desk("",0));
         link("Настройки приложения","","Settings",()->navigate(3));
-        if(!demo)link("Изменить пароль","","KeyRound",this::changePassword);
-        link("Сменить профиль","","LogOut",this::logout);
+        if(!demo){
+            link("Изменить пароль","","KeyRound",this::changePassword);
+            LinearLayout logout=row("Выйти","","LogOut",this::logout);
+            ((TextView)logout.findViewWithTag("row-title")).setTextColor(RED);add(body,logout,0);
+        }else link("Вернуться к директору","","Undo2",()->previewRole(0));
     }
     void appearance(){
         screen("Внешний вид");heading("Тема");
         add(segments(new String[]{"Светлая","Тёмная"},dark?1:0,i->{
+            Rail selector=(Rail)body.getChildAt(1);
+            View cell=selector.getChildAt(i);
+            Rect r=new Rect();cell.getGlobalVisibleRect(r);
+            int[] p=new int[2];shell.getLocationOnScreen(p);
+            int offset=scroll.getScrollY();
+            View old=current;
             prefs.edit().putBoolean("night",i==1).apply();
             palette(i==1);shell.getRootView().setBackgroundColor(WHITE);
             ((View)tabs.getParent()).setBackgroundColor(WHITE);tabs.setBackgroundColor(WHITE);
-            navigate(3);appearance();
+            navigate(3);appearance();flow.stop();
+            ScrollView nextScroll=scroll;nextScroll.post(()->nextScroll.scrollTo(0,offset));
+            if(ValueAnimator.areAnimatorsEnabled()){
+                View fresh=current;
+                shell.addView(old,0);old.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+                fresh.setAlpha(0);
+                fresh.post(()->{
+                    fresh.setAlpha(1);
+                    if(current!=fresh){shell.removeView(old);return;}
+                    android.animation.Animator reveal=ViewAnimationUtils.createCircularReveal(fresh,
+                        r.centerX()-p[0],r.centerY()-p[1],0,(float)Math.hypot(shell.getWidth(),shell.getHeight()));
+                    reveal.setDuration(245);reveal.setInterpolator(new android.view.animation.PathInterpolator(.27f,.75f,.12f,1));
+                    reveal.addListener(new android.animation.AnimatorListenerAdapter(){
+                        public void onAnimationEnd(android.animation.Animator a){if(old!=current)shell.removeView(old);}
+                    });
+                    reveal.start();
+                });
+            }
         }));
         heading("Вид каталога");LinearLayout example=column();
         Runnable preview=()->{
-            example.removeAllViews();boolean grid=prefs.getBoolean("grid",false);
+            Runnable settle=flow.reflow(example);example.removeAllViews();boolean grid=prefs.getBoolean("grid",false);
             LinearLayout rows=grid?line():column();example.addView(rows,MATCH,WRAP);
             int n=0;for(JSONObject p:rows(array(db,"items"))){productRow(rows,p,"");if(++n==2)break;}
-            if(grid&&n==1)flex(rows,new Space(this));
+            if(grid&&n==1)flex(rows,new Space(this));settle.run();
         };
         add(segments(new String[]{"Сетка","Список"},prefs.getBoolean("grid",false)?0:1,i->{
-            prefs.edit().putBoolean("grid",i==0).apply();preview.run();motion(example,0,6,170);
+            prefs.edit().putBoolean("grid",i==0).apply();preview.run();
         }));
         add(example);preview.run();
         pin(button("Открыть склад",BLUE,()->catalog("")));
@@ -211,9 +251,7 @@ abstract class Launcher extends Terminal {
         sheet.setContentView(l);Window w=sheet.getWindow();w.setBackgroundDrawable(new ColorDrawable(0));w.setGravity(Gravity.BOTTOM);w.setWindowAnimations(0);
         sheet.setOnDismissListener(d->{if(filterDialog==sheet)filterDialog=null;});
         sheet.show();w.setLayout(Math.min(shell.getWidth(),dp(510)),Math.min(shell.getHeight()*82/100,dp(94+rows.getChildCount()*36)));
-        if(ValueAnimator.areAnimatorsEnabled()){
-            l.setTranslationY(shell.getHeight()*.82f);l.animate().translationY(0).setDuration(248).setInterpolator(new DecelerateInterpolator(1.7f)).start();
-        }
+        slideSheet(sheet,head);
     }
     void catalogue(){
         screen("Товары");topAction("Ellipsis","Действия",()->menu(toolbar));
@@ -228,7 +266,7 @@ abstract class Launcher extends Terminal {
         for(String c:counts.keySet()){
             if(i++%3==0){strip=line();add(categories,strip,10);}
             LinearLayout b=centerBox();pad(b,4,10);b.addView(categoryArt(c,74));
-            b.addView(centered(c,14,800,INK));b.addView(centered(counts.get(c)+" поз.",12,570,DIM));
+            b.getChildAt(0).setTransitionName("category-"+c);b.addView(centered(c,14,800,INK));b.addView(centered(counts.get(c)+" поз.",12,570,DIM));
             press(b,SURFACE,19,()->catalog("",c));flex(strip,b);
         }
         if(strip!=null)while(strip.getChildCount()<3)flex(strip,new Space(this));
@@ -326,6 +364,7 @@ abstract class Launcher extends Terminal {
     }
     String route(JSONObject m){
         String k=s(m,"kind"),a=s(m,"location"),b=s(m,"other_location");
+        if("repair_use".equals(s(m,"action")))return "Установлено · Ремонт № "+s(m,"job");
         return b.isEmpty()?title(k)+" · "+a:k.endsWith("_in")?b+" → "+a:a+" → "+b;
     }
     String signed(JSONObject m){
@@ -354,7 +393,6 @@ abstract class Launcher extends Terminal {
         if(!s(m,"receiver").isEmpty())link(s(m,"receiver"),"Получатель","UserRoundCheck",null);
         if(!s(m,"job").isEmpty())link("Ремонт №"+s(m,"job"),"","Bike",null);
         if(!s(m,"memo").isEmpty())note(s(m,"memo"));
-        if(admin()&&m.optInt("document")>0)action("Документ №"+s(m,"document"),()->desk("doc",m.optInt("document")));
         pin(soft("История товара",()->journal(id)));
     }
     FrameLayout warehouseCluster(List<JSONObject> locations){

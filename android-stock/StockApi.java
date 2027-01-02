@@ -68,13 +68,13 @@ final class StockApi {
             return out.toByteArray();
         }
     }
-    JSONObject call(String path,String json,boolean demo)throws Exception{
+    JSONObject call(String path,String json,boolean demo,boolean adminView)throws Exception{
         HttpURLConnection c=(HttpURLConnection)new URL(BASE+path).openConnection();
         try{
             c.setInstanceFollowRedirects(false);c.setConnectTimeout(10000);c.setReadTimeout(25000);
             c.setUseCaches(false);
             if(!getSession().isEmpty())c.setRequestProperty("Cookie",session);
-            if(demo&&path.startsWith("stock"))c.setRequestProperty("X-Stock-Preview","mechanic-demo");
+            if(demo&&path.startsWith("stock"))c.setRequestProperty("X-Stock-Preview",adminView?"admin-demo":"mechanic-demo");
             if(json!=null){
                 c.setDoOutput(true);c.setRequestMethod("POST");c.setRequestProperty("Content-Type","application/json");
                 byte[] bytes=json.getBytes(UTF_8);c.setFixedLengthStreamingMode(bytes.length);

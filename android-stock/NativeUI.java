@@ -72,7 +72,7 @@ abstract class NativeUI extends Visual {
     private final ExecutorService queue=Executors.newSingleThreadExecutor();
     StockApi api;
     SharedPreferences prefs;
-    boolean demo,busy,visible;
+    boolean demo,adminView,busy,visible;
     FrameLayout shell;
     ProgressBar progress;
     TextView banner;
@@ -81,11 +81,11 @@ abstract class NativeUI extends Visual {
     String anchor;
     LinearLayout body;
     ScrollView scroll;
-    Runnable refresh;
+    Runnable refresh,taskRefresh;
     int page;
     private static class Entry {
-        View source;int tab;LinearLayout toolbar;View view;LinearLayout body;ScrollView scroll;Runnable refresh;
-        Entry(NativeUI a){tab=a.tab;toolbar=a.toolbar;source=a.anchor!=null?a.current.findViewWithTag(a.anchor):a.tapped;view=a.current;body=a.body;scroll=a.scroll;refresh=a.refresh;}
+        View source;int tab;LinearLayout toolbar;View view;LinearLayout body;ScrollView scroll;Runnable refresh,taskRefresh;
+        Entry(NativeUI a){tab=a.tab;toolbar=a.toolbar;source=a.anchor!=null?a.current.findViewWithTag(a.anchor):a.tapped;view=a.current;body=a.body;scroll=a.scroll;refresh=a.refresh;taskRefresh=a.taskRefresh;}
     }
     private final Deque<Entry> stack=new ArrayDeque<>();
     private boolean replacing;
@@ -95,6 +95,7 @@ abstract class NativeUI extends Visual {
     abstract void poll();
     final Runnable tick=new Runnable(){public void run(){
         if(visible&&!busy&&refresh!=null)poll();
+        if(visible&&!busy&&taskRefresh!=null)taskRefresh.run();
         if(visible)shell.postDelayed(this,2750);
     }};
     protected void onCreate(Bundle b){
@@ -117,7 +118,7 @@ abstract class NativeUI extends Visual {
     void back(){
         if(busy){toast("Дождитесь сохранения");return;}
         if(stack.isEmpty()){finish();return;}
-        Entry e=stack.pop();tapped=e.source;requested=e.tab;show(e.view,true);tapped=null;toolbar=e.toolbar;body=e.body;scroll=e.scroll;refresh=e.refresh;
+        Entry e=stack.pop();tapped=e.source;requested=e.tab;show(e.view,true);tapped=null;toolbar=e.toolbar;body=e.body;scroll=e.scroll;refresh=e.refresh;taskRefresh=e.taskRefresh;
         if(refresh!=null&&(e.source==null||!e.source.isAttachedToWindow()))refresh.run();
     }
     public void onBackPressed(){back();}
@@ -132,17 +133,16 @@ abstract class NativeUI extends Visual {
         Entry entry=current!=null&&!returning&&transit?new Entry(this):null;
         if(entry!=null)stack.push(entry);
         View source=returning?tapped:entry==null?null:entry.source;
+        if(!returning&&entry!=null&&source==null&&toolbar!=null&&toolbar.getChildCount()>0&&toolbar.isShown())
+            entry.source=source=toolbar.getChildAt(0);
         int old=tab;dock(requested);requested=-1;replacing=false;
-        View previous=current;current=next;refresh=null;body=null;scroll=null;anchor=null;toolbar=null;
-        if(previous!=null&&transit&&source!=null)flow.run(returning?next:previous,returning?previous:next,source,returning);
+        View previous=current;current=next;refresh=null;taskRefresh=null;body=null;scroll=null;anchor=null;toolbar=null;
+        if(previous!=null&&old>=0&&tab>=0&&old!=tab)
+            flow.run(previous,next,tabs.getChildAt(tab),false,true);
+        else if(previous!=null&&transit)flow.run(returning?next:previous,returning?previous:next,source,returning);
         else{
             flow.stop();shell.removeAllViews();shell.addView(next);
-            if(old>=0&&tab>=0&&old!=tab&&ValueAnimator.areAnimatorsEnabled()){
-                next.setAlpha(.65f);next.setScaleX(.978f);next.setScaleY(.978f);next.setTranslationX(dp(old<tab?8:-8));
-                next.animate().translationX(0).scaleX(1).scaleY(1).alpha(1).setDuration(215)
-                    .setInterpolator(new android.view.animation.PathInterpolator(.22f,.8f,.26f,1)).start();
-            }
-            else if(transit)motion(next,0,14,205);
+
         }
         banner.setVisibility(View.GONE);
     }
@@ -179,7 +179,7 @@ abstract class NativeUI extends Visual {
         if(key!=null){
             String symbol=key.equals("user")?"UserRound":key.equals("catalog")?"Package":key.equals("docs")?"History":key.equals("desk")?"LayoutGrid":key.equals("reports")?"FileText":key;
             ImageView glyph=symbol(symbol,40,INK);pad(glyph,10,10);round(glyph,SURFACE,14);
-            l.addView(glyph);l.addView(new Space(this),dp(5),1);
+            glyph.setTransitionName("menu-"+symbol);l.addView(glyph);l.addView(new Space(this),dp(5),1);
         }
         LinearLayout words=column();
         TextView t=type(title,15,780,INK);t.setTag("row-title");words.addView(t);
@@ -195,7 +195,18 @@ abstract class NativeUI extends Visual {
         if(tab<0){
             toolbar.addView(roundButton("ArrowLeft","Назад",SURFACE,this::back));
             TextView head=type(title,20,800,INK);head.setGravity(17);head.setPadding(0,dp(3),dp(6),dp(3));head.setMaxLines(2);
-            if(Build.VERSION.SDK_INT>=28)head.setAccessibilityHeading(true);flex(toolbar,head);
+            if(Build.VERSION.SDK_INT>=28)head.setAccessibilityHeading(true);
+            if(tapped!=null&&"Мастерская".equals(title)&&tapped.findViewWithTag("shop-art")!=null){
+                LinearLayout group=line();group.setGravity(Gravity.CENTER);
+                ImageView mark=symbol("hub1",36,0);mark.setTransitionName("shop-art");group.addView(mark);
+                group.addView(head);flex(toolbar,group);
+            }else if(tapped!=null&&tapped.findViewWithTag("work-0")!=null&&"Склад мастерской".equals(title)){
+                LinearLayout group=line();group.setGravity(Gravity.CENTER);
+                ImageView mark=new ImageView(this);
+                mark.setImageDrawable(((ImageView)tapped.findViewWithTag("work-0")).getDrawable());
+                mark.setTransitionName("work-0");group.addView(mark,dp(31),dp(31));group.addView(head);
+                flex(toolbar,group);
+            }else flex(toolbar,head);
             toolbar.addView(new Space(this),dp(44),dp(44));
         }else if(!title.isEmpty()){
             TextView h=type(title,28,800,INK);pad(h,0,6);flex(toolbar,h);
@@ -222,11 +233,17 @@ abstract class NativeUI extends Visual {
         add(body,v,0);return v;
     }
     EditText field(String name,String val){return field(name,val,1);}
+    void step(EditText field,int delta){
+        int next=Math.min(100000,Math.max(1,integer(field)+delta));
+        if(next==integer(field))return;
+        field.setText(String.valueOf(next));
+        motion(field,0,delta*6,155);
+    }
     EditText qty(int n){
         LinearLayout l=line();EditText v=field("Количество, шт.",String.valueOf(n),2);body.removeView(v);
         v.setGravity(Gravity.CENTER);v.setSelectAllOnFocus(true);v.setTextSize(28);v.setTypeface(face(800));
-        round(l,SURFACE,18);pad(l,6,6);l.addView(roundButton("Minus","Уменьшить",WHITE,()->v.setText(""+Math.max(1,integer(v)-1))));
-        flex(l,v);l.addView(new Space(this),dp(6),1);l.addView(roundButton("Plus","Увеличить",WHITE,()->v.setText(""+Math.min(100000,Math.max(1,integer(v)+1)))));
+        round(l,SURFACE,18);pad(l,6,6);l.addView(roundButton("Minus","Уменьшить",WHITE,()->step(v,-1)));
+        flex(l,v);l.addView(new Space(this),dp(6),1);l.addView(roundButton("Plus","Увеличить",WHITE,()->step(v,1)));
         add(l);return v;
     }
     void watch(EditText t,Runnable r){
@@ -250,7 +267,54 @@ abstract class NativeUI extends Visual {
         sp.setMinimumHeight(dp(50));if(index>=0&&index<labels.size())sp.setSelection(index);
         add(body,sp,0);return sp;
     }
-    CheckBox check(String name,boolean value){CheckBox c=new CheckBox(this);c.setText(name);c.setTextSize(15);c.setTypeface(face(650));c.setTextColor(INK);c.setMinHeight(dp(48));c.setChecked(value);add(c);return c;}
+    Switch toggle(String text,boolean checked){
+        Switch sw=new Switch(this){
+            final Elastic thumbMotion=new Elastic();
+            final Paint facePaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+            RectF position(){
+                Rect b=getTrackDrawable().getBounds();
+                int x=(isChecked()!=(getLayoutDirection()==LAYOUT_DIRECTION_RTL))?b.right-dp(24):b.left+dp(2);
+                return new RectF(x,b.centerY()-dp(11),x+dp(22),b.centerY()+dp(11));
+            }
+            public void setChecked(boolean value){
+                boolean changed=value!=isChecked();
+                super.setChecked(value);
+                if(changed&&isLaidOut()&&thumbMotion!=null)
+                    thumbMotion.to(this,position(),false,240,t->invalidate());
+            }
+            protected void onLayout(boolean change,int l,int t,int r,int b){
+                super.onLayout(change,l,t,r,b);if(change)thumbMotion.jump(new RectF());
+            }
+            protected void onDraw(Canvas c){
+                super.onDraw(c);
+                if(thumbMotion.current.isEmpty())thumbMotion.jump(position());
+                facePaint.setColor(Color.WHITE);
+                c.drawRoundRect(thumbMotion.current,dp(14),dp(14),facePaint);
+            }
+        };
+        GradientDrawable track=new GradientDrawable();track.setSize(dp(46),dp(26));track.setCornerRadius(dp(15));
+        track.setColor(new android.content.res.ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{0xff2054f4,dark?0xff505565:0xffccd2de}));
+        GradientDrawable thumb=new GradientDrawable();thumb.setColor(Color.TRANSPARENT);thumb.setShape(GradientDrawable.OVAL);thumb.setSize(dp(22),dp(22));
+        sw.setShowText(false);sw.setTrackDrawable(track);sw.setThumbDrawable(new InsetDrawable(thumb,dp(2)));
+        sw.setSwitchMinWidth(dp(46));sw.setSplitTrack(false);sw.setMinHeight(dp(48));sw.setSwitchPadding(dp(12));
+        sw.setText(text);sw.setTextSize(15);sw.setTypeface(face(720));sw.setTextColor(INK);
+        sw.setChecked(checked);sw.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
+        return sw;
+    }
+    Switch check(String label,boolean checked){Switch sw=toggle(label,checked);add(sw);return sw;}
+    Button iconButton(String label,String glyph,int color,Runnable click){
+        Button b=button(label,color,click);
+        int ink=color==SURFACE?INK:color==BLUE?(dark?WHITE:Color.WHITE):BLUE;
+        b.setTextColor(ink);
+        Drawable icon=symbol(glyph,19,ink).getDrawable().mutate();icon.setTint(ink);
+        icon.setBounds(0,0,dp(19),dp(19));SpannableString caption=new SpannableString("  "+label);
+        caption.setSpan(new android.text.style.ImageSpan(icon,android.text.style.ImageSpan.ALIGN_BASELINE),0,1,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.setText(caption);b.setContentDescription(label);return b;
+    }
+    void pinAction(String label,String glyph,Runnable click){
+        divider((LinearLayout)current);pin(iconButton(label,glyph,BLUE,click));
+    }
+
     void confirm(String title,String info,String label,Runnable run){
         hideKeys();new AlertDialog.Builder(this).setTitle(title).setMessage(info).setNegativeButton("Отмена",null)
             .setPositiveButton(label,(d,w)->{if(!busy)run.run();}).show();
@@ -261,13 +325,16 @@ abstract class NativeUI extends Visual {
     void get(String path,Consumer<JSONObject> done){fetch(path,null,done,false,null);}
     void fetch(String path,JSONObject data,Consumer<JSONObject> done,boolean silent,Consumer<StockApi.Failure> failure){
         if(busy)return;
-        final boolean test=demo;
+        final boolean test=demo,asAdmin=adminView;
+        if(asAdmin&&(!path.startsWith("stock")||data!=null)){
+            error("Просмотр администратора. Для изменения данных войдите под рабочей учётной записью.");return;
+        }
         int ticket=page;
         if(!silent)progress.setVisibility(View.VISIBLE);
         if(data!=null){busy=true;hideKeys();}
         queue.execute(()->{
             JSONObject response=null;StockApi.Failure fault=null;
-            try{response=api.call(path,data==null?null:data.toString(),test);}
+            try{response=api.call(path,data==null?null:data.toString(),test,asAdmin);}
             catch(StockApi.Failure e){fault=e;}
             catch(Exception e){fault=new StockApi.Failure(0,data==null?"Нет связи со складом":"Ответ не получен. Проверьте запись перед повтором.");}
             final StockApi.Failure err=fault;final JSONObject result=response;
@@ -275,7 +342,7 @@ abstract class NativeUI extends Visual {
                 if(isDestroyed())return;
                 if(data!=null)busy=false;
                 if(!silent)progress.setVisibility(View.INVISIBLE);
-                if(page!=ticket||test!=demo||busy)return;
+                if(page!=ticket||test!=demo||adminView!=asAdmin||busy)return;
                 if(err==null){if(!silent)banner.setVisibility(View.GONE);done.accept(result);}
                 else if(err.status==401&&path.startsWith("stock"))startSession();
                 else if(failure!=null)failure.accept(err);
@@ -284,8 +351,14 @@ abstract class NativeUI extends Visual {
         });
     }
     private Consumer<String> scanning,photograph;
-    void scan(Consumer<String> target){scanning=target;hideKeys();startActivityForResult(new Intent(this,ScanActivity.class),81);}
-    void photo(Consumer<String> target){photograph=target;hideKeys();startActivityForResult(new Intent(this,ScanActivity.class).putExtra("photo",true),82);}
+    void capture(boolean photo){
+        hideKeys();Intent i=new Intent(this,ScanActivity.class).putExtra("photo",photo);
+        Rect source=new Rect();
+        if(tapped!=null&&tapped.getGlobalVisibleRect(source))i.putExtra("origin",source);
+        startActivityForResult(i,photo?82:81);overridePendingTransition(0,0);
+    }
+    void scan(Consumer<String> target){scanning=target;capture(false);}
+    void photo(Consumer<String> target){photograph=target;capture(true);}
     protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
         if(result!=RESULT_OK||data==null)return;

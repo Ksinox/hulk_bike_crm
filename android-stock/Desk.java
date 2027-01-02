@@ -91,7 +91,7 @@ abstract class Desk extends Launcher {
     void records(boolean orders){
         screen(orders?"Заказы и черновики":"Документы");
         action("Новый документ",this::operations);
-        EditText q=field("Номер, товар или контрагент","");CheckBox all=check("Все склады",false);
+        EditText q=field("Номер, товар или контрагент","");Switch all=check("Все склады",false);
         LinearLayout l=column();add(l);
         Runnable run=()->{
             l.removeAllViews();
@@ -274,7 +274,7 @@ abstract class Desk extends Launcher {
         if(count)action("Заполнить по остаткам",()->attempt(()->{reads.forEach(Runnable::run);for(JSONObject p:rows(items()))if(!p.optBoolean("hidden"))addLine(d,p.optInt("id"));replace();editor(d);}));
         if(cash){
             EditText discount=field("Скидка, %",s(d,"discount"),8194),paid=field("Оплачено",s(d,"paid"),8194);
-            discount.setTag("discount");CheckBox full=check("Оплатить полностью",d.optBoolean("fullPayment",pref().optBoolean("defaultPaid")&&has(k,"inc","sale")));
+            discount.setTag("discount");Switch full=check("Оплатить полностью",d.optBoolean("fullPayment",pref().optBoolean("defaultPaid")&&has(k,"inc","sale")));
             reads.add(()->{
                 set(d,"discount",number(value(discount)));require(d.optDouble("discount")<=100,"Проверьте скидку");
                 set(d,"total",total(d));set(d,"fullPayment",full.isChecked());set(d,"paid",full.isChecked()?total(d):number(value(paid)));

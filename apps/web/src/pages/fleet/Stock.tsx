@@ -1,8 +1,10 @@
+import { Search, ChevronDown, ChevronRight, History, Package, PanelsTopLeft, Pencil, Plus } from "lucide-react";
+import { StockPanel } from "./StockPanel";
 import { StockBoard, CategoryFilter } from "./StockBoard";
-import { Workshop, useWorkshop, useStockJobs } from "./Workshop";
+import { useWorkshop, useStockJobs } from "./Workshop";
 import { StockScanner } from "./StockScanner";
 import { useState, useRef } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useInfiniteQuery } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import { useMe, useLogout } from "@/lib/api/auth";
 
@@ -42,16 +44,74 @@ type Move = Part & {
 };
 const btn =
   "shrink-0 whitespace-nowrap min-h-11 rounded-xl px-3 font-semibold disabled:opacity-50";
-const primary = btn + " bg-blue text-white";
+const primary = "hb-primary";
 const field =
   "block w-full min-w-0 min-h-12 rounded-xl border border-current/20 bg-surface px-3 text-base";
 const endpoint = "/api/stock";
+
+function PartPhoto({part}:{part:Part}){
+  const [failed,fail]=useState(false);
+  const position=["Подвеска","Тормоза","Двигатель","Электрика","Кузов","Колёса"].indexOf(part.category);
+  const root=import.meta.env.VITE_API_URL?.replace(/\/$/,"")??"http://localhost:4000";
+  return <span className="hb-thumb">
+    {part.has_photo&&!failed?<img crossOrigin="use-credentials" alt="" loading="lazy"
+      src={root+endpoint+"/photo/"+part.id+"?v="+part.detail_version} onError={()=>fail(true)}/>:
+      position>=0?<img alt="" className="hb-art" src={"./workshop/category"+position+".png"}/>:<Package size={22}/>}
+  </span>;
+}
+const codes=(i:Part)=>[i.sku&&"Арт. "+i.sku,i.barcode&&"Штрихкод "+i.barcode].filter(Boolean).join(" · ");
+function Movements({part,location}:{part?:number;location?:number}){
+  const {data:me}=useMe();
+  const [query,filter]=useState("");
+  const path=endpoint+"/history?"+(part?"part="+part:"location="+location)+"&q="+encodeURIComponent(query.trim());
+  const pages=useInfiniteQuery({
+    queryKey:["hb-movements",me?.id,path],
+    queryFn:({pageParam})=>api.get<{items:Move[];next:string|null}>(path+(pageParam?"&before="+pageParam:"")),
+    initialPageParam:"",getNextPageParam:last=>last.next,retry:false,
+    refetchInterval:query=>query.state.data?.pages.length===1?5000:false,
+  });
+  return <div className="hb-moves">
+    {!part&&<label className="hb-search"><Search size={18}/><input aria-label="Поиск в журнале" type="search" placeholder="Деталь, код или сотрудник" maxLength={60} value={query} onChange={e=>filter(e.target.value)}/></label>}
+    {pages.data?.pages.flatMap(p=>p.items).map(m=>{
+      const out=["doc_out","issue","transfer_out","workshop_out"].includes(m.kind);
+      const what={create:"Добавлено",receive:"Приём товара",transfer_in:"Перемещение",transfer_out:"Перемещение",
+        doc_out:m.action==="repair_use"?"Установка":"Расход по документу",doc_in:"Приём по документу",
+        workshop_in:"В мастерскую",workshop_out:"Из мастерской",issue:"Выдача",return:"Возврат"}[m.kind];
+      const route=!m.other_location?m.location:out?m.location+" → "+m.other_location:m.other_location+" → "+m.location;
+      return <article key={m.id}>
+        <div><b>{part?what:m.name}</b>
+          <small>{[!part&&codes(m),!part&&what,route,m.job&&"Ремонт №"+m.job,m.memo,m.document&&"№ "+m.document].filter(Boolean).join(" · ")}</small>
+          <small>{m.employee}{m.receiver?" → "+m.receiver:""}{m.tested?" · тест":""} · {new Date(m.created_at).toLocaleString("ru-RU")}</small>
+        </div>
+        <div className="text-right"><b data-in={!out}>{out?"−":"+"}{m.amount} шт.</b><small>Остаток {m.balance}</small>{part&&<small>{m.location}</small>}</div>
+      </article>
+    })}
+    {pages.isPending?<p className="hb-empty">Загружаем операции…</p>:pages.isError?<button className="hb-secondary" onClick={()=>pages.refetch()}>Повторить загрузку</button>:
+      !pages.data.pages[0].items.length?<p className="hb-empty">{query?"Ничего не найдено":"Операций пока нет"}</p>:null}
+    {pages.hasNextPage&&<button disabled={pages.isFetchingNextPage} className="hb-secondary" onClick={()=>pages.fetchNextPage()}>Ещё операции</button>}
+  </div>
+}
+function Availability({id}:{id:number}){
+  const [all,expand]=useState(false);
+  const q=useQuery({queryKey:["hb-availability",id],queryFn:()=>api.get<{locations:Array<{id:number;name:string;quantity:number}>}>(endpoint+"/availability/"+id),retry:false,refetchInterval:2500});
+  const list=q.data?.locations??[];
+  const available=list.filter(l=>l.quantity>0);
+  return <div><h3>Остатки по складам</h3>
+    {q.isPending?<p>Получаем остатки…</p>:q.isError?<button className="hb-secondary" onClick={()=>q.refetch()}>Повторить загрузку</button>:<>
+      {!available.length&&!all&&<p className="hb-muted">Запасов нет</p>}
+      {(all?list:available).map(l=><div key={l.id} className="hb-amount"><span>{l.name}</span><b>{l.quantity} шт.</b></div>)}
+      {list.length>available.length&&<button className="min-h-11 font-semibold text-blue" aria-expanded={all} onClick={()=>expand(!all)}>
+        {all?"Скрыть пустые склады":"Показать все склады ("+list.length+")"}
+      </button>}
+    </>}
+  </div>;
+}
 
 export function MechanicStock() {
   const logout = useLogout();
   return (
     <main className="min-h-dvh bg-surface-soft p-3 text-ink">
-      <div className="mx-auto max-w-2xl">
+      <div className="mx-auto max-w-7xl">
         <header className="flex items-center justify-between">
           <h1 className="text-xl font-bold">Склад · Механик</h1>
           <button className={btn} onClick={() => logout.mutate()}>
@@ -87,6 +147,8 @@ export function Stock() {
   const [category,group] = useState("");
   const [present,onlyStock] = useState<boolean|undefined>();
   const [search, find] = useState("");
+  const [detail,inspect]=useState<number>();
+  const [originRect,anchor]=useState<DOMRect>();
   const [selected, select] = useState<number>();
   const [editing, edit] = useState<Part>();
   const [kind, choose] = useState<Kind>();
@@ -99,10 +161,13 @@ export function Stock() {
   const item = data?.items.find((i) => i.id === selected);
   const query = search.trim().toLowerCase();
   const inStock=present??!!data?.locations.find(l=>l.id===locationId)?.workshop;
+  const [sort,arrange]=useState("latest");
   const items =
     data?.items.filter((i) =>
-      (!category||i.category===category)&&(!inStock||i.quantity>0)&&[i.sku, i.name, i.shelf||"", i.description || "", ...(i.codes || [])].some((v) => v.toLowerCase().includes(query)),
+      (!category||i.category===category)&&(!inStock||i.quantity>0)&&[i.sku, i.name, i.barcode||"", i.category||"", i.shelf||"", i.description || "", ...(i.codes || [])].some((v) => v.toLowerCase().includes(query)),
     ) ?? [];
+  if(sort==="name")items.sort((a,b)=>a.name.localeCompare(b.name,"ru",{numeric:true}));
+  if(sort==="few"||sort==="many")items.sort((a,b)=>(a.quantity-b.quantity)*(sort==="few"?1:-1));
   const offline = isError || isPaused;
   const place = data?.locations.find(l=>l.id===locationId);
   const fromWorkshop = !manager && !!place?.workshop && kind === "return";
@@ -112,7 +177,7 @@ export function Stock() {
   const limit = fromWorkshop ? Math.min(source?.held ?? 0,item?.quantity ?? 0) :
     kind === "issue" || kind === "transfer" ? item?.quantity : kind === "return" ? item?.held : 100000;
   function open(action?: Kind, id?: number) {
-    setOrigin(0);edit(undefined);
+    inspect(undefined);setOrigin(0);edit(undefined);
     choose(action);
     select(id);
     count("1");
@@ -158,7 +223,6 @@ export function Stock() {
     const values = new FormData(form);
     const input = kind==="issue"?{
       location:locationId, lines:[{part:item?.id,amount:Number(amount)}],
-      ...(values.get("recipient")?{recipient:Number(values.get("recipient"))}:{}),
       ...(values.get("job")?{job:Number(values.get("job"))}:{}),
     }:{
       kind,
@@ -202,30 +266,40 @@ export function Stock() {
       pending.current = false;
     }
   }
+  const part=data?.items.find(i=>i.id===detail);
+  const supplier=(i:Part)=>manager&&i.supplier_ref?data?.suppliers?.find(s=>s.id===i.supplier_ref)?.name:undefined;
+  const issue=staff?"Выдать в мастерскую":"Взять в мастерскую";
+  const setPlace=(next:number)=>{
+    if(!data)return;
+    const workshop=!!data.locations.find(l=>l.id===next)?.workshop;
+    setLocation(next);group("");onlyStock(workshop);find("");showHistory(false);open();
+    try { localStorage.setItem(locationKey, String(next)); } catch {}
+  };
   return (
-    <section className="space-y-2 py-2 text-sm [overflow-wrap:anywhere]">
-      {!kind && !editing && data && <StockBoard key={me?.id} manager={manager} staff={staff} locations={data.locations} reload={()=>void refetch()} select={id=>{
-        group("");onlyStock(true);find("");showHistory(false);setLocation(id);
-        try{localStorage.setItem(locationKey,String(id))}catch{}
-      }}/>}
-      {data?.locations && (
-        <label className="block max-w-lg font-semibold">
-          Склад
-          <select
-            className={field}
-            disabled={busy || !!kind || !!editing}
-            value={locationId}
-            onChange={(event) => {
-              const next = Number(event.target.value);
-              setLocation(next);group("");onlyStock(!!data.locations.find(l=>l.id===next)?.workshop);
-              try { localStorage.setItem(locationKey, String(next)); } catch {}
-              open();
-            }}
-          >
-            {data.locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
-          </select>
-        </label>
-      )}
+    <section className="hb-stock hb-catalog" aria-label="Запчасти">
+      {data&&<header className="hb-title">
+        <div className="hb-warehouse">
+          <img alt="" src={"./workshop/art"+(place?.avatar??3)+".webp"}/>
+          <div>
+            <label>
+              <span>{place?.name||"Выберите склад"}</span><ChevronDown size={20}/>
+              <select aria-label="Склад" disabled={busy||!!kind||!!editing} value={locationId} onChange={e=>setPlace(Number(e.target.value))}>
+                {data.locations.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}
+              </select>
+            </label>
+            <span role="status">{history?staff?"Журнал склада":"Мои операции":"Позиций "+items.length+" · В наличии "+items.reduce((a,i)=>a+Number(i.quantity),0)+" шт."}</span>
+          </div>
+        </div>
+        <div className="hb-main-actions">
+          <button type="button" className="hb-default" onClick={()=>{showHistory(!history);report("")}}>
+            {history?<Package size={17}/>:<History size={17}/>}{history?"К деталям":staff?"Журнал":"Мои операции"}
+          </button>
+          {manager&&["localhost","crm-preview.104-128-128-96.sslip.io"].includes(window.location.hostname)&&
+            <a className="hb-default" href={"/stock-terminal/index.html?store="+locationId+"#desk"} target="_blank" rel="noopener noreferrer"><PanelsTopLeft size={17}/>Все разделы склада</a>}
+          {!history&&manager&&locationId===1&&<button className="hb-primary" disabled={offline} onClick={()=>open("create")}><Plus size={18}/>Добавить деталь</button>}
+        </div>
+      </header>}
+      {data&&<StockBoard key={me?.id} manager={manager} staff={staff} locations={data.locations} reload={()=>void refetch()} select={setPlace}/>}
       {offline && (
         <div role="alert" className="text-red-600">
           Нет связи со складом. Остатки могут устареть.
@@ -246,8 +320,7 @@ export function Stock() {
           {result}
         </p>
       )}
-      {!kind && !editing && <Workshop/>}
-      {editing ? <form className="max-w-lg space-y-3 rounded-2xl bg-surface p-4 shadow-card-sm"
+      {editing ? <StockPanel title="Группа и ячейка" busy={busy} close={()=>open()}><form className="hb-form"
         onSubmit={e=>{e.preventDefault();void savePlacement(e.currentTarget,editing)}}>
         <h2 className="text-xl font-bold">{editing.name}</h2>
         {addressFields(editing)}
@@ -256,27 +329,16 @@ export function Stock() {
           <button className={primary} disabled={busy||offline||!data?.shelfVersion}>Сохранить</button>
           <button className={btn} type="button" disabled={busy} onClick={()=>open()}>Отмена</button>
         </div>
-      </form> : kind ? (
+      </form></StockPanel> : kind ? (
+        <StockPanel title={kind==="issue"?issue:kind==="create"?"Добавить деталь":labels[kind]} busy={busy} close={()=>open()}>
         <form
-          className="max-w-lg space-y-3 rounded-2xl bg-surface p-4 shadow-card-sm"
+          className="hb-form"
           onSubmit={(e) => {
             e.preventDefault();
             void submit(e.currentTarget);
           }}
         >
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-lg font-bold">
-              {item?.name ?? "Новая деталь"}
-            </h2>
-            <button
-              type="button"
-              className={btn}
-              disabled={busy}
-              onClick={() => open()}
-            >
-              Отмена
-            </button>
-          </div>
+          {item&&<div className="hb-note"><PartPhoto part={item}/><h3>{item.name}</h3></div>}
           {kind === "transfer" && (
             <label className="block">
               Откуда · {place?.name}
@@ -289,20 +351,18 @@ export function Stock() {
             </label>
           )}
           {kind === "issue" && <>
-            <p>{place?.name} → Мастерская</p>
-            {staff&&<label className="block">Получатель
-              <select name="recipient" className={field}>
-                <option value="">Самостоятельно · {me?.name}</option>
-                {workshop.data?.staff.map(p=><option key={p.id} value={p.id}>{p.name} · №{p.id}</option>)}
-              </select>
-            </label>}
-            <label className="block">Назначение
+            <div className="hb-route">
+              <span><img src={"./workshop/art"+(place?.avatar??3)+".webp"} alt=""/>{place?.name}</span>
+              <span aria-label="в">→</span>
+              <span><img src={"./workshop/art"+(data?.locations.find(l=>l.workshop)?.avatar??4)+".webp"} alt=""/>{data?.locations.find(l=>l.workshop)?.name||"Мастерская"}</span>
+            </div>
+            {!staff&&<label className="block">Ремонт
               <select name="job" className={field}>
                 <option value="">Без привязки к ремонту</option>
                 {jobs.data?.map(j=><option key={j.id} value={j.id}>Ремонт №{j.id} · {j.name} {j.model}</option>)}
               </select>
-            </label>
-            <p className="text-sm">Фактический расход укажите в разделе «Мастерская и ремонты» после установки.</p>
+            </label>}
+            <p className="hb-muted">После установки укажите расход в разделе «Выдачи и возврат».</p>
           </>}
           {fromWorkshop && (
             <label className="block">
@@ -316,7 +376,7 @@ export function Stock() {
           )}
           {item ? (
             <p>
-              {[item.sku && "Арт. " + item.sku, item.barcode && "Штрихкод " + item.barcode].filter(Boolean).join(" · ")} · В наличии {item.quantity}{item.held>0&&" · прежняя выдача "+item.held}
+              {[codes(item),"В наличии "+item.quantity+" шт."].filter(Boolean).join(" · ")}{item.held>0&&" · прежняя выдача "+item.held}
             </p>
           ) : (
             <>
@@ -397,164 +457,63 @@ export function Stock() {
           >
             {busy ? "Сохраняем…" : (!staff && kind==="issue"?"Взять в мастерскую":labels[kind]) + " " + amount + " шт."}
           </button>
-        </form>
-      ) : (
-        <>
-          <div className="flex flex-wrap items-center justify-between gap-1">
-            <h2
-              className={
-                manager && !history ? "sr-only" : "text-base font-bold"
-              }
-            >
-              {history
-                ? manager
-                  ? "Журнал склада"
-                  : "Мои операции"
-                : "Запчасти"}
-            </h2>
-            <button
-              className={btn + " text-blue"}
-              onClick={() => {
-                showHistory(!history);
-                report("");
-              }}
-            >
-              {history ? "К деталям" : manager ? "Журнал" : "Мои операции"}
-            </button>
-            {manager && ["localhost","crm-preview.104-128-128-96.sslip.io"].includes(window.location.hostname) &&
-              <a className={btn+" inline-flex items-center text-blue"} href={"/stock-terminal/index.html?store="+locationId+"#desk"} target="_blank" rel="noopener noreferrer">Все разделы склада</a>}
-            {!history && manager && locationId===1 && (
-              <button
-                className={primary}
-                disabled={!data || offline}
-                onClick={() => open("create")}
-              >
-                Добавить деталь
-              </button>
-            )}
-          </div>
-          {history ? (
-            <div>
-              {data?.history.map((m) => (
-                <article key={m.id} className="border-b border-current/10 py-3">
-                  <b>
-                    {m.name} · {[m.sku && "Арт. " + m.sku, m.barcode && "Штрихкод " + m.barcode].filter(Boolean).join(" · ")} · {!m.other_location ? m.location :
-                      ["doc_out","issue","transfer_out","workshop_out"].includes(m.kind)
-                        ? m.location+" → "+m.other_location : m.other_location+" → "+m.location}
-                  </b>
-                  <p>
-                    {
-                      {
-                        create: "Добавлено",
-                        receive: "Приход",
-                        transfer_in: "Перемещение на склад +",
-                        doc_out:m.action==="repair_use"?"Установлено на скутер −":"Расход по документу −",doc_in:"Приход по документу +",
-                        transfer_out: "Перемещение со склада −",
-                        workshop_in: "В мастерскую +",
-                        workshop_out: "Из мастерской −",
-                        issue: "Выдача −",
-                        return: "Возврат",
-                      }[m.kind]
-                    }{" "}
-                    {m.amount} шт. · Остаток {m.balance}
-                  </p>
-                  <p className="text-muted">
-                    {m.job && "Ремонт №"+m.job+" · "}{m.memo && m.memo+" · "}{m.document && "№ "+m.document+" · "}{m.employee}{m.receiver?" → "+m.receiver:""}{m.tested?" · тест":""} ·{" "}
-                    {new Date(m.created_at).toLocaleString("ru-RU")}
-                  </p>
-                </article>
-              ))}
-              {!data?.history.length
-                ? "Операций пока нет"
-                : "Последние 100 операций"}
+        </form></StockPanel>
+      ) : null}
+      {part&&<StockPanel title="Карточка товара" origin={originRect} close={()=>inspect(undefined)}>
+        <div className="hb-note"><PartPhoto part={part}/><div>
+          <h3>{part.name}</h3>
+          <p>{codes(part)}</p>
+          <p>{part.category}</p>
+          {supplier(part)&&<p>Поставщик · {supplier(part)}</p>}
+        </div></div>
+        {part.description&&<p className="whitespace-pre-wrap">{part.description}</p>}
+        <div>
+          <h3>{place?.name} · {part.quantity} шт.</h3>
+          <p className="hb-muted">{part.shelf||"Место хранения не указано"}</p>
+        </div>
+        <div className="hb-operations">
+          {!place?.workshop&&<button className="hb-primary" disabled={offline||!part.quantity} onClick={()=>open("issue",part.id)}>{issue}</button>}
+          {manager&&locationId===1&&<button className="hb-secondary" disabled={offline} onClick={()=>open("receive",part.id)}>Принять</button>}
+          {manager&&<button className="hb-default" disabled={offline||!part.quantity} onClick={()=>open("transfer",part.id)}>Переместить</button>}
+          {manager&&!!data?.shelfVersion&&<button className="hb-default" disabled={offline} onClick={()=>{open();edit(part)}}>Группа и ячейка</button>}
+          {part.held>0&&<button className="hb-default" disabled={offline} onClick={()=>open("return",part.id)}>Вернуть прежнюю выдачу · {part.held} шт.</button>}
+        </div>
+        <Availability id={part.id}/>
+        <div><h3>История детали</h3><Movements part={part.id}/></div>
+      </StockPanel>}
+      <div className="hb-list">
+        {history?<Movements location={locationId}/>:<>
+          <div className="hb-toolbar">
+            <div className="hb-find">
+              <CategoryFilter categories={[...new Set(data?.items.map(i=>i.category)||[])]} active={category} present={inStock} apply={(c,a)=>{group(c);onlyStock(a)}}/>
+              <label className="hb-search"><Search size={18}/>
+                <input type="search" aria-label="Поиск запчастей" placeholder="Товар, код, ячейка" value={search} onChange={e=>{find(e.target.value);report("")}} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur()}}/>
+              </label>
+              <StockScanner onCode={code=>{find(code);report("")}}/>
             </div>
-          ) : (
-            <>
-              <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2"><CategoryFilter categories={[...new Set(data?.items.map(i=>i.category)||[])]} active={category} present={inStock} apply={(c,a)=>{group(c);onlyStock(a)}}/>
-              <input
-                type="search"
-                aria-label="Поиск запчастей"
-                placeholder="Товар, код, ячейка"
-                className={field}
-                value={search}
-                onChange={(e) => {
-                  find(e.target.value);
-                  report("");
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") e.currentTarget.blur();
-                }}
-              />
-              <StockScanner
-                onCode={(code) => {
-                  find(code);
-                  report("");
-                }}
-              />
-              </div>
-              {(category||inStock)&&<button className={btn+" bg-surface-soft text-blue"} onClick={()=>{group("");onlyStock(false)}}>{[category,inStock?"В наличии":""].filter(Boolean).join(" · ")} ×</button>}
-              {data && !items.length && (
-                <p>
-                  {query||category||inStock
-                    ? "Ничего не найдено. Проверьте код."
-                    : "Запчастей пока нет"}
-                </p>
-              )}
-              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {items.map((i) => (
-                  <article
-                    key={i.id}
-                    className="min-w-0 rounded-2xl bg-surface p-4 shadow-card-sm"
-                  >
-                    <h3 className="text-base font-bold">{i.name}</h3>
-                    <p className="text-muted">{[i.sku && "Арт. " + i.sku, i.barcode && "Штрихкод " + i.barcode].filter(Boolean).join(" · ")}</p>
-                    {i.has_photo && (
-                      <img crossOrigin="use-credentials" alt="Фото товара" loading="lazy" className="my-2 max-h-44 w-full rounded-lg object-contain"
-                        src={(import.meta.env.VITE_API_URL?.replace(/\/$/, "") ?? "http://localhost:4000") +
-                          endpoint + "/photo/" + i.id + "?v=" + i.detail_version} />
-                    )}
-                    {i.shelf && <p className="my-1 break-words text-sm font-medium text-blue">{i.shelf}</p>}
-                    {i.description && <p className="whitespace-pre-wrap">{i.description}</p>}
-                    {manager && i.supplier_ref && <p>Поставщик · {data?.suppliers?.find(s => s.id === i.supplier_ref)?.name}</p>}
-                    <p className="my-2">
-                      В наличии <b>{i.quantity} шт.</b>{i.held>0&&" · прежняя выдача "+i.held}
-                    </p>
-                    <div className="flex flex-wrap gap-1">
-                      {manager && <button className={btn+" text-blue"} disabled={offline || !i.quantity}
-                        onClick={()=>open("transfer",i.id)}>Переместить</button>}
-                      {!place?.workshop && <button
-                        className={primary}
-                        disabled={offline || !i.quantity}
-                        onClick={() => open("issue", i.id)}
-                      >
-                        {staff?"Выдать в мастерскую":"Взять в мастерскую"}
-                      </button>}
-                      {i.held>0&&<button
-                        className={btn + " text-blue"}
-                        disabled={offline || !i.held}
-                        onClick={() => open("return", i.id)}
-                      >
-                        Вернуть прежнюю выдачу
-                      </button>}
-                      {manager && !!data?.shelfVersion && <button className={btn} disabled={offline}
-                        onClick={()=>{open();edit(i);window.scrollTo(0,0)}}>Группа и ячейка</button>}
-                      {manager && locationId===1 && (
-                        <button
-                          className={btn}
-                          disabled={offline}
-                          onClick={() => open("receive", i.id)}
-                        >
-                          Принять
-                        </button>
-                      )}
-                    </div>
-                  </article>
-                ))}
-              </div>
-            </>
-          )}
-        </>
-      )}
+            <select aria-label="Сортировка" className="hb-sort" value={sort} onChange={e=>arrange(e.target.value)}>
+              <option value="latest">По умолчанию</option><option value="name">По названию</option>
+              <option value="few">Сначала меньше</option><option value="many">Сначала больше</option>
+            </select>
+            {(category||inStock)&&<button className="hb-secondary" onClick={()=>{group("");onlyStock(false)}}>{[category,inStock?"В наличии":""].filter(Boolean).join(" · ")} ×</button>}
+          </div>
+          {data&&!items.length&&<p className="hb-empty">{query||category||inStock?"Ничего не найдено. Проверьте код или фильтры.":"Запчастей пока нет"}</p>}
+          {!!items.length&&<div aria-hidden className="hb-part hb-caption"><span>Деталь</span><span>Группа</span><span>Место хранения</span><span>В наличии</span><span>Действия</span></div>}
+          {items.map(i=><article key={i.id} className="hb-line hb-part">
+            <button type="button" className="hb-key" onClick={e=>{anchor(e.currentTarget.getBoundingClientRect());inspect(i.id)}}>
+              <PartPhoto part={i}/><span><b>{i.name}</b><small>{codes(i)}</small></span>
+            </button>
+            <span className="hb-group">{i.category||"Без группы"}</span>
+            <span className="hb-shelf" data-empty={!i.shelf}>{i.shelf||"—"}</span>
+            <span className="hb-n" data-state={i.quantity?"ok":"empty"}>{i.quantity} шт.{i.held>0&&<small>Выдано ранее · {i.held}</small>}</span>
+            <div className="hb-actions">
+              {!place?.workshop&&<button className="hb-secondary" disabled={offline||!i.quantity} onClick={()=>open("issue",i.id)}>{issue}</button>}
+              {manager&&!!data?.shelfVersion&&<button className="hb-icon" title="Группа и ячейка" aria-label="Группа и ячейка" disabled={offline} onClick={()=>{open();edit(i)}}><Pencil size={16}/></button>}
+              <button className="hb-icon" aria-label={"Открыть "+i.name} title="Все действия" onClick={e=>{anchor(e.currentTarget.getBoundingClientRect());inspect(i.id)}}><ChevronRight size={19}/></button>
+            </div>
+          </article>)}
+        </>}
+      </div>
     </section>
   );
 }

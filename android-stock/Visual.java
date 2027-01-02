@@ -85,7 +85,7 @@ abstract class Visual extends Activity {
     }
     // При повторном тапе движение продолжается от текущей координаты плашки.
     class Rail extends LinearLayout {
-        float pos;int selected;ValueAnimator move;
+        float pos;int selected;
         final boolean nav;
         boolean chips,warehouses;
         final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -96,40 +96,46 @@ abstract class Visual extends Activity {
             if(v instanceof TextView)((TextView)v).setTextColor(color);
             if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)tint(g.getChildAt(i),color);}
         }
+        final Elastic ink=new Elastic();
+        RectF frame(int i){
+            View child=getChildAt(i);
+            RectF box=Elastic.box(child);
+            if(!warehouses){
+                box.inset(dp(nav?4:chips?3:1),0);
+                box.top=dp(nav?6:4);box.bottom=getHeight()-box.top;
+            }
+            return box;
+        }
+        protected void onLayout(boolean changed,int l,int t,int r,int b){
+            super.onLayout(changed,l,t,r,b);
+            if(getChildCount()>selected&&(changed||ink.current.isEmpty())){
+                ink.jump(frame(selected));pos=selected;
+            }
+        }
         void select(int idx,boolean animate){
-            if(move!=null)move.cancel();
+            if(idx<0||idx>=getChildCount())return;
             selected=idx;
             for(int i=0;i<getChildCount();i++){
                 View v=getChildAt(i);v.setSelected(i==idx);
                 if(warehouses)((TextView)((ViewGroup)v).getChildAt(1)).setTextColor(i==idx?BLUE:INK);
                 else tint(v,i==idx?(nav?BLUE:chips?WHITE:INK):DIM);
             }
-            if(!animate||!isShown()||!ValueAnimator.areAnimatorsEnabled()||pos==idx){pos=idx;invalidate();return;}
-            move=ValueAnimator.ofFloat(pos,idx);move.setDuration(255);move.setInterpolator(new android.view.animation.PathInterpolator(.22f,.8f,.26f,1));
-            move.addUpdateListener(v->{pos=(float)v.getAnimatedValue();invalidate();});move.start();
+            if(!animate||!isShown()||!isLaidOut()){
+                ink.jump(frame(idx));pos=idx;invalidate();return;
+            }
+            float start=pos;
+            ink.to(this,frame(idx),false,288,t->{pos=start+(idx-start)*t;invalidate();});
         }
         protected void onDraw(Canvas c){
-            if(getChildCount()<1)return;
-            if(warehouses){
-                View first=getChildAt(0);
-                float stride=getChildCount()>1?getChildAt(1).getLeft()-first.getLeft():first.getWidth();
-                float left=first.getLeft()+stride*pos;
-                float stretch=.04f*stride*Math.abs((float)Math.sin(pos*Math.PI));
-                paint.setColor(SURFACE);
-                for(int i=0;i<getChildCount();i++){
-                    View child=getChildAt(i);
-                    c.drawRoundRect(child.getLeft(),0,child.getRight(),getHeight(),dp(17),dp(17),paint);
-                }
-                paint.setColor(PALE);
-                c.drawRoundRect(left-stretch,0,left+first.getWidth()+stretch,getHeight(),dp(17),dp(17),paint);
-                return;
-            }
+            if(getChildCount()<1||ink.current.isEmpty())return;
             if(nav){paint.setColor(EDGE);c.drawRect(0,0,getWidth(),dp(.7f),paint);}
-            float step=(getWidth()-getPaddingLeft()-getPaddingRight())/(float)getChildCount();
-            float x=getPaddingLeft()+step*pos,margin=dp(nav?4:1),top=dp(nav?6:4),radius=dp(nav?19:12);
-            float stretch=.047f*step*Math.abs((float)Math.sin(pos*Math.PI));
-            if(chips){radius=dp(24);margin=dp(3);paint.setColor(SURFACE);for(int i=0;i<getChildCount();i++){float a=i*step+getPaddingLeft();c.drawRoundRect(a+margin,top,a+step-margin,getHeight()-top,radius,radius,paint);}}
-            paint.setColor(nav?PALE:chips?INK:WHITE);c.drawRoundRect(x+margin-stretch,top,x+step-margin+stretch,getHeight()-top,radius,radius,paint);
+            float radius=dp(warehouses?17:chips?24:nav?19:12);
+            if(warehouses||chips){
+                paint.setColor(SURFACE);
+                for(int i=0;i<getChildCount();i++)c.drawRoundRect(frame(i),radius,radius,paint);
+            }
+            paint.setColor(nav||warehouses?PALE:chips?INK:WHITE);
+            c.drawRoundRect(ink.current,radius,radius,paint);
         }
     }
     Rail segments(String[] titles,int initial,IntConsumer change){
