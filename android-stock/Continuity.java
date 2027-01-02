@@ -67,6 +67,8 @@ final class Continuity {
                 for(View item:visible){
                     Rect before=old.get(item.getTag());
                     int[] xy=new int[2];item.getLocationOnScreen(xy);
+                    // Не уводим совпадение за высоту нового короткого списка.
+                    if(before!=null&&Math.abs(before.top-xy[1])>a.dp(112))before=null;
                     if(before!=null){
                         item.setTranslationX(before.left-xy[0]);item.setTranslationY(before.top-xy[1]);
                         item.setScaleX(before.width()/(float)item.getWidth());item.setScaleY(before.height()/(float)item.getHeight());
@@ -141,6 +143,7 @@ final class Continuity {
                     floating.setMaxLines(2);floating.setEllipsize(TextUtils.TruncateAt.END);
                     floating.setImportantForAccessibility(2);
                     a.shell.addView(floating,Math.min(text.width(),to.width()),ViewGroup.LayoutParams.WRAP_CONTENT);
+                    floating.setX(text.left);floating.setY(text.top);
                     title.setAlpha(0);
                 }
                 ImageView small=picture(source,null),large=small==null?null:picture(page,small.getTransitionName());
@@ -162,7 +165,13 @@ final class Continuity {
                         a.round(ghost,NativeUI.SURFACE,18);
                         from.set(one);
                     }
+                    ghost.setPivotX(0);ghost.setPivotY(0);
+                    ghost.setTranslationX(one.left);ghost.setTranslationY(one.top);
+                    ghost.setScaleX(one.width()/(float)two.width());ghost.setScaleY(one.height()/(float)two.height());
                     a.shell.addView(ghost,two.width(),two.height());
+                    ghost.measure(View.MeasureSpec.makeMeasureSpec(two.width(),View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(two.height(),View.MeasureSpec.EXACTLY));
+                    ghost.layout(0,0,two.width(),two.height());
                     if(large.getPaddingTop()>0&&product){
                         large.setImageDrawable(ghost.getDrawable().getConstantState().newDrawable());
                         large.setScaleType(ImageView.ScaleType.CENTER_CROP);large.clearColorFilter();large.setPadding(0,0,0,0);
@@ -201,13 +210,15 @@ final class Continuity {
                     floating.setScaleX(1+.1f*t);floating.setScaleY(1+.1f*t);
                     }float reveal=Math.max(0,Math.min(1,(t-.23f)/.77f));
                     for(int i=0;i<((ViewGroup)page).getChildCount();i++)((ViewGroup)page).getChildAt(i).setAlpha(reveal);
-                    if(shared){floating.setAlpha(1-reveal);title.setAlpha(1);}
+                    if(shared){floating.setAlpha(Math.min(1,4*t)*(1-reveal));title.setAlpha(1);}
                     if(photo){
                         int l=Math.round(one.left*u+two.left*t),r=Math.round(one.right*u+two.right*t);
                         int top=Math.round(one.top*u+two.top*t),bottom=Math.round(one.bottom*u+two.bottom*t);
                         ghost.setPivotX(0);ghost.setPivotY(0);ghost.setX(l);ghost.setY(top);
                         ghost.setScaleX((r-l)/(float)two.width());ghost.setScaleY((bottom-top)/(float)two.height());
-                        ghost.setAlpha(Math.min(1f,(1-t)*10));large.setAlpha(1-ghost.getAlpha());
+                        float fade=Math.min(1f,(1-t)*10);
+                        ghost.setAlpha(fade);
+                        large.setAlpha(1-fade);
                     }
                 });
                 Runnable clean=settle;settle=()->{
