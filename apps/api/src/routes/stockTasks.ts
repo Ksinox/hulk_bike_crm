@@ -110,7 +110,9 @@ export function registerTasks(app:FastifyInstance,supervisors:WeakMap<object,num
     const [stats]=await db.execute(sql`SELECT count(*) FILTER(WHERE decided IS NULL)::int AS count,
       max(id)::text AS latest,max(decided)::text AS decision FROM stock_part_requests
       WHERE ${mechanic?sql`employee=${actor}`:sql`true`}`);
-    return {tasks,requests:stats};
+    const [queue]=["director","creator"].includes(req.user.role)?
+      await db.execute(sql`SELECT count(*)::int AS count FROM stock_deletions WHERE status='waiting'`):[];
+    return {tasks,requests:stats,deletions:Number(queue?.count??0)};
   });
   app.post("/tasks/take",async(req,reply)=>{
     if(req.user.role!=="mechanic"||(req.headers["x-stock-preview"]!==undefined&&!supervisors.has(req)))

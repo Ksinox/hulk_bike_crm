@@ -1,3 +1,4 @@
+import { registerDeletions } from "./stockDeletion.js";
 import { registerTasks } from "./stockTasks.js";
 import { dispatch, registerWorkshop, waitingQuantity } from "./stockWorkshop.js";
 import { archiveReview } from "./stockArchive.js";
@@ -181,8 +182,9 @@ export async function stockRoutes(app: FastifyInstance) {
     if (mode === undefined) return;
     const route=req.routeOptions.url||"";
     if(preview && mode==="admin-demo" && ["director","creator"].includes(req.user.role) && (
-      req.method==="GET" && /^\/api\/stock(?:\/?|\/(?:history|availability\/[^/]+|photo\/[^/]+|workshop|part-requests|tasks|tasks\/rentals\/:client|tasks\/:source\/:id\/detail|jobs))$/.test(route) ||
-      req.method==="POST" && /^\/api\/stock(?:\/(?:basket|workshop\/(?:action|dispatch)|part-requests\/decision|tasks\/rental|tasks\/fleet\/:id\/work))\/?$/.test(route)
+      req.method==="POST" && /^\/api\/stock\/?$/.test(route) && (req.body as {kind?:string})?.kind==="create" ||
+      req.method==="GET" && /^\/api\/stock(?:\/?|\/(?:deletions|history|availability\/[^/]+|photo\/[^/]+|workshop|part-requests|tasks|tasks\/rentals\/:client|tasks\/:source\/:id\/detail|jobs))$/.test(route) ||
+      req.method==="POST" && /^\/api\/stock(?:\/(?:deletions|basket|workshop\/(?:action|dispatch)|part-requests\/decision|tasks\/rental|tasks\/fleet\/:id\/work))\/?$/.test(route)
     )){
       supervisors.set(req,req.user.userId);
       req.user={...req.user,role:"admin"};
@@ -252,6 +254,7 @@ export async function stockRoutes(app: FastifyInstance) {
   });
 
   registerWorkshop(app,supervisors);
+  registerDeletions(app);
   registerTasks(app,supervisors);
   registerDesk(app);
   app.get("/", async (req, reply) => {
@@ -305,7 +308,7 @@ export async function stockRoutes(app: FastifyInstance) {
         SELECT source_id AS id,name,hidden,version FROM stock_supplier_directory ORDER BY hidden,name,source_id`);
       const [catalogue]=await tx.execute(sql`SELECT body->'groups' AS groups FROM stock_desk WHERE singleton`);
       return { items, history, locations, location, suppliers, origins, shelfVersion:1,
-        groups: (role==="director"||role==="creator") ? (catalogue?.groups ?? ["Без группы"]) : [] };
+        groups: role!=="mechanic" ? (catalogue?.groups ?? ["Без группы"]) : [] };
     });
     if (!result) return reply.code(404).send({ message: "Склад не найден" });
     const canSwitch = preview && (["director","creator"].includes(role) || supervisors.has(req)) && !!(await demo());
@@ -317,7 +320,7 @@ export async function stockRoutes(app: FastifyInstance) {
     if(!parsed.success)return reply.code(400).send({message:"Проверьте товар"});
     const [photo] = await db.execute(sql`
       SELECT f.jpeg FROM stock_part_photos f JOIN stock_parts p ON p.id=f.part
-      WHERE f.part=${parsed.data.part} AND p.archived_at IS NULL`);
+      WHERE f.part=${parsed.data.part} AND (p.archived_at IS NULL OR ${["director","creator","admin"].includes(req.user.role)})`);
     if(!photo)return reply.code(404).send({message:"Фото не найдено"});
     return reply.header("Cache-Control","private, no-store").type("image/jpeg").send(photo.jpeg);
   });
@@ -547,7 +550,8 @@ export async function stockRoutes(app: FastifyInstance) {
     if((kind==="create"||kind==="receive")&&(input.location??1)!==1)
       return reply.code(400).send({message:"Товары поступают на основной склад"});
     if(kind==="issue"&&role!=="mechanic")return dispatch(req,reply,{token,location:input.location??1,lines:[{part:input.part,amount}]},supervisors.get(req));
-    if(role==="admin")return reply.code(403).send({message:"Администратору доступна выдача в мастерскую"});
+    if(role==="admin"&&(input.kind!=="create"||input.extra?.supplier||input.extra?.placement?.newGroup))
+      return reply.code(403).send({message:"Администратор может добавить товар в существующую группу или выдать его в мастерскую"});
     if (role === "mechanic" && kind !== "issue" && kind !== "return")
       return reply.code(403).send({ message: "Механик может только взять деталь в мастерскую и вернуть свою выдачу" });
     const extra = input.kind === "create" ? input.extra : undefined;
