@@ -94,6 +94,39 @@ public final class NativeTest extends Instrumentation {
             event.setSource(InputDevice.SOURCE_TOUCHSCREEN);sendPointerSync(event);event.recycle();SystemClock.sleep(16);
         }
     }
+    void recordPair(int id,String name)throws Exception{
+        String[] sequence={"Категории","Товары","Все товары","Фильтры","Сетка","Список","Показать товары","@part","Выдать","Увеличить","Назад","Назад","Назад","Назад","Мастерская","Склад","Назад","Заявки","Создать заявку","Назад","Назад","Назад","Журнал","Мастерская","Все склады","Настройки","Кто подтверждает расход","Согласование с директором","Механик в мастерской","Назад","Внешний вид","Тёмная","Светлая","Сетка","Список","Назад","Главная","Профиль","Назад","Сканировать","@frame"};
+        ActivityMonitor observer=addMonitor(ScanActivity.class.getName(),null,false);
+        ScanActivity[] camera={null};
+        // Warm both lists and images before recording the timed sequence.
+        for(int tab:new int[]{1,0}){runOnMainSync(()->app.navigate(tab));SystemClock.sleep(1850);}
+        SystemClock.sleep(650);
+        for(int i=0;i<sequence.length;i++){
+            String label=sequence[i];
+            Runnable fire;
+            if(label.equals("@frame")){
+                Bitmap shot=app.barcode("0046010214438");
+                fire=()->camera[0].review(new com.google.zxing.Result("0046010214438",null,null,com.google.zxing.BarcodeFormat.CODE_128),shot);
+            }else{
+                View v;
+                if(label.equals("@part")){
+                    runOnMainSync(()->((EditText)app.current.findViewWithTag("search")).setText(name));sleep(900);
+                    v=app.current.findViewWithTag("part-"+id);
+                }else v=get(label);
+                while(!v.isClickable()&&v.getParent() instanceof View)v=(View)v.getParent();
+                View button=v;
+                runOnMainSync(()->button.requestRectangleOnScreen(new Rect(0,0,button.getWidth(),button.getHeight()),true));
+                SystemClock.sleep(175);
+                fire=button::performClick;
+            }
+            long[] start={0};
+            runOnMainSync(()->{start[0]=SystemClock.elapsedRealtimeNanos();fire.run();});
+            pass("pair "+i+" "+start[0]+" "+label);
+            if(label.equals("Сканировать"))camera[0]=(ScanActivity)waitForMonitorWithTimeout(observer,8500);
+            SystemClock.sleep(label.equals("@frame")?4800:1630);
+        }
+        removeMonitor(observer);
+    }
     void review18()throws Exception{
         String tag=group.endsWith("small")?"320":group.endsWith("medium")?"360":"";
         if(group.startsWith("ui18role")){
@@ -104,6 +137,134 @@ public final class NativeTest extends Instrumentation {
         JSONObject item=app.db.getJSONArray("items").getJSONObject(0);
         for(JSONObject p:NativeUI.rows(app.db.getJSONArray("items")))if(p.optInt("quantity")>0){item=p;if(p.optBoolean("has_photo"))break;}
         JSONObject p=item;int id=p.optInt("id");String name=p.optString("name");
+        if(group.equals("ui18delete")){
+            String stockName="Катушка "+System.currentTimeMillis();
+            click("Профиль");click("Роль Администратор");click("Добавить товар");type("Наименование",stockName);
+            type("Артикул","DEL-"+System.currentTimeMillis());click("Добавить");sleep(1700);
+            JSONObject added=NativeUI.by(NativeUI.array(app.db,"items"),"name",stockName);
+            if(added==null)throw new AssertionError("Товар не добавлен");
+            int key=added.optInt("id"),count=added.optInt("quantity");
+            runOnMainSync(()->app.card(key));click("Запросить удаление");
+            type("Причина удаления","Повторный ввод");snap("delete35");click("Отправить директору");
+            get("Сканировать");if(app.part(key)==null)throw new AssertionError("До согласования");
+            click("Профиль");click("Роль Директор");get("Сканировать");runOnMainSync(app::deletions);
+            click(stockName);get("Повторный ввод");snap("approve35");click("Подтвердить удаление");
+            if(app.part(key)==null)throw new AssertionError("До подтверждения");
+            yes();get("Можно восстановить");if(app.part(key)!=null)throw new AssertionError("После подтверждения");
+            click(stockName);get("Восстановить товар");snap("restore35");click("Восстановить товар");yes();
+            get(stockName);if(app.part(key).optInt("quantity")!=count)throw new AssertionError("Не восстановлен остаток");
+            pass("admin create, request, double confirm, restore "+count);return;
+        }
+        if(group.equals("ui18blank")){
+            if(!Channel.LOCAL)throw new AssertionError("fixture");if(app.cart().length()==0)return;
+            JSONObject only=app.cart().getJSONObject(0);
+            if(app.cart().length()!=1||!app.part(only.optInt("part")).optString("name").equals("Проверка выдачи 31"))throw new AssertionError("fixture");
+            runOnMainSync(()->{app.home();app.prefs.edit().putString(app.cartKey(),"[]").remove(app.cartKey()+"token").commit();});return;
+        }
+        if(group.equals("ui18detect")){
+            android.content.SharedPreferences prefs=app.getSharedPreferences("stock",0);
+            prefs.edit().remove("zxing").remove("verify").commit();
+            try(StockDetector detect=new StockDetector(prefs,2f,v->true)){
+                if(!detect.usingModel())throw new AssertionError("ML Kit unavailable");
+                int w=1280,h=720;
+                byte[] nv=new byte[w*h*3/2];Arrays.fill(nv,(byte)128);
+                String[] samples={"0016462372685","000-AbC-9002","0123456789012","0046010214438"};
+                long[] timings=new long[40];
+                for(int i=0;i<timings.length;i++){
+                    int rot=(i%4)*90,fw=rot%180==0?w:h,fh=rot%180==0?h:w;
+                    Arrays.fill(nv,0,w*h,(byte)(i%3==2?112:222));
+                    String text=samples[(i/4)%samples.length];
+                    int target=i<20?480:320;
+                    com.google.zxing.common.BitMatrix label=new com.google.zxing.MultiFormatWriter().encode(text,
+                        text.startsWith("0016")?com.google.zxing.BarcodeFormat.EAN_13:com.google.zxing.BarcodeFormat.CODE_128,target,112);
+                    for(int y=0;y<112;y++)for(int x=0;x<target;x++)if(label.get(x,y)){
+                        int u=fw/2-target/2+x,v=fh/2-56+y;
+                        int k=rot==0?v*w+u:rot==90?(h-u-1)*w+v:rot==180?(h-v-1)*w+w-u-1:u*w+w-v-1;
+                        nv[k]=31;
+                    }
+                    long start=SystemClock.elapsedRealtimeNanos();
+                    com.google.zxing.Result result=detect.read(nv,w,h,rot,new Rect(0,0,fw,fh),1,false);
+                    timings[i]=(SystemClock.elapsedRealtimeNanos()-start)/1000000;
+                    if(!detect.usingModel()||result==null||!text.equals(result.getText()))throw new AssertionError("MLKit sample "+i+" got "+result+" model="+detect.usingModel());
+                    if(i==0)pass("ML Kit cold "+timings[0]+" ms");
+                }
+                Arrays.sort(timings,1,timings.length);
+                pass("NV21 40/40, ML Kit="+detect.modelHits+" warm median="+timings[20]+" p95="+timings[38]);
+                Arrays.fill(nv,(byte)140);
+                if(detect.read(nv,w,h,0,new Rect(0,0,w,h),100,false)!=null)throw new AssertionError("blank");
+            }
+            return;
+        }
+        if(group.equals("ui18fast")){
+            JSONObject source=NativeUI.by(NativeUI.array(app.db,"items"),"name","Проверка выдачи 31");
+            ActivityMonitor observer=addMonitor(ScanActivity.class.getName(),null,false);
+            click("Сканировать");ScanActivity camera=(ScanActivity)waitForMonitorWithTimeout(observer,8500);
+            sleep(1050);
+            if(camera==null)throw new AssertionError("Не открылась камера");
+            String sku=source.optString("sku").toLowerCase(Locale.ROOT);
+            for(KeyEvent event:KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents((sku+"\n").toCharArray()))
+                runOnMainSync(()->camera.dispatchKeyEvent(event));
+            get("Проверка выдачи 31");pass("scanner to known item without confirm");return;
+        }
+        if(group.equals("ui18batch")){
+            JSONObject source=NativeUI.by(NativeUI.array(app.db,"items"),"name","Проверка выдачи 31");
+            if(source==null||source.optInt("quantity")<2)throw new AssertionError("Нет детали");
+            int key=source.optInt("id");
+            if(app.cart().length()!=0)throw new AssertionError("Набор не пуст");
+            runOnMainSync(app::basket);
+            ActivityMonitor observer=addMonitor(ScanActivity.class.getName(),null,false);
+            click("Сканер");ScanActivity camera=(ScanActivity)waitForMonitorWithTimeout(observer,8500);sleep(900);
+            if(camera==null)throw new AssertionError();
+            String sku=source.optString("sku").toLowerCase(Locale.ROOT);
+            for(int i=0;i<2;i++){
+                for(KeyEvent event:KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents((sku+"\n").toCharArray()))
+                    runOnMainSync(()->camera.dispatchKeyEvent(event));
+            }
+            sleep(450);snap("batch35");runOnMainSync(camera::onBackPressed);sleep(900);
+            if(NativeUI.by(app.cart(),"part",key).optInt("amount")!=2)throw new AssertionError("Нет двух деталей");
+            if(app.part(key).optInt("quantity")!=source.optInt("quantity"))throw new AssertionError("Остаток изменён");
+            runOnMainSync(()->{app.home();app.prefs.edit().putString(app.cartKey(),"[]").remove(app.cartKey()+"token").commit();});pass("external +1, +1 draft");return;
+        }
+        if(group.equals("ui18home")){
+            runOnMainSync(()->app.basket());sleep(500);snap("basket31");
+            JSONObject[] data={null};
+            runOnMainSync(()->app.get("stock?location="+app.workshopId(),r->data[0]=r));
+            sleep(1050);
+            for(JSONObject w:NativeUI.rows(NativeUI.array(data[0],"items")))if(w.optInt("quantity")>0){
+                scene("loose31",()->app.workPart(w));break;
+            }
+            runOnMainSync(()->app.home());click("Профиль");click("Роль Механик");get("Сканировать");sleep(750);
+            snap("home31");return;
+        }
+        if(group.equals("ui18request")){
+            click("Профиль");click("Роль Механик");get("Сканировать");sleep(800);
+            snap("mechanic31");click("Заявки");sleep(800);snap("queue31");
+            LinearLayout rows=(LinearLayout)app.body.getChildAt(app.body.getChildCount()-1);
+            View ticket=null;
+            for(int i=0;i<rows.getChildCount();i++){
+                View row=rows.getChildAt(i);
+                if(row.isClickable()&&String.valueOf(row.getTag()).startsWith("flow:task:service:")){ticket=row;break;}
+            }
+            if(ticket==null)throw new AssertionError("Нет заявки");
+            View picked=ticket;
+            runOnMainSync(()->picked.performClick());get("Взять в работу");snap("take31");
+            click("Взять в работу");get("Запросить со склада");sleep(2100);snap("repair31");
+            click("Запросить со склада");click("Проверка выдачи 31");click("Запросить выдачу");get("Ожидает выдачи");snap("waiting31");
+            runOnMainSync(app::home);click("Профиль");click("Роль Администратор");
+            get("Проверка выдачи 31");snap("adminhome31");click("Проверка выдачи 31");get("Выдать 1 шт.");snap("adminissue31");click("Выдать 1 шт.");sleep(1300);
+            runOnMainSync(app::home);click("Профиль");click("Роль Механик");get("Сканировать");click("Текущие ремонты");
+            sleep(700);
+            View next=app.current.findViewWithTag(picked.getTag());
+            if(next==null)throw new AssertionError("Заявка исчезла");
+            runOnMainSync(()->next.performClick());get("Выбрать деталь в мастерской");snap("assigned31");
+            click("Выбрать деталь в мастерской");click("Проверка выдачи 31");click("Подтвердить установку");get("Установлено");sleep(2100);runOnMainSync(()->app.scroll.fullScroll(View.FOCUS_DOWN));snap("installed31");
+            runOnMainSync(app::home);click("Профиль");click("Роль Директор");get("Сканировать");
+            click("Профиль");click("Значки сотрудников");sleep(410);snap("staff31");
+            runOnMainSync(()->app.body.getChildAt(0).performClick());get("Сохранить");snap("icon31");
+            click("Механик · Молоток");click("Сохранить");get("Значки сотрудников");
+            return;
+        }
+        if(group.equals("ui18pair")){recordPair(id,name);return;}
         if(group.equals("ui18basket")){
             if(!app.staff())throw new AssertionError("Нужен администратор или директор");
             JSONArray old=app.cart();
@@ -170,11 +331,14 @@ public final class NativeTest extends Instrumentation {
             sleep(410);if(app.shell.getChildCount()!=1)throw new AssertionError("Лишний слой");
             click("Внешний вид");click("Тёмная");click("Светлая");click("Сетка");click("Список");
             if(app.dark||app.shell.getChildCount()!=1)throw new AssertionError("Слои темы");
-            goBack();click("Главная");click("Товары");click("Фильтры");
-            View header=get("Фильтры");int[] xy=new int[2];runOnMainSync(()->header.getLocationOnScreen(xy));
-            swipePanel(xy[0]+12,xy[1]+15,app.dp(245));sleep(420);
-            if(app.filterDialog!=null)throw new AssertionError("Панель не закрылась");
-            goBack();click("Категории");click("Мастерская");click("Склад");sleep(420);
+            goBack();click("Категории");click("Товары");click("Все товары");click("Фильтры");
+            View header=get("Фильтры");int[] xy=new int[2];
+            for(int i=0;i<30&&app.filterDialog.getWindow().getDecorView().getTranslationY()!=0;i++)sleep(60);
+            sleep(160);runOnMainSync(()->header.getLocationOnScreen(xy));pass("panel "+xy[0]+" "+xy[1]);
+            swipePanel(xy[0]+app.dp(40),xy[1]+header.getHeight()/2,app.dp(245));
+            for(int i=0;i<20&&app.filterDialog!=null;i++)sleep(60);
+            if(app.filterDialog!=null){snap("stuck37");throw new AssertionError("Панель не закрылась");}
+            goBack();goBack();click("Мастерская");click("Склад");sleep(420);
             if(app.shell.getChildCount()!=1)throw new AssertionError("Слои после открытия склада");
             goBack();goBack();click("Журнал");click("Мастерская");sleep(390);
             if(!get("Мастерская").isSelected())throw new AssertionError("Склад журнала");
@@ -188,12 +352,12 @@ public final class NativeTest extends Instrumentation {
                 pass("Права "+role);
             }
             scene("policy"+tag,app::policy);click("Согласование с директором");snap("approval"+tag);
-            scene("archive"+tag,()->app.archive(p));get("Оформить списание");
+            scene("archive"+tag,()->app.archive(p));get("Причина удаления");
             scene("basket"+tag,app::basket);click("Каталог");goBack();
             JSONObject print=new JSONObject(p.toString());print.put("barcode","0046010214438");
             scene("print"+tag,()->app.sticker(print));click("Показывать цену");snap("printoff"+tag);
             if(((Switch)get("Показывать цену")).isChecked())throw new AssertionError("тумблер");
-            scene("desk"+tag,()->app.desk("",0));get("Новый документ");return;
+            scene("scannerPrefs"+tag,app::scannerSettings);get("Автоприближение");return;
         }
         if(group.equals("ui18rental")){
             String suffix;

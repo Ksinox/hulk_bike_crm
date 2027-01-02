@@ -20,6 +20,19 @@ import android.view.animation.PathInterpolator;
 // Одна шкала времени для прямого и обратного перехода, включая фото и подпись.
 final class Continuity {
     private final NativeUI a;
+    // Independent Web Animations timelines from travel.js and focus15.js.
+    private static final PathInterpolator OPEN=new PathInterpolator(.27f,.73f,.17f,1);
+    private static final PathInterpolator CLOSE=new PathInterpolator(.36f,.03f,.45f,1);
+    private static final PathInterpolator SHOW=new PathInterpolator(.20f,.46f,.24f,1);
+    private static final PathInterpolator HIDE=new PathInterpolator(.52f,.01f,.68f,.94f);
+    private static final PathInterpolator CARD=new PathInterpolator(.17f,.48f,.25f,1);
+    private static final PathInterpolator FOCUS=new PathInterpolator(.27f,.58f,.35f,1);
+    private static final PathInterpolator BLUR=new PathInterpolator(.42f,0,1,1);
+    private static float after(float time,float delay){return Math.max(0,Math.min(1,(time-delay)/(1-delay)));}
+    private static void focus(View target,float value,float distance){
+        target.setAlpha(.08f+.92f*value);target.setTranslationY(distance*(1-value));
+        target.setScaleX(.96f+.04f*value);target.setScaleY(.96f+.04f*value);
+    }
     private ValueAnimator animator;
     private Runnable settle;
     private float fraction;
@@ -69,7 +82,7 @@ final class Continuity {
                     Rect before=old.get(item.getTag());
                     int[] xy=new int[2];item.getLocationOnScreen(xy);
                     // Не уводим совпадение за высоту нового короткого списка.
-                    if(before!=null&&Math.abs(before.top-xy[1])>a.dp(112))before=null;
+                    if(before!=null&&Math.abs(before.top-xy[1])>a.dp(112)&&!String.valueOf(item.getTag()).startsWith("part-"))before=null;
                     if(before!=null){
                         item.setTranslationX(before.left-xy[0]);item.setTranslationY(before.top-xy[1]);
                         item.setScaleX(before.width()/(float)item.getWidth());item.setScaleY(before.height()/(float)item.getHeight());
@@ -96,7 +109,7 @@ final class Continuity {
     // Координаты привязаны к нажатой строке, а не к центру телефона.
     private void tiles(View root,View skip,List<View> out){
         if(root==skip||out.size()>=6||!root.isShown()||root.getHeight()==0)return;
-        if(root instanceof LinearLayout&&root.isClickable()&&root.getHeight()>=a.dp(44)&&bounds(root)!=null){
+        if(root instanceof LinearLayout&&root.isClickable()&&(skip==null||picture(root,skip.getTransitionName())==null)&&root.getHeight()>=a.dp(44)&&bounds(root)!=null){
             out.add(root);return;
         }
         if(root instanceof ViewGroup){
@@ -123,6 +136,7 @@ final class Continuity {
                 if(origin==null||origin.height()<a.dp(12)){
                     origin=new Rect(w/2-a.dp(26),h-a.dp(72),w/2+a.dp(26),h-a.dp(22));
                 }else if(tab)origin.offset(0,h-origin.bottom);
+                origin.intersect(0,0,w,h);
                 final Rect from=origin;
                 settle=()->{
                     list.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
@@ -152,6 +166,7 @@ final class Continuity {
                 boolean photo=one!=null&&two!=null&&small.getDrawable()!=null&&small.getDrawable().getConstantState()!=null&&(small.getPaddingTop()==0||!small.getTransitionName().startsWith("product-photo"));
                 ImageView ghost=photo?new ImageView(a):null;
                 if(photo){
+                    small.setAlpha(0f);
                     ghost.setImageDrawable(small.getDrawable().getConstantState().newDrawable());
                     ghost.setImportantForAccessibility(2);ghost.setScaleType(large.getScaleType());
                     ghost.setColorFilter(small.getColorFilter());
@@ -180,7 +195,7 @@ final class Continuity {
                     large.setAlpha(0f);
                 }
                 ArrayList<View> cards=new ArrayList<>();
-                if(!back&&!shared&&!photo)tiles(page,source,cards);
+                if(!back)tiles(page,large,cards);
                 float[] dx=new float[cards.size()],dy=new float[cards.size()];
                 for(int i=0;i<cards.size();i++){
                     Rect at=bounds(cards.get(i));if(at==null)continue;
@@ -188,29 +203,50 @@ final class Continuity {
                 }
                 list.setPivotX(from.centerX());list.setPivotY(from.centerY());
                 Rect mask=new Rect();
+                final float radius=Math.min(Math.min(from.width(),from.height())*.5f,
+                    a.dp(source instanceof Button||source instanceof ImageView||from.height()>a.dp(88)?24:16));
+                ViewGroup panel=(ViewGroup)page;
+                View focus=page.findViewWithTag("focus15");
+                int focusDistance=a.dp(7);
+                for(int i=0;i<panel.getChildCount();i++){
+                    View child=panel.getChildAt(i);
+                    child.setPivotX(from.exactCenterX()-child.getLeft());
+                    child.setPivotY(from.exactCenterY()-child.getTop());
+                }
                 page.setOutlineProvider(new ViewOutlineProvider(){
-                    public void getOutline(View view,Outline out){out.setRoundRect(mask,(1-fraction)*a.dp(tab?19:18));}
+                    public void getOutline(View view,Outline out){out.setRoundRect(mask,(1-fraction)*radius);}
                 });page.setClipToOutline(true);
                 ValueAnimator v=animator=ValueAnimator.ofFloat(start,back?0:1);
-                v.setInterpolator(back?new PathInterpolator(.36f,.03f,.45f,1):new PathInterpolator(.27f,.73f,.17f,1));
+                v.setInterpolator(new android.view.animation.LinearInterpolator());
                 v.setDuration(reversed?175:tab?235:back?245:308);
                 v.addUpdateListener(x->{
-                    float t=fraction=(float)x.getAnimatedValue(),u=1-t;
+                    float clock=x.getAnimatedFraction();
+                    float t=fraction=back?start*(1-CLOSE.getInterpolation(clock)):OPEN.getInterpolation(clock),u=1-t;
+                    float reveal=back?1-HIDE.getInterpolation(clock):SHOW.getInterpolation(clock);
+                    float pulse=back?1-BLUR.getInterpolation(clock):FOCUS.getInterpolation(clock);
                     mask.set(Math.round(from.left*u),Math.round(from.top*u),Math.round(from.right*u+w*t),Math.round(from.bottom*u+h*t));
-                    page.invalidateOutline();page.setAlpha(1);if(!tab&&source!=null)source.setAlpha(Math.max(0,1-t*5));
-                    float depth=1-(tab?.01f:.027f)*t;
+                    page.invalidateOutline();page.setAlpha(1);
+                    float depth=1-(tab?.01f:.026f)*t;
                     list.setScaleX(depth);list.setScaleY(depth);list.setAlpha(1-(tab?.32f:.46f)*t);
                     for(int i=0;i<cards.size();i++){
                         float delay=.06f+.032f*i;
-                        float rest=1-Math.max(0,(t-delay)/(1-delay));View tile=cards.get(i);
+                        float rest=1-after(CARD.getInterpolation(clock),delay);View tile=cards.get(i);
                         tile.setAlpha(1-.88f*rest);tile.setTranslationX(dx[i]*rest);tile.setTranslationY(dy[i]*rest);
                         float scale=1-(tab?.025f:.05f)*rest;tile.setScaleX(scale);tile.setScaleY(scale);
                     }
                     if(shared){floating.setX(text.left*u+to.left*t);floating.setY(text.top*u+to.top*t);
                     floating.setPivotX(0);floating.setPivotY(0);
                     floating.setScaleX(1+.1f*t);floating.setScaleY(1+.1f*t);
-                    }float reveal=Math.max(0,Math.min(1,(t-.23f)/.77f));
-                    for(int i=0;i<((ViewGroup)page).getChildCount();i++)((ViewGroup)page).getChildAt(i).setAlpha(reveal);
+                    }
+                    for(int i=0;i<panel.getChildCount();i++){
+                        View child=panel.getChildAt(i);
+                        float delay=back?.13f:i==0&&photo?.26f:i>=2&&!(child instanceof ScrollView)?.19f:.115f;
+                        float opacity=after(reveal,delay)*(back?start:1);
+                        child.setAlpha(opacity);
+                        float scale=1-(tab?.03f:.045f)*(1-opacity);
+                        child.setScaleX(scale);child.setScaleY(scale);
+                    }
+                    if(focus!=null)focus(focus,after(pulse,back?.30f:photo?.27f:.14f),focusDistance);
                     if(shared){floating.setAlpha(Math.min(1,4*t)*(1-reveal));title.setAlpha(1);}
                     if(photo){
                         int l=Math.round(one.left*u+two.left*t),r=Math.round(one.right*u+two.right*t);
@@ -223,11 +259,16 @@ final class Continuity {
                     }
                 });
                 Runnable clean=settle;settle=()->{
-                    for(int i=0;i<((ViewGroup)page).getChildCount();i++)((ViewGroup)page).getChildAt(i).setAlpha(1);
+                    for(int i=0;i<panel.getChildCount();i++){
+                        View child=panel.getChildAt(i);
+                        child.setAlpha(1);child.setScaleX(1);child.setScaleY(1);
+                        child.setPivotX(child.getWidth()*.5f);child.setPivotY(child.getHeight()*.5f);
+                    }
+                    if(focus!=null)focus(focus,1,focusDistance);
                     for(View tile:cards){
                         tile.setAlpha(1);tile.setScaleX(1);tile.setScaleY(1);tile.setTranslationX(0);tile.setTranslationY(0);
                     }
-                    if(photo){large.setAlpha(1f);a.shell.removeView(ghost);}
+                    if(photo){small.setAlpha(1);large.setAlpha(1f);a.shell.removeView(ghost);}
                     if(shared)a.shell.removeView(floating);clean.run();
                 };
                 v.addListener(new AnimatorListenerAdapter(){public void onAnimationEnd(Animator animation){stop();}});

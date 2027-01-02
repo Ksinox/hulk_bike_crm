@@ -38,15 +38,24 @@ abstract class Terminal extends NativeUI {
         },false,e->{if(e.status==401)login();else retry(e.getMessage(),this::startSession);});
     }
     void retry(String msg,Runnable r){error(msg);action("Повторить",r);}
+    static final String[][] STAFF_ICONS={
+        {"ShieldCheck","BadgeCheck","KeyRound"},{"Monitor","Smartphone","Layers"},
+        {"Wrench","Hammer","Cog"},{"UserRoundCog","ClipboardList","UsersRound"}
+    };
+    String staffIcon(JSONObject u){
+        String key=s(u,"stockIcon"),role=s(u,"role");
+        for(String[] family:STAFF_ICONS)for(String icon:family)if(icon.equals(key))return key;
+        return "mechanic".equals(role)?"Wrench":"admin".equals(role)?"UserRoundCog":"creator".equals(role)?"Monitor":"ShieldCheck";
+    }
     void login(){
         clearStack();screen("Вход");toolbar.getChildAt(0).setVisibility(4);heading("Халк Байк").setTextSize(29);note("Выберите профиль для входа в склад");
         fetch("auth/tiles",null,list->{
-            for(JSONObject u:rows(array(list,"items")))link(s(u,"name"),s(u,"login"),"user",()->{
+            for(JSONObject u:rows(array(list,"items")))link(s(u,"name"),s(u,"login"),staffIcon(u),()->{
                 screen("Вход в склад");
                 String r=s(u,"role");
                 LinearLayout identity=row(s(u,"name"),"mechanic".equals(r)?"Механик":"admin".equals(r)?"Администратор":
                     "director".equals(r)||"creator".equals(r)?"Директор":s(u,"login"),null,null);
-                ImageView badge=symbol("mechanic".equals(r)?"Wrench":"admin".equals(r)?"UserRoundCog":"ShieldCheck",68,BLUE);
+                ImageView badge=symbol(staffIcon(u),68,BLUE);
                 pad(badge,17,17);round(badge,PALE,22);identity.addView(badge,0);
                 identity.addView(new Space(this),1,new LinearLayout.LayoutParams(dp(12),1));
                 ((TextView)identity.findViewWithTag("row-title")).setTextSize(27);add(identity);divider(body);
@@ -228,31 +237,60 @@ abstract class Terminal extends NativeUI {
     void watchTasks(Consumer<JSONObject> render){
         String[] last={null};
         taskRefresh=()->fetch("stock/tasks",null,result->{
-            String signature=array(result,"tasks").toString();
+            String signature=result.toString()+prefs.getStringSet(seenKey(),Collections.emptySet()).size();
             if(signature.equals(last[0]))return;
             last[0]=signature;render.accept(result);
         },last[0]!=null,e->{if(last[0]==null)error(e.getMessage());});
         taskRefresh.run();
     }
     void shopHub(){
-        screen("Мастерская");
+        screen("Мастерская");workshopTiles(false);
+    }
+    int requestCount(JSONObject r){
+        JSONObject summary=r.optJSONObject("requests");return summary==null?0:summary.optInt("count");
+    }
+    String seenKey(){return "tasks-seen."+owner();}
+    String taskKey(JSONObject t){return s(t,"source")+"-"+s(t,"id");}
+    boolean unseen(JSONObject t){
+        return !staff()&&t.isNull("employee")&&!prefs.getStringSet(seenKey(),Collections.emptySet()).contains(taskKey(t));
+    }
+    void workshopTiles(boolean main){
         LinearLayout store=illustrated("Склад","Детали в наличии",0,()->floor(0)),
-            jobs=illustrated("Текущие ремонты","В работе",1,()->floor(1)),
+            jobs=illustrated("Текущие ремонты","В работе",1,()->taskList(true)),
             tickets=illustrated("Заявки","Ожидают механика",2,()->taskList(false));
         add(store);add(jobs);add(tickets);
+        LinearLayout inbox=row(staff()?"На выдачу":"Мои запросы","Запросы деталей","Package",this::requests);
+        add(body,inbox,6);
+        LinearLayout recent=column();add(body,recent,0);
         if(staff())primary("Создать заявку",this::newTask);
-        heading("Движение деталей");LinearLayout pending=row("Согласование расхода","Ожидают решения","ClipboardList",()->floor(2));
-        add(body,pending,0);divider(body);link("Выдачи в мастерскую","","ArrowLeftRight",()->floor(3));
+        LinearLayout pending=row("Согласование расхода","Ожидают решения","ClipboardList",()->floor(2));
+        if(!main){
+        heading("Движение деталей");add(body,pending,0);divider(body);link("Выдачи в мастерскую","","ArrowLeftRight",()->floor(3));
         link("Журнал мастерской","","History",()->journal(0,workshopId()));
+        }
         if(workshopId()>0)get("stock?location="+workshopId(),data->{
             int count=0;for(JSONObject item:rows(array(data,"items")))if(item.optInt("quantity")>0)count++;
             subtitleAt(store,count+" поз. в мастерской");
         });
         watchTasks(res->{
-            int waiting=0,ongoing=0;for(JSONObject t:rows(array(res,"tasks")))if(t.isNull("employee"))waiting++;else ongoing++;
-            subtitleAt(jobs,"В работе · "+ongoing);subtitleAt(tickets,"Ожидают механика · "+waiting);
+            int waiting=0,ongoing=0,fresh=0;JSONObject latest=null;
+            for(JSONObject t:rows(array(res,"tasks")))if(t.isNull("employee")){
+                waiting++;if(unseen(t)){fresh++;if(latest==null)latest=t;}
+            }else ongoing++;
+            subtitleAt(inbox,"Ожидают выдачи · "+requestCount(res));
+            subtitleAt(jobs,"В работе · "+ongoing);
+            subtitleAt(tickets,"Ожидают · "+waiting+(fresh==0?"":"    Новых · "+fresh));
+            TextView counter=(TextView)((LinearLayout)tickets.findViewWithTag("row-title").getParent()).getChildAt(1);
+            counter.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            counter.setTextColor(fresh>0?BLUE:DIM);
+            if(main){
+                recent.removeAllViews();
+                if(latest!=null){
+                    taskRow(recent,latest);
+                }
+            }
         });
-        get("stock/workshop",res->{int count=0;for(JSONObject l:rows(array(res,"lines")))if(l.optInt("proposed")>0)count++;subtitleAt(pending,"Ожидают · "+count);});
+        if(!main)get("stock/workshop",res->{int count=0;for(JSONObject l:rows(array(res,"lines")))if(l.optInt("proposed")>0)count++;subtitleAt(pending,"Ожидают · "+count);});
     }
     void subtitleAt(View row,String value){
         LinearLayout w=(LinearLayout)row.findViewWithTag("row-title").getParent();((TextView)w.getChildAt(1)).setText(value);
@@ -284,7 +322,7 @@ abstract class Terminal extends NativeUI {
                     taskRow(list,t);
             }else for(JSONObject l:rows(array(source,"lines"))){
                 if(selected==2&&l.optInt("proposed")==0)continue;
-                String detail=s(l,"origin")+" → "+name(id)+(l.isNull("job")?"":" · № "+s(l,"job"));
+                String detail=s(l,"origin")+" → "+name(id)+(!l.isNull("service")?" · Заказ № "+s(l,"serviceNumber"):l.isNull("job")?"":" · № "+s(l,"job"));
                 if(!normal(s(l,"name")+s(l,"sku")+detail).contains(key))continue;
                 issueRow(list,l,detail+"\n"+(selected==2?"На согласовании · "+l.optInt("proposed"):
                     "Установлено "+l.optInt("used")+" из "+l.optInt("amount")+" · осталось "+l.optInt("remaining"))+" шт.",s(source,"mode"));
@@ -312,18 +350,38 @@ abstract class Terminal extends NativeUI {
     void workPart(JSONObject p){
         screen("Свободно в мастерской");productHeading(p);
         if(perShelf()&&!s(p,"shelf").isEmpty())note(s(p,"shelf"));
-        int part=p.optInt("id");heading("Свободно · "+p.optInt("quantity")+" шт.");
-        if(p.optInt("pending")>0)note("Ожидает согласования · "+p.optInt("pending")+" шт.");
-        get("stock/workshop",r->{
-            int count=0;
-            for(JSONObject l:rows(array(r,"lines")))if(l.optInt("part")==part&&l.optInt("remaining")>0){
-                count++;
-                link("По выдаче осталось "+l.optInt("remaining")+" шт.",s(l,"origin")+" → "+name(workshopId())+(l.optBoolean("shared")?"":"\nПолучил · "+s(l,"receiver"))+
-                    (l.isNull("job")?"":"\nРемонт № "+s(l,"job")),"Wrench",()->usage(l,s(r,"mode")));
+        int part=p.optInt("id");
+        TextView amount=type(p.optInt("quantity")+" шт.",42,820,INK);amount.setGravity(17);add(body,amount,20);
+        TextView what=type("Свободно в мастерской",16,670,DIM);what.setGravity(17);add(body,what,0);
+        TextView reserved=note("");reserved.setVisibility(View.GONE);
+        divider(body);
+        LinearLayout other=column();add(body,other,0);
+        link("История детали","","History",()->journal(part));
+        link("Карточка товара","","Package",()->switchLocation(workshopId(),part));
+        get("stock/availability/"+part,res->{
+            for(JSONObject b:rows(array(res,"locations"))){
+                int loc=b.optInt("id"),free=Math.max(0,b.optInt("quantity")-b.optInt("pending"));
+                if(loc==workshopId()){
+                    amount.setText(free+" шт.");
+                    if(b.optInt("pending")>0){
+                        reserved.setText("На согласовании · "+b.optInt("pending")+" шт. Не входят в свободный остаток.");
+                        reserved.setVisibility(View.VISIBLE);
+                    }
+                }else if(loc==1||free>0){
+                    LinearLayout r=row(s(b,"name"),"Свободно","Warehouse",()->switchLocation(loc,part));
+                    r.addView(type(free+" шт.",17,790,INK),r.getChildCount()-1);add(other,r,0);divider(other);
+                }
             }
-            if(count==0)note("Открытых выдач для вашего профиля нет.");
-            link("История детали","","History",()->journal(part));
-            link("Карточка товара","","Package",()->switchLocation(workshopId(),part));
+        });
+        get("stock/workshop",r->{
+            List<JSONObject> open=new ArrayList<>();
+            for(JSONObject l:rows(array(r,"lines")))if(l.optInt("part")==part&&l.optInt("remaining")>0)open.add(l);
+            if(!open.isEmpty())link("Установка и возврат","","Wrench",()->{
+                if(open.size()==1){usage(open.get(0),s(r,"mode"));return;}
+                screen("Выберите выдачу");
+                for(JSONObject l:open)link(s(l,"origin")+" · "+l.optInt("remaining")+" шт.",
+                    "Выдача № "+s(l,"movement")+" · "+s(l,"receiver"),"Package",()->usage(l,s(r,"mode")));
+            });
         });
     }
     String taskInfo(JSONObject task){
@@ -343,6 +401,7 @@ abstract class Terminal extends NativeUI {
         LinearLayout row=line(),words=column();row.setMinimumHeight(dp(84));pad(row,1,11);
         ImageView art=art17("work_art",taskArt(task),60);art.setTransitionName("task-art-"+s(task,"source")+s(task,"id"));row.addView(art);row.addView(new Space(this),dp(9),1);
         TextView title=type(vehicleCaption(task),16,790,INK);title.setTag("row-title");words.addView(title);
+        if(unseen(task))add(words,type("Новая заявка",13,780,BLUE),4);
         add(words,type(taskInfo(task),14,550,DIM),5);
         if(!s(task,"description").isEmpty()){
             TextView desc=type(s(task,"description"),14,610,INK);desc.setMaxLines(2);desc.setEllipsize(TextUtils.TruncateAt.END);add(words,desc,3);
@@ -398,12 +457,32 @@ abstract class Terminal extends NativeUI {
         toolbar.removeViewAt(toolbar.getChildCount()-1);toolbar.addView(toggle);
         watch(query,queue::render);watchTasks(res->{queue.tasks=array(res,"tasks");queue.render();});
     }
+    void takeTask(JSONObject t){
+        send("stock/tasks/take",obj("source",s(t,"source"),"id",t.optLong("id")),r->{
+                get("stock/tasks",res->{
+                    home();taskList(true);
+                    for(JSONObject next:rows(array(res,"tasks")))if(taskKey(t).equals(taskKey(next))&&!next.isNull("employee")){
+                        taskDetail(next);break;
+                    }
+                    toast("Заявка принята");
+                });
+            });
+    }
     void taskDetail(JSONObject t){
         boolean fleet="fleet".equals(s(t,"source")),waiting=t.isNull("employee");
-        screen(waiting?"Заявка":"Текущий ремонт");
-        ImageView picture=art17("work_art",taskArt(t),150);picture.setTransitionName("task-art-"+s(t,"source")+s(t,"id"));add(picture);picture.getLayoutParams().height=dp(154);
+        screen(waiting?"Заявка":"Ремонт");
+        if(unseen(t)){
+            Set<String> seen=new HashSet<>(prefs.getStringSet(seenKey(),Collections.emptySet()));
+            seen.add(taskKey(t));prefs.edit().putStringSet(seenKey(),seen).apply();
+        }
+        int artSize=waiting?150:staff()?122:100;
+        ImageView picture=art17("work_art",taskArt(t),artSize);picture.setTransitionName("task-art-"+s(t,"source")+s(t,"id"));add(picture);picture.getLayoutParams().height=dp(artSize+4);
         TextView hero=type(vehicleCaption(t),25,800,INK);hero.setGravity(17);hero.setTag("shared-title");add(hero);
-        link(taskInfo(t),waiting?"Ожидает механика":"В работе","Bike",null);
+        TextView info=type(taskInfo(t),14,630,DIM);info.setGravity(17);add(body,info,5);
+        if(!waiting){
+            TextView state=type("В работе",14,730,BLUE);state.setGravity(17);add(body,state,4);
+        }
+        divider(body);
         if(!s(t,"description").isEmpty()){
             heading("Проблема");add(type(s(t,"description"),16,600,INK));
         }
@@ -419,8 +498,16 @@ abstract class Terminal extends NativeUI {
             }
         }
         if(waiting&&!staff()){
-            if(demo)note("Для принятия нужна учётная запись механика.");
-            else primary("Взять в работу",()->send("stock/tasks/take",obj("source",s(t,"source"),"id",t.optLong("id")),r->{home();taskList(true);toast("Заявка принята");}));
+            pinAction("Взять в работу","Check",()->takeTask(t));
+        }
+        if(waiting&&!"rental".equals(s(t,"source"))){
+            watchTasks(data->{
+                for(JSONObject next:rows(array(data,"tasks")))if(taskKey(t).equals(taskKey(next))){
+                    if(!next.isNull("employee")){replace();taskDetail(next);}
+                    return;
+                }
+                back();toast("Заявка уже принята или закрыта");
+            });
         }
         if("rental".equals(s(t,"source"))){
             watchTasks(data->{
@@ -431,17 +518,163 @@ abstract class Terminal extends NativeUI {
                 }
             });
         }
-        if(fleet&&!waiting){
-            heading("В мастерской");link("Выдачи по ремонту","","Wrench",()->workshop(t.optLong("id")));
-            heading("Установлено");note(t.optInt("installed")>0?t.optInt("installed")+" шт.":"Расход ещё не подтверждён");
-        }else if(staff()&&!adminView&&"service".equals(s(t,"source"))){
-            get("service-orders/"+s(t,"id"),res->{
-                JSONObject o=res.optJSONObject("order");if(o==null)return;
-                if(s(t,"customerName").isEmpty())note(s(o,"customerName"));heading("Осталось оплатить · "+s(o.optJSONObject("totals"),"left")+" ₽");
-                for(JSONObject item:rows(array(o,"items")))add(row(s(item,"name"),s(item,"qty")+" × "+s(item,"price")+" ₽",null,null));
-                if("in_work".equals(s(o,"status")))primary("Добавить из прайса",()->pricePicker(t));
-            });
+        if(!"rental".equals(s(t,"source"))&&(!waiting||!fleet&&staff()))repairSections(t,fleet,waiting);
+    }
+    void repairSections(JSONObject t,boolean fleet,boolean waiting){
+        get("stock/tasks/"+s(t,"source")+"/"+s(t,"id")+"/detail",data->{
+            LinearLayout title=line();flex(title,type("Работы",19,800,INK));
+            if(data.optBoolean("canPrice")){
+                Button more=iconButton("Добавить из прайса","Plus",WHITE,()->pricePicker(t));
+                more.setTextSize(13);more.setPadding(dp(4),dp(8),dp(4),dp(8));title.addView(more);
+            }
+            add(body,title,8);
+            JSONArray works=array(data,"works");
+            if(works.length()==0)note("Работы ещё не добавлены.");
+            for(JSONObject item:rows(works)){
+                String detail=s(item,"qty")+" × "+s(item,"price")+" ₽";
+                add(body,row(s(item,"name"),item.isNull("price")?s(item,"qty")+" шт.":detail,null,null),0);
+            }
+            if(!fleet&&data.optBoolean("canPrice")){
+                TextView balance=type("",15,740,INK);add(body,balance,4);
+                get("service-orders/"+s(t,"id"),res->{
+                    JSONObject o=res.optJSONObject("order");
+                    if(o!=null)balance.setText("Осталось оплатить · "+s(o.optJSONObject("totals"),"left")+" ₽");
+                });
+            }
+            if(waiting)return;
+            heading("В мастерской");
+            JSONArray reserved=array(data,"waiting"),review=array(data,"pending");
+            if(reserved.length()==0&&review.length()==0)note("Нет деталей, ожидающих установки.");
+            for(JSONObject item:rows(reserved))link(s(item,"name"),s(item,"amount")+" шт. · Ожидают установки","Package",null);
+            for(JSONObject item:rows(review)){
+                link(s(item,"name"),s(item,"amount")+" шт. · На согласовании","History",null);
+                if(admin()&&!adminView){
+                    LinearLayout options=line();
+                    flex(options,soft("Отклонить",()->repairSpend(t,item,"reject",item.optInt("amount"))));
+                    flex(options,soft("Подтвердить",()->repairSpend(t,item,"approve",item.optInt("amount"))));
+                    add(body,options,4);
+                }
+            }
+            heading("Установлено");
+            if(array(data,"installed").length()==0)note("Расход ещё не подтверждён.");
+            for(JSONObject item:rows(array(data,"installed")))link(s(item,"name"),s(item,"amount")+" шт.","Wrench",null);
+
+            LinearLayout status=column();add(status);
+            String[] last={null};
+            taskRefresh=()->fetch("stock/part-requests",null,result->{
+                String signature=result.toString();
+                if(last[0]!=null&&!last[0].equals(signature)){
+                    replace();taskDetail(t);return;
+                }
+                if(last[0]!=null)return;
+                last[0]=signature;
+                for(JSONObject item:rows(array(result,"items")))if(s(item,"source").equals(s(t,"source"))&&item.optLong("task")==t.optLong("id")){
+                    boolean open="waiting".equals(s(item,"status"));
+                    if("issued".equals(s(item,"status")))continue;
+                    add(status,row(s(item,"name")+" · "+s(item,"amount")+" шт.",requestState(item),"Package",
+                        open&&staff()?()->requestDecision(item):null),0);
+                }
+            },true,e->{});
+            taskRefresh.run();
+            LinearLayout actions=column();
+            if(!staff())add(actions,iconButton("Запросить со склада","Warehouse",data.optBoolean("canUse")?PALE:BLUE,()->requestPart(t)),0);
+            if(data.optBoolean("canUse"))add(actions,iconButton("Выбрать деталь в мастерской","Plus",BLUE,()->pickRepairPart(t,data)),staff()?0:7);
+            else if(!staff())note("Расход оформляет директор или администратор.");
+            if(actions.getChildCount()>0){divider((LinearLayout)current);pin(actions);}
+        });
+    }
+    void pickRepairPart(JSONObject t,JSONObject data){
+        screen("Детали мастерской");
+        EditText search=searchField("Название или артикул");add(search);
+        LinearLayout list=column();add(list);
+        Runnable draw=()->{
+            list.removeAllViews();
+            for(JSONObject b:rows(array(data,"choices"))){
+                if(!normal(s(b,"name")+s(b,"sku")).contains(normal(value(search))))continue;
+                String source=b.optBoolean("assigned")?"Для этого ремонта":s(b,"origin");
+                String hint=source+" · Выдача № "+s(b,"movement")+" · "+s(b,"quantity")+" шт.";
+                add(list,row(s(b,"name"),hint,"Package",()->{
+                    screen("Установка детали");heading(s(b,"name"));note(vehicleCaption(t));
+                    int max=b.optInt("quantity");note("Можно установить до "+max+" шт.");
+                    EditText n=qty(1);
+                    String label=!staff()&&"approval".equals(s(data,"mode"))?"Отправить директору":"Подтвердить установку";
+                    pinAction(label,"Check",()->{if(valid(n,max))repairSpend(t,b,"use",integer(n));});
+                }),0);divider(list);
+            }
+            if(list.getChildCount()==0)add(list,label(value(search).isEmpty()?
+                "Нет свободных деталей по выдачам. Передайте детали в мастерскую и откройте ремонт снова.":"Ничего не найдено",15,DIM),14);
+        };
+        draw.run();watch(search,draw);
+    }
+    void repairSpend(JSONObject t,JSONObject b,String op,int n){
+        JSONObject data=obj("action",op,"amount",n,"token",token(),"movement",s(b,"movement"),"revision",s(b,"revision"));
+        if(op.equals("use"))set(data,"fleet".equals(s(t,"source"))?"job":"service",t.optLong("id"));
+        send("stock/workshop/action",data,r->{
+            String msg="pending".equals(s(r,"outcome"))?"Отправлено директору":"reject".equals(op)?"Расход отклонён":"Установка подтверждена";
+            load(location,()->{home();taskList(true);taskDetail(t);toast(msg);});
+        });
+    }
+    String requestState(JSONObject item){
+        switch(s(item,"status")){
+            case "issued":return "Выдано в мастерскую";
+            case "rejected":return "В выдаче отказано";
+            default:return "Ожидает выдачи";
         }
+    }
+    void requests(){
+        screen(staff()?"На выдачу":"Мои запросы");
+        LinearLayout list=column();add(list);
+        String[] last={null};
+        taskRefresh=()->fetch("stock/part-requests",null,result->{
+            if(result.toString().equals(last[0]))return;
+            last[0]=result.toString();list.removeAllViews();
+            for(JSONObject item:rows(array(result,"items"))){
+                boolean open="waiting".equals(s(item,"status"));
+                if(staff()&&!open)continue;
+                add(list,row(s(item,"name")+" · "+s(item,"amount")+" шт.",s(item,"vehicle")+" · "+(staff()?s(item,"mechanic"):requestState(item)),
+                    "Package",open&&staff()?()->requestDecision(item):null),0);divider(list);
+            }
+            if(list.getChildCount()==0)add(list,type("Нет запросов на выдачу",16,600,DIM),12);
+        },last[0]!=null,e->error(e.getMessage()));
+        taskRefresh.run();
+    }
+    void requestDecision(JSONObject item){
+        screen("Выдача в мастерскую");heading(s(item,"name"));note(s(item,"sku"));
+        heading(s(item,"amount")+" шт.").setTextSize(34);
+        link(s(item,"vehicle"),"Ремонт · "+s(item,"task"),"Bike",null);
+        link(s(item,"mechanic"),"Запросил деталь","Wrench",null);
+        link(name(1),"В наличии · "+s(item,"available")+" шт.","Warehouse",null);
+        Consumer<Boolean> decide=approve->send("stock/part-requests/decision",obj("id",item.optLong("id"),"approve",approve),result->{
+            load(location,()->{home();requests();toast(approve?"Выдано в мастерскую":"Запрос отклонён");});
+        });
+        action("Отклонить",()->confirm("Отклонить запрос?",s(item,"name"),"Отклонить",()->decide.accept(false)));
+        if(item.optInt("available")>=item.optInt("amount"))pinAction("Выдать "+s(item,"amount")+" шт.","Check",()->decide.accept(true));
+        else note("На складе недостаточно деталей.");
+    }
+    void requestPart(JSONObject t){
+        screen("Запросить со склада");heading(name(1));
+        EditText search=searchField("Название, артикул или ячейка");add(search);
+        LinearLayout list=column();add(list);
+        get("stock?location=1",data->{
+            Runnable render=()->{
+                list.removeAllViews();
+                for(JSONObject p:rows(array(data,"items")))if(p.optInt("quantity")>0&&normal(s(p,"name")+codes(p)+s(p,"shelf")).contains(normal(value(search)))){
+                    LinearLayout r=row(s(p,"name"),s(p,"sku")+" · "+s(p,"quantity")+" шт.",null,()->{
+                        screen("Запрос детали");productHeading(p);note(vehicleCaption(t));
+                        EditText n=qty(1);String key=token();
+                        pinAction("Запросить выдачу","Check",()->{
+                            if(valid(n,p.optInt("quantity")))send("stock/part-requests",obj("source",s(t,"source"),"task",t.optLong("id"),
+                                "part",p.optLong("id"),"amount",integer(n),"token",key),res->{
+                                    home();taskList(true);taskDetail(t);toast("Запрос отправлен");
+                                });
+                        });
+                    });
+                    r.addView(partImage(p,50),0);add(list,r,0);divider(list);
+                }
+                if(list.getChildCount()==0)add(list,type("Нет подходящих деталей в наличии",15,600,DIM),10);
+            };
+            watch(search,render);render.run();
+        });
     }
     void pricePicker(JSONObject t){
         if(!staff())return;
@@ -450,7 +683,7 @@ abstract class Terminal extends NativeUI {
             EditText q=searchField("Найти работу");add(q);LinearLayout list=column();add(list);
             LinearLayout cost=line();flex(cost,type("К оплате",19,780,INK));TextView total=type("0 ₽",19,800,INK);cost.addView(total);add(body,cost,16);
             Map<Long,Integer> quantities=new LinkedHashMap<>();Map<Long,JSONObject> byId=new LinkedHashMap<>();
-            Button submit=button("Сохранить работы",BLUE,()->{});pin(submit);boolean[] unknown={false};
+            Button submit=iconButton("Сохранить работы","Check",BLUE,()->{});pin(submit);boolean[] unknown={false};
             Runnable sum=()->{
                 double value=0;boolean any=false;
                 for(Map.Entry<Long,Integer> e:quantities.entrySet()){value+=e.getValue()*byId.get(e.getKey()).optDouble("priceA",0);any|=e.getValue()>0;}
@@ -463,7 +696,7 @@ abstract class Terminal extends NativeUI {
                     long id=p.optLong("id");byId.put(id,p);
                     LinearLayout r=line(),words=column();words.addView(type(s(p,"name"),15,800,INK));words.addView(type(s(p,"priceA")+" ₽",13,560,DIM));flex(r,words);pad(r,0,9);
                     TextView n=type(""+quantities.getOrDefault(id,0),16,800,INK);n.setGravity(17);
-                    IntConsumer adjust=diff->{int value=Math.max(0,Math.min(999,quantities.getOrDefault(id,0)+diff));
+                    IntConsumer adjust=diff->{int value=Math.max(0,Math.min(99,quantities.getOrDefault(id,0)+diff));
                         quantities.put(id,value);n.setText(""+value);motion(n,0,diff*5,130);sum.run();};
                     r.addView(roundButton("Minus","Убрать "+s(p,"name"),PALE,()->adjust.accept(-1)));
                     r.addView(n,dp(38),dp(44));r.addView(roundButton("Plus","Добавить "+s(p,"name"),PALE,()->adjust.accept(1)));
@@ -476,16 +709,17 @@ abstract class Terminal extends NativeUI {
                     for(Map.Entry<Long,Integer> e:quantities.entrySet())if(e.getValue()>0){
                         long id=e.getKey();JSONObject item=byId.get(id);
                         JSONObject line=obj("kind","work","priceItemId",id,"name",s(item,"name"),"qty",e.getValue());
-                        fetch("service-orders/"+s(t,"id")+"/items",line,r->{quantities.put(id,0);next();},false,f->{
+                        boolean fleet="fleet".equals(s(t,"source"));
+                        if(fleet)line=obj("priceId",id,"qty",e.getValue(),"token",token());
+                        fetch(fleet?"stock/tasks/fleet/"+s(t,"id")+"/work":"service-orders/"+s(t,"id")+"/items",line,r->{quantities.put(id,0);next();},false,f->{
                             render.run();sum.run();if(f.status==0){unknown[0]=true;submit.setEnabled(false);error("Связь прервалась. Проверьте уже добавленные работы в заказе перед повтором.");}
                             else error(f.getMessage());
                         });return;
                     }
-                    home();taskDetail(t);toast("Работы добавлены");
+                    home();taskList(!t.isNull("employee"));taskDetail(t);toast("Работы добавлены");
                 }
             }
-            submit.setOnClickListener(v->{if(!busy&&staff()&&"service".equals(s(t,"source")))new Post().next();
-                else if(!busy)error("Добавление работ доступно для заказов обслуживания");});
+            submit.setOnClickListener(v->{if(!busy&&staff()&&!unknown[0])new Post().next();});
             watch(q,render);render.run();sum.run();
         });
     }
@@ -495,7 +729,6 @@ abstract class Terminal extends NativeUI {
     void newTask(){
         if(!staff())return;
         screen("Новая заявка");
-        if(adminView){note("Просмотр администратора. Создать заявку можно из рабочего профиля.");return;}
         get("service-orders/clients",data->{
             ArrayList<JSONObject> clients=rows(array(data,"clients"));
             List<String> names=new ArrayList<>();names.add("Выберите клиента");
@@ -643,7 +876,7 @@ abstract class Terminal extends NativeUI {
             open(p,op);return;
         }
         screen("Товар не найден");heading(value);note("Такого кода нет в каталоге");
-        if(admin())primary("Добавить товар",()->product(null,value));
+        if(staff())primary("Добавить товар",()->product(null,value));
         action("Сканировать снова",()->scan(x->find(x,op)));
         action("Ввести вручную",()->manual(x->find(x,op)));
     }
@@ -675,10 +908,10 @@ abstract class Terminal extends NativeUI {
     }
     Dialog filterDialog;
     void slideSheet(Dialog dialog,View header){
-        if(!android.animation.ValueAnimator.areAnimatorsEnabled())return;
+        boolean animate=android.animation.ValueAnimator.areAnimatorsEnabled();
         View panel=dialog.getWindow().getDecorView();
-        panel.setTranslationY(getResources().getDisplayMetrics().heightPixels);
-        panel.post(()->{
+        if(animate)panel.setTranslationY(getResources().getDisplayMetrics().heightPixels);
+        if(animate)panel.post(()->{
             if(!dialog.isShowing()||!panel.isAttachedToWindow())return;
             panel.setTranslationY(panel.getHeight()+dp(24));
             panel.animate().translationY(0).setDuration(288)
@@ -723,6 +956,7 @@ abstract class Terminal extends NativeUI {
         if(receive&&location!=1){load(1,()->{home();catalog(op,group);});return;}
         screen(receive?"Добавить товар":op.equals("issue")?(staff()?"Выдать в мастерскую":"Взять в мастерскую"):op.isEmpty()?"Все товары":title(op));
         topAction("Menu","Меню",()->menu(toolbar));
+        if(receive&&!admin()&&staff()){replace();product(null,"");return;}
         if(receive){
             LinearLayout loc=row(name(location),"Склад поступления","Warehouse",null);round(loc,SURFACE,18);pad(loc,11,6);add(loc);
             primary("Создать новый товар",()->product(null,""));heading("Пополнить остаток");
@@ -897,53 +1131,80 @@ abstract class Terminal extends NativeUI {
         link("Мастерская и ремонты","","Wrench",this::workshop);
         if(admin()){
             link("Поля, цены и метки","","Tag",()->desk("item",id));
-            link("Удалить","","Trash2",()->archive(p));
         }
+        if(staff())link(admin()?"Удалить":"Запросить удаление","","Trash2",()->archive(p));
         refresh=()->{
             if(part(id)==null){home();return;}
             int y=scroll.getScrollY();replace();card(id);ScrollView sc=scroll;sc.post(()->sc.scrollTo(0,y));
         };
     }
     void archive(JSONObject p){
-        int id=p.optInt("id");screen("Удаление товара");productHeading(p);
-        LinearLayout subject=(LinearLayout)body.getChildAt(body.getChildCount()-1);
-        subject.addView(symbol("ChevronRight",17,DIM));pad(subject,0,10);press(subject,WHITE,14,()->card(id));divider(body);
-        get("stock/archive/"+id,res->{
-            long total=0;for(JSONObject b:rows(array(res,"balances")))total+=b.optLong("quantity");
-            TextView value=type(total+" шт.",44,800,total==0?GREEN:dark?0xffffbc63:0xffae5300);value.setGravity(17);add(body,value,28);
-            TextView subtitle=type("Осталось на складах",16,760,INK);subtitle.setGravity(17);add(body,subtitle,3);
-            add(body,new Space(this),28);divider(body);
-            if(total>0)note("Перед удалением оформите расход или списание с причиной. Выданные детали сначала верните или установите.");
-            boolean blocked=false;
-            for(JSONObject x:rows(array(res,"issues"))){
-                blocked=true;note("Сначала нужен возврат · "+s(x,"employee")+" · "+s(x,"location")+" · "+x.optInt("quantity")+" шт.");
-                if(x.optBoolean("mine"))action("Вернуть мои детали",()->load(x.optInt("location_id"),()->{home();move(part(id),"return");}));
-            }
-            if(!s(res,"reference").isEmpty()){blocked=true;note(s(res,"reference"));}
-            for(JSONObject b:rows(array(res,"balances"))){
-                int loc=b.optInt("id");boolean workshop=b.optBoolean("workshop");
-                Runnable review=()->get("stock?location="+loc,r->{
-                    JSONObject detail=by(array(r,"items"),"id",id);
-                    if(detail!=null)workPart(detail);else error("Обновите остатки");
-                });
-                Runnable loss=()->load(loc,()->{home();desk("loss",id);});
-                LinearLayout item=row(s(b,"name"),workshop?"Проверить выдачи":blocked?"Есть обязательства":"Оформить списание",
-                    workshop?"Wrench":"Warehouse",workshop?review:blocked?null:loss);
-                if(item.isClickable())item.removeViewAt(item.getChildCount()-1);
-                TextView dot=type("●",10,650,workshop?0xffed9822:GREEN);pad(dot,5,0);item.addView(dot);
-                item.addView(type(b.optInt("quantity")+" шт.",16,800,INK));add(body,item,0);divider(body);
-                if(!blocked){
-                    if(workshop)link("Оформить списание",s(b,"name"),"ClipboardList",loss);
-                    link("Переместить",s(b,"name"),"ArrowLeftRight",()->load(loc,()->{home();move(part(id),"transfer");}));
+        int id=p.optInt("id");screen("Удаление товара");
+        get("stock/deletions?part="+id,data->{
+            JSONObject item=array(data,"items").optJSONObject(0);
+            if(item==null){note("Товар недоступен");return;}
+            deletionDetails(item);
+        });
+    }
+    void deletions(){
+        screen("Удаление товаров");
+        LinearLayout list=column();add(list);
+        String[] last={null};
+        taskRefresh=()->fetch("stock/deletions",null,data->{
+            if(data.toString().equals(last[0]))return;
+            last[0]=data.toString();list.removeAllViews();
+            for(String status:new String[]{"waiting","deleted"}){
+                int n=0;
+                for(JSONObject item:rows(array(data,"items")))if(status.equals(s(item,"status"))){
+                    if(n++==0)add(list,type(status.equals("waiting")?"На подтверждение":"Можно восстановить",19,800,INK),14);
+                    JSONObject product=obj("id",item.optInt("part"),"name",s(item,"name"),"sku",s(item,"sku"),
+                        "detail_version",s(item,"detail_version"),"has_photo",item.optBoolean("has_photo"));
+                    LinearLayout r=row(s(item,"name"),s(item,"total")+" шт. · "+s(item,"reason"),null,()->archive(product));
+                    r.addView(partImage(product,54),0);add(list,r,0);divider(list);
                 }
             }
-            if(!blocked&&array(res,"balances").length()==0){
-                note("Остатков и открытых выдач нет. История сохранится в журнале.");
-                pin(button("Удалить",RED,()->confirm("Перенести в архив?",s(p,"name"),"Удалить",()->send("stock/archive",
-                    obj("part",id,"version",p.optInt("detail_version"),"previous",previous(p)),r->saved("Товар в архиве")))));
-            }
-            link("История товара","","History",()->journal(id));
-        });
+            if(list.getChildCount()==0)add(list,label("Нет запросов или удалённых товаров",16,DIM),14);
+        },last[0]!=null,e->error(e.getMessage()));
+        taskRefresh.run();
+    }
+    void deletionDetails(JSONObject item){
+        int id=item.optInt("part");boolean deleted="deleted".equals(s(item,"status")),pending="waiting".equals(s(item,"status"));
+        JSONObject product=obj("id",id,"name",s(item,"name"),"sku",s(item,"sku"),"has_photo",item.optBoolean("has_photo"),"detail_version",s(item,"detail_version"));
+        productHeading(product);divider(body);
+        TextView amount=type(s(item,"total")+" шт.",40,820,INK);amount.setGravity(17);add(body,amount,16);
+        TextView title=type(deleted?"Будет восстановлено":"Остаток на складах",15,650,DIM);title.setGravity(17);add(body,title,1);
+        for(JSONObject b:rows(array(item,"balances"))){
+            LinearLayout row=row(s(b,"name"),"","Warehouse",null);
+            row.addView(type(s(b,"quantity")+" шт.",16,800,INK));add(body,row,0);divider(body);
+        }
+        EditText reason=pending||deleted?null:field("Причина удаления","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        if(reason!=null){reason.setMinLines(2);reason.setHint("Почему товар нужно удалить?");}
+        else {heading("Причина удаления");add(type(s(item,"reason"),16,650,INK));note("Указал · "+s(item,"author"));}
+        Consumer<String> submit=op->{
+            JSONObject data=obj("action",op,"part",id,"revision",s(item,"revision"));
+            if(!item.isNull("id"))set(data,"id",item.optLong("id"));
+            if(reason!=null)set(data,"reason",value(reason));
+            send("stock/deletions",data,res->load(location,()->{
+                home();
+                if(op.equals("restore"))card(id);
+                else if(admin())deletions();
+                toast(op.equals("restore")?"Товар восстановлен":op.equals("request")?"Отправлено директору":
+                    op.equals("reject")?"Запрос отклонён":"Товар удалён. Можно восстановить.");
+            }));
+        };
+        if(admin()&&pending)action("Отклонить",()->confirm("Отклонить удаление?",s(item,"name"),"Отклонить",()->submit.accept("reject")));
+        if(deleted&&admin())pinAction("Восстановить товар","Undo2",()->confirm("Восстановить товар?",s(item,"name")+" · "+s(item,"total")+" шт.","Восстановить",()->submit.accept("restore")));
+        else if(pending&&!admin())note("Ожидает подтверждения директора.");
+        else if(!deleted){
+            String blocked=s(item,"blocked");
+            if(!blocked.isEmpty()&&admin())note(blocked);
+            else pinAction(admin()?"Подтвердить удаление":"Отправить директору",admin()?"Trash2":"Check",()->{
+                if(reason!=null&&(value(reason).isEmpty()||value(reason).length()>500)){reason.setError("Укажите причину до 500 символов");return;}
+                if(!admin()){submit.accept("request");return;}
+                confirm("Действительно удалить товар?",s(item,"name")+" · "+s(item,"total")+" шт.\nТовар и остатки можно восстановить.","Удалить",()->submit.accept("delete"));
+            });
+        }
+        link("История товара","","History",()->journal(id));
     }
     JSONObject previous(JSONObject p){return obj("name",s(p,"name"),"sku",s(p,"sku"));}
     void saved(String msg){
@@ -1091,7 +1352,7 @@ abstract class Terminal extends NativeUI {
             JSONArray groups=array(db,"groups");
             for(int j=0;j<groups.length();j++)if(!options.contains(groups.optString(j)))options.add(groups.optString(j));
             if(!options.contains(oldCategory))options.add(oldCategory);
-            custom=options.size();options.add("＋ Свой вариант");group=select("Группа",options,options.indexOf(oldCategory));
+            custom=options.size();if(admin())options.add("＋ Свой вариант");group=select("Группа",options,options.indexOf(oldCategory));
             LinearLayout root=body,customGroup=column();body=customGroup;
             artwork=new GroupArt("",null,true);title=artwork.title;
             body=root;add(customGroup);customGroup.setVisibility(8);
@@ -1147,8 +1408,8 @@ abstract class Terminal extends NativeUI {
         for(JSONObject u:rows(array(db,"suppliers")))if(!u.optBoolean("hidden")||s(u,"id").equals(s(p,"supplier_ref"))){
             ids.add(s(u,"id"));labels.add(s(u,"name"));
         }
-        Spinner supplier=select("Поставщик",labels,ids.indexOf(s(p,"supplier_ref")));
-        action("＋ Свой поставщик",()->suppliers(u->{
+        Spinner supplier=admin()?select("Поставщик",labels,ids.indexOf(s(p,"supplier_ref"))):null;
+        if(admin())action("＋ Свой поставщик",()->suppliers(u->{
             int i=ids.indexOf(s(u,"id"));
             if(i<0){i=ids.size();ids.add(s(u,"id"));labels.add(s(u,"name"));}else labels.set(i,s(u,"name"));
             ((ArrayAdapter<?>)supplier.getAdapter()).notifyDataSetChanged();supplier.setSelection(u.optBoolean("hidden")?0:i);
@@ -1159,7 +1420,7 @@ abstract class Terminal extends NativeUI {
             if(value(name).isEmpty()){name.setError("Укажите название");return;}
             if(value(sku).isEmpty()&&value(bar).isEmpty()){bar.setError("Укажите артикул или штрихкод");return;}
             if(placement!=null&&!placement.attach(extra,create))return;
-            set(extra,"description",value(desc));int selected=supplier.getSelectedItemPosition();
+            set(extra,"description",value(desc));int selected=supplier==null?0:supplier.getSelectedItemPosition();
             set(extra,"supplier",selected<1?JSONObject.NULL:ids.get(selected));
             JSONObject data=obj("name",value(name),"sku",value(sku),"barcode",value(bar),"extra",extra);
             if(create){
@@ -1216,6 +1477,7 @@ abstract class Terminal extends NativeUI {
     void cartSave(JSONArray c){prefs.edit().putString(cartKey(),c.toString()).remove(cartKey()+"token").apply();}
     void putCart(JSONObject p,int n){
         JSONArray c=cart();int id=p.optInt("id");JSONObject l=by(c,"part",id);
+        if(n<1||n>p.optInt("quantity")-(l==null?0:l.optInt("amount"))){toast("В наборе уже есть детали. Проверьте остаток");return;}
         if(l==null)c.put(obj("part",id,"amount",n));else set(l,"amount",l.optInt("amount")+n);
         cartSave(c);home();basket();
     }
@@ -1496,7 +1758,7 @@ abstract class Terminal extends NativeUI {
                     if(task>0&&task!=l.optLong("job"))continue;
                     boolean request=l.optInt("proposed")>0;
                     String line=s(l,"origin")+" → "+name(workshopId())+" · Выдал "+s(l,"issuer");
-                    String job=l.isNull("job")?"Без ремонта":"Ремонт №"+s(l,"job")+" · "+s(l,"scooter");
+                    String job=!l.isNull("service")?"Обслуживание № "+s(l,"serviceNumber"):l.isNull("job")?"Без ремонта":"Ремонт №"+s(l,"job")+" · "+s(l,"scooter");
                     if(pending.isChecked()&&!request||!normal(s(l,"name")+s(l,"sku")+line+job).contains(normal(value(q))))continue;
                     String detail=job+"\n"+line+"\nВыдано "+l.optInt("amount")+" · установлено "+l.optInt("used")+" · возвращено "+l.optInt("returned");
                     if(request)detail+="\nЖдёт решения · "+l.optInt("proposed")+" шт.";
@@ -1542,14 +1804,14 @@ abstract class Terminal extends NativeUI {
     }
     void usage(JSONObject l,String mode){
         screen("Детали в мастерской");JSONObject product=part(l.optInt("part"));productHeading(product==null?l:product);
-        int available=l.optInt("available"),remaining=l.optInt("remaining"),max=Math.min(available,remaining);
+        int available=l.optInt("available"),remaining=l.optInt("remaining"),max=Math.min(l.optInt("free",available),remaining);
         LinearLayout summary=column();round(summary,SURFACE,19);pad(summary,16,15);
         summary.addView(type("Осталось по выдаче",13,580,DIM));summary.addView(type(remaining+" шт.",30,800,INK));
         add(summary,type("Выдано "+l.optInt("amount")+" · Установлено "+l.optInt("used")+" · Возвращено "+l.optInt("returned"),13,580,DIM),4);usageMeter(summary,l);add(body,summary,12);
         link(s(l,"origin")+" → "+name(workshopId()),"Выдал · "+s(l,"issuer")+(l.optBoolean("shared")?"":"\nПолучил · "+s(l,"receiver")),"Warehouse",null);
         note("Всего в мастерской · "+available+" шт.");
-        boolean attached=!l.isNull("job"),closed=attached&&!"in_progress".equals(s(l,"status"));
-        if(attached)heading("Ремонт №"+s(l,"job")+" · "+s(l,"scooter"));
+        boolean service=!l.isNull("service"),attached=service||!l.isNull("job"),closed=attached&&!(service?"in_work":"in_progress").equals(s(l,"status"));
+        if(attached)heading((service?"Обслуживание № "+s(l,"serviceNumber"):"Ремонт № "+s(l,"job"))+" · "+s(l,"scooter"));
         if(l.optInt("proposed")>0){
             int n=l.optInt("proposed");note("Отправлено директору · "+n+" шт.");
             if(admin()){
@@ -1596,6 +1858,26 @@ abstract class Terminal extends NativeUI {
             String result=s(r,"outcome");afterWorkshop(result.equals("pending")?"Заявка у директора":result.equals("reject")?"Заявка отклонена":result.equals("used")?"Расход подтверждён":"Детали возвращены");
         }));
     }
+    void scanBasket(){
+        JSONArray choices=new JSONArray(),existing=cart();String key=cartKey();
+        for(JSONObject p:rows(array(db,"items"))){
+            JSONObject line=by(existing,"part",p.optInt("id"));
+            choices.put(obj("id",p.optInt("id"),"name",s(p,"name"),"barcode",s(p,"barcode"),"sku",s(p,"sku"),
+                "quantity",p.optInt("quantity")-(line==null?0:line.optInt("amount"))));
+        }
+        batchScan(choices,lines->{
+            if(!key.equals(cartKey())){error("Склад изменился. Откройте набор заново");return;}
+            JSONArray draft=cart();
+            for(JSONObject add:rows(lines)){
+                int id=add.optInt("part"),n=add.optInt("amount");
+                JSONObject p=part(id),line=by(draft,"part",id);
+                int current=line==null?0:line.optInt("amount");
+                if(p==null||n<1||n>p.optInt("quantity")-current){error("Остаток изменился. Проверьте набор");return;}
+                if(line==null)draft.put(obj("part",id,"amount",n));else set(line,"amount",current+n);
+            }
+            cartSave(draft);replace();basket();
+        },code->find(code,"basket"));
+    }
     void basket(){
         screen("Набор деталей");JSONArray lines=cart();String k=cartKey();
         LinearLayout place=line();place.addView(symbol("Warehouse",20,INK));
@@ -1622,7 +1904,7 @@ abstract class Terminal extends NativeUI {
             TextView hint=type("Соберите несколько деталей на один ремонт.",14,560,DIM);hint.setGravity(17);add(body,hint,6);
         }
         LinearLayout actions=line();flex(actions,iconButton("Каталог","Plus",SURFACE,()->catalog("basket")));
-        flex(actions,iconButton("Сканер","ScanBarcode",PALE,()->scan(x->find(x,"basket"))));add(body,actions,lines.length()==0?34:14);
+        flex(actions,iconButton("Сканер","ScanBarcode",PALE,this::scanBasket));divider((LinearLayout)current);pin(actions);
         for(JSONObject x:rows(lines)){
             JSONObject p=part(x.optInt("part"));
             EditText q=field(p==null?"Товар недоступен":s(p,"name")+" · есть "+p.optInt("quantity"),s(x,"amount"),2);
@@ -1637,7 +1919,7 @@ abstract class Terminal extends NativeUI {
             JSONArray jobs=array(r,"items");
             for(JSONObject j:rows(jobs))labels.add(jobName(j));
             Spinner job=staff()?null:select("Ремонт",labels,0);
-            primary(staff()?"Выдать в мастерскую":"Взять в мастерскую",()->{
+            pinAction(staff()?"Выдать в мастерскую":"Взять в мастерскую","Check",()->{
                 int total=0;
                 for(JSONObject x:rows(lines)){
                     JSONObject p=part(x.optInt("part"));int n=x.optInt("amount");
@@ -1670,7 +1952,7 @@ abstract class Terminal extends NativeUI {
     void journal(int pid){journal(pid,0);}
     void journal(int pid,int scope){
         screen(pid==0?(staff()?"Журнал":"Мои выдачи"):"История товара");
-        if(pid!=0)heading(s(part(pid),"name"));
+        if(pid!=0&&part(pid)!=null)heading(s(part(pid),"name"));
         Rail bar=new Rail(false);bar.warehouses=true;bar.setBackground(null);pad(bar,0,0);bar.setClipToOutline(false);bar.setWillNotDraw(false);
         HorizontalScrollView placesScroll=new HorizontalScrollView(this);placesScroll.setHorizontalScrollBarEnabled(false);
         placesScroll.addView(bar);add(placesScroll);

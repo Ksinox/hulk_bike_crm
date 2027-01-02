@@ -39,97 +39,424 @@ abstract class Launcher extends Terminal {
         TextView v=type(name,20,800,INK);flex(root,v);return v;
     }
     LinearLayout scanTile(){
-        LinearLayout l=line();pad(l,21,13);l.setMinimumHeight(dp(116));press(l,0xff2054f4,26,()->choose("scan"));
+        LinearLayout l=line();pad(l,compactHome()?16:21,compactHome()?8:13);l.setMinimumHeight(dp(compactHome()?88:116));press(l,0xff2054f4,26,()->choose("scan"));
         l.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x33ffffff),
             new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff1846db,0xff2158ff}){{setCornerRadius(dp(26));}},null));
         LinearLayout w=column();TextView t=type("Сканировать",25,800,Color.WHITE);
         t.setAutoSizeTextTypeUniformWithConfiguration(15,25,1,2);t.setMaxLines(1);w.addView(t,MATCH,dp(36));
-        w.addView(type("Найти по штрихкоду",14,650,Color.WHITE));flex(l,w);
+        TextView subtitle=type("Найти по штрихкоду",14,650,Color.WHITE);subtitle.setMaxLines(1);subtitle.setAutoSizeTextTypeUniformWithConfiguration(11,14,1,2);w.addView(subtitle,MATCH,dp(22));flex(l,w);
         ImageView code=symbol(dark?"heroNight":"hero",94,0);
         l.addView(code,dp(getResources().getConfiguration().screenWidthDp<355?74:94),dp(63));return l;
     }
-    List<String> shortcuts(){
-        List<String> keys=new ArrayList<>(Arrays.asList(canIssue()?"new:sale":"return",admin()?"create":staff()?"incoming":shop()?"ongoing":"basket","catalog"));
-        String saved=prefs.getString("quick."+owner()+"."+shop(),"");
-        if(!saved.isEmpty()){List<String> order=new ArrayList<>(Arrays.asList(saved.split(",")));if(order.size()==3&&order.containsAll(keys))return order;}
-        return keys;
+    boolean compactHome(){return getResources().getConfiguration().screenHeightDp<745;}
+    boolean directorHome(){return admin()&&!adminView;}
+    String homeKey(String section){return "home.3."+owner()+"."+section;}
+    List<String> homeDefaults(){
+        return new ArrayList<>(staff()?Arrays.asList("new:sale","create","ongoing"):Arrays.asList("floor","ongoing","incoming"));
     }
-    LinearLayout quick(List<String> keys,boolean edit){
-        LinearLayout strip=line();
-        for(String k:keys){
-            int index=Arrays.asList("new:sale","create","catalog","basket","return","incoming","ongoing").indexOf(k);
-            String title=new String[]{staff()?"Выдать":"Взять","Добавить товар","Товары","Набор","Мастерская","Заявки","Ремонты"}[index];
-            LinearLayout b=centerBox();b.setMinimumHeight(dp(94));String art=new String[]{"issue","new","catalog","basket","work","journal","work"}[index];b.addView(symbol("quick-"+art+(dark?"Night":""),31,0));b.setTag(k);
-            TextView t=centered(title,14,780,INK);t.setMaxLines(1);t.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,2);
-            add(b,t,11);t.getLayoutParams().height=dp(21);
-            press(b,SURFACE,20,()->{if(!edit){if(k.equals("create"))catalog("receive");else choose(k);}
-                else{int i=keys.indexOf(k);Collections.swap(keys,i,(i+1)%3);arrange(strip,keys);}});
-            if(edit){
-                b.setOnLongClickListener(v->v.startDragAndDrop(ClipData.newPlainText("action",k),new View.DragShadowBuilder(b),k,0));
-                b.setOnDragListener((v,e)->{if(!(e.getLocalState() instanceof String)||!keys.contains(e.getLocalState()))return false;
-                    if(e.getAction()==DragEvent.ACTION_DROP){Collections.swap(keys,keys.indexOf(k),keys.indexOf(e.getLocalState()));arrange(strip,keys);}return true;});
-            }
-            flex(strip,b);
-        }return strip;
+    List<String> defaultBlocks(){
+        if(directorHome())return new ArrayList<>(Collections.singletonList("recent"));
+        return new ArrayList<>(staff()?Arrays.asList("waiting","active","recent"):Arrays.asList("waiting","active"));
     }
-    void arrange(LinearLayout strip,List<String> keys){
-        android.transition.TransitionManager.beginDelayedTransition(strip,new android.transition.ChangeBounds().setDuration(210));
-        Map<String,View> old=new HashMap<>();
-        for(int i=0;i<3;i++){View v=strip.getChildAt(i);old.put((String)v.getTag(),v);}
-        strip.removeAllViews();for(String k:keys)flex(strip,old.get(k));
+    List<String> homeActions(){
+        List<String> result=homeDefaults();
+        for(String k:Arrays.asList("incoming","ongoing","floor","catalog","docs","requests","new:sale","return","basket"))
+            if(!result.contains(k))result.add(k);
+        if(staff())result.add("newTask");
+        if(directorHome())Collections.addAll(result,"new:move","suppliers","locations","deletions");
+        return result;
     }
-    void configureBlocks(){
-        screen("Настройка главной");heading(name(location));add(scanTile());List<String> keys=shortcuts();add(body,quick(keys,true),12);
-        note("Зажмите кнопку и перетащите её на нужное место. Нажатие меняет её с соседней.");
-        heading("Блоки под кнопками");android.widget.Switch[] controls=new android.widget.Switch[3];
-        for(int i=0;i<3;i++){
-            LinearLayout r=row(new String[]{"Последние операции","Заявки на ремонт","Текущие ремонты"}[i],"",new String[]{"History","ClipboardList","Wrench"}[i],null);
-            Switch sw=controls[i]=toggle("",enabledBlock(i));r.addView(sw);
-            sw.setContentDescription(new String[]{"Последние операции","Заявки на ремонт","Текущие ремонты"}[i]);
-            r.setOnClickListener(v->sw.toggle());add(body,r,0);divider(body);
+    List<String> homeOrder(String section,List<String> allowed,List<String> defaults){
+        String saved=prefs.getString(homeKey(section),null);
+        if(saved==null)return defaults;
+        ArrayList<String> order=new ArrayList<>();
+        for(String k:saved.split(","))if(allowed.contains(k)&&!order.contains(k))order.add(k);
+        return order;
+    }
+    String homeLabel(String k){
+        switch(k){
+            case "floor":return "Склад";
+            case "ongoing":return staff()?"Ремонты":"Текущие ремонты";
+            case "incoming":return "Заявки";
+            case "new:sale":return staff()?"Выдать":"Взять";
+            case "create":return "Добавить товар";
+            case "catalog":return "Товары";
+            case "docs":return "Журнал";
+            case "requests":return staff()?"На выдачу":"Мои запросы";
+            case "newTask":return "Создать заявку";
+            case "return":return "Мастерская";
+            case "basket":return "Набор деталей";
+            case "new:move":return "Переместить";
+            case "suppliers":return "Поставщики";
+            case "locations":return "Склады";
+            case "deletions":return "Удаление";
+            case "recent":return "Последние операции";
+            case "active":return "Текущие ремонты";
+            case "waiting":return "Заявки на ремонт";
+            default:return "";
         }
-        pin(button("Сохранить",BLUE,()->{
-            SharedPreferences.Editor edit=prefs.edit().putString("quick."+owner()+"."+shop(),String.join(",",keys));
-            for(int i=0;i<3;i++)edit.putBoolean(blockKey(i),controls[i].isChecked());
-            edit.apply();home();
-        }));
+    }
+    String homeIcon(String k){
+        switch(k){
+            case "floor":case "locations":return "Warehouse";
+            case "ongoing":case "active":return "Wrench";
+            case "incoming":case "waiting":return "ClipboardList";
+            case "new:sale":return "PackageOpen";
+            case "create":return "PackagePlus";
+            case "catalog":return "Package";
+            case "docs":case "recent":return "History";
+            case "requests":return "PackageCheck";
+            case "newTask":return "PlusCircle";
+            case "return":return "Bike";
+            case "basket":return "ShoppingBasket";
+            case "new:move":return "ArrowLeftRight";
+            case "suppliers":return "Truck";
+            case "deletions":return "Trash2";
+            default:return "LayoutGrid";
+        }
+    }
+    ImageView homeImage(String k,int size){
+        switch(k){
+            case "floor":case "ongoing":case "incoming":{
+                int n="floor".equals(k)?0:"ongoing".equals(k)?1:2;
+                ImageView v=art17("work_art",n,size);v.setTag("work-"+n);v.setTransitionName("work-"+n);return v;
+            }
+            case "return":{
+                ImageView v=symbol("hub1",size,0);v.setTag("shop-art");v.setTransitionName("shop-art");return v;
+            }
+            case "suppliers":return symbol("hub0",size,0);
+        }
+        String art=null;
+        switch(k){
+            case "new:sale":art="issue";break;
+            case "create":art="new";break;
+            case "docs":art="journal";break;
+            case "catalog":art="catalog";break;
+            case "basket":art="basket";break;
+        }
+        return art==null?symbol(homeIcon(k),size-6,BLUE):symbol("quick-"+art+(dark?"Night":""),size-5,0);
+    }
+    void homeAction(String k){
+        if(!homeActions().contains(k))return;
+        switch(k){
+            case "floor":floor(0);break;
+            case "requests":requests();break;
+            case "deletions":deletions();break;
+            case "suppliers":suppliers(null);break;
+            case "newTask":newTask();break;
+            case "create":if(directorHome())catalog("receive");else product(null,"");break;
+            case "new:sale":case "basket":
+                if(shop())load(1,()->{home();choose(k);});else choose(k);
+                break;
+            default:choose(k);
+        }
+    }
+    void quietPreview(View child){
+        child.setClickable(false);child.setFocusable(false);child.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        if(child instanceof ViewGroup){
+            ViewGroup group=(ViewGroup)child;
+            for(int i=0;i<group.getChildCount();i++)quietPreview(group.getChildAt(i));
+        }
+    }
+    TextView shortText(String text,int size,int weight,int color){
+        TextView v=type(text,size,weight,color);v.setMaxLines(1);v.setEllipsize(TextUtils.TruncateAt.END);return v;
+    }
+    void homeMovement(LinearLayout list,JSONObject m,boolean small){
+        LinearLayout row=line(),description=column();pad(row,0,small?6:9);
+        row.addView(thumbnail(part(m.optInt("part")),small?40:48));gap(row,4);
+        TextView title=shortText(s(m,"name")+(m.optBoolean("archived")?" · архив":""),15,770,INK);
+        title.setTag("row-title");description.addView(title);
+        add(description,shortText(when(m,false)+" · "+route(m),12,590,DIM),4);flex(row,description);
+        gap(row,4);String qty=signed(m);row.addView(type(qty,15,800,qty.startsWith("+")?GREEN:INK));
+        row.setTag("flow:move:"+s(m,"id"));press(row,WHITE,12,()->movement(m));
+        if(list.getChildCount()>0)divider(list);add(list,row,0);
+    }
+
+    // One instance per open screen. Navigation restores its view, its search state and its task subscription together.
+    class Home {
+        final boolean edit,small;
+        final List<String> allowed=homeActions();
+        final List<String> keys=homeOrder("buttons",allowed,homeDefaults());
+        final List<String> blocks=homeOrder("blocks",Arrays.asList("waiting","active","recent"),defaultBlocks());
+        final LinearLayout scan=scanTile(),deck=column(),priority=column(),blockMenu=column();
+        final Map<String,LinearLayout> cards=new LinkedHashMap<>();
+        final Map<String,TextView> badges=new LinkedHashMap<>();
+        final Map<String,Switch> switches=new LinkedHashMap<>();
+        boolean scanner=prefs.getBoolean(homeKey("scanner"),true);
+        JSONObject data;
+        List<JSONObject> open=new ArrayList<>(),currentJobs=new ArrayList<>(),tickets=new ArrayList<>();
+        String marked="";
+        int revision=0;
+        Home(boolean editing){edit=editing;small=compactHome();}
+        void attach(){
+            if(edit){
+                note("Удерживайте кнопку и перетащите её на нужное место. Можно также нажать две кнопки по очереди.");
+                quietPreview(scan);
+            }
+            add(body,scan,small?10:16);
+            add(body,deck,0);add(body,priority,0);
+            showButtons();
+            if(edit)settings();
+            if(!edit)refresh=()->render(false);
+            render(false);
+            watchTasks(this::update);
+        }
+        void update(JSONObject next){
+            int stamp=++revision;
+            data=next;open.clear();currentJobs.clear();tickets.clear();
+            int fresh=0;
+            for(JSONObject t:rows(array(next,"tasks"))){
+                if(t.isNull("employee")){open.add(t);if(unseen(t))fresh++;}
+                else currentJobs.add(t);
+            }
+            badge("incoming",staff()?open.size():fresh,true);
+            badge("ongoing",currentJobs.size(),false);
+            badge("requests",requestCount(next),true);
+            badge("deletions",next.optInt("deletions"),true);
+            render(true);
+            if(staff()&&requestCount(next)>0)fetch("stock/part-requests",null,result->{
+                if(stamp!=revision)return;
+                for(JSONObject item:rows(array(result,"items")))if("waiting".equals(s(item,"status")))tickets.add(item);
+                render(true);
+            },true,e->{if(stamp==revision)render(false);});
+        }
+        void badge(String k,int n,boolean highlight){
+            TextView counter=badges.get(k);if(counter==null)return;
+            counter.setText(String.valueOf(n));counter.setVisibility(n>0?View.VISIBLE:View.GONE);
+            counter.setContentDescription((k.equals("incoming")&&!staff()?"Новых заявок · ":homeLabel(k)+" · ")+n);
+            counter.setTextColor(highlight?WHITE:BLUE);round(counter,highlight?BLUE:PALE,12);
+        }
+        LinearLayout tile(String k){
+            LinearLayout b=centerBox();b.setTag(k);b.setMinimumHeight(dp(small?82:96));
+            FrameLayout box=new FrameLayout(Launcher.this);
+            ImageView image=homeImage(k,small?35:41);
+            FrameLayout.LayoutParams art=new FrameLayout.LayoutParams(image.getLayoutParams());art.gravity=Gravity.CENTER;
+            box.addView(image,art);
+            if(Arrays.asList("incoming","ongoing","requests","deletions").contains(k)){
+                TextView badge=centered("",12,800,Color.WHITE);
+                badge.setMinimumWidth(dp(21));pad(badge,5,0);
+                badge.setVisibility(View.GONE);
+                badge.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+                FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(WRAP,dp(21),Gravity.TOP|Gravity.END);
+                p.rightMargin=dp(6);box.addView(badge,p);badges.put(k,badge);
+            }
+            b.addView(box,MATCH,dp(small?36:43));
+            TextView label=centered(homeLabel(k),14,780,INK);
+            label.setMaxLines(2);pad(label,3,0);
+            label.setAutoSizeTextTypeUniformWithConfiguration(11,14,1,2);
+            add(b,label,small?3:5);label.getLayoutParams().height=dp(32);
+            press(b,SURFACE,20,()->{
+                if(!edit){homeAction(k);return;}
+                if(!marked.isEmpty()){
+                    String from=marked;marked="";highlight(from,false);reorder(keys,from,k,this::showButtons);
+                }else{marked=k;highlight(k,true);}
+            });
+            if(edit)draggable(b,k,keys,this::showButtons);
+            return b;
+        }
+        void highlight(String key,boolean active){
+            View v=cards.get(key);if(v==null)return;
+            v.setSelected(active);
+            if(active)round(v,PALE,20);
+            else v.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x192054f4),Dashboard.shape(SURFACE,dp(20)),null));
+        }
+        void draggable(View v,String key,List<String> group,Runnable repaint){
+            v.setOnLongClickListener(item->{
+                if(group.size()<2||!group.contains(key))return false;
+                highlight(marked,false);marked="";
+                return item.startDragAndDrop(ClipData.newPlainText("position",key),new View.DragShadowBuilder(item),key,0);
+            });
+            v.setOnDragListener((target,e)->{
+                if(!group.contains(key)||!(e.getLocalState() instanceof String)||!group.contains((String)e.getLocalState()))return false;
+                String from=(String)e.getLocalState();
+                switch(e.getAction()){
+                    case DragEvent.ACTION_DRAG_STARTED:if(from.equals(key))target.setAlpha(.45f);break;
+                    case DragEvent.ACTION_DRAG_ENTERED:if(!from.equals(key))target.setAlpha(.7f);break;
+                    case DragEvent.ACTION_DRAG_EXITED:if(!from.equals(key))target.setAlpha(1);break;
+                    case DragEvent.ACTION_DROP:
+                        target.setAlpha(1);
+                        target.post(()->reorder(group,from,key,repaint));break;
+                    case DragEvent.ACTION_DRAG_ENDED:target.setAlpha(1);break;
+                }
+                return true;
+            });
+        }
+        void reorder(List<String> group,String from,String to,Runnable repaint){
+            int n=group.indexOf(to);
+            if(n<0||!group.contains(from)||from.equals(to))return;
+            group.remove(from);group.add(n,from);repaint.run();
+        }
+        void animateLayout(ViewGroup target){
+            if(!target.isLaidOut()||!ValueAnimator.areAnimatorsEnabled())return;
+            android.transition.ChangeBounds change=new android.transition.ChangeBounds();
+            change.setDuration(235);change.setInterpolator(new DecelerateInterpolator(1.7f));
+            android.transition.TransitionManager.beginDelayedTransition(target,change);
+        }
+        void showButtons(){
+            animateLayout(deck);
+            scan.setVisibility(scanner?View.VISIBLE:View.GONE);
+            int count=(keys.size()+2)/3;
+            while(deck.getChildCount()<count)add(deck,line(),7);
+            for(int i=0;i<deck.getChildCount();i++)((LinearLayout)deck.getChildAt(i)).removeAllViews();
+            while(deck.getChildCount()>count)deck.removeViewAt(deck.getChildCount()-1);
+            for(int i=0;i<keys.size();i++){
+                String key=keys.get(i);
+                if(!cards.containsKey(key))cards.put(key,tile(key));
+                LinearLayout tile=cards.get(key);tile.setAlpha(1);
+                flex((LinearLayout)deck.getChildAt(i/3),tile);
+            }
+            if(count>0)((LinearLayout.LayoutParams)deck.getChildAt(0).getLayoutParams()).topMargin=dp(small?9:13);
+            if(data!=null){
+                int fresh=0;for(JSONObject t:open)if(unseen(t))fresh++;
+                badge("incoming",staff()?open.size():fresh,true);badge("ongoing",currentJobs.size(),false);
+                badge("requests",requestCount(data),true);badge("deletions",data.optInt("deletions"),true);
+            }
+        }
+        void section(String text,Runnable more){
+            LinearLayout head=line();
+            TextView title=titleLine(text,head);
+            title.setMaxLines(1);title.setAutoSizeTextTypeUniformWithConfiguration(15,20,1,2);
+            title.getLayoutParams().height=dp(32);
+            LinearLayout all=line();all.addView(type("Все",14,730,BLUE));all.addView(symbol("ChevronRight",17,BLUE));
+            all.setMinimumHeight(dp(44));all.setMinimumWidth(dp(54));all.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+            press(all,WHITE,12,more);head.addView(all);add(priority,head,small?5:12);
+        }
+        void repair(JSONObject item,boolean waiting){
+            section(waiting?(unseen(item)?"Новая заявка":"Заявки на ремонт"):"Текущие ремонты",()->taskList(!waiting));
+            LinearLayout list=column();add(priority,list,0);taskRow(list,item);
+            if(waiting&&!staff())add(priority,iconButton("Взять в работу","Check",BLUE,()->takeTask(item)),6);
+        }
+        void issue(){
+            section("На выдачу · "+requestCount(data),Launcher.this::requests);
+            if(tickets.isEmpty()){
+                add(priority,row("Запросы механиков","Посмотреть нужные детали","PackageOpen",Launcher.this::requests),0);return;
+            }
+            int n=0;
+            for(JSONObject ticket:tickets){
+                if(n++==3)break;
+                if(n>1)divider(priority);
+                LinearLayout item=line(),text=column();pad(item,0,small?6:9);item.setMinimumHeight(dp(56));
+                JSONObject p=part(ticket.optInt("part"));
+                item.addView(p==null?symbol("Package",38,BLUE):thumbnail(p,42));gap(item,4);
+                text.addView(shortText(s(ticket,"name"),15,780,INK));
+                add(text,shortText(s(ticket,"vehicle")+" · "+s(ticket,"mechanic"),12,610,DIM),4);flex(item,text);
+                gap(item,4);item.addView(type(s(ticket,"amount")+" шт.",15,790,BLUE));item.addView(symbol("ChevronRight",16,DIM));
+                press(item,WHITE,12,()->requestDecision(ticket));add(priority,item,0);
+            }
+        }
+        void render(boolean changed){
+            priority.removeAllViews();
+            int deletions=data!=null&&directorHome()?data.optInt("deletions"):0;
+            if(deletions>0){
+                LinearLayout notification=row("На удаление · "+deletions,"Требуется решение директора","Trash2",Launcher.this::deletions);
+                add(priority,notification,6);
+            }
+            if(staff()&&data!=null&&requestCount(data)>0)issue();
+            else{
+                JSONObject fresh=null;
+                for(JSONObject t:open)if(unseen(t)){fresh=t;break;}
+                if(fresh!=null)repair(fresh,true);
+                else for(String key:blocks){
+                    if("waiting".equals(key)&&!open.isEmpty()){repair(open.get(0),true);break;}
+                    if("active".equals(key)&&!currentJobs.isEmpty()){repair(currentJobs.get(0),false);break;}
+                    if("recent".equals(key)){
+                        section(homeLabel(key),()->navigate(2));
+                        LinearLayout list=column();add(priority,list,0);
+                        int shown=0;for(JSONObject m:rows(array(db,"history"))){
+                            homeMovement(list,m,small||deletions>0);if(++shown==3)break;
+                        }
+                        if(shown==0)add(list,label("Пока нет операций",14,DIM),2);
+                        break;
+                    }
+                }
+            }
+            if(priority.getChildCount()==0&&(!blocks.isEmpty()||!scanner&&keys.isEmpty())){
+                if(data==null)add(priority,label("Проверяем заявки…",14,DIM),10);
+                else if(!blocks.isEmpty())add(priority,row("Нет активных заданий","Открыть мастерскую","Wrench",Launcher.this::shopHub),8);
+                else if(!edit)add(priority,row("Настройка главной","Выбрать кнопки и блоки","LayoutGrid",Launcher.this::configureBlocks),8);
+            }
+            if(edit)quietPreview(priority);
+            if(changed&&priority.isLaidOut())motion(priority,0,5,170);
+        }
+        void settings(){
+            heading("Быстрые действия");
+            for(String key:allowed){
+                String title="floor".equals(key)?"Склад мастерской":homeLabel(key);
+                LinearLayout r=row(title,"",homeIcon(key),null);
+                Switch sw=toggle("",keys.contains(key));switches.put(key,sw);sw.setContentDescription(title);
+                sw.setOnCheckedChangeListener((v,on)->{
+                    if(on){if(!keys.contains(key))keys.add(key);}
+                    else keys.remove(key);
+                    highlight(marked,false);marked="";showButtons();render(false);
+                });
+                r.addView(sw);r.setOnClickListener(v->sw.toggle());add(body,r,0);divider(body);
+            }
+            heading("Блоки главной");
+            LinearLayout r=row("Сканер","Над быстрыми действиями","ScanBarcode",null);
+            Switch sw=toggle("",scanner);sw.setContentDescription("Сканер");
+            sw.setOnCheckedChangeListener((v,on)->{scanner=on;showButtons();render(false);});
+            r.addView(sw);r.setOnClickListener(v->sw.toggle());add(body,r,0);
+            note("Под кнопками виден один блок. Перетащите нужный выше. Если он пуст, появится следующий. "+
+                (staff()?"Запросы на выдачу всегда идут первыми.":"Новые заявки всегда идут первыми."));
+            add(blockMenu);showBlockMenu();
+            action("Вернуть по умолчанию",()->{
+                for(String k:allowed)switches.get(k).setChecked(homeDefaults().contains(k));
+                keys.clear();keys.addAll(homeDefaults());sw.setChecked(true);
+                blocks.clear();blocks.addAll(defaultBlocks());
+                showBlockMenu();showButtons();render(false);scroll.smoothScrollTo(0,0);
+            });
+            action("Посмотреть результат",()->scroll.smoothScrollTo(0,0));
+            pinAction("Сохранить","Check",()->{
+                prefs.edit().putString(homeKey("buttons"),String.join(",",keys)).putString(homeKey("blocks"),String.join(",",blocks))
+                    .putBoolean(homeKey("scanner"),scanner).apply();home();
+            });
+        }
+        final Map<String,LinearLayout> blockRows=new LinkedHashMap<>();
+        void showBlockMenu(){
+            animateLayout(blockMenu);blockMenu.removeAllViews();
+            List<String> sequence=new ArrayList<>(blocks);
+            for(String key:Arrays.asList("waiting","active","recent"))if(!sequence.contains(key))sequence.add(key);
+            for(String key:sequence){
+                if(!blockRows.containsKey(key)){
+                    LinearLayout r=row(homeLabel(key),"","GripVertical",null);
+                    Switch sw=toggle("",blocks.contains(key));sw.setContentDescription(homeLabel(key));sw.setTag("switch");
+                    r.addView(sw);r.setOnClickListener(v->sw.toggle());
+                    sw.setOnCheckedChangeListener((v,on)->{
+                        if(on==blocks.contains(key))return;
+                        if(on)blocks.add(key);else blocks.remove(key);
+                        showBlockMenu();render(false);
+                    });
+                    draggable(r,key,blocks,()->{showBlockMenu();render(true);});
+                    blockRows.put(key,r);
+                }
+                LinearLayout r=blockRows.get(key);r.setAlpha(1);
+                ((Switch)r.findViewWithTag("switch")).setChecked(blocks.contains(key));
+                add(blockMenu,r,0);
+            }
+        }
+    }
+
+    void configureBlocks(){
+        screen("Настройка главной");new Home(true).attach();
     }
     void home(){
         clearStack();requested=0;screen("");
         LinearLayout top=line(),who=column(),brand=line(),where=line();
         brand.addView(symbol(dark?"logoNight":"logo",21,0));gap(brand,5);
         brand.addView(type("Халк Байк  ·  "+role(),13,650,DIM));who.addView(brand);
-        TextView name=type(name(location),27,800,INK);name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);
-        where.addView(name,new LinearLayout.LayoutParams(WRAP,WRAP,1));gap(where,5);where.addView(symbol("ChevronDown",21,INK));
-        add(who,where,3);where.getLayoutParams().width=WRAP;press(who,WHITE,14,this::chooseLocation);
-        flex(top,who);top.addView(roundButton("UserRound","Профиль",PALE,this::profile));
-        top.getChildAt(1).setTransitionName("profile");add(body,top,12);add(body,scanTile(),18);add(body,quick(shortcuts(),false),14);
-        LinearLayout[] parts=new LinearLayout[3];
-        for(int i=0;i<3;i++)if(enabledBlock(i)){
-            LinearLayout head=line();titleLine(new String[]{"Последние операции","Заявки на ремонт","Текущие ремонты"}[i],head);
-            int n=i;LinearLayout more=line();more.addView(symbol("ChevronRight",20,BLUE));more.addView(type("Все",14,730,BLUE));more.setMinimumHeight(dp(44));
-            press(more,WHITE,14,()->{if(n==0)navigate(2);else taskList(n==2);});head.addView(more);add(body,head,15);
-            parts[i]=column();add(body,parts[i],0);
-        }
-        if(parts[0]!=null){
-            for(JSONObject m:rows(array(db,"history"))){movementRow(parts[0],m);if(parts[0].getChildCount()>=6)break;}
-            if(parts[0].getChildCount()==0)note("Пока нет операций");
-        }
-        refresh=this::home;
-        if(parts[1]!=null||parts[2]!=null)watchTasks(res->{
-            for(int i=1;i<=2;i++)if(parts[i]!=null){
-                parts[i].removeAllViews();
-                for(JSONObject t:rows(array(res,"tasks")))if((i==1)==t.isNull("employee")&&parts[i].getChildCount()<5)
-                    taskRow(parts[i],t);
-                if(parts[i].getChildCount()==0)add(parts[i],label("Нет заданий",14,DIM),2);
-            }
-        });
+        TextView name=type(staff()?name(location):"Мастерская",27,800,INK);name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);
+        where.addView(name,new LinearLayout.LayoutParams(WRAP,WRAP,1));gap(where,5);if(staff())where.addView(symbol("ChevronDown",21,INK));
+        add(who,where,3);where.getLayoutParams().width=WRAP;if(staff())press(who,WHITE,14,this::chooseLocation);
+        flex(top,who);top.addView(roundButton(adminView?"UserRoundCog":demo?"Wrench":staffIcon(me),"Профиль",PALE,this::profile));
+        top.getChildAt(1).setTransitionName("profile");add(body,top,12);
+        body.setPadding(dp(18),0,dp(18),dp(compactHome()?8:14));
+        new Home(false).attach();
     }
     LinearLayout hubTile(boolean supplier){
         LinearLayout b=column();pad(b,getResources().getConfiguration().screenWidthDp<355?10:14,12);FrameLayout art=new FrameLayout(this);
         if(supplier)art.addView(symbol("hub0",116,0),MATCH,MATCH);
         else for(int i=1;i>=0;i--){
-            ImageView p=art17("cat_art",i,100);
+            ImageView p=art17("cat_art",i,100);p.setTag("catalogue-"+i);p.setTransitionName("catalogue-"+i);
             int w=dp(getResources().getConfiguration().screenWidthDp<365?78:96);
             FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(w,w,Gravity.CENTER);lp.leftMargin=dp(i==1?-28:28);art.addView(p,lp);
         }
@@ -139,26 +466,74 @@ abstract class Launcher extends Terminal {
         press(b,SURFACE,22,()->{if(supplier)suppliers(null);else catalogue();});return b;
     }
     void categories(){
-        screen("Категории");LinearLayout two=line();flex(two,hubTile(false));if(admin())flex(two,hubTile(true));add(body,two,7);
+        screen("Категории");LinearLayout two=line();flex(two,hubTile(false));if(directorHome())flex(two,hubTile(true));add(body,two,7);
         LinearLayout shop=line();pad(shop,19,9);LinearLayout word=column();
-        word.addView(type("Мастерская",20,800,INK));add(word,type("Остатки и текущие\nремонты",14,550,DIM),5);flex(shop,word);
+        word.addView(type("Мастерская",20,800,INK));add(word,type("Склад, ремонты\nи заявки",14,550,DIM),5);flex(shop,word);
         ImageView icon=symbol("hub1",110,0);icon.setTag("shop-art");icon.setTransitionName("shop-art");shop.addView(icon);press(shop,PALE,23,this::shopHub);add(body,shop,12);
         if(!staff()&&!shop())link("Набор деталей","","ShoppingBasket",this::basket);
     }
     void preferences(){
         screen("Настройки");identity(()->profile());
         heading("Приложение");
+        link("Сканер","Считывание, звук и набор деталей","ScanBarcode",this::scannerSettings);
         link("Внешний вид",dark?"Тёмная тема":"Светлая тема","Palette",this::appearance);
         link("Настройка главной","Кнопки и блоки","LayoutGrid",this::configureBlocks);
         link("Проверить обновления","","Download",()->Update.check(this));
-        heading("Склад");link("Склады",admin()?"Названия и изображения":name(location),"Warehouse",()->locations(0));
-        if(admin())link("Кто подтверждает расход","","ShieldCheck",this::policy);
+        heading("Склад");link("Склады",directorHome()?"Названия и изображения":name(location),"Warehouse",()->locations(0));
+        if(directorHome()){
+            link("Кто подтверждает расход","","ShieldCheck",this::policy);
+            link("Удаление товаров","Запросы и восстановление","Trash2",this::deletions);
+        }
     }
     void identity(Runnable click){
         LinearLayout r=row(s(me,"name"),role()+(click!=null?" · Профиль":""),null,click);
-        ImageView badge=symbol("ShieldCheck",64,BLUE);badge.setTransitionName("profile");pad(badge,16,16);round(badge,PALE,21);
+        ImageView badge=symbol(adminView?"UserRoundCog":demo?"Wrench":staffIcon(me),64,BLUE);badge.setTransitionName("profile");pad(badge,16,16);round(badge,PALE,21);
         r.addView(badge,0);r.addView(new Space(this),1,new LinearLayout.LayoutParams(dp(12),1));
-        ((TextView)r.findViewWithTag("row-title")).setTextSize(25);add(body,r,0);divider(body);
+        TextView identityName=r.findViewWithTag("row-title");identityName.setTextSize(25);
+        if(click==null)identityName.setTag("focus15");add(body,r,0);divider(body);
+    }
+    void staffIcons(){
+        screen("Значки сотрудников");
+        get("stock/staff-icons",data->{
+            for(JSONObject u:rows(array(data,"items"))){
+                String role=s(u,"role");
+                String label="mechanic".equals(role)?"Механик":"admin".equals(role)?"Администратор":
+                    "director".equals(role)?"Директор":"Программист";
+                link(s(u,"name"),label.equals(s(u,"name"))?"":label,staffIcon(u),()->selectIcon(u));
+            }
+        });
+    }
+    void selectIcon(JSONObject u){
+        screen("Значок сотрудника");heading(s(u,"name"));
+        String[] selected={staffIcon(u)};
+        String[] titles={"Директор","Программист","Механик","Администратор"};
+        String[][] names={{"Щит","Знак качества","Ключ"},{"Монитор","Телефон","Слои"},
+            {"Гаечный ключ","Молоток","Шестерёнка"},{"Управление","Чек-лист","Команда"}};
+        Map<String,ImageView> icons=new LinkedHashMap<>();
+        Runnable mark=()->{
+            for(Map.Entry<String,ImageView> entry:icons.entrySet()){
+                boolean active=entry.getKey().equals(selected[0]);ImageView image=entry.getValue();
+                image.setSelected(active);image.setColorFilter(active?BLUE:INK);
+                GradientDrawable bg=Dashboard.shape(active?PALE:SURFACE,dp(16));
+                if(active)bg.setStroke(dp(2),BLUE);
+                image.setBackground(bg);
+            }
+        };
+        for(int i=0;i<titles.length;i++){
+            note(titles[i]);LinearLayout choices=line();
+            for(int j=0;j<3;j++){
+                String key=STAFF_ICONS[i][j];ImageView icon=symbol(key,30,INK);icons.put(key,icon);
+                icon.setContentDescription(titles[i]+" · "+names[i][j]);pad(icon,12,16);
+                icon.setOnClickListener(v->{selected[0]=key;mark.run();motion(icon,0,4,160);});
+                flex(choices,icon);icon.getLayoutParams().height=dp(62);
+            }
+            add(body,choices,0);
+        }
+        mark.run();
+        pinAction("Сохранить","Check",()->send("stock/staff-icons",obj("id",u.optLong("id"),"icon",selected[0]),res->{
+            if(me.optLong("id")==u.optLong("id"))set(me,"stockIcon",selected[0]);
+            home();profile();staffIcons();toast("Значок сохранён");
+        }));
     }
     void profile(){
         screen("Профиль");identity(null);
@@ -182,8 +557,9 @@ abstract class Launcher extends Terminal {
                 else item.setAlpha(.46f);
                 add(body,item,0);
             }
-            note(adminView?"Просмотр администратора. Изменения отключены.":"Тестовый механик работает в Preview. В журнале сохраняется автор операции.");
+            note("Переключение доступно только в Preview. Действия сохраняются в тестовой базе.");
         }
+        if(admin()&&!adminView)link("Значки сотрудников","","UsersRound",this::staffIcons);
         link("Настройки приложения","","Settings",()->navigate(3));
         if(!demo){
             link("Изменить пароль","","KeyRound",this::changePassword);
@@ -213,7 +589,7 @@ abstract class Launcher extends Terminal {
                     fresh.setAlpha(1);
                     if(current!=fresh){shell.removeView(old);return;}
                     android.animation.Animator reveal=ViewAnimationUtils.createCircularReveal(fresh,
-                        r.centerX()-p[0],r.centerY()-p[1],0,(float)Math.hypot(shell.getWidth(),shell.getHeight()));
+                        r.centerX()-p[0],r.centerY()-p[1],0,(float)Math.hypot(shell.getWidth(),shell.getHeight())*1.55f/(float)Math.sqrt(2));
                     reveal.setDuration(245);reveal.setInterpolator(new android.view.animation.PathInterpolator(.27f,.75f,.12f,1));
                     reveal.addListener(new android.animation.AnimatorListenerAdapter(){
                         public void onAnimationEnd(android.animation.Animator a){if(old!=current)shell.removeView(old);}
@@ -226,7 +602,9 @@ abstract class Launcher extends Terminal {
         Runnable preview=()->{
             Runnable settle=flow.reflow(example);example.removeAllViews();boolean grid=prefs.getBoolean("grid",false);
             LinearLayout rows=grid?line():column();example.addView(rows,MATCH,WRAP);
-            int n=0;for(JSONObject p:rows(array(db,"items"))){productRow(rows,p,"");if(++n==2)break;}
+            List<JSONObject> samples=rows(array(db,"items"));
+            samples.sort(Comparator.comparingInt(p->p.optBoolean("has_photo")?0:1));
+            int n=0;for(JSONObject p:samples){productRow(rows,p,"");if(++n==2)break;}
             if(grid&&n==1)flex(rows,new Space(this));settle.run();
         };
         add(segments(new String[]{"Сетка","Список"},prefs.getBoolean("grid",false)?0:1,i->{
@@ -364,14 +742,27 @@ abstract class Launcher extends Terminal {
         String raw=s(m,"created_at");
         try{return Instant.parse(raw.replace(" ","T").replaceFirst("([+-]\\d{2})$","$1:00")).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern(full?"dd.MM.yyyy · HH:mm":"HH:mm"));}catch(Exception e){return raw;}
     }
+    String serviceOrJob(JSONObject m){
+        String service=s(m,"serviceNumber").isEmpty()?s(m,"service"):s(m,"serviceNumber");
+        if(!service.isEmpty())return "Обслуживание №"+service;
+        return s(m,"job").isEmpty()?"":"Ремонт №"+s(m,"job");
+    }
+    String archiveTitle(JSONObject m){
+        String action=s(m,"action"),kind=s(m,"kind");
+        if(action.equals("delete_part")&&kind.equals("doc_out"))return "Удаление товара";
+        if(action.equals("restore_part")&&kind.equals("doc_in"))return "Восстановление товара";
+        return "";
+    }
     String route(JSONObject m){
         String k=s(m,"kind"),a=s(m,"location"),b=s(m,"other_location");
-        if("repair_use".equals(s(m,"action")))return "Установлено · Ремонт № "+s(m,"job");
+        if(!archiveTitle(m).isEmpty())return archiveTitle(m)+(a.isEmpty()?"":" · "+a);
+        if("repair_use".equals(s(m,"action")))return "Установлено"+(serviceOrJob(m).isEmpty()?"":" · "+serviceOrJob(m));
         return b.isEmpty()?title(k)+" · "+a:k.endsWith("_in")?b+" → "+a:a+" → "+b;
     }
     String signed(JSONObject m){
         String k=s(m,"kind");
-        boolean gain=k.matches("receive|return|create|.*_in");
+        if(m.optLong("amount")==0)return "0 шт.";
+        boolean gain=archiveTitle(m).isEmpty()?k.matches("receive|return|create|.*_in"):"restore_part".equals(s(m,"action"));
         return (gain?"+":"−")+s(m,"amount")+" шт.";
     }
     void movementRow(LinearLayout list,JSONObject m){
@@ -384,17 +775,24 @@ abstract class Launcher extends Terminal {
     }
     void movement(JSONObject m){
         String kind=s(m,"kind");int id=m.optInt("part");JSONObject p=part(id);
-        screen("repair_use".equals(s(m,"action"))?"Установлено на скутер":title(kind));
+        boolean archived=m.optBoolean("archived",p==null);
+        boolean installation="repair_use".equals(s(m,"action"));
+        boolean archive=!archiveTitle(m).isEmpty();
+        screen(archive?archiveTitle(m):installation?"Установлено на скутер":title(kind));
         LinearLayout v=centerBox();v.addView(thumbnail(p,135));add(body,v,14);
         TextView name=centered(s(m,"name"),25,800,INK);name.setTag("shared-title");add(body,name,12);
-        if(p!=null)press(name,WHITE,12,()->card(id));add(body,centered(article(m),14,600,DIM),3);
-        add(body,centered(s(m,"amount")+" шт.",45,800,BLUE),12);
+        if(!archived&&p!=null)press(name,WHITE,12,()->card(id));add(body,centered(article(m),14,600,DIM),3);
+        add(body,centered(archive?signed(m):s(m,"amount")+" шт.",45,800,BLUE),12);
         add(body,centered("Остаток после операции · "+s(m,"balance")+" шт.",14,580,DIM),3);
         add(body,new Space(this),16);divider(body);
-        link(route(m),"","Warehouse",null);link(s(m,"employee"),when(m,true)+(m.optBoolean("tested")?" · тест":""),"UserRound",null);
+        link(archive||installation?s(m,"location"):route(m),"","Warehouse",null);link(s(m,"employee"),when(m,true)+(m.optBoolean("tested")?" · тест":""),"UserRound",null);
         if(!s(m,"receiver").isEmpty())link(s(m,"receiver"),"Получатель","UserRoundCheck",null);
-        if(!s(m,"job").isEmpty())link("Ремонт №"+s(m,"job"),"","Bike",null);
-        if(!s(m,"memo").isEmpty())note(s(m,"memo"));
+        if(!serviceOrJob(m).isEmpty())link(serviceOrJob(m),"","Bike",null);
+        if(!s(m,"memo").isEmpty()){
+            if(archive)link(s(m,"memo"),"Причина","ClipboardList",null);
+            else note(s(m,"memo"));
+        }
+        if(archived&&directorHome())link("Восстановить товар","Перейти к удалённым товарам","Undo2",this::deletions);
         pin(soft("История товара",()->journal(id)));
     }
     FrameLayout warehouseCluster(List<JSONObject> locations){
@@ -439,4 +837,35 @@ abstract class Launcher extends Terminal {
         bar.select(selected,false);
     }
 
+    void scannerChoice(String key,String title,String desc,boolean initial){
+        LinearLayout r=row(title,desc,null,null);
+        Switch sw=toggle("",prefs.getBoolean(key,initial));sw.setContentDescription(title);
+        sw.setOnCheckedChangeListener((v,on)->{
+            if(key.startsWith("format.")&&!on){
+                boolean other=false;
+                for(com.google.zxing.BarcodeFormat f:StockDetector.formats)
+                    if(!key.equals("format."+f)&&prefs.getBoolean("format."+f,true))other=true;
+                if(!other){sw.setChecked(true);toast("Оставьте хотя бы один формат");return;}
+            }
+            prefs.edit().putBoolean(key,on).apply();
+        });
+        r.addView(sw);r.setOnClickListener(v->sw.toggle());add(body,r,0);divider(body);
+    }
+    void scannerSettings(){
+        screen("Сканер");heading("Считывание");
+        scannerChoice("verify","Сверять по фото","Перед открытием товара",false);
+        scannerChoice("zoom","Автоприближение","Если ML Kit видит мелкий код",true);
+        scannerChoice("beep","Звук","",true);
+        scannerChoice("haptic","Вибрация","С учётом настроек телефона",true);
+        heading("Набор деталей");
+        scannerChoice("askQty","Спрашивать количество","По умолчанию добавляется 1 шт.",false);
+        note("Чтобы добавить ту же деталь ещё раз, уберите код из рамки и наведите камеру снова.");
+        heading("Распознавание");
+        scannerChoice("zxing","Использовать ZXing","Вместо встроенного ML Kit",false);
+        link("Форматы штрихкодов","","ScanBarcode",()->{
+            screen("Форматы штрихкодов");
+            for(int i=0;i<StockDetector.formats.length;i++)
+                scannerChoice("format."+StockDetector.formats[i],StockDetector.titles[i],"",true);
+        });
+    }
 }
