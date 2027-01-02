@@ -2,12 +2,10 @@
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <application android:icon="@mipmap/stock" android:roundIcon="@mipmap/stock" android:allowBackup="false" android:usesCleartextTraffic="LOCAL" android:label="Склад · CHANNEL" android:theme="@android:style/Theme.Material.Light.NoActionBar">
-        <receiver android:name="ru.hulkbike.warehouse.InstallResult" android:exported="false" />
-        <activity android:name="ru.hulkbike.warehouse.ScanActivity" android:exported="false" android:screenOrientation="portrait" android:windowSoftInputMode="adjustResize" />
+        <activity android:name="ru.hulkbike.warehouse.ScanActivity" android:theme="@style/StockScanner" android:exported="false" android:screenOrientation="portrait" android:windowSoftInputMode="adjustResize" />
         <activity android:name="ru.hulkbike.warehouse.Warehouse" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
